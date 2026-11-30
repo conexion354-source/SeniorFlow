@@ -366,6 +366,48 @@ const ajustarImagenA4 = (anchoImagen = 1, altoImagen = 1, orientacion = 'portrai
   return { pageW, pageH, margen, areaW, areaH, drawW, drawH, drawX, drawY };
 };
 
+// Lleva una captura (canvas) de una hoja HTML al PDF ocupando el 100% del
+// ancho de la hoja A4, sin franjas en blanco a los costados ni achicar todo
+// para que "entre" en una sola página. Si la captura es más alta que una
+// hoja A4 (porque el contenido de esa página creció más de lo previsto),
+// se corta en tiras del alto exacto de una hoja y cada tira pasa a su
+// propia página del PDF -en vez de comprimir todo y dejar texto ilegible o
+// recortar la imagen a la mitad-. Devuelve cuántas páginas de PDF generó.
+const agregarCanvasComoPaginasA4 = (pdf, canvas, orientacion = 'portrait', esPrimeraPaginaDelPdf = false) => {
+  const pageW = orientacion === 'landscape' ? PDF_A4_CONFIG.heightMm : PDF_A4_CONFIG.widthMm;
+  const pageH = orientacion === 'landscape' ? PDF_A4_CONFIG.widthMm : PDF_A4_CONFIG.heightMm;
+  const pxPorMm = Math.max(canvas.width, 1) / pageW;
+  const altoHojaEnPx = Math.max(1, Math.round(pageH * pxPorMm));
+  const totalPaginas = Math.max(1, Math.ceil(canvas.height / altoHojaEnPx));
+
+  for (let pagina = 0; pagina < totalPaginas; pagina += 1) {
+    const inicioY = pagina * altoHojaEnPx;
+    const altoRecorte = Math.min(altoHojaEnPx, canvas.height - inicioY);
+    if (altoRecorte <= 0) break;
+
+    let imagenTira = canvas;
+    let altoTiraPx = canvas.height;
+    if (totalPaginas > 1) {
+      const canvasTira = document.createElement('canvas');
+      canvasTira.width = canvas.width;
+      canvasTira.height = altoRecorte;
+      const ctxTira = canvasTira.getContext('2d');
+      ctxTira.fillStyle = '#ffffff';
+      ctxTira.fillRect(0, 0, canvasTira.width, canvasTira.height);
+      ctxTira.drawImage(canvas, 0, inicioY, canvas.width, altoRecorte, 0, 0, canvas.width, altoRecorte);
+      imagenTira = canvasTira;
+      altoTiraPx = altoRecorte;
+    }
+
+    const imgData = imagenTira.toDataURL('image/jpeg', 0.95);
+    const altoEnPaginaMm = Math.min(pageH, altoTiraPx / pxPorMm);
+    if (!(pagina === 0 && esPrimeraPaginaDelPdf)) pdf.addPage('a4', orientacion);
+    pdf.addImage(imgData, 'JPEG', 0, 0, pageW, altoEnPaginaMm, undefined, 'FAST');
+  }
+
+  return totalPaginas;
+};
+
 const calcularDiasEntreComprobanteYPago = (fechaComprobante = '', fechaPago = '') => {
   if (!fechaComprobante || !fechaPago) return null;
   const inicio = new Date(fechaComprobante || 0);
@@ -637,6 +679,15 @@ const MOTIVOS_DEVOLUCION = ['Arrepentimiento', 'Producto fallado', 'Error en el 
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.11.30-98',
+    fecha: '2026-11-30',
+    titulo: 'PDFs con imágenes a toda hoja y pantalla de exportar inventario',
+    cambios: [
+      'Corregido el PDF de presupuestos, catálogos, combos y recibos: antes, si el contenido de una hoja crecía más de lo previsto, la imagen se achicaba para "entrar" en una sola página (dejando franjas en blanco a los costados) o el texto quedaba recortado. Ahora cada hoja ocupa el 100% del ancho A4 y, si el contenido no entra en una página, continúa automáticamente en la siguiente en vez de recortarse o verse apretado.',
+      'Pantalla "Exportar Inventario" rediseñada con el estilo del sistema.'
+    ]
+  },
   {
     version: '2026.11.30-97',
     fecha: '2026-11-30',
@@ -15475,15 +15526,12 @@ const abrirPuntoVenta = () => {
           cacheBust: true,
           backgroundColor: '#ffffff'
         });
-        const imgData = canvas.toDataURL('image/jpeg', 0.95);
         const orientacionPagina = canvas.width > canvas.height ? 'landscape' : 'portrait';
+        const esPrimeraPaginaDelPdf = !pdf;
         if (!pdf) {
           pdf = crearPdfA4(orientacionPagina, { titulo: obtenerNombreArchivoVistaImpresion() });
-        } else {
-          pdf.addPage('a4', orientacionPagina);
         }
-      const ajuste = ajustarImagenA4(canvas.width, canvas.height, orientacionPagina, 0);
-        pdf.addImage(imgData, 'JPEG', ajuste.drawX, ajuste.drawY, ajuste.drawW, ajuste.drawH, undefined, 'FAST');
+        agregarCanvasComoPaginasA4(pdf, canvas, orientacionPagina, esPrimeraPaginaDelPdf);
       }
       if (!pdf) throw new Error('No se pudo preparar el PDF.');
       pdf.save(obtenerNombreArchivoVistaImpresion());
@@ -15572,15 +15620,12 @@ const abrirPuntoVenta = () => {
       });
       const esLandscape = canvas.width > canvas.height;
       const orientacion = esLandscape ? 'landscape' : 'portrait';
-      const imgData = canvas.toDataURL('image/jpeg', 0.95);
+      const esPrimeraPaginaDelPdf = !pdf;
 
       if (!pdf) {
         pdf = crearPdfA4(orientacion, { titulo: nombreArchivo });
-      } else {
-        pdf.addPage('a4', orientacion);
       }
-      const ajuste = ajustarImagenA4(canvas.width, canvas.height, orientacion, 0);
-      pdf.addImage(imgData, 'JPEG', ajuste.drawX, ajuste.drawY, ajuste.drawW, ajuste.drawH, undefined, 'FAST');
+      agregarCanvasComoPaginasA4(pdf, canvas, orientacion, esPrimeraPaginaDelPdf);
     }
 
     if (!pdf) throw new Error('No se pudo preparar el PDF.');
@@ -24359,11 +24404,9 @@ function obtenerCategoriaProducto(producto) {
             style: { transform: 'none', transformOrigin: 'top left', margin: '0' }
           });
           const orientacion = canvas.width > canvas.height ? 'landscape' : 'portrait';
+          const esPrimeraPaginaDelPdf = !pdfPreview;
           if (!pdfPreview) pdfPreview = crearPdfA4(orientacion, { titulo: 'Recibo de pago a cliente' });
-          else pdfPreview.addPage('a4', orientacion);
-          const imagen = canvas.toDataURL('image/jpeg', 0.96);
-          const ajuste = ajustarImagenA4(canvas.width, canvas.height, orientacion, 0);
-          pdfPreview.addImage(imagen, 'JPEG', ajuste.drawX, ajuste.drawY, ajuste.drawW, ajuste.drawH, undefined, 'FAST');
+          agregarCanvasComoPaginasA4(pdfPreview, canvas, orientacion, esPrimeraPaginaDelPdf);
         }
         const blobPreview = pdfPreview?.output('blob');
         if (!blobPreview || blobPreview.size < 512 || blobPreview.type !== 'application/pdf') {
@@ -35070,34 +35113,34 @@ function obtenerCategoriaProducto(producto) {
       {/* Modal Exportar Inventario */}
       {modalActivo === 'exportar_inventario' && (
         <Modal titulo="Exportar Inventario" onClose={() => setModalActivo(null)} customWidth="max-w-lg">
-          <div className="space-y-3">
-            <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-3">
-              <p className="text-[10px] font-bold text-indigo-700 uppercase tracking-wider mb-2">Tipo de archivo</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button type="button" onClick={() => setConfigExportInventario((prev) => ({ ...prev, tipo: 'catalogo_pdf' }))} className={`px-3 py-2.5 rounded-lg border text-sm font-bold transition-colors ${configExportInventario.tipo === 'catalogo_pdf' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50'}`}>
-                  Catálogo PDF (con foto)
+          <div className="sf-imp-pane">
+            <div className="sf-imp-group">
+              <h4>Tipo de archivo</h4>
+              <div className="sf-imp-chips">
+                <button type="button" onClick={() => setConfigExportInventario((prev) => ({ ...prev, tipo: 'catalogo_pdf' }))} className={configExportInventario.tipo === 'catalogo_pdf' ? 'is-on' : ''}>
+                  Catálogo PDF <em>(con foto)</em>
                 </button>
-                <button type="button" onClick={() => setConfigExportInventario((prev) => ({ ...prev, tipo: 'lista_excel' }))} className={`px-3 py-2.5 rounded-lg border text-sm font-bold transition-colors ${configExportInventario.tipo === 'lista_excel' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50'}`}>
-                  Lista Excel (sin foto)
+                <button type="button" onClick={() => setConfigExportInventario((prev) => ({ ...prev, tipo: 'lista_excel' }))} className={configExportInventario.tipo === 'lista_excel' ? 'is-on' : ''}>
+                  Lista Excel <em>(sin foto)</em>
                 </button>
               </div>
             </div>
 
-            <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-3">
-              <p className="text-[10px] font-bold text-gray-700 uppercase tracking-wider">Alcance de exportación</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button type="button" onClick={() => setConfigExportInventario((prev) => ({ ...prev, alcance: 'general', categoria: '' }))} className={`px-3 py-2.5 rounded-lg border text-sm font-bold transition-colors ${configExportInventario.alcance === 'general' ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100'}`}>
+            <div className="sf-imp-group">
+              <h4>Alcance de exportación</h4>
+              <div className="sf-imp-chips">
+                <button type="button" onClick={() => setConfigExportInventario((prev) => ({ ...prev, alcance: 'general', categoria: '' }))} className={configExportInventario.alcance === 'general' ? 'is-on' : ''}>
                   General
                 </button>
-                <button type="button" onClick={() => setConfigExportInventario((prev) => ({ ...prev, alcance: 'categoria', categoria: prev.categoria || categoriasInventario[0] || '' }))} className={`px-3 py-2.5 rounded-lg border text-sm font-bold transition-colors ${configExportInventario.alcance === 'categoria' ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100'}`}>
+                <button type="button" onClick={() => setConfigExportInventario((prev) => ({ ...prev, alcance: 'categoria', categoria: prev.categoria || categoriasInventario[0] || '' }))} className={configExportInventario.alcance === 'categoria' ? 'is-on' : ''}>
                   Por categoría
                 </button>
               </div>
 
               {configExportInventario.alcance === 'categoria' && (
-                <div>
-                  <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Categoría</label>
-                  <select value={configExportInventario.categoria} onChange={(e) => setConfigExportInventario((prev) => ({ ...prev, categoria: e.target.value }))} className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold outline-none focus:ring-2 focus:ring-indigo-500">
+                <div className="sf-imp-field">
+                  <label>Categoría</label>
+                  <select value={configExportInventario.categoria} onChange={(e) => setConfigExportInventario((prev) => ({ ...prev, categoria: e.target.value }))}>
                     {categoriasInventario.length === 0 ? (
                       <option value="">Sin categorías cargadas</option>
                     ) : (
@@ -35109,53 +35152,49 @@ function obtenerCategoriaProducto(producto) {
             </div>
 
             {configExportInventario.tipo === 'catalogo_pdf' && (
-              <div className="space-y-2">
-                <label className="w-full flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 cursor-pointer">
+              <div className="sf-imp-group">
+                <h4>Opciones del catálogo</h4>
+                <label className="sf-imp-check">
                   <input
                     type="checkbox"
                     checked={configExportInventario.incluirLogoMarca !== false}
                     onChange={(e) => setConfigExportInventario((prev) => ({ ...prev, incluirLogoMarca: e.target.checked }))}
-                    className="w-4 h-4 text-amber-600 rounded border-amber-300"
                   />
-                  <span className="text-xs font-bold text-amber-800 uppercase tracking-wide">Incluir logo de marca en las fotos</span>
+                  <span><b>Incluir logo de marca en las fotos</b></span>
                 </label>
 
-                <label className="w-full flex items-center gap-2 bg-indigo-50 border border-indigo-100 rounded-lg px-3 py-2 cursor-pointer">
+                <label className="sf-imp-check">
                   <input
                     type="checkbox"
                     checked={configExportInventario.mostrarPrecio !== false}
                     onChange={(e) => setConfigExportInventario((prev) => ({ ...prev, mostrarPrecio: e.target.checked }))}
-                    className="w-4 h-4 text-indigo-600 rounded border-indigo-300"
                   />
-                  <span className="text-xs font-bold text-indigo-800 uppercase tracking-wide">Mostrar precio en catálogo</span>
+                  <span><b>Mostrar precio en catálogo</b></span>
                 </label>
 
-                <div className="bg-emerald-50 border border-emerald-100 rounded-lg p-3 space-y-2">
-                  <label className="w-full flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={configExportInventario.mostrarStock !== false}
-                      onChange={(e) => setConfigExportInventario((prev) => ({ ...prev, mostrarStock: e.target.checked }))}
-                      className="w-4 h-4 text-emerald-600 rounded border-emerald-300"
-                    />
-                    <span className="text-xs font-bold text-emerald-800 uppercase tracking-wide">Mostrar stock en catálogo</span>
-                  </label>
+                <label className="sf-imp-check">
+                  <input
+                    type="checkbox"
+                    checked={configExportInventario.mostrarStock !== false}
+                    onChange={(e) => setConfigExportInventario((prev) => ({ ...prev, mostrarStock: e.target.checked }))}
+                  />
+                  <span><b>Mostrar stock en catálogo</b></span>
+                </label>
 
-                  {configExportInventario.mostrarStock !== false && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <button type="button" onClick={() => setConfigExportInventario((prev) => ({ ...prev, modoStock: 'numero' }))} className={`px-3 py-2 rounded-lg border text-xs font-black uppercase tracking-wide transition-colors ${configExportInventario.modoStock !== 'color' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-50'}`}>
-                        Número
-                      </button>
-                      <button type="button" onClick={() => setConfigExportInventario((prev) => ({ ...prev, modoStock: 'color' }))} className={`px-3 py-2 rounded-lg border text-xs font-black uppercase tracking-wide transition-colors ${configExportInventario.modoStock === 'color' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-50'}`}>
-                        Colores
-                      </button>
-                    </div>
-                  )}
-                </div>
+                {configExportInventario.mostrarStock !== false && (
+                  <div className="sf-imp-chips">
+                    <button type="button" onClick={() => setConfigExportInventario((prev) => ({ ...prev, modoStock: 'numero' }))} className={configExportInventario.modoStock !== 'color' ? 'is-on' : ''}>
+                      Número
+                    </button>
+                    <button type="button" onClick={() => setConfigExportInventario((prev) => ({ ...prev, modoStock: 'color' }))} className={configExportInventario.modoStock === 'color' ? 'is-on' : ''}>
+                      Colores
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
-            <button type="button" onClick={generarExportacionInventario} disabled={configExportInventario.alcance === 'categoria' && !configExportInventario.categoria} className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-200 disabled:text-gray-400 text-white font-black py-3.5 rounded-xl text-sm uppercase tracking-wider transition-colors">
+            <button type="button" onClick={generarExportacionInventario} disabled={configExportInventario.alcance === 'categoria' && !configExportInventario.categoria} className="sf-imp-btn is-primary w-full">
               {configExportInventario.tipo === 'catalogo_pdf' ? 'Generar Catálogo PDF' : 'Descargar Lista Excel'}
             </button>
           </div>
