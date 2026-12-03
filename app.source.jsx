@@ -237,8 +237,8 @@ const PDF_ENCABEZADO_BASE_CSS = `
   .pdfh-tipo { font-size:10px; font-weight:800; letter-spacing:1.4px; text-transform:uppercase; color:#4b5563; }
   .pdfh-num { font-size:22px; font-weight:900; color:#111827; line-height:1.1; margin-top:2px; overflow-wrap:anywhere; }
   .pdfh-doc .pdfh-lines { margin-top:6px; }
-  .pdf-thead { background:#eef1f6 !important; color:#334155 !important; }
-  .pdf-thead th, .pdf-thead td { background:#eef1f6 !important; color:#334155 !important; border-top:1.5px solid #cbd5e1; border-bottom:1.5px solid #cbd5e1; }
+  .pdf-thead { background:#e2e8f0 !important; color:#334155 !important; }
+  .pdf-thead th, .pdf-thead td { background:#e2e8f0 !important; color:#334155 !important; border-top:1.5px solid #cbd5e1; border-bottom:1.5px solid #cbd5e1; }
 `;
 const PDF_TABLAS_BLANCAS_CSS = `
   table th { background:#fff !important; color:#111827 !important; border-top:1.5px solid #111827 !important; border-bottom:1.5px solid #111827 !important; }
@@ -679,6 +679,14 @@ const MOTIVOS_DEVOLUCION = ['Arrepentimiento', 'Producto fallado', 'Error en el 
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.03-147',
+    fecha: '2026-12-03',
+    titulo: 'PDF: ajuste del gris de cabecera (más visible)',
+    cambios: [
+      'El gris claro de la fila de títulos de columna (los 6 PDF) quedaba casi igual al blanco de la hoja y no se notaba el cambio. Se oscureció un poco para que se vea claramente gris sin dejar de ahorrar tinta frente al negro anterior.'
+    ]
+  },
   {
     version: '2026.12.03-146',
     fecha: '2026-12-03',
@@ -12061,7 +12069,7 @@ const abrirPuntoVenta = () => {
           .v { font-size:12.5px; font-weight:900; color:#0f172a; }
           table { width:100%; border-collapse:collapse; font-size:9px; border:1px solid #dbe3ef; border-radius:10px; overflow:hidden; }
           th,td { border-bottom:1px solid #e2e8f0; padding:3.5px 5px; vertical-align:middle; line-height:1.16; }
-          th { background:#eef1f6; color:#334155; text-align:left; font-size:9px; letter-spacing:.6px; text-transform:uppercase; border-bottom:1.5px solid #cbd5e1; }
+          th { background:#e2e8f0; color:#334155; text-align:left; font-size:9px; letter-spacing:.6px; text-transform:uppercase; border-bottom:1.5px solid #cbd5e1; }
           td.qty, th.qty { text-align:right; white-space:nowrap; }
           td.qty { font-size:9px; font-weight:800; color:#0f172a; }
           .img { width:23px; height:23px; object-fit:contain; border:1px solid #e2e8f0; border-radius:6px; background:#fff; }
@@ -12339,7 +12347,7 @@ const abrirPuntoVenta = () => {
           .continuacion-cliente { font-size:11px; font-weight:700; color:#475569; text-align:right; }
           .tabla-doc { width:100%; border-collapse:collapse; font-size:10px; border:1px solid #dbe3ef; border-radius:10px; overflow:hidden; }
           th, td { border-bottom:1px solid #e2e8f0; padding:7px; vertical-align:top; line-height:1.22; }
-          th { background:#eef1f6; color:#334155; text-align:left; font-size:10px; letter-spacing:.6px; text-transform:uppercase; border-bottom:1.5px solid #cbd5e1; }
+          th { background:#e2e8f0; color:#334155; text-align:left; font-size:10px; letter-spacing:.6px; text-transform:uppercase; border-bottom:1.5px solid #cbd5e1; }
           td.num, th.num { text-align:right; white-space:nowrap; }
           td.delivered { color:#047857; font-weight:900; }
           td.pending, th.pending { color:#b45309; font-weight:900; }
@@ -12652,7 +12660,7 @@ const abrirPuntoVenta = () => {
           .continuacion-cliente { font-size:11px; font-weight:700; color:#475569; text-align:right; }
           .tabla-doc { width:100%; border-collapse:collapse; font-size:10px; border:1px solid #dbe3ef; border-radius:10px; overflow:hidden; }
           th, td { border-bottom:1px solid #e2e8f0; padding:7px; vertical-align:top; }
-          th { background:#eef1f6; color:#334155; text-align:left; font-size:10px; letter-spacing:.6px; text-transform:uppercase; border-bottom:1.5px solid #cbd5e1; }
+          th { background:#e2e8f0; color:#334155; text-align:left; font-size:10px; letter-spacing:.6px; text-transform:uppercase; border-bottom:1.5px solid #cbd5e1; }
           td.num, th.num { text-align:right; white-space:nowrap; }
           td.subtotal { font-weight:800; color:#0f172a; }
           .img { width:30px; height:30px; object-fit:contain; border:1px solid #e2e8f0; border-radius:7px; background:#fff; display:block; margin:0 auto; }
@@ -16299,7 +16307,7 @@ const abrirPuntoVenta = () => {
       theme: 'grid',
       margin: { left: 14, right: 14 },
       styles: { fontSize: 7.5, cellPadding: 1.7, textColor: [30, 41, 59], lineColor: [226, 232, 240], valign: 'top', overflow: 'linebreak' },
-      headStyles: { fillColor: [238, 241, 246], textColor: [51, 65, 85], fontStyle: 'bold', lineColor: [203, 213, 225] },
+      headStyles: { fillColor: [226, 232, 240], textColor: [51, 65, 85], fontStyle: 'bold', lineColor: [203, 213, 225] },
       columnStyles: {
         0: { cellWidth: 20 },
         1: { cellWidth: 53 },
@@ -23413,7 +23421,7 @@ function obtenerCategoriaProducto(producto) {
           item.costoProveedor ? `${item.monedaProveedor || ''} ${item.costoProveedor}` : formatearDinero(parseNumeroPresupuesto(item.costoBase || 0))
         ]),
         styles: { fontSize: 8, cellPadding: 2, overflow: 'linebreak' },
-        headStyles: { fillColor: [238, 241, 246], textColor: [51, 65, 85], fontStyle: 'bold', lineColor: [203, 213, 225] },
+        headStyles: { fillColor: [226, 232, 240], textColor: [51, 65, 85], fontStyle: 'bold', lineColor: [203, 213, 225] },
         columnStyles: {
           0: { cellWidth: 22 },
           1: { cellWidth: 22 },
@@ -24971,7 +24979,7 @@ function obtenerCategoriaProducto(producto) {
       head,
       body,
       styles: { fontSize: 8, cellPadding: 2, overflow: 'linebreak', textColor: [15, 23, 42], lineColor: [226, 232, 240], lineWidth: 0.12 },
-      headStyles: { fillColor: [238, 241, 246], textColor: [51, 65, 85], fontStyle: 'bold', lineColor: [203, 213, 225], lineWidth: 0.12 },
+      headStyles: { fillColor: [226, 232, 240], textColor: [51, 65, 85], fontStyle: 'bold', lineColor: [203, 213, 225], lineWidth: 0.12 },
       alternateRowStyles: { fillColor: [248, 250, 252] },
       columnStyles,
       didDrawCell: (data) => {
@@ -26540,7 +26548,7 @@ function obtenerCategoriaProducto(producto) {
       theme: 'grid',
       margin: { left: 14, right: 14 },
       styles: { fontSize: 8, cellPadding: 1.4, valign: 'top', overflow: 'linebreak', textColor: [20, 20, 20], lineColor: [230, 230, 230] },
-      headStyles: { fillColor: [238, 241, 246], textColor: [51, 65, 85], fontStyle: 'bold', lineColor: [203, 213, 225] },
+      headStyles: { fillColor: [226, 232, 240], textColor: [51, 65, 85], fontStyle: 'bold', lineColor: [203, 213, 225] },
       columnStyles: estilosColumnas
     });
 
