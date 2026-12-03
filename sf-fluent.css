@@ -645,6 +645,13 @@ html body .sf-app-shell .sf-sales-filter { margin-top: 0; }
 /* El contenedor general no es una tarjeta: sin fondo, borde lateral ni sombra */
 html body .sf-app-shell .sf-module-sales > .sf-sales-workspace.sf-sales-workspace { background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; padding: 0 !important; }
 
+/* ===== MOBILE v-99: toolbar de acciones (Devoluciones/Remito R/Nueva venta) se cortaba en celular: flex:none + margin-left:auto sin flex-wrap empujaba los botones fuera del viewport. También los chips de rango (Hoy/7 días/Este mes/Todo) podían desbordar su contenedor al ser inline-flex sin wrap. ===== */
+@media (max-width: 640px) {
+  html body .sf-app-shell .sf-sales-filter-actions { flex: 1 1 100%; flex-wrap: wrap; margin-left: 0; width: 100%; }
+  html body .sf-app-shell .sf-sales-filter-actions .btn { flex: 1 1 auto; justify-content: center; }
+  html body .sf-app-shell .sf-sales-range { display: flex; flex-wrap: wrap; width: 100%; }
+}
+
 /* ---------- Formulario de producto (Nuevo / Editar / Duplicar) ---------- */
 html body .sf-app-shell .sf-modal-panel:has(.sf-product-workspace) { max-width: 1100px !important; }
 html body .sf-app-shell .sf-modal-body:has(.sf-product-workspace) { background: #f3f3f3 !important; padding-top: 12px !important; }
@@ -702,9 +709,6 @@ html body .sf-app-shell .sf-product-final-price [class*="text-indigo"] { color: 
 html body .sf-app-shell .sf-product-final-price > div:last-child { min-height: 0 !important; height: auto !important; margin-top: 6px !important; }
 
 /* imágenes: miniaturas chicas */
-html body .sf-app-shell .sf-product-images > .grid { grid-template-columns: 1fr 1fr !important; gap: 8px !important; }
-html body .sf-app-shell .sf-product-images [class*="min-h-"] { min-height: 84px !important; }
-html body .sf-app-shell .sf-product-images .h-24 { height: 64px !important; }
 
 /* costos por proveedor: sin verde, tabla prolija */
 html body .sf-app-shell .sf-product-providers { overflow: hidden !important; padding: 0 !important; }
@@ -733,7 +737,6 @@ html body .sf-app-shell .sf-product-providers table { min-width: 0 !important; t
 html body .sf-app-shell .sf-product-providers table :is(input, select) { width: 100% !important; min-width: 56px; }
 html body .sf-app-shell .sf-product-providers table td:first-child :is(input, select) { min-width: 120px; }
 html body .sf-app-shell .sf-product-final-price > div:nth-of-type(1) { margin-top: 8px !important; display: flex !important; flex-direction: column !important; align-items: stretch !important; gap: 6px !important; padding: 8px 10px !important; }
-html body .sf-app-shell .sf-product-images button, html body .sf-app-shell .sf-product-images label.btn { white-space: nowrap; }
 html body .sf-app-shell .sf-product-providers table { table-layout: fixed !important; width: 100% !important; }
 html body .sf-app-shell .sf-product-providers table thead th { white-space: normal !important; line-height: 14px !important; vertical-align: bottom; }
 html body .sf-app-shell .sf-product-providers table :is(th, td):nth-child(2) { width: 11%; }
@@ -768,9 +771,6 @@ html body .sf-app-shell .sf-product-stock .flex { gap: 6px !important; align-ite
 html body .sf-app-shell .sf-product-stock .flex > button { width: 32px !important; min-width: 32px !important; height: 32px !important; padding: 0 !important; flex: none; }
 
 /* Imágenes: el recuadro tiene alto fijo, haya o no fotos cargadas */
-html body .sf-app-shell .sf-product-images [class*="min-h-"] { height: 96px !important; min-height: 96px !important; max-height: 96px !important; overflow: hidden !important; }
-html body .sf-app-shell .sf-product-images [class*="min-h-"] img { max-height: 84px !important; width: auto; max-width: 100%; object-fit: contain; }
-html body .sf-app-shell .sf-product-images [class*="min-h-"] .grid { gap: 6px !important; overflow: auto; max-height: 90px; }
 
 /* Costos por proveedor */
 html body .sf-app-shell .sf-product-providers table td { vertical-align: middle; }
@@ -867,10 +867,6 @@ html body .sf-app-shell .sf-product-general .flex.gap-2 > input { min-width: 0; 
 html body .sf-app-shell .sf-product-details-field textarea { height: 32px !important; }
 
 /* imágenes: rótulos a la misma altura para que los dos recuadros queden parejos */
-html body .sf-app-shell .sf-product-images > .grid > div > div:first-child { min-height: 30px; align-items: flex-end !important; }
-html body .sf-app-shell .sf-product-images label { white-space: normal; line-height: 14px !important; }
-html body .sf-app-shell .sf-product-images label span { display: block; font-size: 11px; font-weight: 400; }
-html body .sf-app-shell .sf-product-images button, html body .sf-app-shell .sf-product-images label.btn { width: 100%; justify-content: center; }
 
 /* precio final: "Redondear precio" ordenado en dos filas */
 html body .sf-app-shell .sf-product-final-price > div:nth-of-type(1) { flex-direction: row !important; flex-wrap: wrap !important; align-items: center !important; gap: 4px 8px !important; }
@@ -921,48 +917,17 @@ html body .sf-app-shell .sf-product-final-price > div:last-child { min-height: 0
 html body .sf-app-shell .sf-product-final-price .relative > span { left: 12px !important; font-size: 16px !important; color: var(--sfw-text-2) !important; }
 html body .sf-app-shell .sf-product-final-price .relative > input { padding-left: 30px !important; text-align: left !important; }
 /* imágenes */
-html body .sf-app-shell .sf-product-images > .grid > div > div:nth-child(3) { margin-top: 6px !important; display: block !important; }
-html body .sf-app-shell .sf-product-images > .grid > div > div:nth-child(3) button { width: 100% !important; height: 28px !important; min-height: 28px !important; padding: 0 8px !important; gap: 6px !important; font-size: 12px !important; font-weight: 400 !important; white-space: nowrap !important; }
 
 /* ---------- Ronda 8: imágenes cargadas (miniaturas dentro del recuadro, sin desbordar) ---------- */
-html body .sf-app-shell .sf-product-images [class*="min-h-"].border-dashed { height: 124px !important; min-height: 124px !important; max-height: 124px !important; padding: 8px !important; overflow: hidden !important; box-sizing: border-box; align-items: center; justify-content: center; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full { display: flex !important; align-items: center; gap: 8px; width: 100%; height: 100%; min-width: 0; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full > .grid { display: flex !important; flex-direction: row !important; flex: 1 1 auto; gap: 6px !important; min-width: 0; height: 100%; align-items: center; overflow-x: auto; overflow-y: hidden; padding: 6px 4px 0 0; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full > .grid > div { flex: none; width: 84px; height: 100px !important; min-height: 0 !important; max-height: none !important; padding: 4px !important; gap: 2px; justify-content: space-between; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full > .grid > div > button:first-child { width: 100% !important; height: 66px !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full > .grid > div > button:first-child img { max-height: 64px !important; width: 100%; object-fit: contain; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full > .grid > div > button.absolute { width: 20px !important; height: 20px !important; min-height: 0 !important; padding: 0 !important; top: -6px !important; right: -6px !important; background: var(--sfw-danger) !important; border: 0 !important; color: #fff !important; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full > .grid > div > button.absolute svg { width: 12px !important; height: 12px !important; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full > .grid > div > span { margin: 0 !important; font-size: 11px !important; line-height: 14px !important; font-weight: 600 !important; text-transform: none !important; letter-spacing: 0 !important; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full > div.mt-3 { margin: 0 !important; flex: none; display: flex; align-items: center; }
 /* cabecera de cada recuadro: rótulo + "Quitar todas" en una línea */
-html body .sf-app-shell .sf-product-images > .grid > div > div:first-child { flex-wrap: nowrap !important; gap: 6px; }
-html body .sf-app-shell .sf-product-images > .grid > div > div:first-child label { flex: 1 1 auto; min-width: 0; }
-html body .sf-app-shell .sf-product-images > .grid > div > div:first-child button { flex: none; width: auto !important; height: 20px !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; color: var(--sfw-danger) !important; font-size: 12px !important; font-weight: 400 !important; box-shadow: none !important; }
-html body .sf-app-shell .sf-product-images > .grid > div > div:first-child button:hover { text-decoration: underline; }
 
 /* ---------- Ronda 9: bloque de imágenes limpio ---------- */
 html body .sf-app-shell .sf-product-cols { grid-template-columns: minmax(0, 1fr) 360px !important; }
-html body .sf-app-shell .sf-product-images > .grid { gap: 10px !important; align-items: start; }
 /* rótulo en una línea; "(Opcional)" a continuación; "Quitar todas" a la derecha */
-html body .sf-app-shell .sf-product-images > .grid > div > div:first-child { min-height: 20px !important; height: 20px; margin: 0 0 4px !important; align-items: center !important; }
-html body .sf-app-shell .sf-product-images > .grid > div > div:first-child label { margin: 0 !important; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; font-size: 12px !important; line-height: 20px !important; }
-html body .sf-app-shell .sf-product-images > .grid > div > div:first-child label span { display: inline !important; margin-left: 4px; font-size: 11px !important; }
-html body .sf-app-shell .sf-product-images > .grid > div > div:first-child button { font-size: 12px !important; white-space: nowrap; }
 /* recuadro de carga */
-html body .sf-app-shell .sf-product-images .border-dashed[class*="min-h-"] { height: 112px !important; min-height: 112px !important; max-height: 112px !important; padding: 6px !important; border-radius: 6px !important; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full { gap: 8px !important; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full > .grid { padding: 0 !important; gap: 6px !important; }
 /* miniatura: sin caja; el rótulo "Principal" queda debajo y la X adentro, arriba a la derecha */
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full > .grid > div { width: 80px !important; height: 98px !important; padding: 4px !important; border: 1px solid var(--sfw-border) !important; border-radius: 4px !important; background: #fff !important; position: relative; overflow: hidden; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full > .grid > div > button:first-child { height: 64px !important; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full > .grid > div > button.absolute { top: 2px !important; right: 2px !important; width: 18px !important; height: 18px !important; border-radius: 50% !important; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full > .grid > div > span { display: block; width: 100%; text-align: center; color: var(--sfw-accent) !important; }
 /* botón + */
-html body .sf-app-shell .sf-product-images .sf-product-upload-plus { width: 32px !important; height: 32px !important; min-width: 32px !important; border-radius: 4px !important; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full > div.mt-3 { margin: 0 !important; }
 /* buscar en la web */
-html body .sf-app-shell .sf-product-images > .grid > div > div:nth-child(3) { margin-top: 6px !important; }
 
 /* ---------- Ronda 10: precio final prolijo ---------- */
 html body .sf-app-shell .sf-product-final-price { border: 1px solid var(--sfw-border) !important; border-left: 1px solid var(--sfw-border) !important; box-shadow: none !important; }
@@ -993,33 +958,14 @@ html body .sf-app-shell .sf-product-final-price > div:last-child:empty { display
 html body .sf-app-shell .sf-product-workspace { padding: 8px 16px 0 !important; }
 html body .sf-app-shell .sf-product-actions { margin: 0 -16px !important; }
 /* recuadro vacío: toda el área es el botón "Agregar imagen" */
-html body .sf-app-shell .sf-product-images .border-dashed { position: relative !important; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.text-center { position: static !important; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.text-center .sf-product-upload-plus { position: absolute !important; inset: 0 !important; width: auto !important; height: auto !important; min-width: 0 !important; display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 6px; border: 0 !important; border-radius: 4px !important; background: transparent !important; color: var(--sfw-text-2) !important; box-shadow: none !important; cursor: pointer; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.text-center .sf-product-upload-plus:hover { background: rgba(0, 103, 192, .06) !important; color: var(--sfw-accent) !important; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.text-center .sf-product-upload-plus svg { width: 22px !important; height: 22px !important; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.text-center .sf-product-upload-plus::after { content: "Agregar imagen"; font-size: 12px; line-height: 16px; }
-html body .sf-app-shell .sf-product-images > .grid > div:nth-child(2) .border-dashed > div.text-center .sf-product-upload-plus::after { content: "Agregar logo"; }
 /* con fotos: "Agregar" es un vínculo de texto al lado de la miniatura */
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full .sf-product-upload-plus { width: auto !important; min-width: 0 !important; height: 24px !important; padding: 0 4px !important; border: 0 !important; background: transparent !important; color: var(--sfw-accent) !important; box-shadow: none !important; display: inline-flex !important; align-items: center; cursor: pointer; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full .sf-product-upload-plus svg { display: none !important; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full .sf-product-upload-plus::after { content: "Agregar"; font-size: 12px; }
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full .sf-product-upload-plus:hover { text-decoration: underline; }
 /* la X de la miniatura: círculo chico, no óvalo */
-html body .sf-app-shell .sf-product-images .border-dashed > div.w-full > .grid > div > button.absolute { width: 18px !important; min-width: 18px !important; max-width: 18px !important; height: 18px !important; min-height: 18px !important; padding: 0 !important; border-radius: 50% !important; display: inline-flex !important; align-items: center; justify-content: center; }
-html body .sf-app-shell .sf-product-images > .grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
-html body .sf-app-shell .sf-product-images > .grid > div { min-width: 0 !important; }
 
 /* Proveedores: altura fija con barra de desplazamiento propia (la ventana no crece) */
 html body .sf-app-shell .sf-product-providers > div.overflow-x-auto { max-height: 168px !important; overflow-y: auto !important; overflow-x: auto !important; scrollbar-width: thin; }
 html body .sf-app-shell .sf-product-providers > div.overflow-x-auto table thead th { position: sticky; top: 0; z-index: 2; box-shadow: 0 1px 0 var(--sfw-border); }
 
 /* Logo cargado: imagen a la izquierda y "Cambiar" como botón chico (el "Quitar" ya está en el título) */
-html body .sf-app-shell .sf-product-images .sf-logo-loaded { display: flex !important; align-items: center; justify-content: center; gap: 12px; width: 100%; max-width: none !important; height: 100%; }
-html body .sf-app-shell .sf-product-images .sf-logo-loaded img { max-height: 72px !important; max-width: 60% !important; width: auto; margin: 0 !important; object-fit: contain; }
-html body .sf-app-shell .sf-product-images .sf-logo-actions { position: static !important; display: flex; flex: none; margin: 0 !important; }
-html body .sf-app-shell .sf-product-images .sf-logo-actions label { display: inline-flex !important; align-items: center; justify-content: center; height: 28px; padding: 0 12px !important; border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background: #fff !important; color: var(--sfw-text) !important; font-size: 13px !important; font-weight: 400 !important; box-shadow: none !important; white-space: nowrap; cursor: pointer; }
-html body .sf-app-shell .sf-product-images .sf-logo-actions label:hover { background: #f5f5f5 !important; }
 
 /* ---------- Formulario de producto: menú de secciones a la izquierda + panel de precio a la derecha ---------- */
 html body .sf-app-shell .sf-product-cols { grid-template-columns: 168px minmax(0, 1fr) 280px !important; gap: 0 !important; background: #fff; border: 1px solid var(--sfw-border); border-radius: 8px; overflow: hidden; align-items: stretch !important; }
@@ -1362,6 +1308,15 @@ html body .sf-app-shell .sf-inventory-hero > div:first-child > div:first-child s
 html body .sf-app-shell .sf-inventory-hero h2 { font-size: 18px !important; line-height: 24px !important; }
 html body .sf-app-shell .sf-inventory-hero > div:last-child { width: auto !important; flex-direction: row !important; }
 
+/* ===== MOBILE v-99: filtros de Inventario (buscar/categoría/proveedor/marca) forzados a grid de 4 columnas sin media query -> en celular cada combo quedaba de ~60px y el texto se truncaba a "T.". Encabezado forzado a una sola fila -> título y filtros se superponían. Se apilan en columna completa por debajo de 900px. ===== */
+@media (max-width: 900px) {
+  html body .sf-app-shell .sf-module-inventory > div:last-of-type > div:first-child { flex-direction: column !important; align-items: stretch !important; }
+  html body .sf-app-shell .sf-module-inventory .sf-inv-filters { display: flex !important; flex-direction: column !important; align-items: stretch !important; width: 100% !important; max-width: 100% !important; margin-left: 0 !important; }
+  html body .sf-app-shell .sf-module-inventory .sf-inv-filters > .relative,
+  html body .sf-app-shell .sf-module-inventory .sf-inv-filters > select { width: 100% !important; max-width: none !important; }
+  html body .sf-app-shell .sf-module-inventory .sf-inv-filters > button.sf-inv-photo-toggle { align-self: flex-start; margin-left: 0 !important; }
+}
+
 /* ---------- Cuentas corrientes ---------- */
 html body .sf-app-shell .sf-module-clients { gap: 8px !important; padding: 2px 2px 0; box-sizing: border-box; }
 html body .sf-app-shell .sf-clients-hero { flex-direction: row !important; align-items: center !important; justify-content: space-between !important; flex-wrap: wrap; padding: 6px 12px !important; min-height: 0 !important; gap: 8px !important; background: var(--sfw-surface) !important; border: 1px solid var(--sfw-border) !important; border-left: 1px solid var(--sfw-border) !important; border-radius: 8px !important; box-shadow: none !important; }
@@ -1448,6 +1403,16 @@ html body .sf-app-shell .sf-clients-ranking-link:hover { background: var(--sfw-a
 
 /* Ranking: reutiliza las fichas y tabs de Reportes */
 html body .sf-app-shell .sf-module-clients-ges .sf-rep-intro.is-cyan { margin-bottom: 0; }
+
+/* ===== MOBILE v-99: header de Cuentas corrientes forzaba flex-direction:row sin media query, pisando el flex-col de Tailwind en mobile -> "Ver ranking" + "Nuevo cliente" se cortaban en el borde. Toolbar de abajo forzaba flex-wrap:nowrap -> "Solo con saldo pendiente" se cortaba. ===== */
+@media (max-width: 640px) {
+  html body .sf-app-shell .sf-clients-hero { flex-direction: column !important; align-items: stretch !important; }
+  html body .sf-app-shell .sf-clients-hero > div:last-child { flex-wrap: wrap; width: 100%; }
+  html body .sf-app-shell .sf-clients-hero > div:last-child > button { flex: 1 1 auto; justify-content: center; }
+  html body .sf-app-shell .sf-clients-toolbar-actions { flex-wrap: wrap !important; margin-left: 0 !important; width: 100%; }
+  html body .sf-app-shell .sf-module-clients-ges > .sf-screen-header { flex-direction: column !important; align-items: stretch !important; }
+  html body .sf-app-shell .sf-module-clients-ges > .sf-screen-header > div:first-child { justify-content: space-between; }
+}
 
 /* ---------- Cuenta corriente del cliente (ventana) ---------- */
 html body .sf-app-shell .sf-client-account-layout { display: flex !important; flex-direction: column; gap: 8px !important; }
@@ -3850,7 +3815,7 @@ html body .sf-app-shell .sf-delta-igual { color: var(--sfw-text-2); font-weight:
 html body .sf-app-shell .sf-barras { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 html body .sf-app-shell .sf-barras-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 3px; }
 html body .sf-app-shell .sf-barras-etiqueta { font-size: 12px; color: var(--sfw-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-html body .sf-app-shell .sf-barras-valor { font-size: 12px; font-weight: 600; color: var(--sfw-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+html body .sf-app-shell .sf-barras-valor { font-size: 12px; font-weight: 600; color: var(--sfw-text); font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
 html body .sf-app-shell .sf-barras-pista { height: 7px; border-radius: 4px; background: #f0f0f0; overflow: hidden; }
 html body .sf-app-shell .sf-barras-relleno { height: 100%; border-radius: 4px; background: linear-gradient(90deg, #0067c0, #4aa3f0); }
 html body .sf-app-shell .sf-barras-relleno.is-neg { background: linear-gradient(90deg, #b42318, #e06a60); }
@@ -3903,6 +3868,134 @@ html body .sf-app-shell .sf-rep-mesanio select { height: 26px; border: 0; backgr
 html body .sf-app-shell .sf-rep-mesanio select:first-of-type { min-width: 92px; }
 html body .sf-app-shell .sf-rep-mesanio select:last-of-type { min-width: 58px; }
 
+/* ===== MOBILE v-99: grillas KPI sin breakpoint quedaban forzadas a 3/4/5 columnas en celular (montos envueltos dígito por dígito). Se agrega aquí al final del archivo a propósito para ganar la cascada sobre las reglas !important anteriores (ver gen_css.py: SALES concatena proveedores.part.css al final). ===== */
+@media (max-width: 900px) {
+  html body .sf-app-shell .sf-rep .sf-report-result [class*="grid-cols"]:has(> .sf-stat-card) { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  html body .sf-app-shell .sf-trk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  html body .sf-app-shell .sf-tp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  html body .sf-app-shell .sf-ca-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
+@media (max-width: 480px) {
+  html body .sf-app-shell .sf-rep .sf-report-result [class*="grid-cols"]:has(> .sf-stat-card) { grid-template-columns: repeat(1, minmax(0, 1fr)) !important; }
+  html body .sf-app-shell .sf-trk-kpis { grid-template-columns: repeat(1, minmax(0, 1fr)) !important; }
+  html body .sf-app-shell .sf-tp-kpis { grid-template-columns: repeat(1, minmax(0, 1fr)) !important; }
+  html body .sf-app-shell .sf-ca-kpis { grid-template-columns: repeat(1, minmax(0, 1fr)) !important; }
+  html body .sf-app-shell .sf-vnd .sf-trk-kpis, html body .sf-app-shell .sf-vnd-stats { grid-template-columns: repeat(1, minmax(0, 1fr)) !important; }
+  html body .sf-app-shell .sf-bud .sf-trk-kpis.sf-bud-kpis { grid-template-columns: repeat(1, minmax(0, 1fr)) !important; }
+}
+
+/* ===== MOBILE v-99: filtros de Pedidos forzaban grid de 4 columnas con min 220px en la primera, sin media query -> se salía del viewport y la 4ta columna (fechas) quedaba cortada. Tabla de Pedidos sin min-width ni nowrap -> nombres de usuario y estado de pago se partían en mitad de palabra. ===== */
+@media (max-width: 900px) {
+  html body .sf-app-shell .sf-orders-filters { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
+@media (max-width: 560px) {
+  html body .sf-app-shell .sf-orders-filters { grid-template-columns: minmax(0, 1fr) !important; }
+}
+html body .sf-app-shell .sf-module-orders table { min-width: 760px; }
+html body .sf-app-shell .sf-module-orders td:nth-child(2) p { white-space: nowrap; }
+html body .sf-app-shell .sf-module-orders .sf-orders-state p { white-space: nowrap; }
+
+/* ===== RECEPCIÓN DE COMPRA v-101: estilo Fluent del sistema (mismos tokens y piezas que el modal de pago a proveedor) ===== */
+html body .sf-app-shell .sf-rc-modal .sf-modal-panel { width: min(1100px, calc(calc(100*var(--sf-1vw,1vw)) - 32px)); max-width: none; max-height: calc(calc(100*var(--sf-1vh,1dvh)) - 40px); border-radius: 8px; }
+html body .sf-app-shell .sf-rc-modal .sf-modal-body { padding: 0; background: var(--sfw-bg); }
+html body .sf-app-shell .sf-rc-modal .sf-modal-footer { padding: 12px 20px; background: #fff; }
+html body .sf-app-shell .sf-rc.sf-pp { padding: 14px 18px; gap: 12px; }
+html body .sf-app-shell .sf-rc-footer { justify-content: flex-end; align-items: center; }
+html body .sf-app-shell .sf-rc-footer-info { margin-right: auto; font-size: 12px; color: var(--sfw-text-2); }
+
+html body .sf-app-shell .sf-rc-kpis { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 8px; }
+html body .sf-app-shell .sf-rc-kpis > div { min-width: 0; background: #fff; border: 1px solid var(--sfw-border); border-radius: 8px; padding: 8px 12px; }
+html body .sf-app-shell .sf-rc-kpis span { display: block; font-size: 12px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-rc-kpis strong { display: block; font-size: 14px; font-weight: 600; color: var(--sfw-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html body .sf-app-shell .sf-rc-kpis .is-warn { border-color: #e8b339; background: #fff8e6; }
+html body .sf-app-shell .sf-rc-kpis .is-ok { border-color: #9fd8a8; }
+
+html body .sf-app-shell .sf-rc-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; align-items: start; }
+html body .sf-app-shell .sf-rc-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+html body .sf-app-shell .sf-rc-items { min-width: 0; }
+html body .sf-app-shell .sf-rc-items-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+html body .sf-app-shell .sf-rc-items-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+html body .sf-app-shell .sf-rc-alert { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid #e8b339; background: #fff8e6; border-radius: 6px; font-size: 12px; color: #8a5a00; }
+
+html body .sf-app-shell .sf-rc-table-wrap { overflow: auto; border: 1px solid var(--sfw-border); border-radius: 6px; max-height: 380px; }
+html body .sf-app-shell .sf-rc-table { width: 100%; min-width: 660px; border-collapse: collapse; font-size: 12px; }
+html body .sf-app-shell .sf-rc-table th { position: sticky; top: 0; z-index: 1; background: #fafafa; color: var(--sfw-text-2); font-weight: 600; text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--sfw-border); white-space: nowrap; }
+html body .sf-app-shell .sf-rc-table td { padding: 6px 8px; border-bottom: 1px solid #f0f0f0; vertical-align: top; color: var(--sfw-text); }
+html body .sf-app-shell .sf-rc-table .is-num { text-align: right; }
+html body .sf-app-shell .sf-rc-table tr.is-extra td { background: #f7f4ff; }
+html body .sf-app-shell .sf-rc-table tr.is-short td { background: #fdf3f2; }
+html body .sf-app-shell .sf-rc-table tr.is-over td { background: #fff8e6; }
+html body .sf-app-shell .sf-rc-table tr.is-new td { background: #f2f9ff; }
+html body .sf-app-shell .sf-rc-table input { box-sizing: border-box; height: 28px !important; border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; padding: 0 6px !important; font-size: 12px !important; background: #fff !important; color: var(--sfw-text) !important; box-shadow: none !important; }
+html body .sf-app-shell .sf-rc-table input:focus { border-color: var(--sfw-accent) !important; box-shadow: 0 0 0 1px var(--sfw-accent) !important; outline: none; }
+html body .sf-app-shell .sf-rc-table input:disabled { background: #f5f5f5 !important; color: #9a9a9a !important; }
+html body .sf-app-shell .sf-rc-table input.is-num { width: 84px; text-align: right; font-weight: 600 !important; }
+html body .sf-app-shell .sf-rc-table input.is-cost { width: 108px; text-align: right; }
+html body .sf-app-shell .sf-rc-table input.is-desc { width: 100%; min-width: 200px; }
+html body .sf-app-shell .sf-rc-codigo { white-space: nowrap; color: var(--sfw-text-2); font-weight: 600; }
+html body .sf-app-shell .sf-rc-prod-name { display: block; font-weight: 600; color: var(--sfw-text); }
+html body .sf-app-shell .sf-rc-prod-sub { display: block; font-size: 11px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-rc-subtotal { font-weight: 600; white-space: nowrap; }
+html body .sf-app-shell .sf-rc-vacio { padding: 28px 12px; text-align: center; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-rc-link { background: none; border: 0; padding: 0; margin-top: 2px; color: var(--sfw-accent); font-size: 11px; cursor: pointer; text-decoration: underline; }
+html body .sf-app-shell .sf-rc-del { background: none; border: 0; color: #a4262c; cursor: pointer; padding: 4px; border-radius: 4px; }
+html body .sf-app-shell .sf-rc-del:hover { background: #fde7e9; }
+html body .sf-app-shell .sf-rc-badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+html body .sf-app-shell .sf-rc-badge.is-ok { color: #0e700e; background: #dff6dd; border-color: #b5e2b0; }
+html body .sf-app-shell .sf-rc-badge.is-short { color: #a4262c; background: #fde7e9; border-color: #f1bbbc; }
+html body .sf-app-shell .sf-rc-badge.is-over { color: #8a5a00; background: #fff4ce; border-color: #f5d88b; }
+html body .sf-app-shell .sf-rc-badge.is-extra { color: #5c2e91; background: #f1ebfa; border-color: #d3c2ee; }
+html body .sf-app-shell .sf-rc-badge.is-new { color: #004e8c; background: #deecf9; border-color: #a9d0f0; }
+html body .sf-app-shell .sf-rc-items-foot { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border: 1px solid var(--sfw-border); border-top: 0; background: #fafafa; border-radius: 0 0 6px 6px; font-size: 12px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-rc-items-foot strong { color: var(--sfw-text); font-weight: 600; }
+
+html body .sf-app-shell .sf-rc-hint { margin: 0; font-size: 11px; line-height: 16px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-rc-totals { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-rc-totals > div { display: flex; justify-content: space-between; }
+html body .sf-app-shell .sf-rc-total-final { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--sfw-border); padding-top: 8px; font-size: 13px; font-weight: 600; color: var(--sfw-text); }
+html body .sf-app-shell .sf-rc-total-final strong { font-size: 16px; font-weight: 600; }
+html body .sf-app-shell .sf-rc-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--sfw-text); cursor: pointer; }
+html body .sf-app-shell .sf-rc-check input { width: 16px; height: 16px; margin: 0; }
+html body .sf-app-shell .sf-rc-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+html body .sf-app-shell .sf-rc-chip { height: 24px; max-width: 100%; padding: 0 8px; border: 1px solid var(--sfw-border-strong); border-radius: 12px; background: #fff; font-size: 11px; color: var(--sfw-text); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body .sf-app-shell .sf-rc-chip:hover { background: #f5f5f5; }
+html body .sf-app-shell .sf-rc-adjuntos { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+html body .sf-app-shell .sf-rc-adjunto { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; font-size: 12px; color: var(--sfw-text); background: #fafafa; border: 1px solid var(--sfw-border); border-radius: 4px; padding: 4px 8px; box-sizing: border-box; }
+html body .sf-app-shell .sf-rc-adjunto span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body .sf-app-shell .sf-rc-picker { max-height: 60vh; overflow-y: auto; border: 1px solid var(--sfw-border); border-radius: 6px; display: flex; flex-direction: column; }
+html body .sf-app-shell .sf-rc-picker button { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; padding: 8px 12px; border: 0; border-bottom: 1px solid #f0f0f0; background: #fff; cursor: pointer; }
+html body .sf-app-shell .sf-rc-picker button:hover { background: var(--sfw-accent-soft, #e8f3fb); }
+html body .sf-app-shell .sf-rc-picker button > span { min-width: 0; flex: 1; }
+html body .sf-app-shell .sf-rc-picker strong { flex: none; font-size: 12px; font-weight: 600; color: var(--sfw-text); }
+
+@media (max-width: 1000px) {
+  html body .sf-app-shell .sf-rc-layout { grid-template-columns: minmax(0, 1fr); }
+  html body .sf-app-shell .sf-rc-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* v-102b: tabla de productos en modo lista (una línea por ítem) */
+html body .sf-app-shell .sf-rc-modal .sf-modal-panel { width: min(1200px, calc(calc(100*var(--sf-1vw,1vw)) - 32px)); }
+html body .sf-app-shell .sf-rc-layout { grid-template-columns: minmax(0, 1fr) 300px; }
+html body .sf-app-shell .sf-rc-table { min-width: 720px; table-layout: auto; }
+html body .sf-app-shell .sf-rc-table td { padding: 4px 8px; line-height: 16px; }
+html body .sf-app-shell .sf-rc-table td.sf-rc-prod { max-width: 360px; width: 100%; }
+html body .sf-app-shell .sf-rc-table td.is-num, html body .sf-app-shell .sf-rc-table td.sf-rc-codigo, html body .sf-app-shell .sf-rc-table td .sf-rc-badge { white-space: nowrap; }
+html body .sf-app-shell .sf-rc-prod-name, html body .sf-app-shell .sf-rc-prod-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px; }
+html body .sf-app-shell .sf-rc-prod-name { display: block; }
+html body .sf-app-shell .sf-rc-prod-sub { display: block; }
+html body .sf-app-shell .sf-rc-table-wrap { max-height: 340px; }
+
+/* v-104: modal más ancho, listado sin scroll horizontal y scroll vertical solo si hay muchos ítems */
+html body .sf-app-shell .sf-rc-modal .sf-modal-panel { width: min(1400px, calc(calc(100*var(--sf-1vw,1vw)) - 32px)); }
+html body .sf-app-shell .sf-rc-layout { grid-template-columns: minmax(0, 1fr) 300px; }
+html body .sf-app-shell .sf-rc-table { min-width: 900px; }
+html body .sf-app-shell .sf-rc-table td.sf-rc-prod { max-width: none; width: 100%; }
+html body .sf-app-shell .sf-rc-prod-name, html body .sf-app-shell .sf-rc-prod-sub { max-width: 100%; }
+html body .sf-app-shell .sf-rc-table-wrap { max-height: min(52vh, 520px); overflow: auto; }
+@media (max-width: 1000px) {
+  html body .sf-app-shell .sf-rc-table { min-width: 860px; }
+}
+
 } /* fin @media screen */
 
 /* ==========================================================================
@@ -3924,4 +4017,553 @@ html body .sf-app-shell .table-container th { padding: 6px 12px !important; }
 html body .sf-app-shell table:not(:where(.print-a4-sheet, .print-a4-sheet *, .print-modal-root *, [class*="sf-receipt"], [class*="sf-receipt"] *, [class*="sf-flyer"] *, [class*="sf-offer"] *, [class*="sf-pdf"] *)) tbody td,
 html body .sf-app-shell .table-container td { padding: 8px 12px !important; }
 html body .sf-app-shell .sf-sidebar :is(.sf-sidebar-group-trigger, .sf-sidebar-entry) { min-height: 36px !important; }
+}
+
+/* ==========================================================================
+   Costos por proveedor: tarjetas (reemplazan la tabla que se cortaba)
+   ========================================================================== */
+html body .sf-app-shell .sf-product-providers .sf-prov-card { padding: 6px 16px !important; }
+html body .sf-app-shell .sf-product-providers .sf-prov-card .sf-prov-name { line-height: 1.2 !important; }
+html body .sf-app-shell .sf-product-providers .sf-prov-card .sf-prov-meta { line-height: 1.2 !important; margin-top: 0 !important; }
+html body .sf-app-shell .sf-product-providers .sf-prov-card .sf-prov-neto { line-height: 1.15 !important; }
+html body .sf-app-shell .sf-product-providers .sf-prov-card .sf-prov-neto-label { line-height: 1.15 !important; }
+html body .sf-app-shell .sf-product-providers .sf-prov-card + .sf-prov-card { border-top: 1px solid var(--sfw-border) !important; }
+html body .sf-app-shell .sf-product-providers .sf-prov-name {
+  color: #000 !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+html body .sf-app-shell .sf-product-providers .sf-prov-meta {
+  color: #262c33 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+html body .sf-app-shell .sf-product-providers .sf-prov-neto-label {
+  color: #262c33 !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+html body .sf-app-shell .sf-product-providers .sf-prov-neto {
+  color: #000 !important;
+  font-size: 17px !important;
+  font-weight: 700 !important;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+html body .sf-app-shell .sf-product-providers .sf-prov-vigente {
+  background-color: #0f7b36 !important;
+  color: #fff !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  padding: 1px 8px !important;
+  border-radius: 999px !important;
+  white-space: nowrap;
+}
+html body .sf-app-shell .sf-product-providers .sf-prov-chip {
+  background-color: #f3f4f6 !important;
+  border: 1px solid var(--sfw-border) !important;
+  color: #1a1f27 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  padding: 1px 8px !important;
+  border-radius: 6px !important;
+  white-space: nowrap;
+}
+html body .sf-app-shell .sf-product-providers .sf-prov-chip.is-aviso {
+  background-color: #fff8e6 !important;
+  border-color: #e8d49a !important;
+  color: #7a5a12 !important;
+}
+html body .sf-app-shell .sf-product-providers .sf-prov-sep { color: #c9ccd1 !important; }
+html body .sf-app-shell .sf-product-providers .sf-prov-acciones { display: flex; gap: 6px; flex-shrink: 0; }
+html body .sf-app-shell .sf-product-providers .sf-prov-acciones button {
+  width: 30px !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 !important;
+  border: 1px solid var(--sfw-border) !important;
+  border-radius: 6px !important;
+  background: #fff !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+html body .sf-app-shell .sf-product-providers .sf-prov-acciones button:hover { background: #f3f4f6 !important; }
+
+/* ==========================================================================
+   Editor de proveedor del producto: contraste y botones legibles
+   ========================================================================== */
+html body .sf-app-shell .sf-prov-editor { padding: 18px 20px !important; }
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-titulo {
+  color: var(--sfw-text) !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-label {
+  display: block;
+  margin-bottom: 4px;
+  color: #26303b !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+html body .sf-app-shell .sf-prov-editor :is(input, select) {
+  color: var(--sfw-text) !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  border-color: #9aa4b0 !important;
+  background: #fff !important;
+}
+html body .sf-app-shell .sf-prov-editor :is(input, select):focus {
+  border-color: var(--sfw-accent) !important;
+  outline: 2px solid color-mix(in srgb, var(--sfw-accent) 35%, transparent) !important;
+  outline-offset: -1px;
+}
+html body .sf-app-shell .sf-prov-editor input::placeholder { color: #8a929c !important; font-weight: 400 !important; }
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-ayuda {
+  color: #5a6472 !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+}
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-total {
+  background: #f1f4f9 !important;
+  border: 1px solid #c3ccd8 !important;
+  padding: 10px 12px !important;
+}
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-total-label {
+  color: #26303b !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+}
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-total-valor {
+  color: var(--sfw-text) !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-aviso {
+  color: #8a5a00 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+html body .sf-app-shell .sf-prov-editor button.sf-prov-editor-guardar {
+  background: var(--sfw-accent) !important;
+  border: 1px solid var(--sfw-accent-hover) !important;
+  color: #fff !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  min-height: 34px !important;
+  padding: 0 20px !important;
+  border-radius: 6px !important;
+  text-shadow: none !important;
+  opacity: 1 !important;
+}
+html body .sf-app-shell .sf-prov-editor button.sf-prov-editor-guardar:hover:not(:disabled) { background: var(--sfw-accent-hover) !important; }
+html body .sf-app-shell .sf-prov-editor button.sf-prov-editor-cancelar {
+  background: #fff !important;
+  border: 1px solid #9aa4b0 !important;
+  color: var(--sfw-text) !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  min-height: 34px !important;
+  padding: 0 18px !important;
+  border-radius: 6px !important;
+}
+html body .sf-app-shell .sf-prov-editor button.sf-prov-editor-cancelar:hover { background: #f3f4f6 !important; }
+
+/* control de IVA de la lista, dentro del editor de proveedor */
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-iva {
+  padding: 8px 10px;
+  background: #f5f7fa;
+  border: 1px solid #c3ccd8;
+  border-radius: 6px;
+}
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-iva input[type="checkbox"] {
+  width: 16px !important;
+  height: 16px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  accent-color: var(--sfw-accent);
+  flex-shrink: 0;
+}
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-iva-texto {
+  color: #26303b !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-iva select {
+  min-height: 28px !important;
+  padding: 2px 8px !important;
+  font-size: 13px !important;
+}
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-iva select:disabled { opacity: .5; }
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-iva .sf-prov-editor-ayuda { flex: 1 1 100%; }
+
+/* ==========================================================================
+   Toggle s/IVA · c/IVA en el editor de proveedor (reemplaza checkbox+leyenda)
+   ========================================================================== */
+html body .sf-app-shell .sf-prov-editor-ivatoggle {
+  box-sizing: border-box;
+  background: #fafbfc !important;
+  align-self: stretch;
+}
+html body .sf-app-shell .sf-prov-editor .sf-piv-switch {
+  position: relative;
+  display: inline-block;
+  width: 34px;
+  height: 19px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+html body .sf-app-shell .sf-prov-editor .sf-piv-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0 !important;
+  cursor: pointer;
+}
+html body .sf-app-shell .sf-prov-editor .sf-piv-slider {
+  position: absolute;
+  inset: 0;
+  background: #c7cdd4;
+  border-radius: 999px;
+  transition: background .12s ease;
+}
+html body .sf-app-shell .sf-prov-editor .sf-piv-slider::before {
+  content: "";
+  position: absolute;
+  width: 15px;
+  height: 15px;
+  left: 2px;
+  top: 2px;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgba(0,0,0,.25);
+  transition: transform .12s ease;
+}
+html body .sf-app-shell .sf-prov-editor .sf-piv-switch input:checked + .sf-piv-slider {
+  background: var(--sfw-accent);
+}
+html body .sf-app-shell .sf-prov-editor .sf-piv-switch input:checked + .sf-piv-slider::before {
+  transform: translateX(15px);
+}
+html body .sf-app-shell .sf-prov-editor .sf-piv-select {
+  border: 0 !important;
+  background: transparent !important;
+  color: #000 !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  padding: 0 2px !important;
+  height: 100%;
+  cursor: pointer;
+}
+html body .sf-app-shell .sf-prov-editor .sf-piv-select:disabled { color: #a7afb8 !important; cursor: default; }
+
+/* los datos del editor van más negros que el texto de soporte */
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-label { color: #10141a !important; font-weight: 700 !important; }
+html body .sf-app-shell .sf-prov-editor :is(input, select) { color: #000 !important; }
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-total-label { color: #10141a !important; font-weight: 700 !important; }
+html body .sf-app-shell .sf-prov-editor .sf-prov-editor-total-valor { color: #000 !important; }
+
+/* ==========================================================================
+   Inventario: encabezados ordenables con flecha + columnas Proveedor/Costo/Marca separadas
+   ========================================================================== */
+html body .sf-app-shell .sf-inv-th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+html body .sf-app-shell .sf-inv-th-sort:hover { color: var(--sfw-accent) !important; }
+html body .sf-app-shell .sf-inv-th-sort.is-activo { color: var(--sfw-accent) !important; font-weight: 700 !important; }
+html body .sf-app-shell .sf-inv-th-sort-ghost { opacity: .35; }
+html body .sf-app-shell .sf-inv-th-sort:hover .sf-inv-th-sort-ghost { opacity: .75; }
+html body .sf-app-shell .sf-inv-provider-cell {
+  color: #262c33 !important;
+  font-size: 13px !important;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html body .sf-app-shell .sf-inv-brand-cell {
+  color: var(--sfw-text-2) !important;
+  font-size: 12px !important;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html body .sf-app-shell .sf-inv-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+}
+html body .sf-app-shell .sf-inv-cost strong {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  font-variant-numeric: tabular-nums;
+  color: #000 !important;
+}
+
+/* ==========================================================================
+   Resumen del producto: filas de "Proveedor vigente" (estaban sin el flex
+   del resumen porque son nietas, no hijas directas de .sf-product-summary)
+   ========================================================================== */
+html body .sf-app-shell .sf-product-summary > .sf-product-summary-vigente {
+  display: block !important;
+}
+html body .sf-app-shell .sf-product-summary-vigente > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--sfw-text-2);
+}
+html body .sf-app-shell .sf-product-summary-vigente > div + div { margin-top: 3px; }
+html body .sf-app-shell .sf-product-summary-vigente > div b {
+  font-weight: 400;
+  color: var(--sfw-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+html body .sf-app-shell .sf-product-summary-vigente .sf-psv-nombre {
+  font-size: 13px;
+  font-weight: 600;
+  color: #000;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+/* v123: Imágenes del producto — rediseño prolijo (tarjetas + acciones unificadas) */
+html body .sf-app-shell .sf-product-images .sf-img-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 2px;
+}
+@media (max-width: 640px) {
+  html body .sf-app-shell .sf-product-images .sf-img-grid { grid-template-columns: 1fr; }
+}
+html body .sf-app-shell .sf-product-images .sf-img-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+html body .sf-app-shell .sf-product-images .sf-img-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 18px;
+}
+html body .sf-app-shell .sf-product-images .sf-img-card-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--sfw-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html body .sf-app-shell .sf-product-images .sf-img-card-title em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--sfw-text-2);
+  font-size: 11px;
+  margin-left: 2px;
+}
+html body .sf-app-shell .sf-product-images .sf-img-clear {
+  flex: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sfw-danger);
+  cursor: pointer;
+}
+html body .sf-app-shell .sf-product-images .sf-img-clear:hover { text-decoration: underline; }
+
+html body .sf-app-shell .sf-product-images .sf-img-dropzone {
+  position: relative;
+  box-sizing: border-box;
+  height: 118px;
+  border: 1.5px dashed var(--sfw-border-strong);
+  border-radius: 10px;
+  background: #fafbfc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color .12s ease, background .12s ease;
+}
+html body .sf-app-shell .sf-product-images .sf-img-dropzone.is-over {
+  border-color: var(--sfw-accent);
+  border-style: solid;
+  background: rgba(0, 103, 192, .06);
+}
+html body .sf-app-shell .sf-product-images .sf-img-dropzone.has-image {
+  border-style: solid;
+  border-color: var(--sfw-border);
+  background: #fff;
+}
+
+html body .sf-app-shell .sf-product-images .sf-img-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  color: var(--sfw-text-2);
+  cursor: pointer;
+  padding: 8px;
+  text-align: center;
+}
+html body .sf-app-shell .sf-product-images .sf-img-empty:hover { color: var(--sfw-accent); }
+html body .sf-app-shell .sf-product-images .sf-img-empty span {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 15px;
+}
+
+html body .sf-app-shell .sf-product-images .sf-img-preview {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+html body .sf-app-shell .sf-product-images .sf-img-preview-btn {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+html body .sf-app-shell .sf-product-images .sf-img-preview-btn img {
+  max-width: 100%;
+  max-height: 92px;
+  object-fit: contain;
+}
+html body .sf-app-shell .sf-product-images .sf-img-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .02em;
+  color: #fff;
+  background: var(--sfw-accent);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+html body .sf-app-shell .sf-product-images .sf-img-remove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--sfw-danger);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0,0,0,.25);
+}
+html body .sf-app-shell .sf-product-images .sf-img-remove:hover { filter: brightness(1.08); }
+
+html body .sf-app-shell .sf-product-images .sf-img-preview-logo {
+  padding: 10px;
+}
+html body .sf-app-shell .sf-product-images .sf-img-preview-logo img {
+  max-width: 100%;
+  max-height: 92px;
+  object-fit: contain;
+}
+
+html body .sf-app-shell .sf-product-images .sf-img-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+html body .sf-app-shell .sf-product-images .sf-img-action {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--sfw-border-strong);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--sfw-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+html body .sf-app-shell .sf-product-images .sf-img-action:hover {
+  background: rgba(0, 103, 192, .06);
+  border-color: var(--sfw-accent);
+  color: var(--sfw-accent);
+}
+html body .sf-app-shell .sf-product-images .sf-img-action svg { flex: none; }
+
+html body .sf-app-shell .sf-product-images .sf-img-hint {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--sfw-text-2);
+}
+
+/* v124: Paginación siempre visible, aunque el contenedor que la aloja no quede
+   con una altura acotada (algunos paneles heredan "min-height" en vez de
+   "height", y la paginación termina fuera de la vista al escrolear). */
+html body .sf-app-shell .sf-pagination {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  background: #fff;
 }
