@@ -8,7 +8,7 @@ import {
   Search, Loader2, ClipboardList, Send, FilePlus2, CheckCircle, XCircle, Package, Truck,
   Eye, EyeOff, Copy, Monitor, ShoppingCart, Layers, BookOpen,
   Camera, Pencil, FileDown, Receipt, Banknote, ChevronsUpDown, ScanBarcode, ArrowDownCircle, Mail, MapPin, Globe, History, Download, Upload, Paperclip, ChevronDown, ChevronRight, Bell, Landmark, Undo2, RefreshCw,
-  Percent, Boxes, PiggyBank, CalendarClock, ArrowUp, ArrowDown, ArrowUpDown
+  Percent, Boxes, PiggyBank, CalendarClock, ArrowUp, ArrowDown, ArrowUpDown, MessageSquare
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTableBase from 'jspdf-autotable';
@@ -679,6 +679,37 @@ const MOTIVOS_DEVOLUCION = ['Arrepentimiento', 'Producto fallado', 'Error en el 
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.05-155',
+    fecha: '2026-12-05',
+    titulo: 'Compras: IVA, total y stock al editar',
+    cambios: [
+      'Corregido: al editar una compra ya guardada, el IVA 21% / 10,5% quedaba fijo con el número de cuando se guardó (por ejemplo 9302,44) y no se recalculaba con los ítems, desfasando el monto total. Ahora se recalcula solo; únicamente queda fijo si lo corregiste a mano (se marca en ámbar con el botón «auto ↺» para volver al cálculo automático).',
+      'Corregido: el botón «Limpiar» de los ítems ahora también borra IVA, Ingresos Brutos, Flete y ajuste, así el monto total vuelve a 0.',
+      'Corregido: al editar una compra que ya había sumado stock, ahora se aplica la diferencia (cantidades cambiadas, ítems agregados o quitados). Antes el stock no se tocaba al editar.',
+      'Corregido: los productos nuevos creados con «+ Manual» dentro de una compra quedaban con stock 0; ahora se crean con la cantidad comprada.',
+      'Corregido: al editar una compra se conserva el respaldo de precios original, así si después se elimina vuelven los precios de antes de la compra.'
+    ]
+  },
+  {
+    version: '2026.12.05-154',
+    fecha: '2026-12-05',
+    titulo: 'Chat interno estilo WhatsApp',
+    cambios: [
+      'Cambiado el Chat interno: ya no es una pantalla completa del menú, ahora es un globito flotante abajo a la derecha (como WhatsApp Web) que se despliega en una ventana chica al tocarlo y se puede minimizar.',
+      'El número de mensajes nuevos aparece como una bolita roja sobre el globito mientras está minimizado.',
+      'El botón "Limpiar chat" y el resto de las funciones (enviar con Enter, lista desplazable, hora de cada mensaje) siguen igual, ahora dentro de esa ventana chica.'
+    ]
+  },
+  {
+    version: '2026.12.05-153',
+    fecha: '2026-12-05',
+    titulo: 'Nuevo: Chat interno',
+    cambios: [
+      'Agregado un "Chat interno" en el menú (sección Gestión), compartido entre todos los usuarios del sistema: mensajes con nombre y hora, lista desplazable, botón "Limpiar chat" (borra todos los mensajes para todos, con confirmación) y aviso de mensajes nuevos (número en rojo junto al ítem del menú) mientras no lo abras.',
+      'El chat es el mismo para todos los usuarios logueados, sin permiso aparte por rol.'
+    ]
+  },
   {
     version: '2026.12.04-152',
     fecha: '2026-12-04',
@@ -3900,6 +3931,59 @@ function AppInterna() {
   const [vendedores, setVendedores] = useState([]);
   const [retirosVendedores, setRetirosVendedores] = useState([]);
   const [marcas, setMarcas] = useState([]);
+  // Chat interno entre usuarios del sistema (todos comparten el mismo
+  // listado, no es por cliente ni privado entre dos personas).
+  const [mensajesChatInterno, setMensajesChatInterno] = useState([]);
+  const [nuevoMensajeChatInterno, setNuevoMensajeChatInterno] = useState('');
+  const [chatInternoAbierto, setChatInternoAbierto] = useState(false);
+  const [chatInternoUltimaLectura, setChatInternoUltimaLectura] = useState(() => {
+    try { return localStorage.getItem('sf_chat_interno_ultima_lectura') || ''; }
+    catch (error) { return ''; }
+  });
+
+  const marcarChatInternoLeido = () => {
+    const ahora = new Date().toISOString();
+    setChatInternoUltimaLectura(ahora);
+    try { localStorage.setItem('sf_chat_interno_ultima_lectura', ahora); } catch (error) { /* localStorage no disponible */ }
+  };
+
+  const enviarMensajeChatInterno = async () => {
+    const texto = textoSeguroTrim(nuevoMensajeChatInterno, '');
+    if (!texto || !usuarioActual?.id) return;
+    setNuevoMensajeChatInterno('');
+    try {
+      await addDoc(collection(db, 'chat_interno'), {
+        texto,
+        autorId: usuarioActual.id,
+        autorNombre: usuarioActual?.nombre || usuarioActual?.username || 'Usuario',
+        fecha: new Date().toISOString()
+      });
+      marcarChatInternoLeido();
+    } catch (error) {
+      console.error('No se pudo enviar el mensaje del chat interno.', error);
+      setNuevoMensajeChatInterno(texto);
+      await notificarSistema('No se pudo enviar el mensaje. Probá de nuevo.', { tipo: 'warning', titulo: 'Chat interno' });
+    }
+  };
+
+  const limpiarChatInterno = async () => {
+    if (!mensajesChatInterno.length) return;
+    const confirmar = await confirmarSistema(`Se van a borrar los ${mensajesChatInterno.length} mensajes del chat interno para todos los usuarios. Esto no se puede deshacer. ¿Continuar?`, {
+      tipo: 'danger',
+      titulo: 'Limpiar chat interno',
+      textoAceptar: 'Borrar todo'
+    });
+    if (!confirmar) return;
+    try {
+      const snapshot = await getDocs(collection(db, 'chat_interno'));
+      const documentos = snapshot.docs.map((documento) => ({ id: documento.id }));
+      await ejecutarEnLotesTolerante(documentos, (item) => deleteDoc(doc(db, 'chat_interno', item.id)));
+      marcarChatInternoLeido();
+    } catch (error) {
+      console.error('No se pudo limpiar el chat interno.', error);
+      await notificarSistema('No se pudo limpiar el chat por completo. Probá de nuevo.', { tipo: 'warning', titulo: 'Chat interno' });
+    }
+  };
   
   const [usuarioActual, setUsuarioActual] = useState(null);
   const [loginForm, setLoginForm] = useState({ username: '', password: '', error: '' });
@@ -3920,6 +4004,18 @@ function AppInterna() {
   const [notificacionesDescartadas, setNotificacionesDescartadas] = useState(() => {
     try { return JSON.parse(window.localStorage.getItem('seniorflow-notificaciones-descartadas') || '[]'); } catch { return []; }
   });
+
+  // Mientras el globito de chat interno está desplegado, cada mensaje nuevo
+  // que llega se da por leído al toque (si no, el contador de no leídos
+  // volvería a aparecer apenas llega un mensaje mientras lo estás mirando) y
+  // la lista se mantiene desplazada al último mensaje.
+  useEffect(() => {
+    if (!chatInternoAbierto) return;
+    marcarChatInternoLeido();
+    if (chatInternoScrollRef.current) {
+      chatInternoScrollRef.current.scrollTop = chatInternoScrollRef.current.scrollHeight;
+    }
+  }, [chatInternoAbierto, mensajesChatInterno.length]);
 
   useEffect(() => {
     if (credencialesConsultadasRef.current) return;
@@ -4339,6 +4435,7 @@ function AppInterna() {
   // doble click (dos diálogos de confirmación encimados) descuente el stock
   // dos veces para la misma compra.
   const pedidosCompraEliminandoRef = useRef(new Set());
+  const chatInternoScrollRef = useRef(null);
   const [combos, setCombos] = useState([]);
   const [comboTitulo, setComboTitulo] = useState('Combo Especial');
   const [comboAclaraciones, setComboAclaraciones] = useState('');
@@ -4878,13 +4975,20 @@ function AppInterna() {
         setMarcas(loaded);
     }, (err) => console.error(err)));
 
+    const unsubChatInterno = programarSuscripcion(1000, () => onSnapshot(collection(db, 'chat_interno'), (snapshot) => {
+        const loaded = []; snapshot.forEach(doc => loaded.push({ id: doc.id, ...doc.data() }));
+        loaded.sort((a, b) => new Date(a?.fecha || 0) - new Date(b?.fecha || 0));
+        // Se guarda solo lo último para no acumular una lista infinita en pantalla.
+        setMensajesChatInterno(loaded.slice(-300));
+    }, (err) => console.error('No se pudo cargar el chat interno.', err)));
+
     const unsubPedidosCompra = programarSuscripcion(3000, () => onSnapshot(collection(db, 'pedidos_compra'), (snapshot) => {
         const loaded = []; snapshot.forEach(doc => loaded.push({ id: doc.id, ...doc.data() }));
         loaded.sort((a, b) => new Date(b?.fechaActualizacion || b?.fechaCreacion || 0) - new Date(a?.fechaActualizacion || a?.fechaCreacion || 0));
         setPedidosCompra(loaded);
     }, (err) => console.error(err)));
 
-    return () => { clearTimeout(dbReadyTimer); unsubConfig(); unsubCaja(); unsubHistorialCaja(); unsubUsuarios(); unsubMovs(); unsubClientes(); unsubSeguimientosCuenta(); unsubPresupuestos(); unsubCombos(); unsubProductos(); unsubVariacionesPrecios(); unsubProveedores(); unsubPagosProveedores(); unsubFacturasEmitidas(); unsubVendedores(); unsubRetirosVendedores(); unsubMarcas(); unsubPedidosCompra(); };
+    return () => { clearTimeout(dbReadyTimer); unsubConfig(); unsubCaja(); unsubHistorialCaja(); unsubUsuarios(); unsubMovs(); unsubClientes(); unsubSeguimientosCuenta(); unsubPresupuestos(); unsubCombos(); unsubProductos(); unsubVariacionesPrecios(); unsubProveedores(); unsubPagosProveedores(); unsubFacturasEmitidas(); unsubVendedores(); unsubRetirosVendedores(); unsubMarcas(); unsubChatInterno(); unsubPedidosCompra(); };
   }, [firebaseUser, usuarioActual?.id]);
 
   useEffect(() => {
@@ -23537,8 +23641,17 @@ function obtenerCategoriaProducto(producto) {
     setMostrarTransportePedidoCompraPdf(Boolean(pedido?.mostrarTransporte));
     setPedidoCompraDescuentoPct(pedido?.descuentoPorcentaje ? String(pedido.descuentoPorcentaje) : '');
     setPedidoCompraAjusteMonto(pedido?.ajusteMonto ? String(pedido.ajusteMonto) : '');
-    setPedidoCompraIva21(pedido?.iva21 ?? '');
-    setPedidoCompraIva105(pedido?.iva105 ?? '');
+    // El IVA guardado solo se carga como valor fijo si el usuario lo había
+    // escrito a mano (ivaManual21/ivaManual105). Si era el automático, queda
+    // en blanco para que se recalcule con los ítems actuales; antes se
+    // cargaba siempre el número viejo y quedaba "congelado" aunque se
+    // cambiaran los ítems, desfasando el IVA y el total al editar.
+    const formatearIvaGuardado = (valor) => {
+      const numero = parseNumeroBasico(valor);
+      return Number.isFinite(numero) ? numero.toFixed(2) : '';
+    };
+    setPedidoCompraIva21(pedido?.ivaManual21 ? formatearIvaGuardado(pedido?.iva21) : '');
+    setPedidoCompraIva105(pedido?.ivaManual105 ? formatearIvaGuardado(pedido?.iva105) : '');
     setPedidoCompraIngresosBrutos(pedido?.ingresosBrutos ?? '');
     setPedidoCompraFlete(pedido?.flete ?? '');
     setBusquedaProductosPedidoCompra('');
@@ -23661,7 +23774,7 @@ function obtenerCategoriaProducto(producto) {
     ]));
   };
 
-  const crearProductosManualesDesdeCompra = async (filas = [], gananciaPorItemId = {}) => {
+  const crearProductosManualesDesdeCompra = async (filas = [], gananciaPorItemId = {}, cargarStock = false) => {
     const filasActualizadas = [];
     for (const item of (filas || [])) {
       if (!item?.manual || item?.productoId || !textoSeguroTrim(item?.descripcion, '')) {
@@ -23691,6 +23804,8 @@ function obtenerCategoriaProducto(producto) {
         recomendado: true,
         actualizado: fecha
       }, 0)] : [];
+      const cantidadComprada = Number(parseNumeroBasico(item?.cantidad) || 0);
+      const cantidadStockInicial = cargarStock && !item?.temporal && Number.isFinite(cantidadComprada) && cantidadComprada > 0 ? cantidadComprada : 0;
       const productoRef = await addDoc(collection(db, 'productos'), limpiarDatoFirestore({
         codigo,
         codigoInterno: codigo,
@@ -23711,9 +23826,10 @@ function obtenerCategoriaProducto(producto) {
         precio,
         ganancia: gananciaTexto,
         unidad: item?.unidad || 'unid',
-        // El stock se suma después de crear el artículo, evitando duplicarlo.
-        cantidad: 0,
-        stock: 0,
+        // El stock de la compra se carga acá mismo (ver guardarPedidoCompra);
+        // la fila queda marcada para que la suma de stock no lo repita.
+        cantidad: cantidadStockInicial,
+        stock: cantidadStockInicial,
         iva: item?.iva || '',
         imagen: '',
         imagenes: [],
@@ -23724,7 +23840,7 @@ function obtenerCategoriaProducto(producto) {
         fechaActualizacionCostoProveedor: fecha,
         fechaActualizacionStock: fecha
       }));
-      filasActualizadas.push({ ...item, productoId: productoRef.id, codigo, proveedor, manual: false });
+      filasActualizadas.push({ ...item, productoId: productoRef.id, codigo, proveedor, manual: false, stockCargadoAlCrear: cantidadStockInicial > 0 });
     }
     return filasActualizadas;
   };
@@ -24194,8 +24310,17 @@ function obtenerCategoriaProducto(producto) {
     // corresponde), así que el IVA siempre se suma aparte para el total.
     const ivaSeSumaAlTotal = compraDirectaActiva;
     const totalEstimado = Math.max(0, subtotalBase + (ivaSeSumaAlTotal ? iva21 + iva105 : 0) + ingresosBrutos + flete + ajusteMonto);
+    // Los productos nuevos (ítems "+ Manual") se crean ya con la cantidad
+    // comprada como stock: después no se los puede encontrar en el listado
+    // local de productos (todavía no llegó la actualización de Firestore), así
+    // que la suma de stock posterior los salteaba y quedaban en 0.
+    const pedidoAnteriorParaStock = pedidoCompraEditandoId
+      ? (pedidosCompra || []).find((p) => p.id === pedidoCompraEditandoId)
+      : null;
+    const anteriorYaRecibido = textoSeguroTrim(pedidoAnteriorParaStock?.estado, '') === 'recibido' || Boolean(pedidoAnteriorParaStock?.stockActualizado);
+    const nuevosCarganStock = !anteriorYaRecibido || Boolean(pedidoAnteriorParaStock?.stockActualizado);
     const itemsConProducto = compraDirectaActiva && compraImpactaInventario
-      ? await crearProductosManualesDesdeCompra(filas, gananciaNuevosMapaConfirmado || {})
+      ? await crearProductosManualesDesdeCompra(filas, gananciaNuevosMapaConfirmado || {}, nuevosCarganStock)
       : filas;
     const itemsAjustados = aplicarAjustesAFilasPedidoCompra(itemsConProducto, descuentoPorcentaje, ajusteMonto);
     const pedidoAnterior = pedidoCompraEditandoId
@@ -24222,9 +24347,18 @@ function obtenerCategoriaProducto(producto) {
     // y el stock no se vuelve a cargar, aunque se tilde "Actualizar stock".
     const yaEstabaRecibido = textoSeguroTrim(pedidoAnterior?.estado, '') === 'recibido' || Boolean(pedidoAnterior?.stockActualizado);
     const debeActualizarStock = impactaInventario && estadoPedido === 'recibido' && !yaEstabaRecibido;
-    const stockActualizadoAhora = debeActualizarStock
+    const stockCargadoEnNuevos = (itemsAjustados || []).some((item) => item?.stockCargadoAlCrear);
+    const stockSumadoAhora = debeActualizarStock
       ? await actualizarStockDesdePedidoCompra(itemsAjustados)
       : false;
+    const stockActualizadoAhora = Boolean(stockSumadoAhora || stockCargadoEnNuevos);
+    // Edición de una compra que ya había sumado stock: se aplica solo la
+    // diferencia entre lo cargado antes y lo de ahora (cantidades cambiadas,
+    // ítems agregados o quitados). Antes no se tocaba el stock al editar, así
+    // que corregir una cantidad dejaba el inventario desfasado.
+    if (impactaInventario && yaEstabaRecibido && Boolean(pedidoAnterior?.stockActualizado) && estadoPedido === 'recibido') {
+      await ajustarStockPorEdicionPedidoCompra(pedidoAnterior?.items || [], itemsAjustados);
+    }
     const resultadoCostoActualizado = compraDirectaActiva && compraActualizaCostoProveedor && estadoPedido === 'recibido'
       ? await actualizarCostosProveedorDesdeRecepcion(itemsAjustados.map((item) => ({ ...item, origenActualizacionCosto: 'compra_directa', costoIvaIncluido: false })), modoActualizacionPrecioCompra, opciones?.productosSinActualizarPrecio || [])
       : { ok: false, respaldoId: '' };
@@ -24282,6 +24416,8 @@ function obtenerCategoriaProducto(producto) {
       ajusteMonto,
       iva21,
       iva105,
+      ivaManual21: textoSeguroTrim(pedidoCompraIva21, '') !== '',
+      ivaManual105: textoSeguroTrim(pedidoCompraIva105, '') !== '',
       preciosSinIva: Boolean(ivaSeSumaAlTotal),
       ivaIncluidoEnTotal: Boolean(ivaSeSumaAlTotal),
       ingresosBrutos,
@@ -24310,7 +24446,10 @@ function obtenerCategoriaProducto(producto) {
       // Id del respaldo de precios creado al actualizar costos desde esta
       // recepción (si corresponde): permite revertir precio y stock juntos
       // si más adelante se elimina esta compra (ver eliminarPedidoCompraGuardado).
-      respaldoPreciosId: costoActualizadoAhora ? (resultadoCostoActualizado?.respaldoId || '') : (pedidoAnterior?.respaldoPreciosId || ''),
+      // Al editar se conserva el respaldo original (precios de antes de la
+      // compra): si se usara el nuevo, eliminar la compra después volvería a
+      // los precios que dejó la propia compra en vez de a los de antes.
+      respaldoPreciosId: pedidoAnterior?.respaldoPreciosId || (costoActualizadoAhora ? (resultadoCostoActualizado?.respaldoId || '') : ''),
       incluirImagenes: incluirImagenPedidoCompraPdf,
       mostrarTransporte: Boolean(mostrarTransportePedidoCompraPdf),
       mostrarPrecioUnitario: mostrarPrecioUnitarioPedidoCompraPdf,
@@ -24551,7 +24690,7 @@ function obtenerCategoriaProducto(producto) {
         ...item,
         productoRelacionado: obtenerProductoRelacionadoRecepcionCompra(item)
       }))
-      .filter((item) => !item?.temporal && item?.productoRelacionado?.id && Number(item?.cantidad || 0) > 0);
+      .filter((item) => !item?.temporal && !item?.stockCargadoAlCrear && item?.productoRelacionado?.id && Number(item?.cantidad || 0) > 0);
     if (!filasConProducto.length) return false;
     // Se suma por producto antes de escribir: si la misma compra trae dos
     // líneas del mismo producto (por ejemplo, un Excel importado con el
@@ -24609,6 +24748,39 @@ function obtenerCategoriaProducto(producto) {
       });
     }
     return true;
+  };
+
+  // Diferencia de stock al editar una compra ya recibida: por producto,
+  // cantidad nueva menos cantidad anterior (puede ser negativa).
+  const ajustarStockPorEdicionPedidoCompra = async (itemsAnteriores = [], itemsNuevos = []) => {
+    const sumarPorProducto = (items, signo, mapa, productos) => {
+      (items || []).forEach((item) => {
+        if (item?.temporal || item?.stockCargadoAlCrear) return;
+        const producto = obtenerProductoRelacionadoRecepcionCompra(item);
+        const cantidad = Number(parseNumeroBasico(item?.cantidad) || 0);
+        if (!producto?.id || !Number.isFinite(cantidad) || cantidad <= 0) return;
+        productos.set(producto.id, producto);
+        mapa.set(producto.id, (mapa.get(producto.id) || 0) + signo * cantidad);
+      });
+    };
+    const diferencias = new Map();
+    const productos = new Map();
+    sumarPorProducto(itemsAnteriores, -1, diferencias, productos);
+    sumarPorProducto(itemsNuevos, 1, diferencias, productos);
+    let cambio = false;
+    for (const [productoId, diferencia] of diferencias.entries()) {
+      if (Math.abs(diferencia) < 0.000001) continue;
+      const producto = productos.get(productoId);
+      const stockActual = parseNumeroBasico(producto?.cantidad ?? producto?.stock ?? producto?.stockDisponible ?? 0);
+      const stockNuevo = stockActual + diferencia;
+      await updateDoc(doc(db, 'productos', productoId), {
+        cantidad: stockNuevo,
+        stock: stockNuevo,
+        fechaActualizacionStock: new Date().toISOString()
+      });
+      cambio = true;
+    }
+    return cambio;
   };
 
   const actualizarCostosProveedorDesdeRecepcion = async (filas = [], modoPrecio = 'siempre', productosSinActualizarPrecio = []) => {
@@ -27269,6 +27441,9 @@ function obtenerCategoriaProducto(producto) {
   const puedeVerAjustes = usuarioPuedeVerModulo('ajustes', usuarioActual);
   const puedeVerAyuda = usuarioPuedeVerModulo('ayuda', usuarioActual);
   const puedeCargarCuentaHistorica = usuarioPuedeCargarCuentaHistorica();
+  // El chat interno es para todos los usuarios logueados del sistema, sin
+  // permiso aparte (no es información de negocio sensible).
+  const mensajesChatInternoNoLeidos = mensajesChatInterno.filter((m) => m?.autorId !== usuarioActual?.id && (m?.fecha || '') > (chatInternoUltimaLectura || '')).length;
 
   const opcionesNavegacion = [
     { visible: puedeVerNotificaciones, vista: 'notificaciones', etiqueta: 'Notificaciones', Icono: Bell, color: 'rose' },
@@ -34808,6 +34983,68 @@ function obtenerCategoriaProducto(producto) {
 
       </main>
 
+      <div className="fixed bottom-24 md:bottom-5 right-4 md:right-5 z-[140] flex flex-col items-end print:hidden">
+        {chatInternoAbierto && (
+          <div className="mb-3 w-80 max-w-[calc(100vw-2.5rem)] h-[26rem] max-h-[calc(100vh-8rem)] bg-white rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between gap-2 bg-indigo-600 px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-xs font-black text-white truncate">Chat interno</p>
+                <p className="text-[10px] font-bold text-indigo-100">Entre usuarios del sistema</p>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button type="button" onClick={limpiarChatInterno} disabled={!mensajesChatInterno.length} title="Limpiar chat" className="h-7 w-7 flex items-center justify-center rounded-lg text-indigo-100 hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed">
+                  <Trash2 size={14} />
+                </button>
+                <button type="button" onClick={() => setChatInternoAbierto(false)} title="Minimizar" className="h-7 w-7 flex items-center justify-center rounded-lg text-indigo-100 hover:bg-indigo-700">
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+            <div ref={chatInternoScrollRef} className="flex-1 overflow-y-auto px-3 py-2.5 space-y-2.5 bg-slate-50">
+              {!mensajesChatInterno.length && <p className="text-xs font-bold text-slate-400 text-center py-10">Todavía no hay mensajes.<br />Escribí el primero.</p>}
+              {mensajesChatInterno.map((m) => {
+                const esPropio = m.autorId === usuarioActual?.id;
+                return (
+                  <div key={m.id} className={`flex ${esPropio ? 'justify-end' : 'justify-start'}`}>
+                    <div className={`max-w-[80%] rounded-2xl px-2.5 py-1.5 ${esPropio ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-800'}`}>
+                      {!esPropio && <p className="text-[10px] font-black mb-0.5 opacity-70">{m.autorNombre || 'Usuario'}</p>}
+                      <p className="text-xs font-semibold whitespace-pre-wrap break-words">{m.texto}</p>
+                      <p className={`text-[9px] font-bold mt-0.5 text-right ${esPropio ? 'text-indigo-100' : 'text-slate-400'}`}>{formatearHora(m.fecha)}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="border-t border-slate-200 p-2 flex items-end gap-1.5 bg-white">
+              <textarea
+                value={nuevoMensajeChatInterno}
+                onChange={(e) => setNuevoMensajeChatInterno(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviarMensajeChatInterno(); } }}
+                placeholder="Escribí un mensaje…"
+                rows={1}
+                className="flex-1 resize-none rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <button type="button" onClick={enviarMensajeChatInterno} disabled={!textoSeguroTrim(nuevoMensajeChatInterno, '')} className="h-8 w-8 shrink-0 flex items-center justify-center rounded-lg bg-indigo-600 text-white disabled:opacity-40 disabled:cursor-not-allowed">
+                <Send size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => setChatInternoAbierto((prev) => !prev)}
+          title="Chat interno"
+          className="relative h-14 w-14 flex items-center justify-center rounded-full bg-indigo-600 text-white shadow-xl hover:bg-indigo-700"
+        >
+          <MessageSquare size={24} />
+          {!chatInternoAbierto && mensajesChatInternoNoLeidos > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 flex items-center justify-center rounded-full bg-rose-600 text-white text-[10px] font-black border-2 border-white">
+              {mensajesChatInternoNoLeidos > 99 ? '99+' : mensajesChatInternoNoLeidos}
+            </span>
+          )}
+        </button>
+      </div>
+
       {detalleReporteActivo && (
         <Modal
           titulo={detalleReporteActivo.titulo}
@@ -37145,7 +37382,7 @@ function obtenerCategoriaProducto(producto) {
                     {compraDirectaActiva && <button type="button" onClick={agregarItemTemporalPedidoCompra} className="sf-purchase-action border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100" title="Flete, seguro u otro cargo sin crear stock">
                       + Gasto
                     </button>}
-                    <button type="button" onClick={() => setItemsPedidoCompra([])} disabled={!itemsPedidoCompra.length} className="sf-purchase-action sf-purchase-action-clear">
+                    <button type="button" onClick={() => { setItemsPedidoCompra([]); setPedidoCompraIva21(''); setPedidoCompraIva105(''); setPedidoCompraIngresosBrutos(''); setPedidoCompraFlete(''); setPedidoCompraAjusteMonto(''); setGananciaNuevosMapaConfirmado(null); }} disabled={!itemsPedidoCompra.length} className="sf-purchase-action sf-purchase-action-clear">
                       Limpiar
                     </button>
                   </div>
@@ -37298,8 +37535,8 @@ function obtenerCategoriaProducto(producto) {
                   <div>
                     <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800">Monto total de la compra</p>
                     <div className="mt-2 grid grid-cols-2 lg:grid-cols-4 gap-2">
-                      <label className="text-[9px] font-black uppercase tracking-wide text-emerald-800">IVA 21%<input value={pedidoCompraIva21 === '' ? Number(calcularIvaAutomaticoPedidoCompra(itemsPedidoCompra, '21')).toFixed(2) : pedidoCompraIva21} inputMode="decimal" onChange={(e) => setPedidoCompraIva21(e.target.value)} title="Se calcula automáticamente; podés corregirlo para que coincida con el comprobante." className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-right text-slate-700" /></label>
-                      <label className="text-[9px] font-black uppercase tracking-wide text-emerald-800">IVA 10,5%<input value={pedidoCompraIva105 === '' ? Number(calcularIvaAutomaticoPedidoCompra(itemsPedidoCompra, '10.5')).toFixed(2) : pedidoCompraIva105} inputMode="decimal" onChange={(e) => setPedidoCompraIva105(e.target.value)} title="Se calcula automáticamente; podés corregirlo para que coincida con el comprobante." className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-right text-slate-700" /></label>
+                      <label className="text-[9px] font-black uppercase tracking-wide text-emerald-800"><span className="flex items-center justify-between gap-1">IVA 21%{pedidoCompraIva21 !== '' && <button type="button" onClick={() => setPedidoCompraIva21('')} title="Volver al cálculo automático según los ítems" className="normal-case text-[9px] font-black text-amber-700 hover:underline">manual · auto ↺</button>}</span><input value={pedidoCompraIva21 === '' ? Number(calcularIvaAutomaticoPedidoCompra(itemsPedidoCompra, '21')).toFixed(2) : pedidoCompraIva21} inputMode="decimal" onChange={(e) => setPedidoCompraIva21(e.target.value)} title="Se calcula automáticamente con los ítems; si lo corregís a mano queda fijo hasta que toques «auto»." className={`mt-0.5 w-full rounded-md border bg-white px-2 py-1 text-[11px] font-bold text-right text-slate-700 ${pedidoCompraIva21 !== '' ? 'border-amber-300' : 'border-slate-200'}`} /></label>
+                      <label className="text-[9px] font-black uppercase tracking-wide text-emerald-800"><span className="flex items-center justify-between gap-1">IVA 10,5%{pedidoCompraIva105 !== '' && <button type="button" onClick={() => setPedidoCompraIva105('')} title="Volver al cálculo automático según los ítems" className="normal-case text-[9px] font-black text-amber-700 hover:underline">manual · auto ↺</button>}</span><input value={pedidoCompraIva105 === '' ? Number(calcularIvaAutomaticoPedidoCompra(itemsPedidoCompra, '10.5')).toFixed(2) : pedidoCompraIva105} inputMode="decimal" onChange={(e) => setPedidoCompraIva105(e.target.value)} title="Se calcula automáticamente con los ítems; si lo corregís a mano queda fijo hasta que toques «auto»." className={`mt-0.5 w-full rounded-md border bg-white px-2 py-1 text-[11px] font-bold text-right text-slate-700 ${pedidoCompraIva105 !== '' ? 'border-amber-300' : 'border-slate-200'}`} /></label>
                       <label className="text-[9px] font-black uppercase tracking-wide text-emerald-800">Ingresos Brutos<input value={pedidoCompraIngresosBrutos} inputMode="decimal" onChange={(e) => setPedidoCompraIngresosBrutos(e.target.value)} placeholder="0,00" className="mt-0.5 w-full rounded-md border border-emerald-200 bg-white px-2 py-1 text-[11px] font-bold text-right text-slate-700" /></label>
                       <label className="text-[9px] font-black uppercase tracking-wide text-emerald-800">Flete<input value={pedidoCompraFlete} inputMode="decimal" onChange={(e) => setPedidoCompraFlete(e.target.value)} placeholder="0,00" className="mt-0.5 w-full rounded-md border border-emerald-200 bg-white px-2 py-1 text-[11px] font-bold text-right text-slate-700" /></label>
                     </div>
