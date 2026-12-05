@@ -22,7 +22,7 @@ import { COMPANY_RUNTIME_CONFIG } from './company-runtime-config.js';
 // --- INTEGRACIÓN FIREBASE ---
 import { auth, db, storage } from './firebase-config.js?v=seniorflow-online-firestore-20260825-33';
 import { signInWithCustomToken, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
-import { collection as firestoreCollection, doc as firestoreDoc, setDoc, onSnapshot, deleteDoc, updateDoc, addDoc, increment, getDocs, arrayUnion } from 'firebase/firestore';
+import { collection as firestoreCollection, doc as firestoreDoc, setDoc, onSnapshot, deleteDoc, updateDoc, addDoc, increment, getDoc, getDocs, arrayUnion } from 'firebase/firestore';
 import { ref as storageRef, uploadString, getDownloadURL } from 'firebase/storage';
 
 // Compatibilidad con los datos existentes. La separación por empresa requiere
@@ -679,6 +679,58 @@ const MOTIVOS_DEVOLUCION = ['Arrepentimiento', 'Producto fallado', 'Error en el 
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.04-152',
+    fecha: '2026-12-04',
+    titulo: 'Tercera auditoría: respaldos de precio',
+    cambios: [
+      'Corregido: en la pantalla manual de "Restaurar respaldo" (Productos → Respaldos de precios), se podía tocar "Restaurar" sobre un respaldo que ya figuraba como restaurado y volver a aplicarlo una segunda vez. Ahora avisa que ya fue restaurado y no lo vuelve a aplicar.',
+      'Corregido: al registrar una compra con un producto nuevo (sin inventario previo) cuya cantidad quedara en 0, el costo neto calculado podía guardarse como un valor inválido. Ahora se valida y, si no se puede calcular, usa 0.'
+    ]
+  },
+  {
+    version: '2026.12.04-151',
+    fecha: '2026-12-04',
+    titulo: 'Segunda auditoría: eliminar compra más seguro',
+    cambios: [
+      'Corregido: si se hacía doble click en "Eliminar" de una compra ya recibida, podían abrirse dos confirmaciones encimadas y, al confirmar ambas, el stock se descontaba dos veces. Ahora una compra no se puede eliminar dos veces en simultáneo.',
+      'Corregido: al eliminar una compra y restaurar el precio de los productos, si uno de esos productos ya no existía (se había borrado después), eso impedía restaurar el precio de TODOS los demás productos de esa compra. Ahora un producto faltante no bloquea a los demás.'
+    ]
+  },
+  {
+    version: '2026.12.04-150',
+    fecha: '2026-12-04',
+    titulo: 'Auditoría de los cambios de hoy en Cargar compra',
+    cambios: [
+      'Corregido: el tooltip del selector de IVA en el listado de ítems seguía describiendo el comportamiento viejo ("el Costo se reemplaza al instante por su valor neto"), que ya no es así desde el cambio de hoy. Texto actualizado.',
+      'Corregido: el tilde "Sin IVA" y la asignación de ganancia de productos nuevos podían quedar con un valor de una compra anterior si se abría un pedido nuevo desde "Sugerencias de pedido" o desde un presupuesto. Ahora se reinician siempre al abrir cualquier pedido o compra.'
+    ]
+  },
+  {
+    version: '2026.12.04-149',
+    fecha: '2026-12-04',
+    titulo: 'Eliminar una compra ya registrada revierte stock y precio',
+    cambios: [
+      'Al eliminar un pedido/compra que ya había sumado stock, ahora se descuenta del inventario la cantidad que había sumado (puede dejar el producto en stock negativo si ya se vendió parte de esa mercadería; queda a la vista para ajustarlo).',
+      'Al eliminar una compra directa que ya había actualizado el costo/precio de productos, se restaura el valor que tenían antes de esa compra. Esto solo aplica a compras registradas desde esta versión en adelante (quedó guardado un respaldo del precio anterior al registrarlas); las compras ya guardadas de antes solo revierten el stock, no el precio.',
+      'El diálogo de confirmación de "Eliminar" avisa de antemano qué se va a revertir (stock, precio, o ambos) antes de borrar la compra.'
+    ]
+  },
+  {
+    version: '2026.12.04-148',
+    fecha: '2026-12-04',
+    titulo: 'Cargar compra / Recibir compra: corrección de IVA, stock y nueva asignación de ganancia',
+    cambios: [
+      'Corregido (error importante): al reabrir un pedido o compra ya guardado con ítems que tenían IVA (10,5% o 21%), el costo neto se volvía a descontar una segunda vez en cada edición/guardado, subestimando cada vez más el costo, el subtotal, el total y el costo que se empuja al proveedor del producto. Esto también explica por qué el IVA 10,5% "no se sumaba" en los totales al volver a abrir una compra. Ahora el costo de factura y si ya se le descontó el IVA quedan guardados junto con el ítem, así no se repite el descuento.',
+      'Cambiado: el campo "Costo" del listado de ítems ya no reemplaza en el momento lo que escribiste por el valor sin IVA al elegir una alícuota. Siempre muestra el número tal cual lo tipeaste (como viene en la factura/remito); el descuento del IVA se sigue calculando correctamente puertas adentro, para el costo neto del producto y los totales.',
+      'Corregido: si una compra tenía dos filas para el mismo producto (por ejemplo, filas repetidas importadas de Excel), al recibir la compra podía perderse la cantidad de una de las dos al sumar el stock. Ahora se suman todas las cantidades del mismo producto antes de actualizar el stock.',
+      'Corregido: al editar una compra o un pedido ya recibido (sin cambiar el estado), podía volver a sumarse el stock como si fuera una recepción nueva. Ahora un pedido/compra que ya figuraba como "recibido" no vuelve a sumar stock al guardarlo de nuevo, aunque esté tildado "Actualizar stock".',
+      'Nuevo: al registrar una compra directa con productos nuevos (que no existían en el inventario), antes de crearlos se abre una ventana para asignarles el % de ganancia — a cada uno por separado o a todos juntos — y calcula el precio de venta con ese margen. Antes quedaban creados con precio igual al costo y sin ganancia.',
+      'Nuevo: antes del botón "Desde Excel" se agregó un tilde "Sin IVA" para la compra directa. Mientras está activo, todo lo que se agrega al listado (desde el inventario, manual o por Excel) entra sin IVA, sin importar el IVA habitual de cada producto.',
+      'Cambiado: en "Revisar precios de la compra" ya no se listan todos los productos con cambio de costo, solo los que suben de precio (con el valor nuevo resaltado en otro color); los que bajan o quedan igual se actualizan solos según el modo elegido, sin aparecer en la ventana de revisión.',
+      'Eliminado: unas 500 líneas de la vieja pantalla "Recepción de compra", que ya no se usaba (toda recepción de pedido pasa por "Cargar compra directa" desde hace tiempo).'
+    ]
+  },
   {
     version: '2026.12.03-147',
     fecha: '2026-12-03',
@@ -4192,31 +4244,25 @@ function AppInterna() {
   const [compraActualizaCostoProveedor, setCompraActualizaCostoProveedor] = useState(true);
   const [modoActualizacionPrecioCompra, setModoActualizacionPrecioCompra] = useState('siempre');
   const [vistaPreviaPreciosCompra, setVistaPreviaPreciosCompra] = useState(null);
+  // Productos nuevos (sin inventario previo) detectados al registrar una
+  // compra directa: se para el guardado una vez para pedir la ganancia de
+  // cada uno antes de crearlos, en vez de dejarlos sin margen (precio = costo).
+  const [vistaPreviaGananciaNuevos, setVistaPreviaGananciaNuevos] = useState(null);
+  const [gananciaNuevosParaTodos, setGananciaNuevosParaTodos] = useState('');
+  // Ganancia ya confirmada por ítem nuevo (id -> "21", por ejemplo), para no
+  // volver a pedirla si hay que repetir el guardado (ej.: también hubo que
+  // confirmar cambios de precio en productos existentes).
+  const [gananciaNuevosMapaConfirmado, setGananciaNuevosMapaConfirmado] = useState(null);
+  // Tilde "Sin IVA" de la compra actual: mientras está activo, todo ítem que
+  // se agregue al listado (desde inventario, manual o Excel) entra sin IVA,
+  // sin importar el IVA habitual del producto.
+  const [compraDirectaSinIva, setCompraDirectaSinIva] = useState(false);
   // Pedido que se está recibiendo a través de "Cargar compra directa" (la
   // ventana de Recepción de compra quedó en desuso para este flujo). No nulo
   // únicamente mientras se carga una compra que viene de un pedido existente.
   const [pedidoOrigenRecepcion, setPedidoOrigenRecepcion] = useState(null);
-  const [recepcionCompraPedido, setRecepcionCompraPedido] = useState(null);
-  const [recepcionCompraItems, setRecepcionCompraItems] = useState([]);
   // Vista previa de PDF antes de descargar: { pdf, nombreArchivo, url }.
   const [pdfPreview, setPdfPreview] = useState(null);
-  const [formRecepcionCompra, setFormRecepcionCompra] = useState({
-    fechaRecepcion: obtenerFechaInputLocal(),
-    remitoProveedor: '',
-    actualizarStock: true,
-    metodoPago: 'pendiente',
-    montoPagado: '',
-    impuestoProvincial: '',
-    otrosImpuestos: '',
-    numeroComprobante: '',
-    notas: '',
-    adjuntos: [],
-    banco: '',
-    emisor: '',
-    fechaEmision: '',
-    fechaCobro: '',
-    plazoDias: ''
-  });
   const [busquedaComparativa, setBusquedaComparativa] = useState('');
   const [busquedaComparativaParalela, setBusquedaComparativaParalela] = useState('');
   const [productosComparativaParalelaIds, setProductosComparativaParalelaIds] = useState([]);
@@ -4276,8 +4322,6 @@ function AppInterna() {
   const [itemsPedidoCompra, setItemsPedidoCompra] = useState([]);
   const [busquedaProductosPedidoCompra, setBusquedaProductosPedidoCompra] = useState('');
   const [selectorInventarioPedidoCompraAbierto, setSelectorInventarioPedidoCompraAbierto] = useState(false);
-  const [selectorRecepcionCompraAbierto, setSelectorRecepcionCompraAbierto] = useState(false);
-  const [busquedaSelectorRecepcionCompra, setBusquedaSelectorRecepcionCompra] = useState('');
   const [busquedaSelectorInventarioPedidoCompra, setBusquedaSelectorInventarioPedidoCompra] = useState('');
   const [incluirImagenPedidoCompraPdf, setIncluirImagenPedidoCompraPdf] = useState(false);
   const [mostrarPrecioUnitarioPedidoCompraPdf, setMostrarPrecioUnitarioPedidoCompraPdf] = useState(true);
@@ -4291,6 +4335,10 @@ function AppInterna() {
   const [libroImportacionCompra, setLibroImportacionCompra] = useState(null);
   const [leyendoExcelCompra, setLeyendoExcelCompra] = useState(false);
   const archivoExcelCompraRef = useRef(null);
+  // Guarda de reentrancia para eliminarPedidoCompraGuardado: evita que un
+  // doble click (dos diálogos de confirmación encimados) descuente el stock
+  // dos veces para la misma compra.
+  const pedidosCompraEliminandoRef = useRef(new Set());
   const [combos, setCombos] = useState([]);
   const [comboTitulo, setComboTitulo] = useState('Combo Especial');
   const [comboAclaraciones, setComboAclaraciones] = useState('');
@@ -18210,360 +18258,6 @@ const abrirPuntoVenta = () => {
     }
   };
 
-  const manejarAdjuntosRecepcionCompra = async (files = []) => {
-    const seleccion = Array.from(files || []).slice(0, 6);
-    if (!seleccion.length) return;
-    const adjuntos = [];
-    for (const file of seleccion) {
-      const dataUrl = await blobADataUrl(file);
-      if (!dataUrl) continue;
-      adjuntos.push({
-        nombre: file.name || 'comprobante',
-        tipo: file.type || 'application/octet-stream',
-        dataUrl
-      });
-    }
-    setFormRecepcionCompra((prev) => ({
-      ...prev,
-      adjuntos: [...(prev.adjuntos || []), ...adjuntos].slice(0, 6)
-    }));
-  };
-
-  const quitarAdjuntoRecepcionCompra = (index = 0) => {
-    setFormRecepcionCompra((prev) => ({
-      ...prev,
-      adjuntos: (prev.adjuntos || []).filter((_, idx) => idx !== index)
-    }));
-  };
-
-  const abrirRecepcionCompraPedido = (pedido = null) => {
-    if (!pedido?.id) return;
-    const esDirecta = textoSeguroTrim(pedido?.tipoRegistro, '') === 'compra_directa';
-    // Se fija el modo antes de calcular: el estado global puede venir de otra pantalla.
-    setCompraDirectaActiva(esDirecta);
-    const itemsBase = construirFilasPedidoCompra(pedido?.items || [], { directa: esDirecta }).map((item) => {
-      // Un pedido ya recibido guarda "cantidad" = lo recibido y "cantidadPedida" = lo pedido.
-      const pedida = Math.max(0, parseNumeroBasico(item?.cantidadPedida ?? item?.cantidad) || 0);
-      const recibida = Math.max(0, parseNumeroBasico(item?.cantidadRecibida ?? item?.cantidad) || 0);
-      return { ...item, cantidadPedida: pedida, cantidadRecibida: String(recibida) };
-    });
-    const yaPagado = Boolean(pedido?.pagoRegistradoProveedor);
-    const totalPedido = itemsBase.reduce((acc, item) => acc + (Math.max(0, parseNumeroBasico(item?.cantidadPedida) || 0) * Math.max(0, parseNumeroBasico(item?.costoPesos) || 0)), 0);
-    setRecepcionCompraPedido(pedido);
-    setRecepcionCompraItems(itemsBase);
-    setSelectorRecepcionCompraAbierto(false);
-    setBusquedaSelectorRecepcionCompra('');
-    setFormRecepcionCompra({
-      fechaRecepcion: pedido?.fechaRecepcion ? obtenerFechaInputLocal(pedido.fechaRecepcion) : obtenerFechaInputLocal(),
-      fechaRemito: textoSeguroTrim(pedido?.fechaRemitoProveedor, ''),
-      remitoProveedor: textoSeguroTrim(pedido?.numeroComprobanteProveedor, textoSeguroTrim(pedido?.remitoProveedor, '')),
-      tipoComprobante: pedido?.tipoComprobanteProveedor ?? 'Remito X',
-      actualizarStock: pedido?.actualizarStock !== false,
-      guardarCostoProveedor: true,
-      preciosConIva: false,
-      modoPrecio: 'siempre',
-      metodoPago: textoSeguroTrim(pedido?.detalleRecepcion?.metodoPago, 'pendiente') || 'pendiente',
-      // Si todavía no hay pago registrado, el monto sigue al total recibido hasta que lo edites a mano.
-      montoPagado: yaPagado ? String(pedido?.pagoRegistradoProveedorMonto || '') : (totalPedido > 0 ? totalPedido.toFixed(2) : ''),
-      montoPagadoManual: yaPagado,
-      impuestoProvincial: textoSeguroTrim(pedido?.detalleRecepcion?.impuestoProvincial, ''),
-      otrosImpuestos: textoSeguroTrim(pedido?.detalleRecepcion?.otrosImpuestos, ''),
-      numeroComprobante: textoSeguroTrim(pedido?.detalleRecepcion?.numeroComprobante, ''),
-      notas: textoSeguroTrim(pedido?.detalleRecepcion?.notas, ''),
-      adjuntos: Array.isArray(pedido?.detalleRecepcion?.adjuntos) ? pedido.detalleRecepcion.adjuntos : [],
-      banco: textoSeguroTrim(pedido?.detalleRecepcion?.banco, ''),
-      emisor: textoSeguroTrim(pedido?.detalleRecepcion?.emisor, ''),
-      fechaEmision: textoSeguroTrim(pedido?.detalleRecepcion?.fechaEmision, ''),
-      fechaCobro: textoSeguroTrim(pedido?.detalleRecepcion?.fechaCobro, ''),
-      plazoDias: textoSeguroTrim(pedido?.detalleRecepcion?.plazoDias, '')
-    });
-    setModalActivo('recepcion_compra');
-  };
-
-  // Cantidades y costos se guardan como texto mientras se escriben (para no perder el punto decimal).
-  const actualizarCantidadRecepcionCompra = (itemId = '', valor = '') => {
-    const texto = String(valor ?? '').replace(',', '.').replace(/[^\d.]/g, '');
-    setRecepcionCompraItems((prev) => prev.map((item) => (item.id === itemId ? { ...item, cantidadRecibida: texto } : item)));
-  };
-
-  const actualizarCostoRecepcionCompra = (itemId = '', valor = '') => {
-    const texto = String(valor ?? '').replace(',', '.');
-    setRecepcionCompraItems((prev) => prev.map((item) => (item.id === itemId ? { ...item, costoPesos: texto, costo: texto } : item)));
-  };
-
-  const actualizarDescripcionRecepcionCompra = (itemId = '', valor = '') => {
-    setRecepcionCompraItems((prev) => prev.map((item) => (item.id === itemId ? { ...item, descripcion: valor } : item)));
-  };
-
-  // Arma una fila de recepción con la misma lógica de costos que el pedido, pero sin cantidad pedida.
-  const normalizarFilaExtraRecepcionCompra = (base = {}) => {
-    const [fila] = construirFilasPedidoCompra([{ ...base, cantidad: 1 }], { directa: Boolean(compraDirectaActiva) });
-    return { ...fila, cantidadPedida: 0, cantidadRecibida: '1', agregadoEnRecepcion: true };
-  };
-
-  const agregarProductoARecepcionCompra = (producto = {}) => {
-    const proveedorPedido = textoSeguroTrim((recepcionCompraPedido?.proveedores || [])[0], '');
-    const costoProveedor = obtenerCostoProveedorParaPedidoCompra(producto, proveedorPedido) || {};
-    const proveedorFila = textoSeguroTrim(costoProveedor?.proveedor, proveedorPedido);
-    // El costo del proveedor ya viene neto de descuento; se reconstruye el bruto para que el descuento se aplique una sola vez.
-    const descuento = compraDirectaActiva ? 0 : obtenerDescuentoProveedorParaPedidoCompra(proveedorFila);
-    const costoNeto = Math.max(0, Number(costoProveedor?.costoPesos || 0));
-    const costoBruto = descuento >= 100 ? costoNeto : costoNeto / (1 - (descuento / 100));
-    const fila = normalizarFilaExtraRecepcionCompra({
-      id: `recep-extra-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      productoId: producto.id || '',
-      codigo: producto.codigo || producto.codigoInterno || '',
-      descripcion: producto.descripcion || '',
-      unidad: producto.unidad || 'unid',
-      proveedor: proveedorFila,
-      codigoProveedor: textoSeguroTrim(costoProveedor?.codigoProveedor, ''),
-      costo: costoProveedor?.costo ?? '',
-      moneda: costoProveedor?.moneda || 'ARS',
-      iva: producto?.iva ?? '',
-      imagen: producto.imagen || '',
-      costoPesos: costoBruto,
-      costoBaseCompraPesos: costoBruto,
-      manual: false
-    });
-    setRecepcionCompraItems((prev) => [...prev, fila]);
-  };
-
-  const agregarItemManualRecepcionCompra = () => {
-    const proveedorPedido = textoSeguroTrim((recepcionCompraPedido?.proveedores || [])[0], '');
-    const fila = normalizarFilaExtraRecepcionCompra({
-      id: `recep-manual-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      productoId: '',
-      codigo: generarCodigoInternoAutomatico(),
-      descripcion: '',
-      unidad: 'unid',
-      proveedor: proveedorPedido,
-      codigoProveedor: '',
-      costo: '',
-      moneda: 'ARS',
-      costoPesos: 0,
-      costoBaseCompraPesos: 0,
-      manual: true
-    });
-    setRecepcionCompraItems((prev) => [...prev, fila]);
-  };
-
-  // Solo se pueden quitar los ítems agregados en la recepción; los del pedido se marcan con 0 recibida.
-  const eliminarItemRecepcionCompra = (itemId = '') => {
-    setRecepcionCompraItems((prev) => prev.filter((item) => item.id !== itemId || !item.agregadoEnRecepcion));
-  };
-
-  const obtenerTotalesRecepcionCompra = () => {
-    const items = recepcionCompraItems || [];
-    const costoDe = (item) => Math.max(0, parseNumeroBasico(item?.costoPesos) || 0);
-    const pedido = items.reduce((acc, item) => acc + (Math.max(0, parseNumeroBasico(item?.cantidadPedida) || 0) * costoDe(item)), 0);
-    const recibido = items.reduce((acc, item) => acc + (Math.max(0, parseNumeroBasico(item?.cantidadRecibida) || 0) * costoDe(item)), 0);
-    const impuestos = Math.max(0, parseNumeroBasico(formRecepcionCompra?.impuestoProvincial) || 0) + Math.max(0, parseNumeroBasico(formRecepcionCompra?.otrosImpuestos) || 0);
-    const total = recibido + impuestos;
-    const pagadoRegistrado = Boolean(recepcionCompraPedido?.pagoRegistradoProveedor);
-    const metodo = formRecepcionCompra?.metodoPago || 'pendiente';
-    const sinPago = !pagadoRegistrado && ['pendiente', 'cuenta_corriente'].includes(metodo);
-    let pagado = total;
-    if (pagadoRegistrado) pagado = Math.max(0, parseNumeroBasico(recepcionCompraPedido?.pagoRegistradoProveedorMonto) || 0);
-    else if (sinPago) pagado = 0;
-    else if (formRecepcionCompra?.montoPagadoManual) pagado = Math.max(0, parseNumeroBasico(formRecepcionCompra?.montoPagado) || 0);
-    const conDiferencia = items.filter((item) => Math.abs((parseNumeroBasico(item?.cantidadRecibida) || 0) - (parseNumeroBasico(item?.cantidadPedida) || 0)) > 0.001).length;
-    return { pedido, recibido, impuestos, total, pagado, saldo: total - pagado, sinPago, pagadoRegistrado, conDiferencia, cantidadItems: items.length };
-  };
-
-  const guardarRecepcionCompra = async (e) => {
-    if (e?.preventDefault) e.preventDefault();
-    if (!recepcionCompraPedido?.id) return;
-    const itemsRecibidosBase = (recepcionCompraItems || [])
-      .map((item) => {
-        const cantidadRecibida = Math.max(0, parseNumeroBasico(item?.cantidadRecibida) || 0);
-        const cantidadPedida = Math.max(0, parseNumeroBasico(item?.cantidadPedida ?? item?.cantidad) || 0);
-        const costoPesos = Math.max(0, parseNumeroBasico(item?.costoPesos) || 0);
-        if (cantidadRecibida <= 0) return null;
-        return {
-          ...item,
-          cantidadPedida,
-          cantidad: cantidadRecibida,
-          cantidadRecibida,
-          costoPesos,
-          subtotalBase: cantidadRecibida * costoPesos,
-          subtotal: cantidadRecibida * costoPesos
-        };
-      })
-      .filter(Boolean);
-    const subtotalRecibidoBase = itemsRecibidosBase.reduce((acc, item) => acc + Number(item?.subtotal || 0), 0);
-    const impuestoProvincial = Math.max(0, parseNumeroBasico(formRecepcionCompra?.impuestoProvincial) || 0);
-    const otrosImpuestos = Math.max(0, parseNumeroBasico(formRecepcionCompra?.otrosImpuestos) || 0);
-    const totalImpuestosRecepcion = impuestoProvincial + otrosImpuestos;
-    const factorCostoFactura = subtotalRecibidoBase > 0
-      ? ((subtotalRecibidoBase + totalImpuestosRecepcion) / subtotalRecibidoBase)
-      : 1;
-    let itemsRecibidos = itemsRecibidosBase.map((item) => {
-      const costoPesosFactura = Number(item.costoPesos || 0) * factorCostoFactura;
-      return {
-        ...item,
-        costoPesosBase: item.costoPesos,
-        subtotalBase: Number(item.subtotalBase || 0),
-        costoPesos: costoPesosFactura,
-        subtotal: Number(item.cantidadRecibida || item.cantidad || 0) * costoPesosFactura
-      };
-    });
-    const manualSinDescripcion = itemsRecibidos.some((item) => item?.manual && !item?.productoId && !textoSeguroTrim(item?.descripcion, ''));
-    if (manualSinDescripcion) {
-      await notificarSistema('Completá la descripción de los ítems manuales antes de cerrar la recepción.', {
-        tipo: 'warning',
-        titulo: 'Falta descripción'
-      });
-      return;
-    }
-    if (!itemsRecibidos.length) {
-      await notificarSistema('Indicá al menos una cantidad recibida mayor a cero.', {
-        tipo: 'warning',
-        titulo: 'Recepción incompleta'
-      });
-      return;
-    }
-    // Si el artículo se cargó como manual en el pedido, se crea recién al
-    // recibirlo. Se guarda inicialmente sin stock para que la actualización
-    // siguiente sume exactamente la cantidad recibida una sola vez.
-    const cantidadManualesNuevos = itemsRecibidos.filter((item) => item?.manual && !item?.productoId).length;
-    itemsRecibidos = await crearProductosManualesDesdeCompra(itemsRecibidos);
-
-    const totalRecibido = itemsRecibidos.reduce((acc, item) => acc + Number(item?.subtotal || 0), 0);
-    const recepcionYaPagada = Boolean(recepcionCompraPedido?.pagoRegistradoProveedor);
-    const montoPagadoIngresado = Math.max(0, parseNumeroBasico(formRecepcionCompra?.montoPagado) || 0);
-    const montoPagado = recepcionYaPagada
-      ? Math.max(0, parseNumeroBasico(recepcionCompraPedido?.pagoRegistradoProveedorMonto) || montoPagadoIngresado)
-      : (formRecepcionCompra?.montoPagadoManual ? montoPagadoIngresado : totalRecibido);
-    const metodoPago = recepcionYaPagada
-      ? textoSeguroTrim(recepcionCompraPedido?.pagoRegistradoProveedorMetodo || recepcionCompraPedido?.detalleRecepcion?.metodoPago, 'pago_realizado')
-      : (textoSeguroTrim(formRecepcionCompra?.metodoPago, 'pendiente') || 'pendiente');
-    if (!recepcionYaPagada && !['pendiente', 'cuenta_corriente'].includes(metodoPago) && montoPagado > totalRecibido + 0.01) {
-      await notificarSistema('El monto pagado supera el total de la factura. Revisá los importes antes de cerrar la recepción.', {
-        tipo: 'warning',
-        titulo: 'Monto pagado inválido'
-      });
-      return;
-    }
-    const stockActualizadoAhora = Boolean(formRecepcionCompra?.actualizarStock) && !recepcionCompraPedido?.stockActualizado
-      ? await actualizarStockDesdePedidoCompra(itemsRecibidos)
-      : false;
-    const costoActualizadoAhora = formRecepcionCompra?.guardarCostoProveedor !== false
-      ? await actualizarCostosProveedorDesdeRecepcion(itemsRecibidos.map((it) => ({ ...it, preciosConIva: Boolean(formRecepcionCompra?.preciosConIva) })), formRecepcionCompra?.modoPrecio || 'siempre')
-      : false;
-
-    await updateDoc(doc(db, 'pedidos_compra', recepcionCompraPedido.id), {
-      estado: 'recibido',
-      fechaRecepcion: combinarFechaInputConHoraReferenciaISO(formRecepcionCompra?.fechaRecepcion || obtenerFechaInputLocal(), new Date()),
-      remitoProveedor: textoSeguroTrim(formRecepcionCompra?.remitoProveedor, ''),
-      tipoComprobanteProveedor: textoSeguroTrim(formRecepcionCompra?.tipoComprobante, ''),
-      numeroComprobanteProveedor: textoSeguroTrim(formRecepcionCompra?.remitoProveedor, ''),
-      fechaRemitoProveedor: textoSeguroTrim(formRecepcionCompra?.fechaRemito, ''),
-      actualizarStock: Boolean(formRecepcionCompra?.actualizarStock),
-      items: itemsRecibidos.map((item) => ({
-        id: item.id,
-        productoId: item.productoId || '',
-        codigo: item.codigo || '',
-        descripcion: item.descripcion || '',
-        unidad: item.unidad || 'unid',
-        cantidadPedida: Number(item.cantidadPedida || 0),
-        agregadoEnRecepcion: Boolean(item.agregadoEnRecepcion),
-        cantidad: Number(item.cantidadRecibida || 0),
-        proveedor: item.proveedor || '',
-        codigoProveedor: item.codigoProveedor || '',
-        costo: item.costo ?? '',
-        moneda: item.moneda || 'ARS',
-        costoPesos: item.costoPesos || 0,
-        costoPesosBase: item.costoPesosBase || item.costoPesos || 0,
-        subtotalBase: item.subtotalBase || 0,
-        subtotal: item.subtotal || 0,
-        imagen: item.imagen || '',
-        manual: Boolean(item.manual),
-        temporal: Boolean(item.temporal)
-      })),
-      totalEstimado: totalRecibido,
-      stockActualizado: Boolean(recepcionCompraPedido?.stockActualizado || stockActualizadoAhora),
-      stockActualizadoEn: stockActualizadoAhora ? new Date().toISOString() : (recepcionCompraPedido?.stockActualizadoEn || ''),
-      costoProveedorActualizado: Boolean(recepcionCompraPedido?.costoProveedorActualizado || costoActualizadoAhora),
-      costoProveedorActualizadoEn: costoActualizadoAhora ? new Date().toISOString() : (recepcionCompraPedido?.costoProveedorActualizadoEn || ''),
-      pagoRegistradoProveedor: Boolean(recepcionCompraPedido?.pagoRegistradoProveedor),
-      pagoRegistradoProveedorPedidoEstado: Boolean(recepcionCompraPedido?.pagoRegistradoProveedor) ? 'recibido' : (recepcionCompraPedido?.pagoRegistradoProveedorPedidoEstado || ''),
-      detalleRecepcion: limpiarDatoFirestore({
-        metodoPago,
-        montoPagado,
-        subtotalProductos: subtotalRecibidoBase,
-        impuestoProvincial,
-        otrosImpuestos,
-        totalImpuestos: totalImpuestosRecepcion,
-        totalFactura: totalRecibido,
-        numeroComprobante: textoSeguroTrim(formRecepcionCompra?.numeroComprobante, ''),
-        notas: textoSeguroTrim(formRecepcionCompra?.notas, ''),
-        banco: textoSeguroTrim(formRecepcionCompra?.banco, ''),
-        emisor: textoSeguroTrim(formRecepcionCompra?.emisor, ''),
-        fechaEmision: textoSeguroTrim(formRecepcionCompra?.fechaEmision, ''),
-        fechaCobro: textoSeguroTrim(formRecepcionCompra?.fechaCobro, ''),
-        plazoDias: textoSeguroTrim(formRecepcionCompra?.plazoDias, ''),
-        adjuntos: formRecepcionCompra?.adjuntos || []
-      }),
-      fechaActualizacion: new Date().toISOString()
-    });
-
-    if (!recepcionYaPagada && !['pendiente', 'cuenta_corriente'].includes(metodoPago) && montoPagado > 0) {
-      const proveedorPrincipal = textoSeguroTrim(
-        (itemsRecibidos.find((item) => textoSeguroTrim(item?.proveedor, ''))?.proveedor)
-        || (recepcionCompraPedido?.proveedores || [])[0],
-        ''
-      );
-      if (proveedorPrincipal) {
-        const proveedorDoc = (proveedores || []).find((prov) => normalizarTextoBusqueda(prov?.nombre || '') === normalizarTextoBusqueda(proveedorPrincipal));
-        const payloadPagoCompra = limpiarDatoFirestore({
-          proveedorId: proveedorDoc?.id || '',
-          proveedor: proveedorPrincipal,
-          monto: montoPagado,
-          metodoPago,
-          numeroComprobante: textoSeguroTrim(formRecepcionCompra?.numeroComprobante, ''),
-          notas: textoSeguroTrim(formRecepcionCompra?.notas, ''),
-          adjuntos: formRecepcionCompra?.adjuntos || [],
-          banco: textoSeguroTrim(formRecepcionCompra?.banco, ''),
-          emisor: textoSeguroTrim(formRecepcionCompra?.emisor, ''),
-          fechaEmision: textoSeguroTrim(formRecepcionCompra?.fechaEmision, ''),
-          fechaCobro: textoSeguroTrim(formRecepcionCompra?.fechaCobro, ''),
-          plazoDias: textoSeguroTrim(formRecepcionCompra?.plazoDias, ''),
-          fecha: combinarFechaInputConHoraReferenciaISO(formRecepcionCompra?.fechaRecepcion || obtenerFechaInputLocal(), new Date()),
-          fechaCreacion: new Date().toISOString(),
-          usuario: usuarioActual?.nombre || '',
-          pedidoCompraId: recepcionCompraPedido.id,
-          pedidoCompraNumero: textoSeguroTrim(recepcionCompraPedido?.numero, '000000'),
-          pedidoCompraEstado: 'recibido',
-          impuestoProvincial,
-          otrosImpuestos,
-          totalFactura: totalRecibido
-        });
-        const pagoRef = await addDoc(collection(db, 'pagos_proveedores'), payloadPagoCompra);
-        await sincronizarMovimientoPagoProveedor({ pagoId: pagoRef.id, pago: { id: pagoRef.id, ...payloadPagoCompra } });
-        await construirPdfPagoProveedor({ id: pagoRef.id, ...payloadPagoCompra });
-        await updateDoc(doc(db, 'pedidos_compra', recepcionCompraPedido.id), {
-          pagoRegistradoProveedor: true,
-          pagoRegistradoProveedorEn: new Date().toISOString(),
-          pagoRegistradoProveedorMonto: montoPagado,
-          pagoRegistradoProveedorMetodo: metodoPago,
-          pagoRegistradoProveedorComprobante: textoSeguroTrim(formRecepcionCompra?.numeroComprobante, ''),
-          pagoRegistradoProveedorPedidoEstado: 'recibido',
-          fechaActualizacion: new Date().toISOString()
-        });
-      }
-    }
-
-    setRecepcionCompraPedido(null);
-    setRecepcionCompraItems([]);
-    setModalActivo(null);
-    await notificarSistema(
-      cantidadManualesNuevos
-        ? `La compra quedó registrada. Se crearon ${cantidadManualesNuevos} producto(s) nuevo(s) en el inventario.`
-        : 'La compra se marcó como recibida y quedó registrada con su forma de pago.',
-      { tipo: 'success', titulo: 'Recepción guardada' }
-    );
-  };
-
   // Muestra el PDF ya armado en una ventana de vista previa antes de bajarlo:
   // la descarga real (doc.save) sólo ocurre si el usuario confirma. No se usa
   // para exportaciones que generan varios PDF en una sola corrida (por
@@ -18609,10 +18303,9 @@ const abrirPuntoVenta = () => {
   );
 
   const construirPdfFaltantesRecepcionCompra = async () => {
-    const pedidoOrigen = pedidoOrigenRecepcion || recepcionCompraPedido;
+    const pedidoOrigen = pedidoOrigenRecepcion;
     if (!pedidoOrigen?.id) return;
-    const itemsOrigen = pedidoOrigenRecepcion ? itemsPedidoCompra : recepcionCompraItems;
-    const itemsConDiferencia = obtenerItemsConDiferenciaRecepcion(itemsOrigen);
+    const itemsConDiferencia = obtenerItemsConDiferenciaRecepcion(itemsPedidoCompra);
     if (!itemsConDiferencia.length) {
       await notificarSistema('No hay diferencias entre lo pedido y lo recibido en este pedido.', {
         tipo: 'info',
@@ -18639,10 +18332,8 @@ const abrirPuntoVenta = () => {
     docPdf.text(`Proveedor(es): ${proveedoresPedido.join(', ') || 'Sin proveedor'}`, 14, 42);
     docPdf.setFont('helvetica', 'normal');
     docPdf.setFontSize(8.5);
-    const fechaRecepcionTexto = pedidoOrigenRecepcion
-      ? (pedidoCompraFechaRecepcion ? formatearFecha(`${pedidoCompraFechaRecepcion}T12:00:00`) : formatearFecha(new Date()))
-      : (formRecepcionCompra?.fechaRecepcion ? formatearFecha(`${formRecepcionCompra.fechaRecepcion}T12:00:00`) : formatearFecha(new Date()));
-    const remitoTexto = textoSeguroTrim(pedidoOrigenRecepcion ? pedidoCompraRemitoProveedor : formRecepcionCompra?.remitoProveedor, '') || '-';
+    const fechaRecepcionTexto = pedidoCompraFechaRecepcion ? formatearFecha(`${pedidoCompraFechaRecepcion}T12:00:00`) : formatearFecha(new Date());
+    const remitoTexto = textoSeguroTrim(pedidoCompraRemitoProveedor, '') || '-';
     docPdf.text(`Fecha de recepción: ${fechaRecepcionTexto}`, 14, 49);
     docPdf.text(`Remito / factura proveedor: ${remitoTexto}`, 110, 49);
 
@@ -20978,6 +20669,13 @@ const abrirPuntoVenta = () => {
 
   const restaurarRespaldoPrecios = async (respaldo = null) => {
     if (!respaldo?.id) return;
+    if (respaldo.estado === 'restaurado') {
+      await notificarSistema('Este respaldo ya fue restaurado antes; no se vuelve a aplicar para no pisar cambios hechos desde entonces.', {
+        tipo: 'warning',
+        titulo: 'Respaldo ya restaurado'
+      });
+      return;
+    }
     const confirmar = await confirmarSistema(`Se restaurarán ${respaldo.cantidad || 0} producto(s) al estado previo de este respaldo.\n\nEsto reemplaza precios, costos, proveedores, stock y datos guardados en esos productos. ¿Continuar?`, {
       tipo: 'warning',
       titulo: 'Restaurar respaldo',
@@ -21042,6 +20740,50 @@ const abrirPuntoVenta = () => {
     } finally {
       setRestaurandoRespaldoPrecios('');
       setOperacionPreciosEnCurso((prev) => prev.activo && prev.fase !== 'Completado' ? { ...prev, activo: false } : prev);
+    }
+  };
+
+  // Versión silenciosa de restaurarRespaldoPrecios, sin sus confirmaciones ni
+  // la superposición de progreso: se usa al eliminar una compra ya registrada
+  // (eliminarPedidoCompraGuardado), donde la confirmación de "Eliminar" ya
+  // cubre el aviso al usuario.
+  const restaurarRespaldoPreciosSilencioso = async (respaldoId = '') => {
+    if (!respaldoId) return { ok: false, cantidad: 0 };
+    try {
+      const respaldoSnapshot = await getDoc(doc(db, 'respaldos_precios', respaldoId));
+      if (!respaldoSnapshot.exists()) return { ok: false, cantidad: 0 };
+      const respaldo = { id: respaldoSnapshot.id, ...respaldoSnapshot.data() };
+      if (respaldo.estado === 'restaurado') return { ok: false, cantidad: 0 };
+      const idsCreadosRespaldo = Array.isArray(respaldo.idsCreados) ? respaldo.idsCreados : [];
+      const itemsSnapshot = await getDocs(collection(db, 'respaldos_precios', respaldoId, 'productos'));
+      const items = itemsSnapshot.docs.map((documento) => ({ id: documento.id, ...documento.data() }));
+      if (!items.length) return { ok: false, cantidad: 0 };
+      // Tolerante: si uno de los productos del respaldo ya no existe (se
+      // borró después de la compra), que falle solo ese y se sigan
+      // restaurando los demás, en vez de abortar todo el lote por uno solo.
+      const fallos = await ejecutarEnLotesTolerante(items, async (item) => {
+        const productoId = item.productoId || item.id;
+        if (!productoId || !item.data) return;
+        const dataRestaurar = construirDatosRespaldoPrecio(item.data);
+        await updateDoc(doc(db, 'productos', productoId), limpiarDatoFirestore({
+          ...dataRestaurar,
+          fechaRestauracionPrecio: new Date().toISOString()
+        }));
+      });
+      for (const idCreado of idsCreadosRespaldo) {
+        try { await deleteDoc(doc(db, 'productos', idCreado)); } catch (errorBorrado) { console.error('No se pudo eliminar producto creado', errorBorrado); }
+      }
+      await updateDoc(doc(db, 'respaldos_precios', respaldoId), {
+        estado: 'restaurado',
+        fechaRestauracion: new Date().toISOString(),
+        restauradoPor: usuarioActual?.nombre || usuarioActual?.username || '',
+        restauradoPorEliminacionCompra: true,
+        productosFallidos: fallos.length
+      });
+      return { ok: true, cantidad: items.length - fallos.length };
+    } catch (error) {
+      console.error('No se pudo restaurar el respaldo de precios al eliminar la compra', error);
+      return { ok: false, cantidad: 0 };
     }
   };
 
@@ -23527,9 +23269,12 @@ function obtenerCategoriaProducto(producto) {
       const tasaIva = fila.iva !== '' && fila.iva !== undefined ? Number(fila.iva) : (Number(relacionado?.iva) || 21);
       const { valor: valorCosto, ivaItem } = costoSegunColumnaImportada(fila, tasaIva);
       const costoFinal = valorCosto === null || valorCosto === undefined ? '' : String(Math.round(Number(valorCosto) * 10000) / 10000);
+      // Si la compra está marcada "Sin IVA", todo lo que se importa entra sin
+      // IVA, sin importar lo que diga la columna de IVA del Excel.
+      const ivaItemFinal = (compraDirectaActiva && compraDirectaSinIva) ? '' : ivaItem;
       return normalizarItemPedidoCompra({
         ...fila, id: `excel-${Date.now()}-${indice}-${Math.random().toString(36).slice(2, 7)}`,
-        productoId: relacionado?.id || '', codigo, iva: ivaItem,
+        productoId: relacionado?.id || '', codigo, iva: ivaItemFinal,
         proveedor: fila.proveedor || proveedorCompraSeleccionado || '',
         costoPesos: costoFinal, costo: costoFinal, costoBaseCompraPesos: costoFinal,
         costoExcelPendiente: costoFinal === '',
@@ -23706,6 +23451,7 @@ function obtenerCategoriaProducto(producto) {
     setMostrarTotalPedidoCompraPdf(true);
     setMostrarConfigPdfPedidoCompra(false);
     setComparadorContextoPedidoCompra(false);
+    setCompraDirectaSinIva(false);
     setPedidoCompraEditandoId('');
     setPedidoCompraEstado('guardado');
     setPedidoCompraNotas('');
@@ -23743,6 +23489,7 @@ function obtenerCategoriaProducto(producto) {
     setMostrarTotalPedidoCompraPdf(true);
     setMostrarConfigPdfPedidoCompra(false);
     setComparadorContextoPedidoCompra(false);
+    setCompraDirectaSinIva(false);
     setPedidoCompraEditandoId('');
     setPedidoCompraEstado('recibido');
     setPedidoCompraNotas('');
@@ -23801,6 +23548,7 @@ function obtenerCategoriaProducto(producto) {
     setMostrarTotalPedidoCompraPdf(pedido?.mostrarTotal !== false);
     setMostrarConfigPdfPedidoCompra(false);
     setComparadorContextoPedidoCompra(false);
+    setCompraDirectaSinIva(false);
     setModalActivo('pedido_compra');
   };
 
@@ -23845,6 +23593,7 @@ function obtenerCategoriaProducto(producto) {
     setMostrarTotalPedidoCompraPdf(true);
     setMostrarConfigPdfPedidoCompra(false);
     setComparadorContextoPedidoCompra(false);
+    setCompraDirectaSinIva(false);
     setPedidoCompraEditandoId(pedido.id || '');
     setPedidoCompraEstado('recibido');
     setPedidoCompraNotas(textoSeguroTrim(pedido?.notas, ''));
@@ -23912,7 +23661,7 @@ function obtenerCategoriaProducto(producto) {
     ]));
   };
 
-  const crearProductosManualesDesdeCompra = async (filas = []) => {
+  const crearProductosManualesDesdeCompra = async (filas = [], gananciaPorItemId = {}) => {
     const filasActualizadas = [];
     for (const item of (filas || [])) {
       if (!item?.manual || item?.productoId || !textoSeguroTrim(item?.descripcion, '')) {
@@ -23920,9 +23669,20 @@ function obtenerCategoriaProducto(producto) {
         continue;
       }
       const codigo = textoSeguroTrim(item?.codigo, '') || generarCodigoInternoAutomatico();
-      const costoPesos = Math.max(0, parseNumeroPresupuesto(item?.costoPesos) || 0);
+      // El costo que se guarda en el producto siempre es neto de IVA (igual
+      // que al actualizar el costo de un producto ya existente): subtotal/
+      // cantidad ya tiene el IVA del ítem descontado, costoPesos no.
+      // Se valida explícitamente que el resultado sea un número finito: si la
+      // cantidad del ítem quedó en 0 o vacía, una división interna podría dar
+      // NaN/Infinity, y eso no debe llegar a guardarse en el producto.
+      const costoPesosCrudo = obtenerCostoUnitarioConfirmadoCompra(item);
+      const costoPesos = Number.isFinite(costoPesosCrudo) ? Math.max(0, costoPesosCrudo) : 0;
       const proveedor = textoSeguroTrim(item?.proveedor || proveedorCompraSeleccionado, '');
       const fecha = new Date().toISOString();
+      const gananciaTexto = textoSeguroTrim(gananciaPorItemId?.[item.id], '');
+      const precio = gananciaTexto !== ''
+        ? Number(calcularPrecioVenta('', gananciaTexto, item?.iva || '', 'ARS', 0, costoPesos, false)) || costoPesos
+        : costoPesos;
       const costoProveedor = proveedor ? [normalizarProveedorCosto({
         proveedor,
         codigoProveedor: item?.codigoProveedor || '',
@@ -23948,7 +23708,8 @@ function obtenerCategoriaProducto(producto) {
         proveedoresCostos: costoProveedor,
         usarCostoPromedioProveedores: false,
         costoPromedioProveedores: costoPesos,
-        precio: costoPesos,
+        precio,
+        ganancia: gananciaTexto,
         unidad: item?.unidad || 'unid',
         // El stock se suma después de crear el artículo, evitando duplicarlo.
         cantidad: 0,
@@ -23998,7 +23759,9 @@ function obtenerCategoriaProducto(producto) {
           moneda: costoProveedor.moneda || 'ARS',
           costoPesos: costoBaseCompraPesos,
           costoBaseCompraPesos: compraDirectaActiva ? costoBaseCompraPesos : '',
-          iva: producto?.iva ?? '',
+          // Si la compra está marcada "Sin IVA", todo lo que se agrega entra
+          // sin IVA, sin importar el IVA habitual del producto.
+          iva: compraDirectaActiva && compraDirectaSinIva ? '' : (producto?.iva ?? ''),
           imagen: producto.imagen || ''
         }, prev.length)
       ];
@@ -24058,6 +23821,7 @@ function obtenerCategoriaProducto(producto) {
     setMostrarTransportePedidoCompraPdf(false);
     setPedidoCompraDescuentoPct('');
     setPedidoCompraAjusteMonto('');
+    setCompraDirectaSinIva(false);
     setModalActivo('pedido_compra');
   };
 
@@ -24167,6 +23931,7 @@ function obtenerCategoriaProducto(producto) {
     setCompraActualizaCostoProveedor(true);
     setModoActualizacionPrecioCompra('siempre');
     setMostrarTransportePedidoCompraPdf(false);
+    setCompraDirectaSinIva(false);
     setModalActivo('pedido_compra');
   };
 
@@ -24189,9 +23954,10 @@ function obtenerCategoriaProducto(producto) {
         actualizado.costo = costoPesos;
         actualizado.moneda = 'ARS';
         // Lo que se tipea a mano siempre pasa a ser el nuevo valor "bruto" de
-        // referencia para la próxima vez que se aplique una alícuota de IVA.
-        // Mientras se escribe no se convierte (se cortaría el número a cada
-        // tecla); la conversión recién se confirma al salir del campo.
+        // referencia: el campo Costo nunca se reemplaza por el neto (ver
+        // aplicarIvaItemPedidoCompra); el descuento del IVA para el costo
+        // neto del producto y los totales se calcula aparte, al guardar
+        // (construirFilasPedidoCompra), sin tocar este valor.
         actualizado.costoFacturaBruto = costoPesos;
         actualizado.costoNetoConfirmado = false;
         if (actualizado.origenExcel) actualizado.costoExcelPendiente = !(costoPesos.trim() && Number.isFinite(Number(costoPesos)) && Number(costoPesos) >= 0);
@@ -24200,58 +23966,24 @@ function obtenerCategoriaProducto(producto) {
     }));
   };
 
-  const confirmarCostoNetoItemPedidoCompra = (itemId = '') => {
-    // Al salir del campo Costo, si ya hay una alícuota elegida, se aplica
-    // sobre el valor recién tipeado (sin esperar a que se vuelva a tocar el
-    // selector de IVA).
-    setItemsPedidoCompra((prev) => prev.map((item) => {
-      if (item.id !== itemId) return item;
-      const tasa = Math.max(0, parseNumeroBasico(item.iva) || 0);
-      if (tasa <= 0 || item.costoNetoConfirmado) return item;
-      const costoBruto = Math.max(0, parseNumeroPresupuesto(item.costoFacturaBruto ?? item.costoPesos) || 0);
-      const costoNetoTexto = String(Math.round((costoBruto / (1 + tasa / 100)) * 100) / 100);
-      return normalizarItemPedidoCompra({
-        ...item,
-        costoPesos: costoNetoTexto,
-        costo: costoNetoTexto,
-        costoBaseCompraPesos: costoNetoTexto,
-        costoNetoConfirmado: true
-      });
-    }));
-  };
-
   const aplicarIvaItemPedidoCompra = (itemId = '', tasaSeleccionada = '') => {
-    // Al elegir una alícuota, el número cargado en "Costo" se reemplaza en el
-    // momento por su valor neto (sin ese IVA). El selector queda mostrando la
-    // alícuota elegida (no vuelve a "No" solo por haber convertido) — "No"
-    // únicamente cuando el ítem realmente no tiene IVA.
-    // El neto siempre se calcula desde costoFacturaBruto (el valor tal cual
-    // se tipeó originalmente), nunca desde costoPesos: así, pasar de 10,5% a
-    // 21% y volver a elegir una alícuota no va descontando el IVA de nuevo
-    // sobre un costo que ya quedó neto.
+    // El campo "Costo" siempre muestra el número tal cual se tipeó (el
+    // importe de la factura/remito, con IVA incluido si correspondía); elegir
+    // una alícuota acá NO lo reemplaza por su valor neto. El neto se calcula
+    // solo puertas adentro, al guardar (construirFilasPedidoCompra), para la
+    // cuenta de costo neto del producto y de los totales — nunca para lo que
+    // ves escrito en esta fila.
     setItemsPedidoCompra((prev) => prev.map((item) => {
       if (item.id !== itemId) return item;
-      const tasa = Math.max(0, parseNumeroBasico(tasaSeleccionada) || 0);
-      const costoBruto = Math.max(0, parseNumeroPresupuesto(item.costoFacturaBruto ?? item.costoPesos) || 0);
-      if (tasa <= 0) {
-        const brutoTexto = String(costoBruto);
-        return normalizarItemPedidoCompra({
-          ...item,
-          iva: '',
-          costoPesos: brutoTexto,
-          costo: brutoTexto,
-          costoBaseCompraPesos: brutoTexto,
-          costoNetoConfirmado: false
-        });
-      }
-      const costoNetoTexto = String(Math.round((costoBruto / (1 + tasa / 100)) * 100) / 100);
+      const costoBrutoTexto = String(Math.max(0, parseNumeroPresupuesto(item.costoFacturaBruto ?? item.costoPesos) || 0));
       return normalizarItemPedidoCompra({
         ...item,
         iva: tasaSeleccionada,
-        costoPesos: costoNetoTexto,
-        costo: costoNetoTexto,
-        costoBaseCompraPesos: costoNetoTexto,
-        costoNetoConfirmado: true
+        costoPesos: costoBrutoTexto,
+        costo: costoBrutoTexto,
+        costoBaseCompraPesos: costoBrutoTexto,
+        costoFacturaBruto: costoBrutoTexto,
+        costoNetoConfirmado: false
       });
     }));
   };
@@ -24319,6 +24051,26 @@ function obtenerCategoriaProducto(producto) {
     }
   };
 
+  const actualizarGananciaNuevoItemCompra = (itemId = '', valor = '') => {
+    const texto = String(valor ?? '').replace(',', '.');
+    setVistaPreviaGananciaNuevos((prev) => (prev || []).map((fila) => (fila.id === itemId ? { ...fila, ganancia: texto } : fila)));
+  };
+
+  const aplicarGananciaATodosNuevosCompra = () => {
+    const texto = textoSeguroTrim(gananciaNuevosParaTodos, '').replace(',', '.');
+    if (texto === '') return;
+    setVistaPreviaGananciaNuevos((prev) => (prev || []).map((fila) => ({ ...fila, ganancia: texto })));
+  };
+
+  const confirmarGananciaNuevosCompra = () => {
+    const mapa = { ...(gananciaNuevosMapaConfirmado || {}) };
+    (vistaPreviaGananciaNuevos || []).forEach((fila) => { mapa[fila.id] = fila.ganancia; });
+    setGananciaNuevosMapaConfirmado(mapa);
+    setVistaPreviaGananciaNuevos(null);
+    setGananciaNuevosParaTodos('');
+    guardarPedidoCompra();
+  };
+
   const guardarPedidoCompra = async (opciones = {}) => {
     const preciosPendientes = (itemsPedidoCompra || []).filter((item) => item?.costoExcelPendiente);
     if (preciosPendientes.length) {
@@ -24361,6 +24113,19 @@ function obtenerCategoriaProducto(producto) {
     const descuentoPorcentaje = 0;
     const descuentoMonto = Math.max(0, subtotalBruto - subtotalBase);
     const ajusteMonto = (compraDirectaActiva || pedidoCompraEditandoId) ? parseNumeroConSigno(pedidoCompraAjusteMonto) : 0;
+    const nuevosSinInventario = filas.filter((item) => item?.manual && !item?.productoId && textoSeguroTrim(item?.descripcion, ''));
+    const faltaGananciaNuevos = nuevosSinInventario.some((item) => !gananciaNuevosMapaConfirmado || !Object.prototype.hasOwnProperty.call(gananciaNuevosMapaConfirmado, item.id));
+    if (compraDirectaActiva && compraImpactaInventario && nuevosSinInventario.length && faltaGananciaNuevos) {
+      setVistaPreviaGananciaNuevos(nuevosSinInventario.map((item) => ({
+        id: item.id,
+        codigo: item.codigo || '',
+        descripcion: item.descripcion,
+        costoPesos: Math.max(0, parseNumeroPresupuesto(item.costoPesos) || 0),
+        iva: item.iva || '',
+        ganancia: gananciaNuevosMapaConfirmado?.[item.id] ?? ''
+      })));
+      return;
+    }
     if (compraDirectaActiva && compraActualizaCostoProveedor && modoActualizacionPrecioCompra !== 'no_modificar' && !opciones?.confirmarPrecios) {
       const filasParaPrevia = aplicarAjustesAFilasPedidoCompra(filas, descuentoPorcentaje, ajusteMonto);
       const cambios = filasParaPrevia.map((item) => {
@@ -24393,7 +24158,11 @@ function obtenerCategoriaProducto(producto) {
         }, 'ganancia');
         const costoAnterior = Math.max(0, parseNumeroBasico(producto.costo ?? producto.costoOriginal ?? 0));
         const costoNuevo = Math.max(0, parseNumeroBasico(calculado.costo));
-        if (modoActualizacionPrecioCompra === 'solo_si_mayor' && costoNuevo <= costoAnterior) return null;
+        // Solo se muestran en la vista previa los productos cuyo costo (y por
+        // lo tanto el precio) subió: son los que vale la pena revisar antes
+        // de aplicar. Los que bajaron o quedan igual se actualizan solos,
+        // según el modo elegido, sin juntar la lista con todos los productos.
+        if (costoNuevo <= costoAnterior) return null;
         const sinGanancia = String(producto.ganancia ?? '').trim() === '';
         return {
           productoId: producto.id,
@@ -24426,7 +24195,7 @@ function obtenerCategoriaProducto(producto) {
     const ivaSeSumaAlTotal = compraDirectaActiva;
     const totalEstimado = Math.max(0, subtotalBase + (ivaSeSumaAlTotal ? iva21 + iva105 : 0) + ingresosBrutos + flete + ajusteMonto);
     const itemsConProducto = compraDirectaActiva && compraImpactaInventario
-      ? await crearProductosManualesDesdeCompra(filas)
+      ? await crearProductosManualesDesdeCompra(filas, gananciaNuevosMapaConfirmado || {})
       : filas;
     const itemsAjustados = aplicarAjustesAFilasPedidoCompra(itemsConProducto, descuentoPorcentaje, ajusteMonto);
     const pedidoAnterior = pedidoCompraEditandoId
@@ -24448,14 +24217,18 @@ function obtenerCategoriaProducto(producto) {
       return;
     }
     const impactaInventario = compraDirectaActiva ? compraImpactaInventario : false;
-    const debeActualizarStock = impactaInventario && estadoPedido === 'recibido'
-      && !Boolean(pedidoAnterior?.stockActualizado);
+    // Doble resguardo: si el registro ya existía como "recibido" (se mire por
+    // el estado guardado o por el flag stockActualizado), esto es una edición
+    // y el stock no se vuelve a cargar, aunque se tilde "Actualizar stock".
+    const yaEstabaRecibido = textoSeguroTrim(pedidoAnterior?.estado, '') === 'recibido' || Boolean(pedidoAnterior?.stockActualizado);
+    const debeActualizarStock = impactaInventario && estadoPedido === 'recibido' && !yaEstabaRecibido;
     const stockActualizadoAhora = debeActualizarStock
       ? await actualizarStockDesdePedidoCompra(itemsAjustados)
       : false;
-    const costoActualizadoAhora = compraDirectaActiva && compraActualizaCostoProveedor && estadoPedido === 'recibido'
+    const resultadoCostoActualizado = compraDirectaActiva && compraActualizaCostoProveedor && estadoPedido === 'recibido'
       ? await actualizarCostosProveedorDesdeRecepcion(itemsAjustados.map((item) => ({ ...item, origenActualizacionCosto: 'compra_directa', costoIvaIncluido: false })), modoActualizacionPrecioCompra, opciones?.productosSinActualizarPrecio || [])
-      : false;
+      : { ok: false, respaldoId: '' };
+    const costoActualizadoAhora = Boolean(resultadoCostoActualizado?.ok);
     const comprobanteProveedor = [
       textoSeguroTrim(compraDirectaTipoComprobante, ''),
       textoSeguroTrim(compraDirectaNumeroComprobante, '')
@@ -24484,6 +24257,14 @@ function obtenerCategoriaProducto(producto) {
         costo: item.costo ?? '',
         moneda: item.moneda || 'ARS',
         costoPesos: item.costoPesos || 0,
+        // Sin estos dos campos, al reabrir el pedido/compra para editarlo,
+        // construirFilasPedidoCompra no tiene forma de saber que este costo ya
+        // quedó neto de IVA y se lo volvería a descontar una segunda vez (ver
+        // auditoría de "Cargar compra"). No se persiste costoBaseCompraPesos
+        // a propósito: en un pedido no directo haría que el descuento del
+        // proveedor se reaplique sobre un valor que ya lo tiene descontado.
+        costoFacturaBruto: item.costoFacturaBruto ?? item.costoPesos ?? '',
+        costoNetoConfirmado: Boolean(item.costoNetoConfirmado),
         iva: item.iva || '',
         descuento: item.descuento ?? 0,
         descuentoMonto: item.descuentoMonto || 0,
@@ -24526,6 +24307,10 @@ function obtenerCategoriaProducto(producto) {
       stockActualizadoEn: stockActualizadoAhora ? new Date().toISOString() : (pedidoAnterior?.stockActualizadoEn || ''),
       costoProveedorActualizado: Boolean(pedidoAnterior?.costoProveedorActualizado || costoActualizadoAhora),
       costoProveedorActualizadoEn: costoActualizadoAhora ? new Date().toISOString() : (pedidoAnterior?.costoProveedorActualizadoEn || ''),
+      // Id del respaldo de precios creado al actualizar costos desde esta
+      // recepción (si corresponde): permite revertir precio y stock juntos
+      // si más adelante se elimina esta compra (ver eliminarPedidoCompraGuardado).
+      respaldoPreciosId: costoActualizadoAhora ? (resultadoCostoActualizado?.respaldoId || '') : (pedidoAnterior?.respaldoPreciosId || ''),
       incluirImagenes: incluirImagenPedidoCompraPdf,
       mostrarTransporte: Boolean(mostrarTransportePedidoCompraPdf),
       mostrarPrecioUnitario: mostrarPrecioUnitarioPedidoCompraPdf,
@@ -24593,6 +24378,7 @@ function obtenerCategoriaProducto(producto) {
     setCompraDirectaComprobante('');
     setCompraActualizaCostoProveedor(true);
     setModoActualizacionPrecioCompra('siempre');
+    setGananciaNuevosMapaConfirmado(null);
     await notificarSistema(pedidoOrigenRecepcion
       ? 'Pedido recibido: stock y costos actualizados según lo cargado.'
       : (compraDirectaActiva
@@ -24630,8 +24416,26 @@ function obtenerCategoriaProducto(producto) {
   };
 
   const eliminarPedidoCompraGuardado = async (pedido = null) => {
-    if (!pedido?.id) return;
-    const confirmar = await confirmarSistema(`¿Eliminar pedido ${pedido?.numero || ''}?`, {
+    if (!pedido?.id || pedidosCompraEliminandoRef.current.has(pedido.id)) return;
+    pedidosCompraEliminandoRef.current.add(pedido.id);
+    try {
+      await eliminarPedidoCompraGuardadoInterno(pedido);
+    } finally {
+      pedidosCompraEliminandoRef.current.delete(pedido.id);
+    }
+  };
+
+  const eliminarPedidoCompraGuardadoInterno = async (pedido = null) => {
+    const hizoStock = Boolean(pedido?.stockActualizado);
+    const hizoPrecio = Boolean(pedido?.costoProveedorActualizado && pedido?.respaldoPreciosId);
+    const avisos = [];
+    if (hizoStock) avisos.push('- Se va a descontar del inventario el stock que había sumado esta compra (puede dejar algún producto en stock negativo si ya se vendió).');
+    if (hizoPrecio) avisos.push('- Se van a restaurar el costo y precio de venta de los productos al valor que tenían antes de esta compra. Si después volviste a cambiar el precio de alguno de esos productos (otra compra, un ajuste manual), ese cambio posterior se pierde.');
+    else if (Boolean(pedido?.costoProveedorActualizado)) avisos.push('- Esta compra es de antes de que se pudiera revertir el precio al eliminar, así que el costo/precio actualizado por ella NO se va a revertir (solo el stock).');
+    const mensaje = avisos.length
+      ? `¿Eliminar la compra ${pedido?.numero || ''}?\n\n${avisos.join('\n')}`
+      : `¿Eliminar pedido ${pedido?.numero || ''}?`;
+    const confirmar = await confirmarSistema(mensaje, {
       tipo: 'danger',
       titulo: 'Eliminar pedido',
       textoAceptar: 'Eliminar'
@@ -24643,7 +24447,26 @@ function obtenerCategoriaProducto(producto) {
         await updateDoc(doc(db, 'pagos_proveedores', pago.id), { anticipoVinculado: false, anticipoPedidoCompraId: '', anticipoPedidoCompraNumero: '', pedidoCompraId: '', pedidoCompraNumero: '', pedidoCompraEstado: '', pedidoCompraIds: [], aplicacionesComprobantes: [], montoAplicadoComprobantes: 0, importeAplicadoTotal: 0 });
       } catch (error) { console.warn('No se pudo liberar el anticipo del pedido eliminado.', error); }
     }
+    let stockRevertido = false;
+    if (hizoStock) {
+      try { stockRevertido = await revertirStockDesdePedidoCompra(pedido.items || []); }
+      catch (error) { console.error('No se pudo revertir el stock de la compra eliminada.', error); }
+    }
+    let precioRevertido = false;
+    if (hizoPrecio) {
+      try { precioRevertido = Boolean((await restaurarRespaldoPreciosSilencioso(pedido.respaldoPreciosId)).ok); }
+      catch (error) { console.error('No se pudo revertir el precio de la compra eliminada.', error); }
+    }
     await deleteDoc(doc(db, 'pedidos_compra', pedido.id));
+    if (hizoStock || hizoPrecio) {
+      const partes = [];
+      if (hizoStock) partes.push(stockRevertido ? 'el stock se descontó' : 'no se pudo descontar el stock');
+      if (hizoPrecio) partes.push(precioRevertido ? 'el precio se restauró' : 'no se pudo restaurar el precio');
+      await notificarSistema(`Compra eliminada: ${partes.join(' y ')}.`, {
+        tipo: (stockRevertido || !hizoStock) && (precioRevertido || !hizoPrecio) ? 'success' : 'warning',
+        titulo: 'Compra eliminada'
+      });
+    }
   };
 
   const construirFilasPedidoCompra = (items = [], { directa = compraDirectaActiva } = {}) => (
@@ -24730,11 +24553,56 @@ function obtenerCategoriaProducto(producto) {
       }))
       .filter((item) => !item?.temporal && item?.productoRelacionado?.id && Number(item?.cantidad || 0) > 0);
     if (!filasConProducto.length) return false;
+    // Se suma por producto antes de escribir: si la misma compra trae dos
+    // líneas del mismo producto (por ejemplo, un Excel importado con el
+    // mismo código repetido), escribir fila por fila contra el stock leído
+    // del estado local pisaba la cantidad de la primera con la de la
+    // segunda, en vez de sumar ambas.
+    const cantidadPorProducto = new Map();
+    const productoPorId = new Map();
     for (const item of filasConProducto) {
       const producto = item.productoRelacionado;
+      productoPorId.set(producto.id, producto);
+      cantidadPorProducto.set(producto.id, (cantidadPorProducto.get(producto.id) || 0) + Number(item.cantidad || 0));
+    }
+    for (const [productoId, cantidadTotal] of cantidadPorProducto.entries()) {
+      const producto = productoPorId.get(productoId);
       const stockActual = parseNumeroBasico(producto?.cantidad ?? producto?.stock ?? producto?.stockDisponible ?? 0);
-      const stockNuevo = stockActual + Number(item.cantidad || 0);
-      await updateDoc(doc(db, 'productos', producto.id), {
+      const stockNuevo = stockActual + cantidadTotal;
+      await updateDoc(doc(db, 'productos', productoId), {
+        cantidad: stockNuevo,
+        stock: stockNuevo,
+        fechaActualizacionStock: new Date().toISOString()
+      });
+    }
+    return true;
+  };
+
+  // Inversa de actualizarStockDesdePedidoCompra: se usa al eliminar una
+  // compra/pedido ya recibido, para descontar el stock que había sumado.
+  // Puede dejar el stock en negativo si ya se vendió parte de esa mercadería
+  // (se decidió así a propósito, para que quede a la vista en vez de
+  // falsear el stock disponible redondeándolo a 0).
+  const revertirStockDesdePedidoCompra = async (items = []) => {
+    const itemsConProducto = (items || [])
+      .map((item) => ({
+        ...item,
+        productoRelacionado: obtenerProductoRelacionadoRecepcionCompra(item)
+      }))
+      .filter((item) => !item?.temporal && item?.productoRelacionado?.id && Number(item?.cantidad || 0) > 0);
+    if (!itemsConProducto.length) return false;
+    const cantidadPorProducto = new Map();
+    const productoPorId = new Map();
+    for (const item of itemsConProducto) {
+      const producto = item.productoRelacionado;
+      productoPorId.set(producto.id, producto);
+      cantidadPorProducto.set(producto.id, (cantidadPorProducto.get(producto.id) || 0) + Number(item.cantidad || 0));
+    }
+    for (const [productoId, cantidadTotal] of cantidadPorProducto.entries()) {
+      const producto = productoPorId.get(productoId);
+      const stockActual = parseNumeroBasico(producto?.cantidad ?? producto?.stock ?? producto?.stockDisponible ?? 0);
+      const stockNuevo = stockActual - cantidadTotal;
+      await updateDoc(doc(db, 'productos', productoId), {
         cantidad: stockNuevo,
         stock: stockNuevo,
         fechaActualizacionStock: new Date().toISOString()
@@ -24750,8 +24618,14 @@ function obtenerCategoriaProducto(producto) {
         productoRelacionado: obtenerProductoRelacionadoRecepcionCompra(item)
       }))
       .filter((item) => !item?.temporal && item?.productoRelacionado?.id && textoSeguroTrim(item?.proveedor, '') && obtenerCostoUnitarioConfirmadoCompra(item) > 0);
-    if (!filasConProducto.length) return false;
-    await crearRespaldoPreciosPersistente({
+    if (!filasConProducto.length) return { ok: false, respaldoId: '' };
+    // Se guarda el id de este respaldo en el propio pedido (ver guardarPedidoCompra)
+    // para poder restaurar los precios de estos productos si más adelante se
+    // elimina la compra. Si entre medio se vuelve a tocar el precio de alguno
+    // de estos productos (otra compra, un ajuste manual), restaurar este
+    // respaldo pisaría también ese cambio posterior: es una limitación conocida,
+    // no una corrección automática de conflictos.
+    const respaldo = await crearRespaldoPreciosPersistente({
       productosObjetivo: filasConProducto.map((item) => item.productoRelacionado),
       tipo: 'recepcion_compra_costos',
       titulo: 'Antes de actualizar costos desde compra',
@@ -24840,7 +24714,7 @@ function obtenerCategoriaProducto(producto) {
       }
       await updateDoc(doc(db, 'productos', producto.id), limpiarDatoFirestore(datosProducto));
     }));
-    return true;
+    return { ok: true, respaldoId: respaldo?.id || '' };
   };
 
   const generarPdfPedidoCompra = async ({
@@ -35705,502 +35579,6 @@ function obtenerCategoriaProducto(producto) {
         })}
       />
 
-      {modalActivo === 'recepcion_compra' && recepcionCompraPedido && (() => {
-        const totales = obtenerTotalesRecepcionCompra();
-        const soloLectura = Boolean(recepcionCompraPedido?.pagoRegistradoProveedor);
-        const numeroPedidoRec = textoSeguroTrim(recepcionCompraPedido?.numero, '000000');
-        const proveedoresRec = (recepcionCompraPedido?.proveedores || []).filter(Boolean).join(', ') || 'Sin proveedor';
-        const metodoActual = soloLectura ? 'pago_realizado' : (formRecepcionCompra.metodoPago || 'pendiente');
-        const montoMostrado = soloLectura
-          ? String(recepcionCompraPedido?.pagoRegistradoProveedorMonto || '')
-          : totales.sinPago
-            ? '0'
-            : (formRecepcionCompra.montoPagadoManual ? (formRecepcionCompra.montoPagado || '') : totales.total.toFixed(2));
-        const saldoTexto = Math.abs(totales.saldo) < 0.01
-          ? null
-          : totales.saldo > 0
-            ? `Saldo pendiente: ${formatearDinero(totales.saldo)}`
-            : `Pagado de más: ${formatearDinero(-totales.saldo)}`;
-        const costoActivo = formRecepcionCompra.guardarCostoProveedor !== false;
-        const cerrar = () => {
-          setRecepcionCompraPedido(null);
-          setRecepcionCompraItems([]);
-          setSelectorRecepcionCompraAbierto(false);
-          setModalActivo(null);
-        };
-        return (
-          <>
-            <Modal
-              titulo={`Recepción de compra PC-${numeroPedidoRec}`}
-              onClose={cerrar}
-              extraClases="sf-pp-modal sf-rc-modal"
-              footer={(
-                <div className="sf-pp-footer sf-rc-footer">
-                  <span className="sf-rc-footer-info">
-                    {totales.cantidadItems} ítem(s){totales.conDiferencia ? ` · ${totales.conDiferencia} con diferencia` : ''}
-                  </span>
-                  <button type="button" onClick={cerrar} className="sf-pp-btn">Cancelar</button>
-                  <button type="submit" form="sf-form-recepcion-compra" className="sf-pp-btn is-primary">Cerrar recepción</button>
-                </div>
-              )}
-            >
-              <form id="sf-form-recepcion-compra" onSubmit={guardarRecepcionCompra} className="sf-pp sf-rc">
-                <div className="sf-rc-kpis">
-                  <div>
-                    <span>Proveedor</span>
-                    <strong title={proveedoresRec}>{proveedoresRec}</strong>
-                  </div>
-                  <div>
-                    <span>Pedido original</span>
-                    <strong>{formatearDinero(totales.pedido)}</strong>
-                  </div>
-                  <div>
-                    <span>Recibido</span>
-                    <strong>{formatearDinero(totales.recibido)}</strong>
-                  </div>
-                  <div className={totales.conDiferencia ? 'is-warn' : 'is-ok'}>
-                    <span>Diferencias</span>
-                    <strong>{totales.conDiferencia ? `${totales.conDiferencia} producto(s)` : 'Ninguna'}</strong>
-                  </div>
-                </div>
-
-                <div className="sf-rc-layout">
-                  <section className="sf-pp-sec sf-rc-items">
-                    <div className="sf-rc-items-head">
-                      <h3 className="sf-pp-h">Productos recibidos</h3>
-                      <div className="sf-rc-items-actions">
-                        <button type="button" disabled={soloLectura} onClick={() => { setBusquedaSelectorRecepcionCompra(''); setSelectorRecepcionCompraAbierto(true); }} className="sf-pp-btn is-primary">
-                          + Del inventario
-                        </button>
-                        <button type="button" disabled={soloLectura} onClick={agregarItemManualRecepcionCompra} className="sf-pp-btn">
-                          + Ítem manual
-                        </button>
-                      </div>
-                    </div>
-
-                    {totales.conDiferencia > 0 && (
-                      <div className="sf-rc-alert">
-                        <span>Hay diferencias entre lo pedido y lo recibido.</span>
-                        <button type="button" onClick={construirPdfFaltantesRecepcionCompra} className="sf-pp-btn">PDF de faltantes</button>
-                      </div>
-                    )}
-
-                    <div className="sf-rc-table-wrap">
-                      <table className="sf-rc-table">
-                        <thead>
-                          <tr>
-                            <th>Código</th>
-                            <th>Producto</th>
-                            <th className="is-num">Pedida</th>
-                            <th className="is-num">Recibida</th>
-                            <th>Estado</th>
-                            <th className="is-num">Costo unit.</th>
-                            <th className="is-num">Subtotal</th>
-                            <th aria-label="Acciones"></th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {recepcionCompraItems.length === 0 ? (
-                            <tr>
-                              <td colSpan={8} className="sf-rc-vacio">Todavía no hay productos. Agregá uno del inventario o un ítem manual.</td>
-                            </tr>
-                          ) : recepcionCompraItems.map((item) => {
-                            const pedida = Math.max(0, parseNumeroBasico(item?.cantidadPedida) || 0);
-                            const recibida = Math.max(0, parseNumeroBasico(item?.cantidadRecibida) || 0);
-                            const costo = Math.max(0, parseNumeroBasico(item?.costoPesos) || 0);
-                            const diferencia = recibida - pedida;
-                            const esExtra = Boolean(item?.agregadoEnRecepcion);
-                            const esManualLibre = Boolean(item?.manual) && !item?.productoId;
-                            const unidad = textoSeguroTrim(item?.unidad, 'unid');
-                            let estado = { texto: 'Completo', clase: 'is-ok', fila: '' };
-                            if (esManualLibre) estado = { texto: 'Nuevo en inventario', clase: 'is-new', fila: 'is-new' };
-                            else if (esExtra) estado = { texto: 'Extra (no pedido)', clase: 'is-extra', fila: 'is-extra' };
-                            else if (recibida === 0) estado = { texto: 'No llegó', clase: 'is-short', fila: 'is-short' };
-                            else if (diferencia < 0) estado = { texto: `Faltan ${formatearCantidad(-diferencia)}`, clase: 'is-short', fila: 'is-short' };
-                            else if (diferencia > 0) estado = { texto: `Sobran ${formatearCantidad(diferencia)}`, clase: 'is-over', fila: 'is-over' };
-                            return (
-                              <tr key={`recepcion-item-${item.id}`} className={estado.fila}>
-                                <td className="sf-rc-codigo">{textoSeguroTrim(item?.codigo, '—')}</td>
-                                <td className="sf-rc-prod">
-                                  {esManualLibre ? (
-                                    <input
-                                      className="is-desc"
-                                      value={item?.descripcion || ''}
-                                      disabled={soloLectura}
-                                      onChange={(e) => actualizarDescripcionRecepcionCompra(item.id, e.target.value)}
-                                      placeholder="Descripción del producto"
-                                    />
-                                  ) : (
-                                    <>
-                                      <span className="sf-rc-prod-name" title={textoSeguroTrim(item?.descripcion, 'Item')}>{textoSeguroTrim(item?.descripcion, 'Item')}</span>
-                                      <span className="sf-rc-prod-sub" title={textoSeguroTrim(item?.proveedor, 'Sin proveedor')}>
-                                        {textoSeguroTrim(item?.proveedor, 'Sin proveedor')}
-                                      </span>
-                                    </>
-                                  )}
-                                </td>
-                                <td className="is-num">{esExtra || esManualLibre ? '—' : `${formatearCantidad(pedida)} ${unidad}`}</td>
-                                <td className="is-num">
-                                  <input
-                                    className="is-num"
-                                    value={item?.cantidadRecibida ?? ''}
-                                    inputMode="decimal"
-                                    disabled={soloLectura}
-                                    onFocus={(e) => e.target.select()}
-                                    onChange={(e) => actualizarCantidadRecepcionCompra(item.id, e.target.value)}
-                                  />
-                                  {!esExtra && !esManualLibre && diferencia !== 0 && !soloLectura && (
-                                    <div>
-                                      <button type="button" className="sf-rc-link" onClick={() => actualizarCantidadRecepcionCompra(item.id, String(pedida))}>
-                                        usar pedida
-                                      </button>
-                                    </div>
-                                  )}
-                                </td>
-                                <td>
-                                  <span className={`sf-rc-badge ${estado.clase}`}>{estado.texto}</span>
-                                </td>
-                                <td className="is-num">
-                                  <input
-                                    className="is-cost"
-                                    value={textoSeguroTrim(item?.costoPesos, '')}
-                                    inputMode="decimal"
-                                    disabled={soloLectura}
-                                    onFocus={(e) => e.target.select()}
-                                    onChange={(e) => actualizarCostoRecepcionCompra(item.id, e.target.value)}
-                                    placeholder="0.00"
-                                  />
-                                </td>
-                                <td className="is-num sf-rc-subtotal">{formatearDinero(recibida * costo)}</td>
-                                <td>
-                                  {(esExtra || esManualLibre) && !soloLectura && (
-                                    <button type="button" className="sf-rc-del" onClick={() => eliminarItemRecepcionCompra(item.id)} title="Quitar de la recepción">
-                                      <Trash2 size={14} />
-                                    </button>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                    <div className="sf-rc-items-foot">
-                      <span>Subtotal productos recibidos</span>
-                      <strong>{formatearDinero(totales.recibido)}</strong>
-                    </div>
-                  </section>
-
-                  <aside className="sf-rc-side">
-                    <section className="sf-pp-sec">
-                      <h3 className="sf-pp-h">Comprobante del proveedor</h3>
-                      <div className="sf-pp-grid sf-pp-g2">
-                        <div className="sf-pp-field">
-                          <label>Tipo</label>
-                          <select
-                            value={formRecepcionCompra.tipoComprobante ?? 'Remito X'}
-                            disabled={soloLectura}
-                            onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, tipoComprobante: e.target.value }))}
-                          >
-                            <option value="Remito X">Remito X</option>
-                            <option value="Factura A">Factura A</option>
-                            <option value="Factura B">Factura B</option>
-                            <option value="Factura C">Factura C</option>
-                            <option value="Nota de crédito A">Nota de crédito A</option>
-                            <option value="Nota de crédito B">Nota de crédito B</option>
-                            <option value="">Sin comprobante</option>
-                          </select>
-                        </div>
-                        <div className="sf-pp-field">
-                          <label>Número</label>
-                          <input
-                            list="remitos-proveedor-sugeridos"
-                            value={formRecepcionCompra.remitoProveedor || ''}
-                            disabled={soloLectura}
-                            onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, remitoProveedor: e.target.value }))}
-                            placeholder="0001-00001234"
-                          />
-                          <datalist id="remitos-proveedor-sugeridos">
-                            {remitosProveedorSugeridos.map((remito) => (
-                              <option key={`recep-remito-sug-${remito}`} value={remito} />
-                            ))}
-                          </datalist>
-                        </div>
-                        <div className="sf-pp-field">
-                          <label>Fecha del comprobante</label>
-                          <input
-                            type="date"
-                            value={formRecepcionCompra.fechaRemito || ''}
-                            disabled={soloLectura}
-                            onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, fechaRemito: e.target.value }))}
-                          />
-                        </div>
-                        <div className="sf-pp-field">
-                          <label>Fecha de recepción</label>
-                          <input
-                            type="date"
-                            value={formRecepcionCompra.fechaRecepcion || obtenerFechaInputLocal()}
-                            disabled={soloLectura}
-                            onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, fechaRecepcion: e.target.value }))}
-                          />
-                        </div>
-                      </div>
-                    </section>
-
-                    <section className="sf-pp-sec">
-                      <h3 className="sf-pp-h">Pago</h3>
-                      <div className="sf-pp-grid sf-pp-g2">
-                        <div className="sf-pp-field">
-                          <label>Forma de pago</label>
-                          <select
-                            value={metodoActual}
-                            disabled={soloLectura}
-                            onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, metodoPago: e.target.value }))}
-                          >
-                            {soloLectura ? (
-                              <option value="pago_realizado">Pago realizado</option>
-                            ) : (
-                              <>
-                                <option value="pendiente">Pendiente de pago</option>
-                                <option value="cuenta_corriente">Cuenta corriente proveedor</option>
-                                <option value="efectivo">Efectivo</option>
-                                <option value="transferencia">Transferencia</option>
-                                <option value="cheque">Cheque</option>
-                                <option value="echeq">E-Cheq</option>
-                              </>
-                            )}
-                          </select>
-                        </div>
-                        <div className="sf-pp-field">
-                          <label>Monto pagado</label>
-                          <input
-                            className="is-num"
-                            inputMode="decimal"
-                            value={montoMostrado}
-                            disabled={soloLectura || totales.sinPago}
-                            onFocus={(e) => e.target.select()}
-                            onChange={(e) => {
-                              const valor = e.target.value.replace(',', '.');
-                              setFormRecepcionCompra((prev) => ({ ...prev, montoPagado: valor, montoPagadoManual: true }));
-                            }}
-                          />
-                        </div>
-                      </div>
-                      <div className="sf-rc-hint">
-                        {totales.sinPago
-                          ? 'Sin pago: queda como deuda con el proveedor.'
-                          : saldoTexto
-                            ? saldoTexto
-                            : 'Monto igual al total de la factura.'}
-                        {!soloLectura && !totales.sinPago && formRecepcionCompra.montoPagadoManual && (
-                          <>
-                            {' '}
-                            <button type="button" className="sf-rc-link" onClick={() => setFormRecepcionCompra((prev) => ({ ...prev, montoPagadoManual: false }))}>
-                              usar total de la factura
-                            </button>
-                          </>
-                        )}
-                      </div>
-                      {!soloLectura && ['transferencia', 'cheque', 'echeq'].includes(formRecepcionCompra.metodoPago || '') && (
-                        <div className="sf-pp-grid sf-pp-g2">
-                          <div className="sf-pp-field">
-                            <label>Banco / billetera</label>
-                            <input value={formRecepcionCompra.banco || ''} onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, banco: e.target.value }))} />
-                          </div>
-                          <div className="sf-pp-field">
-                            <label>Emisor / titular</label>
-                            <input value={formRecepcionCompra.emisor || ''} onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, emisor: e.target.value }))} />
-                          </div>
-                          {['cheque', 'echeq'].includes(formRecepcionCompra.metodoPago || '') && (
-                            <>
-                              <div className="sf-pp-field">
-                                <label>Fecha emisión</label>
-                                <input type="date" value={formRecepcionCompra.fechaEmision || ''} onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, fechaEmision: e.target.value }))} />
-                              </div>
-                              <div className="sf-pp-field">
-                                <label>Fecha cobro</label>
-                                <input type="date" value={formRecepcionCompra.fechaCobro || ''} onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, fechaCobro: e.target.value }))} />
-                              </div>
-                              <div className="sf-pp-field">
-                                <label>Plazo</label>
-                                <select value={formRecepcionCompra.plazoDias || ''} onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, plazoDias: e.target.value }))}>
-                                  <option value="">Seleccionar plazo</option>
-                                  {[15, 30, 45, 60, 90, 120].map((dias) => (
-                                    <option key={`recep-plazo-${dias}`} value={dias}>{dias} días</option>
-                                  ))}
-                                </select>
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      )}
-                      <div className="sf-pp-field">
-                        <label>Comprobante de pago / referencia</label>
-                        <input
-                          value={formRecepcionCompra.numeroComprobante || ''}
-                          disabled={soloLectura}
-                          onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, numeroComprobante: e.target.value }))}
-                          placeholder="Transferencia, cheque o eCheq"
-                        />
-                      </div>
-                    </section>
-
-                    <section className="sf-pp-sec">
-                      <h3 className="sf-pp-h">Impuestos y total</h3>
-                      <div className="sf-pp-grid sf-pp-g2">
-                        <div className="sf-pp-field">
-                          <label>Imp. provinciales</label>
-                          <input
-                            className="is-num"
-                            inputMode="decimal"
-                            disabled={soloLectura}
-                            value={formRecepcionCompra.impuestoProvincial || ''}
-                            onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, impuestoProvincial: e.target.value.replace(',', '.') }))}
-                            placeholder="0.00"
-                          />
-                        </div>
-                        <div className="sf-pp-field">
-                          <label>Otros impuestos</label>
-                          <input
-                            className="is-num"
-                            inputMode="decimal"
-                            disabled={soloLectura}
-                            value={formRecepcionCompra.otrosImpuestos || ''}
-                            onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, otrosImpuestos: e.target.value.replace(',', '.') }))}
-                            placeholder="0.00"
-                          />
-                        </div>
-                      </div>
-                      <div className="sf-rc-totals">
-                        <div><span>Subtotal productos</span><span>{formatearDinero(totales.recibido)}</span></div>
-                        <div><span>Impuestos</span><span>{formatearDinero(totales.impuestos)}</span></div>
-                      </div>
-                      <div className="sf-rc-total-final">
-                        <span>Total factura</span>
-                        <strong>{formatearDinero(totales.total)}</strong>
-                      </div>
-                    </section>
-
-                    <section className="sf-pp-sec">
-                      <h3 className="sf-pp-h">Stock y costos</h3>
-                      <label className="sf-rc-check">
-                        <input
-                          type="checkbox"
-                          disabled={soloLectura}
-                          checked={Boolean(formRecepcionCompra.actualizarStock)}
-                          onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, actualizarStock: e.target.checked }))}
-                        />
-                        Sumar stock al inventario
-                      </label>
-                      <label className="sf-rc-check">
-                        <input
-                          type="checkbox"
-                          disabled={soloLectura}
-                          checked={costoActivo}
-                          onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, guardarCostoProveedor: e.target.checked }))}
-                        />
-                        Guardar costo del proveedor en cada producto
-                      </label>
-                      <label className="sf-rc-check">
-                        <input type="checkbox" checked={Boolean(formRecepcionCompra.preciosConIva)} disabled={soloLectura || !costoActivo} onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, preciosConIva: e.target.checked }))} />
-                        Precio con IVA incluido (se descuenta el IVA del producto)
-                      </label>
-                      <div className="sf-pp-field">
-                        <label>Precio de venta</label>
-                        <select
-                          value={formRecepcionCompra.modoPrecio || 'siempre'}
-                          disabled={soloLectura || !costoActivo}
-                          onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, modoPrecio: e.target.value }))}
-                        >
-                          <option value="siempre">Recalcular siempre</option>
-                          <option value="solo_si_mayor">Recalcular solo si el costo subió</option>
-                          <option value="no_modificar">No modificar el precio</option>
-                        </select>
-                      </div>
-                      <p className="sf-rc-hint">
-                        El costo de cada producto para este proveedor pasa a ser el costo unitario de arriba. Si elegís recalcular, el precio de venta se actualiza con ese costo.
-                      </p>
-                    </section>
-
-                    <section className="sf-pp-sec">
-                      <h3 className="sf-pp-h">Notas y adjuntos</h3>
-                      <div className="sf-pp-field">
-                        <label>Notas</label>
-                        <textarea
-                          rows={2}
-                          value={formRecepcionCompra.notas || ''}
-                          onChange={(e) => setFormRecepcionCompra((prev) => ({ ...prev, notas: e.target.value }))}
-                          placeholder="Faltantes, aclaraciones del remito..."
-                        />
-                      </div>
-                      <div className="sf-rc-adjuntos">
-                        <label className="sf-pp-btn">
-                          Adjuntar foto o PDF
-                          <input type="file" multiple accept="image/*,application/pdf" onChange={(e) => manejarAdjuntosRecepcionCompra(e.target.files)} hidden />
-                        </label>
-                        {(formRecepcionCompra.adjuntos || []).map((adj, idx) => (
-                          <div key={`recep-adj-${idx}`} className="sf-rc-adjunto">
-                            <span>{adj.nombre || `Adjunto ${idx + 1}`}</span>
-                            <button type="button" className="sf-rc-del" onClick={() => quitarAdjuntoRecepcionCompra(idx)} title="Quitar adjunto">
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </section>
-                  </aside>
-                </div>
-              </form>
-            </Modal>
-
-            {selectorRecepcionCompraAbierto && (
-              <Modal
-                titulo="Agregar producto a la recepción"
-                onClose={() => setSelectorRecepcionCompraAbierto(false)}
-                customWidth="max-w-[820px]"
-              >
-                <div className="sf-pp">
-                  <div className="sf-pp-field">
-                    <input
-                      autoFocus
-                      value={busquedaSelectorRecepcionCompra}
-                      onChange={(e) => setBusquedaSelectorRecepcionCompra(e.target.value)}
-                      placeholder="Buscar por nombre, código, marca o proveedor..."
-                    />
-                  </div>
-                  <p className="sf-rc-hint">Se agrega como "Extra (no pedido)". Después podés ajustar la cantidad recibida y el costo.</p>
-                  <div className="sf-rc-picker">
-                    {(productos || [])
-                      .filter((producto) => coincideBusquedaCompuesta([
-                        producto.descripcion,
-                        producto.codigo,
-                        producto.codigoInterno,
-                        producto.codigoBarras,
-                        producto.categoria,
-                        producto.marca,
-                        ...obtenerCostosProveedorProducto(producto).flatMap((costo) => [costo.proveedor, costo.codigoProveedor])
-                      ], busquedaSelectorRecepcionCompra))
-                      .slice(0, 150)
-                      .map((producto) => {
-                        const mejor = obtenerMejorProveedorProducto(producto);
-                        return (
-                          <button type="button" key={`recepcion-selector-${producto.id}`} onClick={() => agregarProductoARecepcionCompra(producto)}>
-                            <span className="sf-rc-prod-name">{producto.descripcion}</span>
-                            <span className="sf-rc-prod-sub">
-                              {producto.codigo || '—'} · {obtenerCategoriaProducto(producto) || 'Sin categoría'} · {mejor?.proveedor || 'Sin proveedor'}
-                            </span>
-                            <strong>{mejor ? formatearDinero(mejor.costoPesos || 0) : '—'}</strong>
-                          </button>
-                        );
-                      })}
-                  </div>
-                </div>
-              </Modal>
-            )}
-          </>
-        );
-      })()}
-
       {modalActivo === 'marca_form' && (
         <Modal
           titulo={marcaAEditar ? 'Editar marca' : 'Nueva marca'}
@@ -37544,7 +36922,7 @@ function obtenerCategoriaProducto(producto) {
       {modalActivo === 'pedido_compra' && (
         <Modal
           titulo={pedidoOrigenRecepcion ? 'Cargar compra desde pedido' : (compraDirectaActiva ? 'Cargar compra directa' : (pedidoCompraEditandoId ? 'Editar pedido' : 'Nuevo pedido de compra'))}
-          onClose={() => { setCompraDirectaActiva(false); setSelectorInventarioPedidoCompraAbierto(false); setLibroImportacionCompra(null); setAnticiposVincularCompra([]); setPedidoOrigenRecepcion(null); setModalActivo(null); }}
+          onClose={() => { setCompraDirectaActiva(false); setSelectorInventarioPedidoCompraAbierto(false); setLibroImportacionCompra(null); setAnticiposVincularCompra([]); setPedidoOrigenRecepcion(null); setGananciaNuevosMapaConfirmado(null); setVistaPreviaGananciaNuevos(null); setGananciaNuevosParaTodos(''); setCompraDirectaSinIva(false); setModalActivo(null); }}
           customWidth="max-w-7xl"
           modalVariant="sf-purchase-modal"
         >
@@ -37750,6 +37128,12 @@ function obtenerCategoriaProducto(producto) {
                 <div className="sf-purchase-item-header px-3 py-1.5 border-b border-slate-100 bg-slate-50">
                   <p className="sf-purchase-item-title text-[11px] font-black text-slate-700 uppercase tracking-wider" style={{ minWidth: 0, margin: 0 }}>{compraDirectaActiva ? 'Items de la compra' : 'Items del pedido'} ({itemsPedidoCompra.length})</p>
                   <div className="sf-purchase-actions-grid">
+                    {compraDirectaActiva && (
+                      <label className="flex items-center gap-1.5 px-2 h-[34px] rounded-lg border border-slate-200 bg-white text-[11px] font-black text-slate-700 cursor-pointer select-none" title="Todo lo que agregues a esta compra (inventario, manual o Excel) entra sin IVA">
+                        <input type="checkbox" checked={compraDirectaSinIva} onChange={(e) => setCompraDirectaSinIva(e.target.checked)} className="h-3.5 w-3.5" />
+                        <span>Sin IVA</span>
+                      </label>
+                    )}
                     <input ref={archivoExcelCompraRef} type="file" accept=".xlsx,.xls,.xlsm,.csv" className="hidden" onChange={(e) => abrirExcelCompra(e.target.files?.[0])} aria-label="Seleccionar Excel de compra" />
                     <button type="button" onClick={() => archivoExcelCompraRef.current?.click()} disabled={leyendoExcelCompra} className="sf-purchase-action sf-purchase-action-excel" title="Importar un remito o factura desde Excel / CSV"><FileSpreadsheet size={13} /><span>{leyendoExcelCompra ? 'Leyendo…' : 'Desde Excel'}</span></button>
                     <button type="button" onClick={() => { setBusquedaSelectorInventarioPedidoCompra(''); setSelectorInventarioPedidoCompraAbierto(true); }} className="sf-purchase-action sf-purchase-action-add" aria-label="Agregar producto del inventario">
@@ -37869,11 +37253,10 @@ function obtenerCategoriaProducto(producto) {
                               <div>
                                 <label className="lg:hidden block text-[8px] font-black text-slate-500 uppercase tracking-wider mb-0.5">Costo remito</label>
                                 <input
-                                  value={item.costoPesos ?? ''}
+                                  value={item.costoFacturaBruto ?? item.costoPesos ?? ''}
                                   inputMode="decimal"
                                   type="text"
                                   onChange={(e) => actualizarCampoItemPedidoCompra(item.id, 'costoPesos', e.target.value.replace(',', '.'))}
-                                  onBlur={() => confirmarCostoNetoItemPedidoCompra(item.id)}
                                   className="w-full h-8 px-2 border border-slate-200 rounded-lg bg-white text-right text-[11px] font-bold outline-none focus:ring-2 focus:ring-emerald-500"
                                   placeholder="0.00"
                                 />
@@ -37891,7 +37274,7 @@ function obtenerCategoriaProducto(producto) {
                               </div>
                               <div>
                                 <label className="lg:hidden block text-[8px] font-black text-slate-500 uppercase tracking-wider mb-0.5">IVA</label>
-                                <select value={item.iva || ''} onChange={(e) => aplicarIvaItemPedidoCompra(item.id, e.target.value)} title="Al elegir una alícuota, el Costo se reemplaza al instante por su valor neto (sin ese IVA). El selector se queda mostrando la alícuota elegida." className="w-full h-8 px-1 border border-slate-200 rounded-lg bg-white text-[10px] font-bold">
+                                <select value={item.iva || ''} onChange={(e) => aplicarIvaItemPedidoCompra(item.id, e.target.value)} title="El Costo siempre muestra el número tal cual lo escribiste; el IVA elegido se descuenta solo por dentro, para el costo neto del producto y los totales." className="w-full h-8 px-1 border border-slate-200 rounded-lg bg-white text-[10px] font-bold">
                                   <option value="">No</option><option value="21">21%</option><option value="10.5">10,5%</option>
                                 </select>
                               </div>
@@ -43282,17 +42665,19 @@ function obtenerCategoriaProducto(producto) {
       {vistaPreviaPreciosCompra && (
         <Modal titulo="Revisar precios de la compra" onClose={() => setVistaPreviaPreciosCompra(null)} customWidth="max-w-4xl" extraClases="z-[130]">
           <div className="space-y-3">
-            <p className="text-sm font-bold text-slate-600">Al registrar la compra se guardará el costo de factura. Elegí qué precios de venta querés actualizar.</p>
+            <p className="text-sm font-bold text-slate-600">Estos productos suben de costo con esta compra. Elegí a cuáles también les actualizás el precio de venta.</p>
             <div className="max-h-[calc(55*var(--sf-1vh,1vh))] overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
               {vistaPreviaPreciosCompra.map((cambio, index) => (
                 <label key={`${cambio.productoId}-${index}`} className="flex items-center gap-3 p-3 hover:bg-slate-50 cursor-pointer">
                   <input type="checkbox" checked={cambio.seleccionado} disabled={cambio.sinGanancia} onChange={(e) => setVistaPreviaPreciosCompra((prev) => prev.map((fila, filaIndex) => filaIndex === index ? { ...fila, seleccionado: e.target.checked } : fila))} className="h-4 w-4" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-xs font-black text-slate-800">{cambio.descripcion}</span>
-                    <span className="block text-[11px] font-bold text-slate-500">Costo: {formatearDinero(cambio.costoAnterior)} → {formatearDinero(cambio.costoNuevo)}</span>
+                    <span className="block text-[11px] font-bold text-slate-500">Costo: {formatearDinero(cambio.costoAnterior)} → <span className="text-amber-700">{formatearDinero(cambio.costoNuevo)}</span></span>
                     {cambio.sinGanancia && <span className="block text-[11px] font-bold text-amber-700">Sin % de ganancia: revisá el precio manualmente en el producto.</span>}
                   </span>
-                  <span className="text-right text-xs font-black text-emerald-800 whitespace-nowrap">{formatearDinero(cambio.precioAnterior)} → {formatearDinero(cambio.precioNuevo)}</span>
+                  <span className="text-right text-xs font-black whitespace-nowrap">
+                    <span className="text-slate-400">{formatearDinero(cambio.precioAnterior)}</span> → <span className="text-amber-700">{formatearDinero(cambio.precioNuevo)}</span>
+                  </span>
                 </label>
               ))}
             </div>
@@ -43303,6 +42688,60 @@ function obtenerCategoriaProducto(producto) {
                 setVistaPreviaPreciosCompra(null);
                 guardarPedidoCompra({ confirmarPrecios: true, productosSinActualizarPrecio });
               }} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-black text-white">Confirmar y registrar</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {vistaPreviaGananciaNuevos && (
+        <Modal titulo="Ganancia de los productos nuevos" onClose={() => setVistaPreviaGananciaNuevos(null)} customWidth="max-w-4xl" extraClases="z-[130]">
+          <div className="space-y-3">
+            <p className="text-sm font-bold text-slate-600">Estos productos no estaban en el inventario y se van a crear con esta compra. Asigná el % de ganancia de cada uno para calcular su precio de venta (si lo dejás en blanco, el precio queda igual al costo).</p>
+            <div className="flex items-end gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-2.5">
+              <div className="flex-1">
+                <label className="block text-[10px] font-black uppercase tracking-wide text-emerald-800 mb-1">Ganancia para todos</label>
+                <input
+                  value={gananciaNuevosParaTodos}
+                  inputMode="decimal"
+                  onChange={(e) => setGananciaNuevosParaTodos(e.target.value)}
+                  placeholder="Ej.: 30"
+                  className="w-full h-9 px-2 rounded-lg border border-emerald-200 bg-white text-sm font-bold text-right text-slate-700"
+                />
+              </div>
+              <button type="button" onClick={aplicarGananciaATodosNuevosCompra} className="h-9 px-3 rounded-lg bg-emerald-600 text-white text-xs font-black whitespace-nowrap">Aplicar a todos</button>
+            </div>
+            <div className="max-h-[calc(55*var(--sf-1vh,1vh))] overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
+              {vistaPreviaGananciaNuevos.map((fila, index) => {
+                const gananciaTexto = textoSeguroTrim(fila.ganancia, '');
+                const precioCalculado = gananciaTexto !== ''
+                  ? Number(calcularPrecioVenta('', gananciaTexto, fila.iva || '', 'ARS', 0, fila.costoPesos, false)) || fila.costoPesos
+                  : fila.costoPesos;
+                return (
+                  <div key={`ganancia-nuevo-${fila.id}-${index}`} className="flex items-center gap-3 p-3">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-black text-slate-800">{fila.descripcion}</span>
+                      <span className="block text-[11px] font-bold text-slate-500">
+                        {fila.codigo ? `${fila.codigo} · ` : ''}Costo: {formatearDinero(fila.costoPesos)}
+                      </span>
+                      {gananciaTexto === '' && <span className="block text-[11px] font-bold text-amber-700">Sin ganancia: el precio va a quedar igual al costo.</span>}
+                    </span>
+                    <div className="w-24">
+                      <input
+                        value={fila.ganancia}
+                        inputMode="decimal"
+                        onChange={(e) => actualizarGananciaNuevoItemCompra(fila.id, e.target.value)}
+                        placeholder="% gan."
+                        className="w-full h-9 px-2 rounded-lg border border-slate-200 bg-white text-sm font-bold text-right text-slate-700"
+                      />
+                    </div>
+                    <span className="w-28 text-right text-xs font-black text-emerald-800 whitespace-nowrap">{formatearDinero(precioCalculado)}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setVistaPreviaGananciaNuevos(null)} className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-black text-slate-700">Volver a la compra</button>
+              <button type="button" onClick={confirmarGananciaNuevosCompra} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-black text-white">Confirmar y registrar</button>
             </div>
           </div>
         </Modal>
