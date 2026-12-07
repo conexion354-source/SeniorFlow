@@ -2505,7 +2505,7 @@ html body .sf-app-shell button.sf-pvw-detail-add { margin-top: auto; height: 36p
 }
 /* selector de clientes */
 html body .sf-app-shell .sf-csel { display: flex; flex-direction: column; gap: 12px; }
-html body .sf-app-shell .sf-csel-search { max-width: none !important; margin: 0 !important; }
+html body .sf-app-shell .sf-csel-search { max-width: none !important; margin: 0 !important; flex: 0 0 auto !important; }
 html body .sf-app-shell .sf-csel-panel { border: 1px solid var(--sfw-border); border-radius: 8px; background: #fff; overflow: hidden; }
 html body .sf-app-shell .sf-csel-head { padding: 8px 14px; background: #fafafa; border-bottom: 1px solid var(--sfw-border); font-size: 12px; font-weight: 600; color: var(--sfw-text-2); }
 html body .sf-app-shell .sf-csel-list { max-height: calc(58*var(--sf-1vh,1vh)); overflow-y: auto; }

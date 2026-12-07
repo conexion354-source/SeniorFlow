@@ -680,6 +680,35 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.07-160',
+    fecha: '2026-12-07',
+    titulo: 'Cuenta corriente de proveedores',
+    cambios: [
+      'Corregido: compras que habían quedado guardadas sin IVA (con ítems al 21% o 10,5%) figuraban en la cuenta corriente del proveedor por el neto. Ahora el IVA se reconstruye desde la alícuota de cada ítem y se suma al total, también en las compras ya cargadas (salvo que el IVA se haya corregido a mano).',
+      'Corregido: un doble clic en «Registrar» podía guardar la misma compra dos veces (quedaban dos remitos iguales y el stock se sumaba doble). Ahora el botón se bloquea mientras guarda.',
+      'Nuevo: en la cuenta corriente del proveedor cada remito tiene botón para eliminar la compra (revierte stock y precios, con confirmación), además del de editar.',
+      'Nuevo: botón «Cargar compra» en la cuenta corriente del proveedor, que abre la carga de compra con ese proveedor ya elegido.',
+      'Corregido: al confirmar la ganancia de productos nuevos en una compra, el cuadro podía volver a aparecer una segunda vez.'
+    ]
+  },
+  {
+    version: '2026.12.07-159',
+    fecha: '2026-12-07',
+    titulo: 'Ventas: tarjeta escrita a mano',
+    cambios: [
+      'En Ventas, al cobrar con tarjeta de crédito o débito, ahora podés escribir el nombre de la tarjeta a mano en «O escribí la tarjeta» y guardar la venta sin elegir un plan. Se cobra el total contado en 1 pago, sin recargo.',
+      'Si elegís una tarjeta y un plan de la lista, se usa ese plan como antes (cuotas y recargo).'
+    ]
+  },
+  {
+    version: '2026.12.07-158',
+    fecha: '2026-12-07',
+    titulo: 'Ventas: buscador de clientes',
+    cambios: [
+      'Corregido: al elegir cliente en Ventas, el panel «Seleccionar cliente» mostraba un hueco grande entre el buscador y la lista, con la lupa flotando en el medio. Ahora el buscador queda compacto con la lupa adentro.'
+    ]
+  },
+  {
     version: '2026.12.06-157',
     fecha: '2026-12-06',
     titulo: 'Compras: «Sin IVA» para toda la compra',
@@ -2092,6 +2121,22 @@ const obtenerResumenImpuestosCompraGuardada = (pedido = null) => {
     const n = Number(String(valor ?? '').replace(',', '.'));
     return Number.isFinite(n) ? n : 0;
   };
+  const items = Array.isArray(pedido?.items) ? pedido.items : [];
+  const ivaDeItems = (tasa) => items.reduce((acc, item) => {
+    const pct = numero(item?.iva);
+    return Math.abs(pct - tasa) < 0.001 ? acc + Math.max(0, numero(item?.subtotal)) * (pct / 100) : acc;
+  }, 0);
+  const sinIvaRegistrado = !pedido?.ivaManual21 && !pedido?.ivaManual105 && numero(pedido?.iva21) + numero(pedido?.iva105) < 0.01;
+  if (sinIvaRegistrado && ivaDeItems(21) + ivaDeItems(10.5) > 0.01) {
+    return {
+      iva21: ivaDeItems(21),
+      iva105: ivaDeItems(10.5),
+      ingresosBrutos: Math.max(0, numero(pedido?.ingresosBrutos)),
+      flete: Math.max(0, numero(pedido?.flete)),
+      ajuste: numero(pedido?.ajusteMonto),
+      total: 0
+    };
+  }
   return {
     iva21: Math.max(0, numero(pedido?.iva21)),
     iva105: Math.max(0, numero(pedido?.iva105)),
@@ -2867,6 +2912,7 @@ const crearFormularioPuntoVentaVacio = () => ({
   numeroComprobanteManual: false,
   metodoPago: 'cuenta_corriente',
   tarjetaPlanId: '',
+  tarjetaManual: '',
   vendedorId: '',
   vendedorNombre: '',
   comisionPorcentaje: '',
@@ -4388,6 +4434,7 @@ function AppInterna() {
   // volver a pedirla si hay que repetir el guardado (ej.: también hubo que
   // confirmar cambios de precio en productos existentes).
   const [gananciaNuevosMapaConfirmado, setGananciaNuevosMapaConfirmado] = useState(null);
+  const gananciaNuevosMapaConfirmadoEstado = gananciaNuevosMapaConfirmado;
   // Tilde "Sin IVA" de la compra actual: mientras está activo, todo ítem que
   // se agregue al listado (desde inventario, manual o Excel) entra sin IVA,
   // sin importar el IVA habitual del producto.
@@ -4474,6 +4521,8 @@ function AppInterna() {
   // doble click (dos diálogos de confirmación encimados) descuente el stock
   // dos veces para la misma compra.
   const pedidosCompraEliminandoRef = useRef(new Set());
+  const guardandoPedidoCompraRef = useRef(false);
+  const [guardandoPedidoCompra, setGuardandoPedidoCompra] = useState(false);
   const chatInternoScrollRef = useRef(null);
   const [combos, setCombos] = useState([]);
   const [comboTitulo, setComboTitulo] = useState('Combo Especial');
@@ -8244,9 +8293,29 @@ function AppInterna() {
         // separado. La cuenta corriente debe tomar ese total, no solo el neto.
         const esCompraDirecta = esCompraConIvaEnTotal(pedido);
         const montoItems = filasProveedor.reduce((acc, item) => acc + Number(item.subtotal || 0), 0);
+        // El subtotal de cada ítem siempre se guarda neto (sin IVA). Si la
+        // compra quedó guardada sin IVA registrado (versiones anteriores, o
+        // un pedido recibido), se reconstruye el IVA desde la alícuota de cada
+        // ítem para que la cuenta corriente refleje el total de la factura.
+        const ivaPorTasa = filasProveedor.reduce((acc, item) => {
+          const pct = Math.max(0, parseNumeroBasico(item?.iva) || 0);
+          const iva = Number(item.subtotal || 0) * (pct / 100);
+          if (Math.abs(pct - 21) < 0.001) acc.iva21 += iva;
+          else if (Math.abs(pct - 10.5) < 0.001) acc.iva105 += iva;
+          else acc.otros += iva;
+          return acc;
+        }, { iva21: 0, iva105: 0, otros: 0 });
+        const ivaImplicito = ivaPorTasa.iva21 + ivaPorTasa.iva105 + ivaPorTasa.otros;
+        const ivaRegistrado = Math.max(0, parseNumeroBasico(pedido?.iva21)) + Math.max(0, parseNumeroBasico(pedido?.iva105));
+        const ivaCargadoAMano = Boolean(pedido?.ivaManual21 || pedido?.ivaManual105);
+        const faltaIva = !ivaCargadoAMano && ivaRegistrado < 0.01 && ivaImplicito > 0.01;
+        const extrasCompra = Math.max(0, parseNumeroBasico(pedido?.ingresosBrutos)) + Math.max(0, parseNumeroBasico(pedido?.flete)) + parseNumeroConSigno(pedido?.ajusteMonto);
+        const totalGuardado = Math.max(0, parseNumeroBasico(pedido?.totalEstimado) || 0);
         const monto = esCompraDirecta
-          ? Math.max(0, parseNumeroBasico(pedido?.totalEstimado) || montoItems)
-          : montoItems;
+          ? (faltaIva
+            ? Math.max(totalGuardado, montoItems + ivaImplicito + extrasCompra)
+            : Math.max(0, totalGuardado || montoItems))
+          : montoItems + (ivaRegistrado > 0.01 ? ivaRegistrado : ivaImplicito);
         const estadoPedido = textoSeguroTrim(pedido?.estado, 'guardado');
         const pagoPedido = obtenerPagoProveedorDePedido(pedido?.id, proveedorNombre);
         const fechaPedido = pedido?.fechaPedido || pedido?.fechaComprobante || pedido?.fechaCreacion || pedido?.fechaActualizacion || new Date().toISOString();
@@ -8272,8 +8341,8 @@ function AppInterna() {
           estadoPedido,
           descuentoPorcentaje: parseNumeroBasico(pedido?.descuentoPorcentaje),
           ajusteMonto: parseNumeroConSigno(pedido?.ajusteMonto),
-          iva21: Math.max(0, parseNumeroBasico(pedido?.iva21)),
-          iva105: Math.max(0, parseNumeroBasico(pedido?.iva105)),
+          iva21: faltaIva || (!esCompraDirecta && ivaRegistrado <= 0.01) ? ivaPorTasa.iva21 : Math.max(0, parseNumeroBasico(pedido?.iva21)),
+          iva105: faltaIva || (!esCompraDirecta && ivaRegistrado <= 0.01) ? ivaPorTasa.iva105 : Math.max(0, parseNumeroBasico(pedido?.iva105)),
           ingresosBrutos: Math.max(0, parseNumeroBasico(pedido?.ingresosBrutos)),
           flete: Math.max(0, parseNumeroBasico(pedido?.flete)),
           impuestoProvincial: parseNumeroBasico(pedido?.detalleRecepcion?.impuestoProvincial),
@@ -9161,7 +9230,7 @@ function AppInterna() {
         detalle: cierre ? 'Compra finalizada correctamente.' : 'Revisá el plan, el total del POSNET y el valor de cada cuota.',
         total,
         cliente,
-        tarjeta: textoSeguroTrim(planTarjetaPuntoVenta?.tarjeta, 'Tarjeta'),
+        tarjeta: textoSeguroTrim(planTarjetaPuntoVenta?.tarjeta, textoSeguroTrim(formPuntoVenta.tarjetaManual, 'Tarjeta')),
         plan: textoSeguroTrim(planTarjetaPuntoVenta?.plan, ''),
         cuotas: Math.max(1, Number(financiacionTarjetaPuntoVenta?.cuotas) || 1),
         cuota: Math.max(0, Number(financiacionTarjetaPuntoVenta?.cuota) || 0),
@@ -10883,6 +10952,7 @@ const abrirPuntoVenta = () => {
       numeroComprobanteManual: true,
       metodoPago: normalizarMetodoPago(mov?.metodoPago) === 'tarjeta' ? 'tarjeta_credito' : (normalizarMetodoPago(mov?.metodoPago) || 'cuenta_corriente'),
       tarjetaPlanId: textoSeguroTrim(detalles?.tarjetaPlanId, ''),
+      tarjetaManual: detalles?.tarjetaManual ? textoSeguroTrim(detalles?.tarjetaNombre, '') : '',
       vendedorId: textoSeguroTrim(detalles?.vendedorId, ''),
       vendedorNombre: textoSeguroTrim(detalles?.vendedorNombre, ''),
       comisionPorcentaje: detalles?.comisionPorcentaje ?? '',
@@ -11166,14 +11236,19 @@ const abrirPuntoVenta = () => {
     const planTarjetaVenta = esMetodoTarjetaVenta
       ? (Array.isArray(configuracion?.tarjetasPlanes) ? configuracion.tarjetasPlanes : []).map(normalizarPlanTarjeta).find((plan) => plan.id === formPuntoVenta.tarjetaPlanId)
       : null;
-    if (esMetodoTarjetaVenta && (!planTarjetaVenta || planTarjetaVenta.tipo !== tipoTarjetaVenta)) {
-      await notificarSistema('Seleccioná la tarjeta y el plan de cuotas antes de guardar la venta.', {
+    // Tarjeta cargada a mano (sin plan configurado): se cobra el total contado
+    // en 1 pago, sin recargo, con el nombre escrito.
+    const tarjetaManualVenta = esMetodoTarjetaVenta ? textoSeguroTrim(formPuntoVenta.tarjetaManual, '') : '';
+    const planTarjetaValido = Boolean(planTarjetaVenta && planTarjetaVenta.tipo === tipoTarjetaVenta);
+    const usaTarjetaManualVenta = esMetodoTarjetaVenta && !planTarjetaValido && Boolean(tarjetaManualVenta);
+    if (esMetodoTarjetaVenta && !planTarjetaValido && !usaTarjetaManualVenta) {
+      await notificarSistema('Elegí una tarjeta y su plan, o escribí el nombre de la tarjeta, antes de guardar la venta.', {
         tipo: 'warning',
         titulo: 'Plan de tarjeta requerido'
       });
       return;
     }
-    const financiacionTarjetaVenta = calcularFinanciacionTarjeta(totalContado, planTarjetaVenta);
+    const financiacionTarjetaVenta = calcularFinanciacionTarjeta(totalContado, planTarjetaValido ? planTarjetaVenta : null);
     const total = esMetodoTarjetaVenta ? financiacionTarjetaVenta.totalPosnet : totalContado;
     if (total <= 0.009) {
       await notificarSistema('El total del comprobante debe ser mayor a cero.', {
@@ -11429,7 +11504,19 @@ const abrirPuntoVenta = () => {
           fechaCobro: textoSeguroTrim(formPuntoVenta.cheque.fechaCobro, ''),
           adjuntos: (Array.isArray(formPuntoVenta.cheque.adjuntos) ? formPuntoVenta.cheque.adjuntos : []).slice(0, 2)
         } : {}),
-        ...(esMetodoTarjetaVenta && planTarjetaVenta ? {
+        ...(usaTarjetaManualVenta ? {
+          tarjetaManual: true,
+          tarjetaTipo: tipoTarjetaVenta,
+          tarjetaNombre: tarjetaManualVenta,
+          tarjetaPlanNombre: '1 pago',
+          tarjetaCuotas: 1,
+          tarjetaTotalContado: totalContado,
+          tarjetaRecargoFinanciero: 0,
+          tarjetaTotalPosnet: totalContado,
+          tarjetaValorCuota: totalContado,
+          tarjetaNetoEstimado: totalContado
+        } : {}),
+        ...(esMetodoTarjetaVenta && planTarjetaValido ? {
           tarjetaPlanId: planTarjetaVenta.id,
           tarjetaTipo: planTarjetaVenta.tipo,
           tarjetaNombre: planTarjetaVenta.tarjeta,
@@ -23163,7 +23250,7 @@ function obtenerCategoriaProducto(producto) {
     setCierrePantallaClientePuntoVenta(null);
     setPagoPendientePuntoVenta(null);
     setEfectivoRecibidoPuntoVenta('');
-    setFormPuntoVenta((prev) => ({ ...prev, metodoPago: metodo, tarjetaPlanId: '', cheque: metodo === 'cheque' ? (prev.cheque || crearChequeVentaVacio()) : null }));
+    setFormPuntoVenta((prev) => ({ ...prev, metodoPago: metodo, tarjetaPlanId: '', tarjetaManual: '', cheque: metodo === 'cheque' ? (prev.cheque || crearChequeVentaVacio()) : null }));
     setChequeVentaAbierto(metodo === 'cheque');
     refrescarPantallaClientePuntoVentaPronto();
   };
@@ -24249,10 +24336,28 @@ function obtenerCategoriaProducto(producto) {
     setGananciaNuevosMapaConfirmado(mapa);
     setVistaPreviaGananciaNuevos(null);
     setGananciaNuevosParaTodos('');
-    guardarPedidoCompra();
+    // Se pasa el mapa recién confirmado: el estado todavía no se actualizó en
+    // esta pasada y, sin esto, el cuadro de ganancia volvía a aparecer.
+    guardarPedidoCompra({ gananciaMapa: mapa });
   };
 
+  // Evita que un doble clic en «Registrar» guarde la misma compra dos veces
+  // (quedaban dos remitos iguales en la cuenta corriente del proveedor y el
+  // stock se sumaba dos veces).
   const guardarPedidoCompra = async (opciones = {}) => {
+    if (guardandoPedidoCompraRef.current) return;
+    guardandoPedidoCompraRef.current = true;
+    setGuardandoPedidoCompra(true);
+    try {
+      await guardarPedidoCompraInterno(opciones);
+    } finally {
+      guardandoPedidoCompraRef.current = false;
+      setGuardandoPedidoCompra(false);
+    }
+  };
+
+  const guardarPedidoCompraInterno = async (opciones = {}) => {
+    const gananciaNuevosMapaConfirmado = opciones?.gananciaMapa || gananciaNuevosMapaConfirmadoEstado;
     const preciosPendientes = (itemsPedidoCompra || []).filter((item) => item?.costoExcelPendiente);
     if (preciosPendientes.length) {
       await notificarSistema(`Completá el precio de ${preciosPendientes.length} ítem(s) importados del Excel antes de guardar.`, { tipo: 'warning', titulo: 'Precios pendientes' });
@@ -32256,6 +32361,7 @@ function obtenerCategoriaProducto(producto) {
                                   <p className="text-[11px] font-bold text-slate-500">Pedidos recibidos, detalle comprado, pagos y saldo pendiente.</p>
                                 </div>
                               <div className="flex items-center gap-2">
+                                <button type="button" onClick={() => { abrirModalCompraDirecta(); if (proveedorActivo?.nombre) setProveedorCompraSeleccionado(proveedorActivo.nombre); }} className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5"><Plus size={14} /> Cargar compra</button>
                                 <button type="button" disabled={!proveedorActivo} onClick={() => abrirPagoProveedor(proveedorActivo)} className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5"><Plus size={14} /> Cargar pago</button>
                                 <button type="button" disabled={!proveedorActivo} onClick={() => imprimirCuentaProveedor(proveedorActivo).catch(async (error) => { console.error('No se pudo descargar la cuenta del proveedor.', error); const detalleErrorPdf = textoSeguroTrim(error?.message, 'Error desconocido'); await notificarSistema(`No se pudo generar el PDF de la cuenta del proveedor. Detalle: ${detalleErrorPdf}`, { tipo: 'error', titulo: 'Error al descargar PDF' }); })} className="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 text-slate-700 text-xs font-black uppercase tracking-wider flex items-center gap-1.5"><Printer size={14} /> Imprimir</button>
                                 <span className="px-2 py-1 rounded-md bg-slate-100 text-slate-700 text-xs font-black">{movimientosProveedorFiltrados.length}</span>
@@ -32375,8 +32481,11 @@ function obtenerCategoriaProducto(producto) {
                                                 >
                                                   <Download size={12} />
                                                 </button>
-                                                <button type="button" onClick={() => abrirPedidoCompraGuardado((pedidosCompra || []).find((p) => p.id === mov.pedidoId))} className="p-1.5 rounded-md border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100" title="Editar compra">
+                                                <button type="button" onClick={() => abrirPedidoCompraGuardado((pedidosCompra || []).find((p) => p.id === mov.pedidoId))} className="p-1.5 rounded-md border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100" title="Editar compra" aria-label="Editar compra">
                                                   <Edit2 size={12} />
+                                                </button>
+                                                <button type="button" onClick={() => { const pedidoEliminar = (pedidosCompra || []).find((p) => p.id === mov.pedidoId); if (pedidoEliminar) eliminarPedidoCompraGuardado(pedidoEliminar); }} className="p-1.5 rounded-md border border-red-200 bg-red-50 text-red-700 hover:bg-red-100" title="Eliminar compra (revierte stock y precios)" aria-label="Eliminar compra">
+                                                  <Trash2 size={12} />
                                                 </button>
                                               </div>
                                             )}
@@ -37461,7 +37570,7 @@ function obtenerCategoriaProducto(producto) {
                   </div>
                 )}
                 {!compraDirectaActiva && <div className="sf-pu-save">
-                  <button type="button" onClick={guardarPedidoCompra} disabled={!itemsPedidoCompra.length} className="w-full sm:w-auto sm:min-w-[260px] bg-slate-800 hover:bg-black disabled:bg-slate-300 text-white font-black py-2 rounded-lg text-[10px] uppercase tracking-wider">
+                  <button type="button" onClick={() => guardarPedidoCompra()} disabled={!itemsPedidoCompra.length || guardandoPedidoCompra} className="w-full sm:w-auto sm:min-w-[260px] bg-slate-800 hover:bg-black disabled:bg-slate-300 text-white font-black py-2 rounded-lg text-[10px] uppercase tracking-wider">
                     Guardar pedido
                   </button>
                 </div>}
@@ -37654,7 +37763,7 @@ function obtenerCategoriaProducto(producto) {
                     readOnly
                     className="w-full h-10 min-h-10 px-3 py-0 rounded-lg border border-emerald-300 bg-white text-sm font-black text-right text-emerald-900 outline-none focus:ring-2 focus:ring-emerald-500"
                   />
-                  <button type="button" onClick={guardarPedidoCompra} disabled={!itemsPedidoCompra.length} className="w-full sm:w-auto sm:min-w-[140px] h-10 min-h-10 px-4 py-0 bg-slate-800 hover:bg-black disabled:bg-slate-300 text-white font-black rounded-lg text-[10px] uppercase tracking-wider">
+                  <button type="button" onClick={() => guardarPedidoCompra()} disabled={!itemsPedidoCompra.length || guardandoPedidoCompra} className="w-full sm:w-auto sm:min-w-[140px] h-10 min-h-10 px-4 py-0 bg-slate-800 hover:bg-black disabled:bg-slate-300 text-white font-black rounded-lg text-[10px] uppercase tracking-wider">
                     Registrar
                   </button>
                 </div>
@@ -41689,7 +41798,7 @@ function obtenerCategoriaProducto(producto) {
 		                          {selectorTarjetaPuntoVentaAbierto === 'tarjeta' && (
 		                            <div className="absolute left-0 right-0 top-full z-40 mt-1 max-h-44 overflow-y-auto rounded-lg border border-indigo-100 bg-white p-1 shadow-xl">
 		                              {tarjetasDisponiblesPuntoVenta.length ? tarjetasDisponiblesPuntoVenta.map((tarjeta) => (
-		                                <button key={`pv-card-menu-${tarjeta.clave}`} type="button" onClick={() => { const primerPlan = planesTarjetaActivos.find((plan) => normalizarTextoBusqueda(plan?.tarjeta || '') === tarjeta.clave); setFormPuntoVenta((prev) => ({ ...prev, tarjetaPlanId: primerPlan?.id || '' })); setSelectorTarjetaPuntoVentaAbierto(''); refrescarPantallaClientePuntoVentaPronto(); }} className={`w-full rounded-md px-2 py-1.5 text-left text-[10px] font-black transition-colors ${tarjeta.clave === tarjetaSeleccionadaPuntoVenta ? 'bg-indigo-600 text-white' : 'text-slate-800 hover:bg-indigo-50'}`}>
+		                                <button key={`pv-card-menu-${tarjeta.clave}`} type="button" onClick={() => { const primerPlan = planesTarjetaActivos.find((plan) => normalizarTextoBusqueda(plan?.tarjeta || '') === tarjeta.clave); setFormPuntoVenta((prev) => ({ ...prev, tarjetaPlanId: primerPlan?.id || '', tarjetaManual: '' })); setSelectorTarjetaPuntoVentaAbierto(''); refrescarPantallaClientePuntoVentaPronto(); }} className={`w-full rounded-md px-2 py-1.5 text-left text-[10px] font-black transition-colors ${tarjeta.clave === tarjetaSeleccionadaPuntoVenta ? 'bg-indigo-600 text-white' : 'text-slate-800 hover:bg-indigo-50'}`}>
 		                                  {tarjeta.nombre}
 		                                </button>
 		                              )) : (
@@ -41711,7 +41820,7 @@ function obtenerCategoriaProducto(producto) {
 		                                const simulacionPlan = calcularFinanciacionTarjeta(100000, plan);
 		                                const promoVigentePlan = esPlanTarjetaPromoVigente(plan);
 		                                return (
-		                                  <button key={`pv-plan-menu-${plan.id}`} type="button" onClick={() => { setFormPuntoVenta((prev) => ({ ...prev, tarjetaPlanId: plan.id })); setSelectorTarjetaPuntoVentaAbierto(''); refrescarPantallaClientePuntoVentaPronto(); }} className={`w-full rounded-md px-2 py-1.5 text-left text-[10px] font-black transition-colors ${formPuntoVenta.tarjetaPlanId === plan.id ? (promoVigentePlan ? 'bg-emerald-600 text-white' : 'bg-indigo-600 text-white') : (promoVigentePlan ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100' : 'text-slate-800 hover:bg-indigo-50')}`}>
+		                                  <button key={`pv-plan-menu-${plan.id}`} type="button" onClick={() => { setFormPuntoVenta((prev) => ({ ...prev, tarjetaPlanId: plan.id, tarjetaManual: '' })); setSelectorTarjetaPuntoVentaAbierto(''); refrescarPantallaClientePuntoVentaPronto(); }} className={`w-full rounded-md px-2 py-1.5 text-left text-[10px] font-black transition-colors ${formPuntoVenta.tarjetaPlanId === plan.id ? (promoVigentePlan ? 'bg-emerald-600 text-white' : 'bg-indigo-600 text-white') : (promoVigentePlan ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100' : 'text-slate-800 hover:bg-indigo-50')}`}>
 		                                    <span className="inline-flex w-full items-center justify-between gap-2"><span>{plan.plan} · {formatearCantidad(simulacionPlan.porcentajeRecuperacion)}%</span>{promoVigentePlan && <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[8px] text-white">Vigente</span>}</span>
 		                                  </button>
 		                                );
@@ -41745,6 +41854,17 @@ function obtenerCategoriaProducto(producto) {
 		                            <strong className="text-[11px] leading-none text-slate-900 whitespace-nowrap tabular-nums">{mostrarResumenTarjetaPuntoVenta ? `${financiacionTarjetaPuntoVenta.cuotas} x ${formatearDinero(financiacionTarjetaPuntoVenta.cuota)}` : '-'}</strong>
 		                          </div>
 		                        </div>
+	                      </div>
+	                      <div className="mt-2 flex items-center gap-2">
+	                        <label className="text-[8px] font-black text-indigo-700 uppercase tracking-wider whitespace-nowrap">O escribí la tarjeta</label>
+	                        <input
+	                          type="text"
+	                          value={formPuntoVenta.tarjetaManual || ''}
+	                          onChange={(e) => { const valor = e.target.value; setFormPuntoVenta((prev) => ({ ...prev, tarjetaManual: valor, tarjetaPlanId: valor.trim() ? '' : prev.tarjetaPlanId })); setSelectorTarjetaPuntoVentaAbierto(''); }}
+	                          placeholder={tipoTarjetaPuntoVenta === 'debito' ? 'Ej: Visa débito, Maestro' : 'Ej: Visa, Naranja, Cabal'}
+	                          className="flex-1 min-w-0 h-8 px-2 bg-white border border-indigo-200 rounded-md text-[11px] font-bold text-slate-900 outline-none focus:ring-1 focus:ring-indigo-500"
+	                        />
+	                        {textoSeguroTrim(formPuntoVenta.tarjetaManual, '') && <span className="text-[9px] font-black text-indigo-700 whitespace-nowrap">1 pago · sin recargo</span>}
 	                      </div>
                   </div>
                 )}
