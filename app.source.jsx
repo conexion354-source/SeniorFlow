@@ -680,6 +680,24 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.06-157',
+    fecha: '2026-12-06',
+    titulo: 'Compras: «Sin IVA» para toda la compra',
+    cambios: [
+      'Al tildar «Sin IVA» en una compra, ahora también pasan a sin IVA los ítems que ya estaban cargados (antes solo los que se agregaban después). El costo escrito no cambia y el total queda igual a la factura.'
+    ]
+  },
+  {
+    version: '2026.12.06-156',
+    fecha: '2026-12-06',
+    titulo: 'Compras: total con IVA',
+    cambios: [
+      'Corregido: una compra cargada desde un pedido («Cargar compra») quedaba guardada como pedido, y la cuenta corriente del proveedor tomaba solo el neto de los ítems, sin IVA. Ahora queda como compra y toma el total con IVA, también en las compras ya cargadas así.',
+      'Corregido: el PDF de una compra mostraba como total solo el neto de los ítems. Ahora muestra subtotal neto, IVA 21%, IVA 10,5%, Ingresos Brutos y flete, y el total de la compra.',
+      'Corregido: si el IVA de un ítem venía guardado con otro formato (por ejemplo «21.0»), se descontaba del costo pero no se sumaba al total.'
+    ]
+  },
+  {
     version: '2026.12.05-155',
     fecha: '2026-12-05',
     titulo: 'Compras: IVA, total y stock al editar',
@@ -2061,6 +2079,27 @@ const textoSeguro = (valor, fallback = '') => {
 const textoSeguroTrim = (valor, fallback = '') => {
   const limpio = textoSeguro(valor, '').trim();
   return limpio || fallback;
+};
+// Compra registrada desde la pantalla de compra (directa o "Cargar compra"
+// desde un pedido): su total guardado ya incluye IVA, IIBB y flete.
+const esCompraConIvaEnTotal = (pedido = null) => (
+  textoSeguroTrim(pedido?.tipoRegistro, '') === 'compra_directa' || pedido?.ivaIncluidoEnTotal === true
+);
+// Resumen de impuestos de una compra guardada, para el PDF.
+const obtenerResumenImpuestosCompraGuardada = (pedido = null) => {
+  if (!esCompraConIvaEnTotal(pedido)) return null;
+  const numero = (valor) => {
+    const n = Number(String(valor ?? '').replace(',', '.'));
+    return Number.isFinite(n) ? n : 0;
+  };
+  return {
+    iva21: Math.max(0, numero(pedido?.iva21)),
+    iva105: Math.max(0, numero(pedido?.iva105)),
+    ingresosBrutos: Math.max(0, numero(pedido?.ingresosBrutos)),
+    flete: Math.max(0, numero(pedido?.flete)),
+    ajuste: numero(pedido?.ajusteMonto),
+    total: Math.max(0, numero(pedido?.totalEstimado))
+  };
 };
 const usuarioTieneRolAdministrador = (usuario = null) => {
   const rol = textoSeguroTrim(
@@ -8203,7 +8242,7 @@ function AppInterna() {
         if (!filasProveedor.length) return [];
         // Las compras directas ya guardan el neto por ítem y el total real
         // separado. La cuenta corriente debe tomar ese total, no solo el neto.
-        const esCompraDirecta = textoSeguroTrim(pedido?.tipoRegistro, '') === 'compra_directa';
+        const esCompraDirecta = esCompraConIvaEnTotal(pedido);
         const montoItems = filasProveedor.reduce((acc, item) => acc + Number(item.subtotal || 0), 0);
         const monto = esCompraDirecta
           ? Math.max(0, parseNumeroBasico(pedido?.totalEstimado) || montoItems)
@@ -23616,7 +23655,7 @@ function obtenerCategoriaProducto(producto) {
 
   const abrirPedidoCompraGuardado = (pedido = null) => {
     if (!pedido) return;
-    const esCompraDirectaGuardada = textoSeguroTrim(pedido?.tipoRegistro, '') === 'compra_directa';
+    const esCompraDirectaGuardada = esCompraConIvaEnTotal(pedido);
     setCompraDirectaActiva(esCompraDirectaGuardada);
     setCompraDirectaMetodoPago(textoSeguroTrim(pedido?.detalleRecepcion?.metodoPago, textoSeguroTrim(pedido?.pagoRegistradoProveedorMetodo, 'cuenta_corriente')));
     setCompraDirectaMontoPagado('');
@@ -24104,6 +24143,32 @@ function obtenerCategoriaProducto(producto) {
     }));
   };
 
+  // "Sin IVA" vale para toda la compra: al tildarlo, los ítems que ya
+  // estaban cargados también pasan a "No" (el costo escrito queda igual y se
+  // toma tal cual, como en la factura). Antes solo afectaba a los ítems que
+  // se agregaban después de tildarlo.
+  const cambiarSinIvaCompraDirecta = (activo = false) => {
+    setCompraDirectaSinIva(activo);
+    if (!activo) return;
+    setPedidoCompraIva21('');
+    setPedidoCompraIva105('');
+    setItemsPedidoCompra((prev) => prev.map((item) => {
+      if (!textoSeguroTrim(item?.iva, '') && !item?.costoNetoConfirmado) return item;
+      const costoOriginal = item.costoFacturaBruto ?? item.costoPesos;
+      const sinCosto = costoOriginal === '' || costoOriginal === null || costoOriginal === undefined;
+      const costoBrutoTexto = sinCosto ? '' : String(Math.max(0, parseNumeroPresupuesto(costoOriginal) || 0));
+      return normalizarItemPedidoCompra({
+        ...item,
+        iva: '',
+        costoPesos: costoBrutoTexto,
+        costo: costoBrutoTexto,
+        costoBaseCompraPesos: costoBrutoTexto,
+        costoFacturaBruto: costoBrutoTexto,
+        costoNetoConfirmado: false
+      });
+    }));
+  };
+
   const actualizarProveedorPedidoCompra = (itemId = '', proveedor = '') => {
     setItemsPedidoCompra((prev) => prev.map((item) => {
       if (item.id !== itemId) return item;
@@ -24427,7 +24492,11 @@ function obtenerCategoriaProducto(producto) {
       aplicarFleteProveedorCompra: false,
       modoActualizacionPrecio: compraDirectaActiva ? modoActualizacionPrecioCompra : '',
       totalEstimado,
-      tipoRegistro: pedidoAnterior?.tipoRegistro || (compraDirectaActiva ? 'compra_directa' : 'pedido_compra'),
+      // Si se guarda desde la pantalla de compra (incluida "Cargar compra" a
+      // partir de un pedido), queda como compra directa: su total incluye IVA.
+      // Antes conservaba "pedido_compra" y la cuenta corriente tomaba solo el
+      // neto de los ítems, sin IVA.
+      tipoRegistro: compraDirectaActiva ? 'compra_directa' : (pedidoAnterior?.tipoRegistro || 'pedido_compra'),
       tipoComprobanteProveedor: (compraDirectaActiva || pedidoCompraEditandoId) ? textoSeguroTrim(compraDirectaTipoComprobante, '') : (pedidoAnterior?.tipoComprobanteProveedor || ''),
       numeroComprobanteProveedor: (compraDirectaActiva || pedidoCompraEditandoId) ? textoSeguroTrim(compraDirectaNumeroComprobante, '') : (pedidoAnterior?.numeroComprobanteProveedor || ''),
       remitoProveedor: (compraDirectaActiva || pedidoCompraEditandoId)
@@ -24658,7 +24727,10 @@ function obtenerCategoriaProducto(producto) {
 
   const calcularIvaAutomaticoPedidoCompra = (items = [], tasa = '21') => (
     construirFilasPedidoCompra(items).reduce((total, item) => (
-      textoSeguroTrim(item?.iva, '') === tasa
+      // Se compara como número (igual que al descontar el IVA del costo en
+      // construirFilasPedidoCompra): un IVA guardado como "21.0" o 21 antes
+      // se descontaba del costo pero no se sumaba acá, y el total quedaba neto.
+      Math.abs((Number(parseNumeroBasico(item?.iva)) || 0) - Number(tasa)) < 0.001
         ? total + (Number(item.subtotalBase || item.subtotal || 0) * (Number(tasa) / 100))
         : total
     ), 0)
@@ -24901,7 +24973,8 @@ function obtenerCategoriaProducto(producto) {
     numeroPedido = '',
     fechaPedido = '',
     transporte = '',
-    incluirTransporte = false
+    incluirTransporte = false,
+    resumenImpuestos = null
   } = {}) => {
     const filas = construirFilasPedidoCompra(items);
     if (!filas.length) return false;
@@ -25051,15 +25124,40 @@ function obtenerCategoriaProducto(producto) {
 
     let cursorResumenY = (docPdf.lastAutoTable?.finalY || inicioTablaY) + 10;
     if (mostrarTotal) {
-      const total = filas.reduce((acc, item) => acc + item.subtotal, 0);
-      if (cursorResumenY > 272) {
+      const subtotalNeto = filas.reduce((acc, item) => acc + item.subtotal, 0);
+      // En una compra (directa o cargada desde un pedido) el subtotal de los
+      // ítems es neto: el total de la factura suma IVA, IIBB, flete y ajuste.
+      const lineasResumen = [];
+      let total = subtotalNeto;
+      if (resumenImpuestos) {
+        const r = resumenImpuestos;
+        lineasResumen.push(['Subtotal neto', subtotalNeto]);
+        if (r.iva21 > 0.004) lineasResumen.push(['IVA 21%', r.iva21]);
+        if (r.iva105 > 0.004) lineasResumen.push(['IVA 10,5%', r.iva105]);
+        if (r.ingresosBrutos > 0.004) lineasResumen.push(['Ingresos Brutos', r.ingresosBrutos]);
+        if (r.flete > 0.004) lineasResumen.push(['Flete', r.flete]);
+        if (Math.abs(r.ajuste || 0) > 0.004) lineasResumen.push(['Ajuste', r.ajuste]);
+        const calculado = subtotalNeto + (r.iva21 || 0) + (r.iva105 || 0) + (r.ingresosBrutos || 0) + (r.flete || 0) + (r.ajuste || 0);
+        total = Math.max(0, r.total > 0 ? r.total : calculado);
+      }
+      if (cursorResumenY + (lineasResumen.length * 5.5) > 272) {
         docPdf.addPage();
         cursorResumenY = 22;
+      }
+      if (lineasResumen.length) {
+        docPdf.setFont('helvetica', 'normal');
+        docPdf.setFontSize(9.5);
+        docPdf.setTextColor(60, 70, 85);
+        lineasResumen.forEach(([etiqueta, valor]) => {
+          docPdf.text(`${etiqueta}: ${formatearDinero(valor)}`, margenTabla, cursorResumenY);
+          cursorResumenY += 5.5;
+        });
+        cursorResumenY += 1.5;
       }
       docPdf.setFont('helvetica', 'bold');
       docPdf.setFontSize(12);
       docPdf.setTextColor(...verdeOscuro);
-      docPdf.text(`Total estimado: ${formatearDinero(total)}`, margenTabla, cursorResumenY);
+      docPdf.text(`${resumenImpuestos ? 'Total de la compra' : 'Total estimado'}: ${formatearDinero(total)}`, margenTabla, cursorResumenY);
       cursorResumenY += 10;
     }
 
@@ -25122,7 +25220,15 @@ function obtenerCategoriaProducto(producto) {
       numeroPedido: `PC-${pedidoCompraEditandoId ? textoSeguroTrim((pedidosCompra || []).find((p) => p.id === pedidoCompraEditandoId)?.numero, '000000') : generarNumeroPedidoCompra()}`,
       fechaPedido: pedidoCompraFechaPedido,
       transporte: pedidoCompraTransporte,
-      incluirTransporte: mostrarTransportePedidoCompraPdf
+      incluirTransporte: mostrarTransportePedidoCompraPdf,
+      resumenImpuestos: compraDirectaActiva ? {
+        iva21: obtenerIvaCompraDirecta(itemsPedidoCompra, '21'),
+        iva105: obtenerIvaCompraDirecta(itemsPedidoCompra, '10.5'),
+        ingresosBrutos: Math.max(0, parseNumeroConSigno(pedidoCompraIngresosBrutos)),
+        flete: Math.max(0, parseNumeroConSigno(pedidoCompraFlete)),
+        ajuste: 0,
+        total: 0
+      } : null
     });
   };
 
@@ -31656,7 +31762,7 @@ function obtenerCategoriaProducto(producto) {
                             <td className="px-4 py-3 font-bold text-gray-700">{formatearFecha(pedido?.fechaPedido || pedido?.fechaComprobante || pedido?.fechaCreacion || pedido?.fechaActualizacion || new Date())}</td>
                             <td className="px-4 py-3">
                               <p className="font-black text-gray-900">PC-{textoSeguroTrim(pedido?.numero, '000000')}</p>
-                              {pedido?.tipoRegistro === 'compra_directa' && <span className="sf-prov-chip is-yes">Compra directa</span>}
+                              {esCompraConIvaEnTotal(pedido) && <span className="sf-prov-chip is-yes">Compra directa</span>}
                               <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{textoSeguroTrim(pedido?.usuario, 'Sistema')}</p>
                             </td>
                             <td className="px-4 py-3">
@@ -31705,7 +31811,8 @@ function obtenerCategoriaProducto(producto) {
                                     numeroPedido: `PC-${textoSeguroTrim(pedido?.numero, '000000')}`,
                                     fechaPedido: pedido?.fechaPedido || pedido?.fechaComprobante || '',
                                     transporte: pedido?.transporte || '',
-                                    incluirTransporte: Boolean(pedido?.mostrarTransporte)
+                                    incluirTransporte: Boolean(pedido?.mostrarTransporte),
+                                    resumenImpuestos: obtenerResumenImpuestosCompraGuardada(pedido)
                                   });
                                 }} className="p-2 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="PDF general"><Download size={14} /></button>
                                 <button type="button" onClick={() => eliminarPedidoCompraGuardado(pedido)} className="p-2 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100" title="Eliminar"><Trash2 size={14} /></button>
@@ -32259,7 +32366,8 @@ function obtenerCategoriaProducto(producto) {
                                                       numeroPedido: `PC-${textoSeguroTrim(pedido?.numero, '000000')}`,
                                                       fechaPedido: pedido?.fechaPedido || pedido?.fechaComprobante || '',
                                                       transporte: pedido?.transporte || '',
-                                                      incluirTransporte: Boolean(pedido?.mostrarTransporte)
+                                                      incluirTransporte: Boolean(pedido?.mostrarTransporte),
+                                                      resumenImpuestos: obtenerResumenImpuestosCompraGuardada(pedido)
                                                     });
                                                   }}
                                                   className="p-1.5 rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
@@ -37367,7 +37475,7 @@ function obtenerCategoriaProducto(producto) {
                   <div className="sf-purchase-actions-grid">
                     {compraDirectaActiva && (
                       <label className="flex items-center gap-1.5 px-2 h-[34px] rounded-lg border border-slate-200 bg-white text-[11px] font-black text-slate-700 cursor-pointer select-none" title="Todo lo que agregues a esta compra (inventario, manual o Excel) entra sin IVA">
-                        <input type="checkbox" checked={compraDirectaSinIva} onChange={(e) => setCompraDirectaSinIva(e.target.checked)} className="h-3.5 w-3.5" />
+                        <input type="checkbox" checked={compraDirectaSinIva} onChange={(e) => cambiarSinIvaCompraDirecta(e.target.checked)} className="h-3.5 w-3.5" />
                         <span>Sin IVA</span>
                       </label>
                     )}
