@@ -680,6 +680,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.07-161',
+    fecha: '2026-12-07',
+    titulo: 'Compras: IVA según el comprobante',
+    cambios: [
+      'Con «Factura A» (o nota de crédito A) el costo que escribís es el precio neto de la factura y el IVA de cada ítem se suma al total (ej.: $354.744,32 + IVA 21% $74.496,31 = $429.240,63). Debajo del tipo de comprobante se indica «Costos sin IVA · el IVA se suma».',
+      'Con Factura B, Factura C, Remito X o sin comprobante, el costo escrito sigue tomándose con IVA incluido.',
+      'Al cambiar el tipo de comprobante, los ítems ya cargados se recalculan solos; el número escrito en Costo no cambia.'
+    ]
+  },
+  {
     version: '2026.12.07-160',
     fecha: '2026-12-07',
     titulo: 'Cuenta corriente de proveedores',
@@ -24341,6 +24351,35 @@ function obtenerCategoriaProducto(producto) {
     guardarPedidoCompra({ gananciaMapa: mapa });
   };
 
+  // Según el comprobante: en Factura A (y nota de crédito A) los precios de
+  // la factura son netos y el IVA se suma aparte; en Factura B/C, remito o
+  // sin comprobante, el costo escrito ya trae el IVA incluido. Se marca cada
+  // ítem (costoNetoConfirmado = costo escrito es neto) para que totales, IVA,
+  // costo del producto y lo guardado queden coherentes.
+  const costosNetosCompraDirecta = Boolean(compraDirectaActiva) && /^(factura|nota de cr[eé]dito)\s+a$/i.test(textoSeguroTrim(compraDirectaTipoComprobante, ''));
+  useEffect(() => {
+    if (modalActivo !== 'pedido_compra' || !compraDirectaActiva) return;
+    setItemsPedidoCompra((prev) => {
+      let cambio = false;
+      const siguientes = (prev || []).map((item) => {
+        if (Boolean(item?.costoNetoConfirmado) === costosNetosCompraDirecta) return item;
+        cambio = true;
+        const original = item.costoFacturaBruto ?? item.costoPesos;
+        const sinCosto = original === '' || original === null || original === undefined;
+        const texto = sinCosto ? '' : String(Math.max(0, parseNumeroPresupuesto(original) || 0));
+        return normalizarItemPedidoCompra({
+          ...item,
+          costoPesos: texto,
+          costo: texto,
+          costoBaseCompraPesos: texto,
+          costoFacturaBruto: texto,
+          costoNetoConfirmado: costosNetosCompraDirecta
+        });
+      });
+      return cambio ? siguientes : prev;
+    });
+  }, [modalActivo, compraDirectaActiva, costosNetosCompraDirecta, itemsPedidoCompra]);
+
   // Evita que un doble clic en «Registrar» guarde la misma compra dos veces
   // (quedaban dos remitos iguales en la cuenta corriente del proveedor y el
   // stock se sumaba dos veces).
@@ -37457,6 +37496,7 @@ function obtenerCategoriaProducto(producto) {
                         <option value="Nota de crédito B">Nota de crédito B</option>
                         <option value="Remito X">Remito X</option>
                       </select>
+                      <p className={`mt-0.5 text-[9px] font-bold ${costosNetosCompraDirecta ? 'text-indigo-700' : 'text-slate-500'}`}>{costosNetosCompraDirecta ? 'Costos sin IVA · el IVA se suma' : 'Costos con IVA incluido'}</p>
                     </div>
                     <div className="sf-pu-field">
                       <label>Número de comprobante</label>
@@ -37728,7 +37768,7 @@ function obtenerCategoriaProducto(producto) {
                               </div>
                               <div>
                                 <label className="lg:hidden block text-[8px] font-black text-slate-500 uppercase tracking-wider mb-0.5">IVA</label>
-                                <select value={item.iva || ''} onChange={(e) => aplicarIvaItemPedidoCompra(item.id, e.target.value)} title="El Costo siempre muestra el número tal cual lo escribiste; el IVA elegido se descuenta solo por dentro, para el costo neto del producto y los totales." className="w-full h-8 px-1 border border-slate-200 rounded-lg bg-white text-[10px] font-bold">
+                                <select value={item.iva || ''} onChange={(e) => aplicarIvaItemPedidoCompra(item.id, e.target.value)} title={costosNetosCompraDirecta ? 'Factura A: el Costo es neto (sin IVA), como en la factura; el IVA elegido se suma al total.' : 'El Costo lleva el IVA incluido; el IVA elegido se descuenta por dentro para el costo neto del producto.'} className="w-full h-8 px-1 border border-slate-200 rounded-lg bg-white text-[10px] font-bold">
                                   <option value="">No</option><option value="21">21%</option><option value="10.5">10,5%</option>
                                 </select>
                               </div>
