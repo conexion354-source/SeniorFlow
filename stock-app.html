@@ -2,149 +2,423 @@
 <html lang="es">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#0f172a" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="theme-color" content="#0b7d77" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-title" content="Stock App" />
-  <title>Control de stock</title>
-  <link rel="manifest" href="./manifest-stock-app.json" />
-  <link rel="icon" href="./icons/stock-app.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="./icons/stock-app-192.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800;900&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com"></script>
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Stock Mundo" />
+  <title>Control de Stock · Mundo Led</title>
+  <link rel="manifest" href="./manifest-stock-app.json?v=seniorflow-icon-20260808-01" />
+  <link rel="icon" href="./icons/stock-app-192.png?v=seniorflow-icon-20260808-01" type="image/png" />
+  <link rel="apple-touch-icon" href="./icons/stock-app-192.png?v=seniorflow-icon-20260808-01" />
   <style>
-    :root { color-scheme: light; }
-    html, body { width: 100%; max-width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+    :root {
+      color-scheme: light;
+      --c-bg: #f2f5f5;
+      --c-surface: #ffffff;
+      --c-line: #e1e8e8;
+      --c-line-strong: #cbd8d7;
+      --c-text: #0f1d1c;
+      --c-text-2: #5a6e6c;
+      --c-text-3: #8aa09d;
+      --c-accent: #0b7d77;
+      --c-accent-2: #0a6a65;
+      --c-accent-soft: #e3f3f1;
+      --c-ok: #0f8a4a;
+      --c-ok-soft: #e4f6ec;
+      --c-warn: #b45309;
+      --c-warn-soft: #fdf1e2;
+      --c-bad: #c2263d;
+      --c-bad-soft: #fde8ec;
+      --radius-l: 20px;
+      --radius-m: 14px;
+      --radius-s: 10px;
+      --shadow-1: 0 1px 2px rgba(15, 40, 38, .06), 0 2px 8px rgba(15, 40, 38, .05);
+      --shadow-2: 0 10px 30px rgba(15, 40, 38, .14);
+      --safe-t: env(safe-area-inset-top, 0px);
+      --safe-b: env(safe-area-inset-bottom, 0px);
+      --safe-l: env(safe-area-inset-left, 0px);
+      --safe-r: env(safe-area-inset-right, 0px);
+      /* Escala fluida: de un teléfono de 320 px a uno de 480 px o más. */
+      --fs-xs: clamp(11px, 2.9vw, 12px);
+      --fs-s: clamp(12.5px, 3.4vw, 14px);
+      --fs-m: clamp(14px, 3.9vw, 16px);
+      --fs-l: clamp(17px, 4.8vw, 20px);
+      --fs-xl: clamp(26px, 8.5vw, 36px);
+      --pad: clamp(12px, 4vw, 20px);
+      --tap: 48px;
+    }
+    * { box-sizing: border-box; margin: 0; }
+    html, body { height: 100%; }
     body {
-      margin: 0;
-      min-height: 100vh;
-      overflow: hidden;
-      font-family: Manrope, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background:
-        radial-gradient(circle at top left, rgba(34, 211, 238, .22), transparent 28rem),
-        linear-gradient(135deg, #eef7ff 0%, #f8fafc 48%, #ecfeff 100%);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--c-bg);
+      color: var(--c-text);
+      -webkit-text-size-adjust: 100%;
+      -webkit-font-smoothing: antialiased;
+      overscroll-behavior: none;
+      font-size: var(--fs-m);
     }
-    .safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
-    .glass { background: rgba(255,255,255,.86); backdrop-filter: blur(18px); }
-    .tap { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-    video { transform: scaleX(1); }
-    #reader video { width: 100% !important; height: 100% !important; min-height: 260px; object-fit: cover !important; background: #000; }
-    * { box-sizing: border-box; }
-    input, select, textarea { font-size: 16px !important; }
-    #appScreen > section { min-width: 0; }
-    #results { scrollbar-gutter: stable; }
-    #appScreen:not(.hidden) { position: fixed; inset: 0; width: 100%; height: 100dvh; }
-    @media (max-height: 740px) {
-      #appScreen > section { gap: .5rem; padding: .5rem; }
-      #searchPanel, #selectedCard { border-radius: 1.25rem; }
-      #searchPanel, #selectedCard form, #selectedCard > div { padding: .75rem; }
-      #selectedCard .h-20 { width: 3.5rem; height: 3.5rem; }
-      #selectedCard input { padding-top: .7rem; padding-bottom: .7rem; }
-      #selectedCard button { height: 2.8rem; }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; border: 0; background: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+    input { font-size: 16px; } /* evita el zoom automático de iOS */
+    .hidden { display: none !important; }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* ---------- Login ---------- */
+    #loginScreen {
+      min-height: 100dvh; display: grid; place-items: center;
+      padding: calc(var(--pad) + var(--safe-t)) calc(var(--pad) + var(--safe-r)) calc(var(--pad) + var(--safe-b)) calc(var(--pad) + var(--safe-l));
+      background: radial-gradient(120% 60% at 50% 0%, #d7efec 0%, var(--c-bg) 60%);
     }
+    .login-card { width: 100%; max-width: 400px; background: var(--c-surface); border-radius: 24px; box-shadow: var(--shadow-2); padding: clamp(22px, 7vw, 32px); }
+    .brand-mark { width: 56px; height: 56px; border-radius: 16px; background: linear-gradient(145deg, #0e9a92, #0a6a65); color: #fff; display: grid; place-items: center; margin-bottom: 18px; box-shadow: 0 8px 20px rgba(11, 125, 119, .35); }
+    .brand-mark svg.i { width: 28px; height: 28px; }
+    .login-card h1 { font-size: clamp(24px, 7vw, 28px); font-weight: 800; letter-spacing: -.02em; }
+    .login-card p.sub { color: var(--c-text-2); font-size: var(--fs-s); margin-top: 6px; line-height: 1.45; }
+    .field-label { display: block; font-size: var(--fs-xs); font-weight: 700; color: var(--c-text-2); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px; }
+    .input {
+      width: 100%; height: 54px; padding: 0 16px; border-radius: var(--radius-m);
+      border: 1.5px solid var(--c-line-strong); background: #fff; outline: none; font-weight: 600;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .input:focus { border-color: var(--c-accent); box-shadow: 0 0 0 4px rgba(11, 125, 119, .14); }
+    .btn {
+      height: 54px; border-radius: var(--radius-m); font-weight: 750; font-size: var(--fs-m);
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 18px;
+      transition: transform .08s, background .15s, opacity .15s;
+    }
+    .btn:active { transform: scale(.98); }
+    .btn:disabled { opacity: .55; cursor: default; transform: none; }
+    .btn-primary { background: var(--c-accent); color: #fff; box-shadow: 0 6px 16px rgba(11, 125, 119, .28); }
+    .btn-primary:active { background: var(--c-accent-2); }
+    .btn-ghost { background: var(--c-surface); border: 1.5px solid var(--c-line-strong); color: var(--c-text); }
+    .btn-block { width: 100%; }
+    .login-form { margin-top: 24px; display: grid; gap: 14px; }
+    #loginStatus { min-height: 20px; font-size: var(--fs-s); font-weight: 650; color: var(--c-bad); margin-top: 12px; }
+
+    /* ---------- App ---------- */
+    #appScreen { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--c-bg); }
+    .appbar {
+      flex: none; background: var(--c-surface); border-bottom: 1px solid var(--c-line);
+      padding: calc(10px + var(--safe-t)) calc(var(--pad) + var(--safe-r)) 10px calc(var(--pad) + var(--safe-l));
+    }
+    .appbar-row { max-width: 640px; margin: 0 auto; display: flex; align-items: center; gap: 12px; }
+    .appbar .brand-mark { width: 40px; height: 40px; border-radius: 12px; margin: 0; box-shadow: none; }
+    .appbar .brand-mark svg.i { width: 22px; height: 22px; }
+    .appbar-title { min-width: 0; flex: 1; }
+    .appbar-title h1 { font-size: var(--fs-l); font-weight: 800; letter-spacing: -.01em; line-height: 1.1; }
+    .sync { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); font-weight: 650; color: var(--c-text-2); margin-top: 3px; max-width: 100%; }
+    .sync::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--c-ok); flex: none; box-shadow: 0 0 0 3px var(--c-ok-soft); }
+    #syncStatus { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .icon-btn { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; color: var(--c-text-2); background: var(--c-bg); flex: none; }
+    .icon-btn:active { background: var(--c-line); }
+    .chip-btn { height: 36px; padding: 0 14px; border-radius: 999px; background: var(--c-accent-soft); color: var(--c-accent-2); font-weight: 750; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; }
+
+    .content { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+    .wrap { max-width: 640px; margin: 0 auto; padding: var(--pad) calc(var(--pad) + var(--safe-r)) calc(110px + var(--safe-b)) calc(var(--pad) + var(--safe-l)); }
+
+    /* Buscador */
+    #searchPanel { position: sticky; top: 0; z-index: 5; margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) 12px; padding: var(--pad) var(--pad) 10px; background: linear-gradient(var(--c-bg) 80%, rgba(242, 245, 245, 0)); }
+    .search { position: relative; display: flex; align-items: center; }
+    .search svg.i { position: absolute; left: 14px; color: var(--c-text-3); pointer-events: none; }
+    .search .input { padding-left: 46px; height: 52px; border-radius: 16px; border-color: transparent; box-shadow: var(--shadow-1); font-weight: 600; }
+    .search .input:focus { border-color: var(--c-accent); }
+    .switch { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: var(--fs-s); color: var(--c-text-2); font-weight: 600; }
+    .switch input { appearance: none; -webkit-appearance: none; width: 42px; height: 24px; border-radius: 999px; background: var(--c-line-strong); position: relative; flex: none; transition: background .2s; cursor: pointer; }
+    .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
+    .switch input:checked { background: var(--c-accent); }
+    .switch input:checked::after { transform: translateX(18px); }
+
+    /* Lista */
+    #results { display: grid; gap: 8px; }
+    .hint-card { background: var(--c-surface); border-radius: var(--radius-l); padding: 22px 18px; text-align: center; color: var(--c-text-2); font-size: var(--fs-s); line-height: 1.5; box-shadow: var(--shadow-1); }
+    .hint-card strong { display: block; color: var(--c-text); font-size: var(--fs-m); margin-bottom: 4px; }
+    .item {
+      width: 100%; display: flex; align-items: center; gap: 12px; text-align: left;
+      background: var(--c-surface); border-radius: var(--radius-l); padding: 10px 12px 10px 10px; box-shadow: var(--shadow-1);
+      transition: transform .08s, background .15s;
+    }
+    .item:active { transform: scale(.99); background: #f8fbfb; }
+    .thumb { width: clamp(52px, 15vw, 64px); aspect-ratio: 1; border-radius: 12px; background: #f3f6f6; display: grid; place-items: center; overflow: hidden; flex: none; color: var(--c-text-3); }
+    .thumb img { width: 100%; height: 100%; object-fit: contain; }
+    .item-body { min-width: 0; flex: 1; }
+    .item-title { font-weight: 700; font-size: var(--fs-m); line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .item-meta { color: var(--c-text-2); font-size: var(--fs-xs); font-weight: 600; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pill { flex: none; min-width: 52px; text-align: center; padding: 6px 10px; border-radius: 999px; font-weight: 800; font-size: var(--fs-s); background: var(--c-ok-soft); color: var(--c-ok); }
+    .pill small { display: block; font-size: 10px; font-weight: 700; opacity: .8; text-transform: uppercase; letter-spacing: .03em; }
+    .pill.low { background: var(--c-warn-soft); color: var(--c-warn); }
+    .pill.zero { background: var(--c-bad-soft); color: var(--c-bad); }
+
+    /* Botón flotante de escaneo (al alcance del pulgar) */
+    .fab-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: 12px calc(var(--pad) + var(--safe-r)) calc(14px + var(--safe-b)) calc(var(--pad) + var(--safe-l)); background: linear-gradient(rgba(242, 245, 245, 0), var(--c-bg) 40%); pointer-events: none; }
+    .fab-bar .btn { pointer-events: auto; width: 100%; max-width: 640px; display: flex; margin: 0 auto; height: 58px; border-radius: 18px; font-size: var(--fs-m); }
+
+    /* Ficha del producto: hoja a pantalla completa */
+    #selectedCard { position: fixed; inset: 0; z-index: 30; background: var(--c-bg); display: flex; flex-direction: column; animation: sube .22s ease-out; }
+    @keyframes sube { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+    .sheet-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: calc(10px + var(--safe-t)) calc(var(--pad) + var(--safe-r)) 10px calc(var(--pad) + var(--safe-l)); background: var(--c-surface); border-bottom: 1px solid var(--c-line); }
+    .sheet-bar h2 { flex: 1; font-size: var(--fs-m); font-weight: 750; }
+    .sheet-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
+    .sheet-wrap > *, .card, .qty-block, .stepper > * { min-width: 0; }
+    .sheet-wrap { max-width: 640px; margin: 0 auto; padding: var(--pad) calc(var(--pad) + var(--safe-r)) 24px calc(var(--pad) + var(--safe-l)); display: grid; gap: 14px; }
+    .card { background: var(--c-surface); border-radius: var(--radius-l); box-shadow: var(--shadow-1); padding: var(--pad); }
+    .prod-head { display: flex; gap: 14px; align-items: center; }
+    .prod-photo { width: clamp(76px, 24vw, 104px); aspect-ratio: 1; border-radius: 16px; background: #f3f6f6; display: grid; place-items: center; overflow: hidden; flex: none; color: var(--c-text-3); }
+    .prod-photo img { width: 100%; height: 100%; object-fit: contain; }
+    #productTitle { font-size: var(--fs-l); font-weight: 800; line-height: 1.2; letter-spacing: -.01em; }
+    #productMeta { color: var(--c-text-2); font-size: var(--fs-xs); font-weight: 650; margin-top: 4px; }
+    #productStock { display: inline-flex; margin-top: 10px; padding: 6px 12px; border-radius: 999px; background: var(--c-ok-soft); color: var(--c-ok); font-weight: 800; font-size: var(--fs-s); }
+
+    .seg { display: grid; grid-template-columns: 1fr 1fr; background: #eaf0ef; border-radius: 14px; padding: 4px; gap: 4px; }
+    .seg button { height: 44px; border-radius: 11px; font-weight: 750; font-size: var(--fs-s); color: var(--c-text-2); }
+    .seg button.is-on { background: var(--c-surface); color: var(--c-accent-2); box-shadow: var(--shadow-1); }
+
+    .qty-block { margin-top: 16px; }
+    .stepper { display: grid; grid-template-columns: var(--tap) 1fr var(--tap); gap: 10px; align-items: center; }
+    .step-btn { height: 64px; border-radius: 16px; background: var(--c-accent-soft); color: var(--c-accent-2); display: grid; place-items: center; }
+    .step-btn svg.i { width: 26px; height: 26px; stroke-width: 2.6; }
+    .step-btn:active { background: #cfe9e5; }
+    #qtyInput { height: 64px; text-align: center; font-size: var(--fs-xl) !important; font-weight: 800; letter-spacing: -.02em; border-radius: 16px; padding: 0 8px; -moz-appearance: textfield; }
+    #qtyInput::-webkit-outer-spin-button, #qtyInput::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    .quick { display: flex; gap: 8px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+    .quick::-webkit-scrollbar { display: none; }
+    .quick button { flex: 1 0 auto; min-width: 56px; height: 38px; border-radius: 999px; border: 1.5px solid var(--c-line-strong); background: var(--c-surface); font-weight: 750; font-size: var(--fs-s); color: var(--c-text); }
+    .quick button:active { background: var(--c-accent-soft); border-color: var(--c-accent); }
+    #qtyHint { display: block; text-align: center; margin-top: 10px; font-size: var(--fs-s); font-weight: 650; color: var(--c-text-2); min-height: 20px; }
+
+    .photo-row { display: flex; align-items: center; gap: 12px; }
+    #photoPreview { width: 64px; height: 64px; border-radius: 12px; object-fit: contain; background: #f3f6f6; flex: none; }
+    #photoHint { flex: 1; min-width: 0; color: var(--c-text-2); font-size: var(--fs-s); font-weight: 600; line-height: 1.35; }
+    .photo-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    .photo-actions label { height: 50px; border-radius: var(--radius-m); display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 750; font-size: var(--fs-s); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    .photo-actions label:active { transform: scale(.98); }
+    .lbl-cam { background: var(--c-accent); color: #fff; }
+    .lbl-gal { background: var(--c-surface); border: 1.5px solid var(--c-line-strong); }
+
+    .codes { display: grid; gap: 12px; }
+    .code-field { display: flex; gap: 8px; }
+    .code-field .input { min-width: 0; flex: 1; }
+    .code-field .icon-btn { width: 54px; height: 54px; border-radius: var(--radius-m); background: var(--c-accent-soft); color: var(--c-accent-2); }
+    details.more summary { list-style: none; display: flex; align-items: center; justify-content: space-between; font-weight: 750; font-size: var(--fs-m); cursor: pointer; }
+    details.more summary::-webkit-details-marker { display: none; }
+    details.more summary::after { content: "›"; font-size: 24px; color: var(--c-text-3); transform: rotate(90deg); transition: transform .2s; }
+    details.more[open] summary::after { transform: rotate(-90deg); }
+    details.more .codes { margin-top: 14px; }
+    .section-title { font-size: var(--fs-xs); font-weight: 750; color: var(--c-text-2); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 10px; }
+
+    .sheet-foot { flex: none; background: var(--c-surface); border-top: 1px solid var(--c-line); padding: 12px calc(var(--pad) + var(--safe-r)) calc(12px + var(--safe-b)) calc(var(--pad) + var(--safe-l)); }
+    .sheet-foot-row { max-width: 640px; margin: 0 auto; display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+    .sheet-foot .btn { height: 56px; }
+
+    /* Cámara a pantalla completa */
+    #cameraPanel { position: fixed; inset: 0; z-index: 50; background: #000; display: flex; flex-direction: column; }
+    #reader { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+    #reader video { width: 100% !important; height: 100% !important; object-fit: cover !important; }
+    #reader > div:not(:first-child), #reader img[alt="Info icon"] { display: none !important; }
+    .cam-top { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: calc(12px + var(--safe-t)) calc(14px + var(--safe-r)) 12px calc(14px + var(--safe-l)); background: linear-gradient(rgba(0,0,0,.6), rgba(0,0,0,0)); color: #fff; }
+    #cameraStatus { flex: 1; min-width: 0; font-size: var(--fs-s); font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cam-btn { width: 46px; height: 46px; border-radius: 50%; background: rgba(255,255,255,.18); color: #fff; display: grid; place-items: center; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); flex: none; }
+    .cam-frame { position: absolute; z-index: 1; left: 50%; top: 50%; width: min(78vw, 340px); aspect-ratio: 5 / 3; transform: translate(-50%, -50%); border-radius: 18px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); pointer-events: none; }
+    .cam-frame::before { content: ""; position: absolute; inset: 0; border-radius: 18px; border: 3px solid rgba(255,255,255,.9); }
+    .cam-frame::after { content: ""; position: absolute; left: 8%; right: 8%; top: 50%; height: 2px; background: #3ee0d4; box-shadow: 0 0 12px #3ee0d4; animation: barrido 1.6s ease-in-out infinite; }
+    @keyframes barrido { 0%, 100% { transform: translateY(-40px); } 50% { transform: translateY(40px); } }
+    .cam-bottom { position: absolute; bottom: 0; left: 0; right: 0; z-index: 2; display: flex; justify-content: center; gap: 12px; padding: 16px calc(16px + var(--safe-r)) calc(22px + var(--safe-b)) calc(16px + var(--safe-l)); background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.6)); }
+    .cam-bottom .btn { height: 52px; border-radius: 999px; background: rgba(255,255,255,.18); color: #fff; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); padding: 0 20px; }
+    .cam-bottom .btn.light { background: #fff; color: #111; }
+
+    /* Avisos */
+    #status { position: fixed; left: 50%; bottom: calc(92px + var(--safe-b)); transform: translateX(-50%); z-index: 60; width: max-content; max-width: calc(100vw - 32px); padding: 12px 16px; border-radius: 14px; font-size: var(--fs-s); font-weight: 700; color: #fff; background: #1d2b2a; box-shadow: var(--shadow-2); text-align: center; line-height: 1.35; transition: opacity .2s; }
+    #status:empty { opacity: 0; pointer-events: none; }
+    #status.ok { background: var(--c-ok); }
+    #status.error { background: var(--c-bad); }
+    #selectedCard:not(.hidden) ~ #status { bottom: calc(96px + var(--safe-b)); }
+
+    /* Pantallas grandes (tablet / celular apaisado): más aire, lista en 2 columnas */
+    @media (min-width: 720px) {
+      #results { grid-template-columns: 1fr 1fr; }
+      .hint-card { grid-column: 1 / -1; }
+    }
+    @media (max-height: 560px) and (orientation: landscape) {
+      .step-btn, #qtyInput { height: 52px; }
+      .fab-bar .btn { height: 48px; }
+    }
+    @media (max-width: 340px) {
+      .sheet-foot-row { grid-template-columns: 1fr 1.4fr; }
+      .appbar .brand-mark { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
   </style>
 </head>
 <body>
-  <main id="loginScreen" class="min-h-screen flex items-center justify-center p-4 safe-bottom">
-    <section class="glass w-full max-w-md rounded-[2rem] border border-white/70 shadow-2xl shadow-slate-900/10 p-5">
-      <div class="mb-6">
-        <p class="text-xs font-black uppercase tracking-[.22em] text-cyan-600">Control de stock</p>
-        <h1 class="text-3xl font-black tracking-tight text-slate-950 mt-1">Stock App</h1>
-        <p class="text-sm font-semibold text-slate-500 mt-2">Solo inventario: buscá, escaneá, cambiá foto o código y actualizá existencias.</p>
-      </div>
-      <form id="loginForm" class="space-y-3">
-        <label class="block">
-          <span class="text-xs font-black uppercase tracking-wider text-slate-500">Código de acceso</span>
-          <input id="accessCode" type="password" inputmode="numeric" autocomplete="current-password" class="mt-1 w-full rounded-2xl border border-slate-200 bg-white px-4 py-4 text-base font-bold outline-none focus:ring-4 focus:ring-cyan-100 focus:border-cyan-400" placeholder="Ingresá el código de stock" />
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="ic-box" viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></symbol>
+    <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+    <symbol id="ic-scan" viewBox="0 0 24 24"><path d="M4 7V5a1 1 0 011-1h2M17 4h2a1 1 0 011 1v2M20 17v2a1 1 0 01-1 1h-2M7 20H5a1 1 0 01-1-1v-2"/><path d="M7 9v6M10 9v6M13 9v6M17 9v6"/></symbol>
+    <symbol id="ic-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="ic-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+    <symbol id="ic-cam" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 011 1v9a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+    <symbol id="ic-img" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></symbol>
+    <symbol id="ic-flip" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0113.7-5.7L20 8"/><path d="M20 4v4h-4"/><path d="M20 12a8 8 0 01-13.7 5.7L4 16"/><path d="M4 20v-4h4"/></symbol>
+    <symbol id="ic-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="ic-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="ic-out" viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/></symbol>
+    <symbol id="ic-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol>
+  </svg>
+
+  <main id="loginScreen">
+    <section class="login-card">
+      <div class="brand-mark"><svg class="i"><use href="#ic-box"/></svg></div>
+      <h1>Control de stock</h1>
+      <p class="sub">Escaneá, contá y sacá fotos de tus productos desde el celular.</p>
+      <form id="loginForm" class="login-form">
+        <label>
+          <span class="field-label">Código de acceso</span>
+          <input id="accessCode" class="input" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••••" />
         </label>
-        <button id="loginBtn" class="tap w-full h-14 rounded-2xl bg-slate-950 text-white font-black text-sm uppercase tracking-wider shadow-xl shadow-slate-900/20 active:scale-[.99] disabled:cursor-wait disabled:opacity-50" type="submit" disabled>Conectando...</button>
+        <button id="loginBtn" class="btn btn-primary btn-block" type="submit" disabled>Conectando...</button>
       </form>
-      <p id="loginStatus" class="mt-4 min-h-5 text-sm font-bold text-rose-600"></p>
+      <p id="loginStatus"></p>
     </section>
   </main>
 
-  <main id="appScreen" class="hidden flex h-[100dvh] flex-col overflow-hidden safe-bottom">
-    <header class="sticky top-0 z-20 bg-slate-950 text-white border-b border-white/10">
-      <div class="max-w-3xl mx-auto px-4 py-3 flex items-center gap-3">
-        <div class="h-10 w-10 rounded-2xl bg-cyan-400 text-slate-950 grid place-items-center font-black">ST</div>
-        <div class="min-w-0 flex-1">
-          <h1 class="text-lg font-black leading-tight">Stock App</h1>
-          <p id="syncStatus" class="text-xs font-bold text-cyan-200 truncate">Conectando inventario...</p>
+  <main id="appScreen" class="hidden">
+    <header class="appbar">
+      <div class="appbar-row">
+        <div class="brand-mark"><svg class="i"><use href="#ic-box"/></svg></div>
+        <div class="appbar-title">
+          <h1>Stock</h1>
+          <span class="sync"><span id="syncStatus">Conectando inventario...</span></span>
         </div>
-        <button id="installBtn" class="tap hidden px-3 py-2 rounded-xl bg-cyan-400 text-slate-950 text-xs font-black uppercase">Instalar</button>
-        <button id="logoutBtn" class="tap h-10 w-10 rounded-xl bg-white/10 text-white font-black" aria-label="Salir">×</button>
+        <button id="installBtn" class="chip-btn hidden" type="button">Instalar</button>
+        <button id="logoutBtn" class="icon-btn" type="button" aria-label="Salir"><svg class="i"><use href="#ic-out"/></svg></button>
       </div>
     </header>
 
-    <section class="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-4 overflow-hidden p-4">
-      <div id="searchPanel" class="shrink-0 glass rounded-[1.75rem] border border-white/70 shadow-xl shadow-slate-900/10 p-4">
-        <label class="block">
-          <span class="text-xs font-black uppercase tracking-wider text-slate-500">Buscar producto</span>
-          <div class="mt-2 flex gap-2">
-            <input id="searchInput" inputmode="search" placeholder="Codigo, nombre o marca" class="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-white px-4 py-4 text-base font-black outline-none focus:ring-4 focus:ring-cyan-100 focus:border-cyan-400" />
-            <button id="scanBtn" class="tap h-14 w-14 shrink-0 rounded-2xl bg-slate-950 text-white grid place-items-center shadow-lg" aria-label="Escanear codigo">
-              <span class="text-2xl leading-none">⌗</span>
-            </button>
-          </div>
-        </label>
-      </div>
-
-      <div id="cameraPanel" class="hidden rounded-[1.75rem] overflow-hidden bg-slate-950 border border-slate-800 shadow-2xl">
-        <div id="reader" class="w-full min-h-[260px] bg-black"></div>
-        <div class="p-3 flex items-center justify-between gap-3">
-          <p id="cameraStatus" class="text-xs font-bold text-slate-300">Apunta al codigo.</p>
-          <button id="stopScanBtn" class="tap px-4 py-2 rounded-xl bg-white text-slate-950 text-xs font-black uppercase">Cerrar</button>
-        </div>
-      </div>
-
-      <section id="selectedCard" class="hidden shrink-0 glass rounded-[1.75rem] border border-white/70 shadow-xl shadow-slate-900/10 overflow-hidden">
-        <div class="p-4 flex gap-3 items-center border-b border-slate-100">
-          <div class="h-20 w-20 rounded-2xl bg-white border border-slate-200 grid place-items-center overflow-hidden shrink-0">
-            <img id="productImage" alt="" class="max-h-full max-w-full object-contain" />
-          </div>
-          <div class="min-w-0 flex-1">
-            <h2 id="productTitle" class="text-base font-black text-slate-950 leading-tight"></h2>
-            <p id="productMeta" class="text-xs font-bold text-slate-500 mt-1"></p>
-            <p id="productStock" class="text-sm font-black text-emerald-700 mt-2"></p>
-          </div>
-        </div>
-        <form id="stockForm" class="p-4 space-y-3">
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label>
-              <span class="text-xs font-black uppercase tracking-wider text-slate-500">Stock final</span>
-              <input id="qtyInput" type="number" min="0" step="any" inputmode="decimal" value="0" class="mt-1 w-full rounded-2xl border border-slate-200 bg-white px-4 py-4 text-lg font-black outline-none focus:ring-4 focus:ring-emerald-100 focus:border-emerald-400" />
-            </label>
-          <label>
-              <span class="text-xs font-black uppercase tracking-wider text-slate-500">Código de barras</span>
-              <div class="mt-1 flex gap-2"><input id="codigoBarrasNuevo" class="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-white px-4 py-4 text-base font-black outline-none focus:ring-4 focus:ring-cyan-100 focus:border-cyan-400" placeholder="Escaneá o escribí" /><button id="scanBarcodeBtn" type="button" class="tap h-14 w-14 shrink-0 rounded-2xl bg-cyan-600 text-xl font-black text-white" aria-label="Leer código de barras">⌗</button></div>
-            </label>
-          </div>
-          <label>
-            <span class="text-xs font-black uppercase tracking-wider text-slate-500">Código de proveedor</span>
-            <input id="codigoProveedorLectura" class="mt-1 w-full rounded-2xl border border-slate-200 bg-white px-4 py-4 text-base font-black text-slate-800 outline-none focus:ring-4 focus:ring-cyan-100 focus:border-cyan-400" placeholder="Código del proveedor" />
+    <div class="content">
+      <div class="wrap">
+        <div id="searchPanel">
+          <label class="search">
+            <span class="sr">Buscar producto</span>
+            <svg class="i"><use href="#ic-search"/></svg>
+            <input id="searchInput" class="input" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" placeholder="Buscar por nombre, código o marca" />
           </label>
-        <label>
-          <span class="text-xs font-black uppercase tracking-wider text-slate-500">Foto del producto</span>
-          <span class="mt-1 flex items-center gap-3 rounded-2xl border border-dashed border-cyan-300 bg-cyan-50/60 p-3">
-            <img id="photoPreview" alt="" class="hidden h-14 w-14 rounded-xl border border-cyan-100 bg-white object-contain" />
-            <span class="min-w-0 flex-1 text-xs font-bold text-cyan-800">Sacá una foto o elegila desde el teléfono.</span>
-            <span class="tap rounded-xl bg-cyan-600 px-3 py-2 text-xs font-black uppercase text-white">Foto</span>
-            <input id="photoInput" type="file" accept="image/*" capture="environment" class="hidden" />
-          </span>
-        </label>
-          <div class="grid grid-cols-1 sm:grid-cols-[1fr_1.4fr] gap-2">
-            <button id="changeProductBtn" class="tap h-14 rounded-2xl border border-slate-200 bg-white text-slate-700 font-black text-sm uppercase tracking-wider active:scale-[.99]" type="button">Cancelar</button>
-            <button id="saveBtn" class="tap h-14 rounded-2xl bg-emerald-600 text-white font-black text-sm uppercase tracking-wider shadow-xl shadow-emerald-900/20 active:scale-[.99]" type="submit">Guardar cambios</button>
+          <label class="switch">
+            <input id="continuoChk" type="checkbox" />
+            Modo continuo: al guardar, escanear el siguiente
+          </label>
+        </div>
+        <section id="results" aria-live="polite"></section>
+      </div>
+    </div>
+
+    <div class="fab-bar">
+      <button id="scanBtn" class="btn btn-primary" type="button" aria-label="Escanear código"><svg class="i"><use href="#ic-scan"/></svg> Escanear código</button>
+    </div>
+
+    <section id="selectedCard" class="hidden" aria-label="Producto">
+      <div class="sheet-bar">
+        <button id="changeProductBtn" class="icon-btn" type="button" aria-label="Volver"><svg class="i"><use href="#ic-back"/></svg></button>
+        <h2>Actualizar producto</h2>
+      </div>
+      <form id="stockForm" class="sheet-scroll" novalidate>
+        <div class="sheet-wrap">
+          <div class="card">
+            <div class="prod-head">
+              <div class="prod-photo"><img id="productImage" alt="" /></div>
+              <div style="min-width:0;flex:1">
+                <h3 id="productTitle"></h3>
+                <p id="productMeta"></p>
+                <p id="productStock"></p>
+              </div>
+            </div>
           </div>
-        </form>
-      </section>
-      <section id="results" class="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-1"></section>
-      <p id="status" class="shrink-0 min-h-6 text-center text-sm font-black text-slate-600"></p>
+
+          <div class="card">
+            <div class="seg" role="group" aria-label="Tipo de carga">
+              <button id="modoSumarBtn" type="button">Sumar ingreso</button>
+              <button id="modoFinalBtn" type="button">Conteo (stock final)</button>
+            </div>
+            <div class="qty-block">
+              <span id="qtyLabel" class="field-label" style="text-align:center">Cantidad</span>
+              <div class="stepper">
+                <button id="qtyMinusBtn" class="step-btn" type="button" aria-label="Restar 1"><svg class="i"><use href="#ic-minus"/></svg></button>
+                <input id="qtyInput" class="input" type="number" step="any" inputmode="decimal" enterkeyhint="done" placeholder="0" />
+                <button id="qtyPlusBtn" class="step-btn" type="button" aria-label="Sumar 1"><svg class="i"><use href="#ic-plus"/></svg></button>
+              </div>
+              <div class="quick" id="quickChips">
+                <button type="button" data-suma="5">+5</button>
+                <button type="button" data-suma="10">+10</button>
+                <button type="button" data-suma="12">+12</button>
+                <button type="button" data-suma="24">+24</button>
+                <button type="button" data-suma="50">+50</button>
+                <button type="button" data-suma="100">+100</button>
+              </div>
+              <span id="qtyHint"></span>
+            </div>
+          </div>
+
+          <div class="card">
+            <p class="section-title">Foto del producto</p>
+            <div class="photo-row">
+              <img id="photoPreview" class="hidden" alt="" />
+              <span id="photoHint">Sacá una foto o elegila de la galería.</span>
+            </div>
+            <div class="photo-actions">
+              <label class="lbl-cam"><svg class="i"><use href="#ic-cam"/></svg> Cámara<input id="photoInput" type="file" accept="image/*" capture="environment" class="sr" /></label>
+              <label class="lbl-gal"><svg class="i"><use href="#ic-img"/></svg> Galería<input id="photoGalleryInput" type="file" accept="image/*" class="sr" /></label>
+            </div>
+          </div>
+
+          <details class="card more">
+            <summary>Códigos y proveedor</summary>
+            <div class="codes">
+              <label>
+                <span class="field-label">Código de barras</span>
+                <span class="code-field">
+                  <input id="codigoBarrasNuevo" class="input" autocomplete="off" placeholder="Escaneá o escribí" />
+                  <button id="scanBarcodeBtn" class="icon-btn" type="button" aria-label="Leer código de barras"><svg class="i"><use href="#ic-scan"/></svg></button>
+                </span>
+              </label>
+              <label>
+                <span class="field-label">Proveedor</span>
+                <input id="proveedorInput" class="input" list="listaProveedores" autocomplete="off" placeholder="Elegí o escribí el proveedor" />
+                <datalist id="listaProveedores"></datalist>
+              </label>
+              <label>
+                <span class="field-label">Código de ese proveedor</span>
+                <input id="codigoProveedorLectura" class="input" autocomplete="off" placeholder="Código del proveedor" />
+              </label>
+              <p id="proveedoresActuales" class="item-meta" style="white-space:normal"></p>
+            </div>
+          </details>
+        </div>
+      </form>
+      <div class="sheet-foot">
+        <div class="sheet-foot-row">
+          <button id="cancelSheetBtn" class="btn btn-ghost" type="button">Cancelar</button>
+          <button id="saveBtn" class="btn btn-primary" type="submit" form="stockForm">Guardar</button>
+        </div>
+      </div>
     </section>
+
+    <section id="cameraPanel" class="hidden" aria-label="Escáner">
+      <div id="reader"></div>
+      <div class="cam-frame" aria-hidden="true"></div>
+      <div class="cam-top">
+        <p id="cameraStatus">Apuntá al código.</p>
+      </div>
+      <div class="cam-bottom">
+        <button id="switchCamBtn" class="btn hidden" type="button"><svg class="i"><use href="#ic-flip"/></svg> Cambiar cámara</button>
+        <button id="stopScanBtn" class="btn light" type="button"><svg class="i"><use href="#ic-x"/></svg> Cerrar</button>
+      </div>
+    </section>
+
+    <p id="status" role="status"></p>
   </main>
 
-  <script type="module" src="./stock-app.js?v=seniorflow-stock-mobile-20260807-07"></script>
+  <script type="module" src="./stock-app.js?v=seniorflow-stock-mobile-20261209-11"></script>
 </body>
 </html>

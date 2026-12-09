@@ -1,16 +1,16 @@
-const STOCK_APP_CACHE = 'seniorflow-stock-app-20260807-07';
+const STOCK_APP_CACHE = 'seniorflow-stock-app-20261209-11';
 const STOCK_APP_ASSETS = [
   './stock-app.html',
-  './stock-app.js?v=seniorflow-stock-mobile-20260807-07',
-  './firebase-config.js?v=seniorflow-stock-mobile-20260807-07',
-  './manifest-stock-app.json',
+  './stock-app.js?v=seniorflow-stock-mobile-20261209-11',
+  './firebase-config-web.js?v=seniorflow-stock-mobile-20261209-11',
+  './manifest-stock-app.json?v=seniorflow-stock-mobile-20260808-09',
   './icons/stock-app.svg',
   './icons/stock-app-192.png',
   './icons/stock-app-512.png'
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(STOCK_APP_CACHE).then((cache) => cache.addAll(STOCK_APP_ASSETS)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(STOCK_APP_CACHE).then((cache) => Promise.allSettled(STOCK_APP_ASSETS.map((asset) => cache.add(asset)))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
