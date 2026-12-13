@@ -22,8 +22,80 @@ import { COMPANY_RUNTIME_CONFIG } from './company-runtime-config.js';
 // --- INTEGRACIÓN FIREBASE ---
 import { auth, db, storage } from './firebase-config.js?v=seniorflow-online-firestore-20260825-33';
 import { signInWithCustomToken, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
-import { collection as firestoreCollection, doc as firestoreDoc, setDoc, onSnapshot, deleteDoc, updateDoc, addDoc, increment, getDoc, getDocs, arrayUnion } from 'firebase/firestore';
-import { ref as storageRef, uploadString, getDownloadURL } from 'firebase/storage';
+import { collection as firestoreCollection, doc as firestoreDoc, setDoc as setDocFirestore, onSnapshot, deleteDoc as deleteDocFirestore, updateDoc as updateDocFirestore, addDoc as addDocFirestore, increment, getDoc, getDocs, arrayUnion } from 'firebase/firestore';
+import { ref as storageRef, uploadString as uploadStringStorage, getDownloadURL } from 'firebase/storage';
+
+// ---------- Indicador de carga global ----------
+// Toda escritura en la base (guardar, borrar, subir) o consulta a ARCA que
+// arranca por un clic o una tecla del usuario muestra un cartel de
+// "Guardando…" y bloquea la pantalla hasta que termina: así no se puede
+// volver a tocar el botón mientras la operación está en curso.
+const estadoCargaGlobal = { pendientes: 0, mensaje: '', contexto: '', ultimaInteraccion: 0, ultimoFin: 0, oyentes: new Set() };
+if (typeof window !== 'undefined') {
+  ['pointerdown', 'keydown'].forEach((evento) => window.addEventListener(evento, () => { estadoCargaGlobal.ultimaInteraccion = Date.now(); }, true));
+}
+const avisarCargaGlobal = () => estadoCargaGlobal.oyentes.forEach((oyente) => { try { oyente(); } catch (error) { /* sin efecto */ } });
+const seguirOperacionUsuario = (promesa, mensaje = '') => {
+  if (!promesa || typeof promesa.then !== 'function') return promesa;
+  const ahora = Date.now();
+  const iniciadaPorUsuario = Boolean(mensaje)
+    || Boolean(estadoCargaGlobal.contexto)
+    || ahora - estadoCargaGlobal.ultimaInteraccion < 1500
+    || estadoCargaGlobal.pendientes > 0
+    || ahora - estadoCargaGlobal.ultimoFin < 1200;
+  if (!iniciadaPorUsuario) return promesa;
+  estadoCargaGlobal.pendientes += 1;
+  if (mensaje) estadoCargaGlobal.mensaje = mensaje;
+  avisarCargaGlobal();
+  const terminar = () => {
+    estadoCargaGlobal.pendientes = Math.max(0, estadoCargaGlobal.pendientes - 1);
+    estadoCargaGlobal.ultimoFin = Date.now();
+    if (!estadoCargaGlobal.pendientes) estadoCargaGlobal.mensaje = '';
+    avisarCargaGlobal();
+  };
+  promesa.then(terminar, terminar);
+  return promesa;
+};
+// Texto que acompaña a las operaciones de una acción larga (p. ej. "Guardando venta…").
+const definirContextoCarga = (texto = '') => { estadoCargaGlobal.contexto = texto; avisarCargaGlobal(); };
+const setDoc = (...args) => seguirOperacionUsuario(setDocFirestore(...args));
+const updateDoc = (...args) => seguirOperacionUsuario(updateDocFirestore(...args));
+const addDoc = (...args) => seguirOperacionUsuario(addDocFirestore(...args));
+const deleteDoc = (...args) => seguirOperacionUsuario(deleteDocFirestore(...args));
+const uploadString = (...args) => seguirOperacionUsuario(uploadStringStorage(...args), 'Subiendo imagen…');
+
+const CartelCargaGlobal = () => {
+  const [, forzar] = useState(0);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const oyente = () => forzar((n) => n + 1);
+    estadoCargaGlobal.oyentes.add(oyente);
+    return () => { estadoCargaGlobal.oyentes.delete(oyente); };
+  }, []);
+  const activo = estadoCargaGlobal.pendientes > 0;
+  useEffect(() => {
+    if (!activo) { setVisible(false); return undefined; }
+    const temporizador = setTimeout(() => setVisible(true), 250);
+    return () => clearTimeout(temporizador);
+  }, [activo]);
+  if (!activo) return null;
+  const texto = estadoCargaGlobal.mensaje || estadoCargaGlobal.contexto || 'Guardando…';
+  return (
+    <div className="fixed inset-0 z-[400] print:hidden" style={{ cursor: 'wait', background: visible ? 'rgba(15,23,42,.18)' : 'transparent' }} role="status" aria-live="polite">
+      {visible && (
+        <div className="absolute inset-0 flex items-center justify-center p-4">
+          <div className="flex items-center gap-3 rounded-xl bg-white px-5 py-4 shadow-2xl border border-slate-200" style={{ minWidth: 260 }}>
+            <Loader2 size={22} className="animate-spin text-blue-600 shrink-0" />
+            <div>
+              <div className="text-sm font-bold text-slate-900">{texto}</div>
+              <div className="text-xs text-slate-500">Esperá un momento, no cierres la ventana.</div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 // Compatibilidad con los datos existentes. La separación por empresa requiere
 // una migración explícita; no se cambia la ruta hasta copiar/verificar los datos.
@@ -376,8 +448,22 @@ const ajustarImagenA4 = (anchoImagen = 1, altoImagen = 1, orientacion = 'portrai
 const agregarCanvasComoPaginasA4 = (pdf, canvas, orientacion = 'portrait', esPrimeraPaginaDelPdf = false) => {
   const pageW = orientacion === 'landscape' ? PDF_A4_CONFIG.heightMm : PDF_A4_CONFIG.widthMm;
   const pageH = orientacion === 'landscape' ? PDF_A4_CONFIG.widthMm : PDF_A4_CONFIG.heightMm;
-  const pxPorMm = Math.max(canvas.width, 1) / pageW;
-  const altoHojaEnPx = Math.max(1, Math.round(pageH * pxPorMm));
+  // Las hojas del sistema se diseñan para el área imprimible (A4 menos el
+  // margen). Se ubican dentro de ese margen: antes se estiraban al ancho
+  // total y la hoja quedaba unos milímetros más alta que el A4, cortando el
+  // pie (CAE/QR) en una segunda página casi vacía.
+  const margen = PDF_A4_CONFIG.marginMm;
+  const anchoUtil = pageW - margen * 2;
+  const altoUtil = pageH - margen * 2;
+  let pxPorMm = Math.max(canvas.width, 1) / anchoUtil;
+  let altoHojaEnPx = Math.max(1, Math.round(altoUtil * pxPorMm));
+  // Si se pasa apenas (hasta 8 %), se achica levemente para que entre en una hoja.
+  if (canvas.height > altoHojaEnPx && canvas.height <= altoHojaEnPx * 1.08) {
+    pxPorMm = canvas.height / altoUtil;
+    altoHojaEnPx = canvas.height;
+  }
+  const anchoEnPaginaMm = canvas.width / pxPorMm;
+  const xMm = (pageW - anchoEnPaginaMm) / 2;
   const totalPaginas = Math.max(1, Math.ceil(canvas.height / altoHojaEnPx));
 
   for (let pagina = 0; pagina < totalPaginas; pagina += 1) {
@@ -400,9 +486,9 @@ const agregarCanvasComoPaginasA4 = (pdf, canvas, orientacion = 'portrait', esPri
     }
 
     const imgData = imagenTira.toDataURL('image/jpeg', 0.95);
-    const altoEnPaginaMm = Math.min(pageH, altoTiraPx / pxPorMm);
+    const altoEnPaginaMm = Math.min(altoUtil, altoTiraPx / pxPorMm);
     if (!(pagina === 0 && esPrimeraPaginaDelPdf)) pdf.addPage('a4', orientacion);
-    pdf.addImage(imgData, 'JPEG', 0, 0, pageW, altoEnPaginaMm, undefined, 'FAST');
+    pdf.addImage(imgData, 'JPEG', xMm, margen, anchoEnPaginaMm, altoEnPaginaMm, undefined, 'FAST');
   }
 
   return totalPaginas;
@@ -680,9 +766,9 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
-    version: '2026.12.12-183',
-    fecha: '2026-12-12',
-    titulo: 'Vendedor en la venta: nuevo diseño y precio con comisión',
+    version: '2026.12.13-185',
+    fecha: '2026-12-13',
+    titulo: 'Facturación ARCA, PDF sin cortes, cartel de carga y mejoras en ventas',
     cambios: [
       'La ventana «Asignar vendedor a esta venta» tiene el mismo diseño que el resto del sistema.',
       '«Incrementar el precio con la comisión» ahora funciona: la comisión se suma al precio de cada ítem (la paga el cliente) y tu ganancia no cambia. Al destildarlo o quitar el vendedor, vuelven los precios originales.',
@@ -692,6 +778,9 @@ const ACTUALIZACIONES_SISTEMA = [
       'La búsqueda en ARCA del cliente se muestra como desplegable y no empuja la pantalla.',
       'Facturas A/B/C y notas de crédito o débito ya no llevan la leyenda de cuenta corriente al pie (evita la segunda hoja en blanco).',
       'En las facturas ARCA, la columna IVA de cada ítem muestra la alícuota que se informó a ARCA.',
+      'Vista previa del comprobante: nueva opción «Incluir datos para transferencia» que agrega banco, titular, CBU y alias al pie de la última hoja. Queda recordada para las próximas impresiones.',
+      'PDF descargados: la hoja se ubica dentro de los márgenes del A4. Ya no se corta el pie (CAE y QR) en una segunda página casi vacía.',
+      'Al tocar Guardar, Confirmar o cualquier botón que guarda, aparece un cartel «Guardando…», «Cerrando la venta…» o «Solicitando autorización (CAE) a ARCA…» y la pantalla queda bloqueada hasta que termina: no se puede volver a tocar el botón.',
       'Comprobantes con muchos ítems: cada hoja se aprovecha entera (unos 24 ítems en la primera y 36 en las siguientes, antes 14 y 25). El total, las notas y el recuadro de ARCA siempre entran en la última hoja sin pisar los ítems ni generar hojas en blanco.',
       'No se puede vender en cuenta corriente a Consumidor Final: hace falta un cliente con nombre.'
     ]
@@ -4593,9 +4682,9 @@ function AppInterna() {
   const [tarjetaVentaAbierta, setTarjetaVentaAbierta] = useState(false);
   const consultarPadronArca = async (digitos = '') => {
     const configArca = normalizarConfigArca(configuracion);
-    const respuesta = await promesaConTimeout(fetch(`${configArca.servidorUrl}/arca/padron?documento=${digitos}`, {
+    const respuesta = await promesaConTimeout(seguirOperacionUsuario(fetch(`${configArca.servidorUrl}/arca/padron?documento=${digitos}`, {
       headers: await encabezadosArca(configArca.servidorUrl)
-    }), 30000, 'ARCA no respondió a tiempo.');
+    }), 'Consultando el padrón de ARCA…'), 30000, 'ARCA no respondió a tiempo.');
     const datos = await respuesta.json().catch(() => ({}));
     if (!respuesta.ok || !datos?.ok) throw new Error(datos?.error || `El servidor de facturación respondió ${respuesta.status}.`);
     return datos.personas || [];
@@ -4671,9 +4760,9 @@ function AppInterna() {
     const configArca = normalizarConfigArca(configuracion);
     setPadronCliente({ buscando: true, personas: [], tipo: '', mensaje: 'Consultando el padrón de ARCA…' });
     try {
-      const respuesta = await promesaConTimeout(fetch(`${configArca.servidorUrl}/arca/padron?documento=${digitos}`, {
+      const respuesta = await promesaConTimeout(seguirOperacionUsuario(fetch(`${configArca.servidorUrl}/arca/padron?documento=${digitos}`, {
         headers: await encabezadosArca(configArca.servidorUrl)
-      }), 30000, 'ARCA no respondió a tiempo.');
+      }), 'Consultando el padrón de ARCA…'), 30000, 'ARCA no respondió a tiempo.');
       const datos = await respuesta.json().catch(() => ({}));
       if (!respuesta.ok || !datos?.ok) throw new Error(datos?.error || `El servidor de facturación respondió ${respuesta.status}.`);
       const encontradas = (datos.personas || []).filter((p) => p?.encontrado);
@@ -5093,6 +5182,9 @@ function AppInterna() {
   const cierrePantallaClienteTimerRef = useRef(null);
   const displayInventarioTimerRef = useRef(null);
   const [ventaDocumentoSeleccionado, setVentaDocumentoSeleccionado] = useState(null);
+  const [incluirDatosPagoDocumento, setIncluirDatosPagoDocumento] = useState(() => {
+    try { return localStorage.getItem('sf_doc_datos_pago') === '1'; } catch (error) { return false; }
+  });
   const [ventaPreviewRetornoClienteId, setVentaPreviewRetornoClienteId] = useState('');
   const [ventaPreviewHtml, setVentaPreviewHtml] = useState('');
   const [remitoRPreviewHtml, setRemitoRPreviewHtml] = useState('');
@@ -11640,6 +11732,15 @@ const abrirPuntoVenta = () => {
   };
 
   const guardarPuntoVenta = async (e, opciones = {}) => {
+    if (e?.preventDefault) e.preventDefault();
+    definirContextoCarga(opciones?.confirmarPago ? 'Cerrando la venta…' : 'Guardando venta…');
+    try {
+      return await guardarPuntoVentaBase(e, opciones);
+    } finally {
+      definirContextoCarga('');
+    }
+  };
+  const guardarPuntoVentaBase = async (e, opciones = {}) => {
     try {
       if (e?.preventDefault) e.preventDefault();
     let itemsNormalizados = (formPuntoVenta.items || [])
@@ -12027,7 +12128,7 @@ const abrirPuntoVenta = () => {
         : Array.from(porAlicuota.entries()).map(([alicuota, bruto]) => ({ alicuota, neto: Number((bruto / (1 + Number(alicuota) / 100)).toFixed(2)) }));
       const tipoArca = esNota ? `${tipoComp === 'nota_credito' ? 'NC' : 'ND'}_${letra}` : letra;
       try {
-        const respuesta = await promesaConTimeout(fetch(`${configArca.servidorUrl}/arca/factura`, {
+        const respuesta = await promesaConTimeout(seguirOperacionUsuario(fetch(`${configArca.servidorUrl}/arca/factura`, {
           method: 'POST',
           headers: await encabezadosArca(configArca.servidorUrl, { 'Content-Type': 'application/json' }),
           body: JSON.stringify({
@@ -12040,7 +12141,7 @@ const abrirPuntoVenta = () => {
             exento: letra === 'C' ? 0 : Number(exento.toFixed(2)),
             comprobanteAsociado: esNota ? { tipo: origenArca.tipo, puntoVenta: origenArca.puntoVenta, numero: origenArca.numero, fecha: fechaArcaDesdeIso(origenArca.fecha) } : undefined
           })
-        }), 45000, 'ARCA no respondió a tiempo.');
+        }), 'Solicitando autorización (CAE) a ARCA…'), 45000, 'ARCA no respondió a tiempo.');
         const datos = await respuesta.json().catch(() => ({}));
         if (!respuesta.ok || !datos?.ok) throw new Error(datos?.error || `El servidor de facturación respondió ${respuesta.status}.`);
         let qrImagen = '';
@@ -13363,6 +13464,25 @@ const abrirPuntoVenta = () => {
     const tipoComp = detalles?.tipoComprobante || 'remito_x';
     const etiquetaComprobante = OPCIONES_COMPROBANTE_VENTA.find((op) => op.value === tipoComp)?.label || 'Comprobante';
     const arcaDocHtml = detalles?.arca?.cae ? detalles.arca : null;
+    // Datos para transferencia al pie (opcional, se elige en la vista previa).
+    const incluirDatosPagoHtml = opciones?.incluirDatosPago ?? incluirDatosPagoDocumento;
+    const datosPagoHtml = (() => {
+      if (!incluirDatosPagoHtml) return '';
+      const escPago = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const campos = [
+        ['Banco', textoSeguroTrim(configuracion?.pagoBanco, '')],
+        ['Titular', textoSeguroTrim(configuracion?.pagoTitular, '')],
+        ['CBU / CVU', textoSeguroTrim(configuracion?.pagoCbu, '')],
+        ['Alias', textoSeguroTrim(configuracion?.pagoAlias, '')]
+      ].filter(([, valor]) => valor);
+      if (!campos.length) return '';
+      return `<div style="margin-top:8px;border:1px solid #cbd5e1;border-radius:10px;padding:7px 10px;break-inside:avoid;">
+        <div style="font-size:10px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:#475569;margin-bottom:3px;">Datos para transferencia</div>
+        <div style="display:grid;grid-template-columns:repeat(${Math.min(campos.length, 4)}, minmax(0,1fr));gap:4px 12px;font-size:11px;color:#0f172a;">
+          ${campos.map(([etiqueta, valor]) => `<div><span style="color:#64748b;">${etiqueta}:</span> <b style="word-break:break-all;">${escPago(valor)}</b></div>`).join('')}
+        </div>
+      </div>`;
+    })();
     // Facturas, notas de crédito y de débito no llevan la leyenda de cuenta corriente.
     const esComprobanteFiscalHtml = Boolean(arcaDocHtml) || ['factura_a', 'factura_b', 'factura_c', 'nota_credito', 'nota_debito'].includes(tipoComp);
     const numeroComp = arcaDocHtml?.numeroFormateado || textoSeguroTrim(detalles?.numeroComprobante, '-');
@@ -13499,6 +13619,7 @@ const abrirPuntoVenta = () => {
       if (notas) alto += 26 + Math.ceil(notas.length / 105) * 15;
       if (resumenRecargoRemito) alto += 100;
       if (bloqueArcaHtml) alto += 136;
+      if (datosPagoHtml) alto += 62;
       return alto;
     };
     const agruparFilasPorPagina = (filasOrigen = []) => {
@@ -13618,6 +13739,7 @@ const abrirPuntoVenta = () => {
                 </div>
               ` : ''}
               ${notas ? `<div class="note"><b>Notas:</b> ${notas}</div>` : ''}
+              ${datosPagoHtml}
             ` : '<div class="continuacion-spacer"></div>'}
             ${esUltima && bloqueArcaHtml ? `<div style="margin-top:auto;padding-top:10px;">${bloqueArcaHtml}</div>` : ''}
             ${esComprobanteFiscalHtml ? '' : `<div class="foot"${esUltima && bloqueArcaHtml ? ' style="margin-top:6px;"' : ''}><div class="foot-note">Para cuidar el valor de su compra, los saldos pendientes pueden actualizarse luego de 30 días según las condiciones de la cuenta corriente. Gracias por su comprensión.</div></div>`}
@@ -13724,6 +13846,12 @@ const abrirPuntoVenta = () => {
     setVentaDocumentoSeleccionado(mov);
     setVentaPreviewHtml(construirHtmlVentaDocumento(mov, false));
     setModalActivo('preview_venta_documento');
+  };
+
+  const cambiarDatosPagoDocumento = (valor) => {
+    setIncluirDatosPagoDocumento(valor);
+    try { localStorage.setItem('sf_doc_datos_pago', valor ? '1' : '0'); } catch (error) { /* sin almacenamiento */ }
+    if (ventaDocumentoSeleccionado) setVentaPreviewHtml(construirHtmlVentaDocumento(ventaDocumentoSeleccionado, false, { incluirDatosPago: valor }));
   };
 
   const cerrarPreviewVentaDocumento = () => {
@@ -44040,7 +44168,11 @@ function obtenerCategoriaProducto(producto) {
                 className="w-full h-[calc(70*var(--sf-1vh,1vh))] bg-white"
               />
             </div>
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 items-center">
+              <label className="sf-cf-switch mr-auto" title={[configuracion?.pagoBanco, configuracion?.pagoCbu, configuracion?.pagoAlias].some((v) => textoSeguroTrim(v, '')) ? 'Agrega banco, titular, CBU y alias al pie de la última hoja' : 'Cargá los datos de pago en Ajustes para poder incluirlos'}>
+                <input type="checkbox" checked={incluirDatosPagoDocumento} onChange={(event) => cambiarDatosPagoDocumento(event.target.checked)} />
+                <span>Incluir datos para transferencia (CBU, alias, banco y titular)</span>
+              </label>
               <button
                 type="button"
                 onClick={() => descargarPdfVentaDocumentoDesdePreview(ventaDocumentoSeleccionado)}
@@ -44240,6 +44372,7 @@ function obtenerCategoriaProducto(producto) {
         );
       })()}
 
+      <CartelCargaGlobal />
       {dialogoSistema && (
         <Modal
           titulo={dialogoSistema.titulo || (dialogoSistema.confirmar ? 'Confirmación' : 'Notificación')}
