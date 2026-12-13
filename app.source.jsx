@@ -766,6 +766,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.13-192',
+    fecha: '2026-12-13',
+    titulo: 'Nueva pestaña «Desde ARCA» para cargar clientes en Ventas',
+    cambios: [
+      'En Punto de Venta, al elegir el cliente, ahora hay una tercera pestaña «Desde ARCA» además de Existente y Nuevo.',
+      'Escribís el CUIT o DNI, tocás «Buscar en ARCA» y si el cliente no existe se crea automáticamente con los datos de ARCA (nombre, dirección, condición fiscal); si ya existe, se usa el que ya tenías cargado.',
+      'El cliente queda seleccionado en la venta, listo para facturar con el tipo de comprobante que corresponda según su condición fiscal.'
+    ]
+  },
+  {
     version: '2026.12.13-191',
     fecha: '2026-12-13',
     titulo: 'Validación de Factura A/B según condición fiscal del cliente',
@@ -4696,6 +4706,8 @@ function AppInterna() {
   };
   // Ventas: escribir DNI/CUIT en el buscador de cliente y traerlo de ARCA.
   const [padronVenta, setPadronVenta] = useState({ buscando: false, mensaje: '', tipo: '', personas: [] });
+  // Ventas: pestaña "Desde ARCA" — caja dedicada para cargar el cliente por CUIT/DNI.
+  const [arcaVentaModoActivo, setArcaVentaModoActivo] = useState(false);
   const refCabeceraPuntoVentaEstable = useAltoEstable(modalActivo === 'punto_venta');
   const [tarjetaVentaAbierta, setTarjetaVentaAbierta] = useState(false);
   const consultarPadronArca = async (digitos = '') => {
@@ -11195,6 +11207,8 @@ const abrirPuntoVenta = () => {
   const activarNuevoClientePuntoVenta = () => {
     setMostrarSugerenciasClientePuntoVenta(false);
     setSelectorClientesPuntoVentaAbierto(false);
+    setArcaVentaModoActivo(false);
+    setPadronVenta({ buscando: false, mensaje: '', tipo: '', personas: [] });
     setFormPuntoVenta((prev) => ({
       ...prev,
       modoCliente: 'nuevo',
@@ -11208,6 +11222,25 @@ const abrirPuntoVenta = () => {
   const volverBusquedaClientePuntoVenta = () => {
     setMostrarSugerenciasClientePuntoVenta(false);
     setSelectorClientesPuntoVentaAbierto(false);
+    setArcaVentaModoActivo(false);
+    setPadronVenta({ buscando: false, mensaje: '', tipo: '', personas: [] });
+    setFormPuntoVenta((prev) => ({
+      ...prev,
+      modoCliente: 'existente',
+      clienteId: '',
+      busquedaCliente: '',
+      clienteNombre: '',
+      whatsapp: ''
+    }));
+  };
+
+  // Ventas: pestaña "Desde ARCA" — buscar al cliente por CUIT/DNI, crearlo
+  // (o encontrarlo) y dejarlo seleccionado como cliente de la venta.
+  const activarBusquedaArcaPuntoVenta = () => {
+    setMostrarSugerenciasClientePuntoVenta(false);
+    setSelectorClientesPuntoVentaAbierto(false);
+    setArcaVentaModoActivo(true);
+    setPadronVenta({ buscando: false, mensaje: '', tipo: '', personas: [] });
     setFormPuntoVenta((prev) => ({
       ...prev,
       modoCliente: 'existente',
@@ -43235,11 +43268,50 @@ function obtenerCategoriaProducto(producto) {
                 <div className="sf-pvw-label">
                   <label>Cliente</label>
                   <div className="sf-rep-tabs">
-                    <button type="button" onClick={volverBusquedaClientePuntoVenta} className={formPuntoVenta.modoCliente === 'existente' ? 'bg-white' : ''}>Existente</button>
+                    <button type="button" onClick={volverBusquedaClientePuntoVenta} className={formPuntoVenta.modoCliente === 'existente' && !arcaVentaModoActivo ? 'bg-white' : ''}>Existente</button>
                     <button type="button" onClick={activarNuevoClientePuntoVenta} className={formPuntoVenta.modoCliente === 'nuevo' ? 'bg-white' : ''}>Nuevo</button>
+                    <button type="button" onClick={activarBusquedaArcaPuntoVenta} className={arcaVentaModoActivo ? 'bg-white' : ''}>Desde ARCA</button>
                   </div>
                 </div>
-                {formPuntoVenta.modoCliente === 'existente' ? (
+                {arcaVentaModoActivo && !formPuntoVenta.clienteId ? (
+                  <div className="sf-pvw-clientbox">
+                    <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5">
+                      <div className="text-xs font-black text-sky-900">Cargar cliente desde ARCA</div>
+                      <div className="mt-0.5 text-[11px] font-bold text-sky-800">Escribí el CUIT (11 dígitos) o el DNI. Si no existe como cliente, se crea automáticamente con los datos de ARCA y queda listo para facturar.</div>
+                      <div className="mt-1.5 flex gap-1.5">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          autoFocus
+                          placeholder="CUIT o DNI del cliente"
+                          value={formPuntoVenta.busquedaCliente}
+                          onChange={(e) => {
+                            setPadronVenta({ buscando: false, mensaje: '', tipo: '', personas: [] });
+                            setFormPuntoVenta((prev) => ({ ...prev, busquedaCliente: e.target.value }));
+                          }}
+                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); buscarClienteVentaEnArca(); } }}
+                          className="flex-1 min-w-0 px-2 py-1.5 rounded-md border border-sky-300 bg-white text-sm font-bold"
+                        />
+                        <button type="button" onClick={buscarClienteVentaEnArca} disabled={padronVenta.buscando} className="shrink-0 px-3 rounded-md bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-xs font-black">{padronVenta.buscando ? 'Buscando…' : 'Buscar en ARCA'}</button>
+                      </div>
+                      {padronVenta.mensaje && (
+                        <div onClick={() => { if (padronVenta.tipo === 'error') setPadronVenta({ buscando: false, mensaje: '', tipo: '', personas: [] }); }} title={padronVenta.tipo === 'error' ? 'Tocá para cerrar' : undefined} className={`mt-2 rounded-lg px-3 py-2 text-xs font-bold ${padronVenta.tipo === 'error' ? 'bg-red-50 text-red-700 border border-red-200' : padronVenta.tipo === 'ok' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-sky-50 text-sky-800 border border-sky-200'}`}>
+                          <div>{padronVenta.mensaje}</div>
+                          {padronVenta.personas.length > 0 && (
+                            <div className="mt-2 space-y-1.5">
+                              {padronVenta.personas.map((persona) => (
+                                <button key={`padron-venta-arca-${persona.cuit}`} type="button" onClick={() => usarPersonaPadronEnVenta(persona)} className="w-full text-left px-3 py-2 rounded-lg bg-white border border-sky-200 hover:border-sky-500 hover:bg-sky-50">
+                                  <span className="font-black text-slate-900">{persona.nombre || 'Sin nombre'}</span>
+                                  <span className="block text-[11px] text-slate-600">CUIT {formatearCuitTexto(persona.cuit)}{persona.domicilio?.localidad ? ` · ${persona.domicilio.localidad}` : ''}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : formPuntoVenta.modoCliente === 'existente' ? (
                   <div className="sf-pvw-clientbox">
                     <input
                       type="text"
