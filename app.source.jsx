@@ -766,7 +766,7 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
-    version: '2026.12.13-186',
+    version: '2026.12.13-190',
     fecha: '2026-12-13',
     titulo: 'Facturación ARCA, PDF sin cortes, cartel de carga y mejoras en ventas',
     cambios: [
@@ -778,6 +778,11 @@ const ACTUALIZACIONES_SISTEMA = [
       'La búsqueda en ARCA del cliente se muestra como desplegable y no empuja la pantalla.',
       'Facturas A/B/C y notas de crédito o débito ya no llevan la leyenda de cuenta corriente al pie (evita la segunda hoja en blanco).',
       'En las facturas ARCA, la columna IVA de cada ítem muestra la alícuota que se informó a ARCA.',
+      'Ventas: si elegís un cliente sin CUIT y ponés Factura A, aparece un campo para escribir el CUIT y «Buscar en ARCA». Se guardan en la ficha el CUIT, la dirección y la condición fiscal (el nombre no se toca). Si no es Responsable Inscripto, la venta pasa a Factura B.',
+      'Al cambiar el nombre de un cliente (por ejemplo, con «Buscar en ARCA»), su cuenta corriente queda intacta: los remitos y cobros viejos que estaban vinculados solo por el nombre quedan anclados al cliente antes del cambio.',
+      'Cuenta corriente > Facturar remitos: con la facturación ARCA activa, la Factura A/B/C se autoriza en ARCA (CAE y QR) antes de guardarse. En el remito facturado aparece «Ver factura» para ver, imprimir o descargar el PDF.',
+      'Factura A y sus notas: el recuadro del total discrimina neto gravado, IVA 21 %, IVA 10,5 % (y exento si hay).',
+      'Ajustes > ARCA: nuevos campos Ingresos Brutos e Inicio de actividades, que salen en el recuadro del emisor de cada factura.',
       'Facturas y notas de crédito o débito: el recuadro del cliente muestra CUIT o DNI, condición frente al IVA y domicilio (los datos traídos de ARCA). El recuadro de la derecha muestra el CUIT y la condición de IVA del emisor.',
       'Vista previa del comprobante: nueva opción «Incluir datos para transferencia» que agrega banco, titular, CBU y alias al pie de la última hoja. Queda recordada para las próximas impresiones.',
       'PDF descargados: la hoja se ubica dentro de los márgenes del A4. Ya no se corta el pie (CAE y QR) en una segunda página casi vacía.',
@@ -1831,7 +1836,9 @@ const normalizarConfigArca = (config = {}) => {
     })(),
     cuit: String(base.cuit || '').replace(/\D/g, ''),
     condicionIva: base.condicionIva === 'monotributo' ? 'monotributo' : 'responsable_inscripto',
-    puntoVenta: String(base.puntoVenta ?? '').replace(/\D/g, '')
+    puntoVenta: String(base.puntoVenta ?? '').replace(/\D/g, ''),
+    ingresosBrutos: String(base.ingresosBrutos || '').trim(),
+    inicioActividades: /^\d{4}-\d{2}-\d{2}$/.test(String(base.inicioActividades || '')) ? String(base.inicioActividades) : ''
   };
 };
 const claveCondicionFiscalCliente = (cliente = null) => {
@@ -2582,7 +2589,7 @@ const CONFIG_DEFAULT = {
   pagoDetalle: '',
   tarjetasPlanes: [],
   // Facturación electrónica ARCA (servidor local server/arca).
-  facturacionArca: { activa: false, servidorUrl: '', cuit: '', condicionIva: 'responsable_inscripto', puntoVenta: '' },
+  facturacionArca: { activa: false, servidorUrl: '', cuit: '', condicionIva: 'responsable_inscripto', puntoVenta: '', ingresosBrutos: '', inicioActividades: '' },
   redondearVentasHaciaArriba: false,
   recargoMoraPorcentaje: 0,
   recargosAutomaticosActivos: false,
@@ -4730,6 +4737,57 @@ function AppInterna() {
     const etiquetas = { responsable_inscripto: 'Responsable Inscripto', monotributo: 'Monotributo', iva_exento: 'IVA Exento', consumidor_final: 'Consumidor Final' };
     setPadronVenta({ buscando: false, personas: [], tipo: 'ok', mensaje: `${cliente.nombre} · ${etiquetas[claveCondicionFiscalCliente(cliente)] || 'Consumidor Final'}` });
   };
+  // Cliente ya cargado sin CUIT y Factura A: se completa desde la venta.
+  const [cuitClienteVenta, setCuitClienteVenta] = useState({ texto: '', buscando: false, mensaje: '', tipo: '', personas: [] });
+  const completarClienteVentaConPersona = async (persona = null) => {
+    const cliente = (clientes || []).find((c) => c.id === formPuntoVenta.clienteId) || null;
+    if (!cliente || !persona?.encontrado) return;
+    const dom = persona.domicilio || {};
+    const direccionArca = [dom.direccion, dom.localidad, dom.provincia].map((v) => textoSeguroTrim(v, '')).filter(Boolean).join(', ');
+    const cambios = {
+      documento: formatearCuitTexto(persona.cuit),
+      condicionFiscal: textoSeguroTrim(persona.condicionFiscal, 'consumidor_final'),
+      ...(direccionArca ? { direccion: direccionArca } : {})
+    };
+    try {
+      await updateDoc(doc(db, 'clientes', cliente.id), cambios);
+    } catch (error) {
+      setCuitClienteVenta((prev) => ({ ...prev, buscando: false, personas: [], tipo: 'error', mensaje: `No se pudo guardar en el cliente: ${error?.message || 'error desconocido'}` }));
+      return;
+    }
+    const esRi = cambios.condicionFiscal === 'responsable_inscripto';
+    if (!esRi) {
+      setFormPuntoVenta((prev) => (prev.tipoComprobante !== 'factura_a' ? prev : (prev.numeroComprobanteManual
+        ? { ...prev, tipoComprobante: 'factura_b' }
+        : { ...prev, tipoComprobante: 'factura_b', numeroComprobante: obtenerSiguienteNumeroComprobanteVenta('factura_b', prev.idMovimiento || '') })));
+    }
+    const etiquetas = { responsable_inscripto: 'Responsable Inscripto', monotributo: 'Monotributo', iva_exento: 'IVA Exento', consumidor_final: 'Consumidor Final' };
+    setCuitClienteVenta({ texto: '', buscando: false, personas: [], tipo: esRi ? 'ok' : 'aviso', mensaje: esRi
+      ? `CUIT ${formatearCuitTexto(persona.cuit)} guardado en el cliente · Responsable Inscripto.`
+      : `CUIT ${formatearCuitTexto(persona.cuit)} guardado · ${etiquetas[cambios.condicionFiscal] || 'Consumidor Final'}: no corresponde Factura A, se cambió a Factura B.` });
+  };
+  const buscarCuitClienteVentaEnArca = async () => {
+    const digitos = String(cuitClienteVenta.texto || '').replace(/\D/g, '');
+    if (!(digitos.length === 11 || (digitos.length >= 7 && digitos.length <= 8))) {
+      setCuitClienteVenta((prev) => ({ ...prev, tipo: 'error', mensaje: 'Escribí el CUIT (11 números) o el DNI.' }));
+      return;
+    }
+    setCuitClienteVenta((prev) => ({ ...prev, buscando: true, mensaje: '', tipo: '', personas: [] }));
+    try {
+      const encontradas = (await consultarPadronArca(digitos)).filter((p) => p?.encontrado);
+      if (!encontradas.length) {
+        setCuitClienteVenta((prev) => ({ ...prev, buscando: false, tipo: 'error', mensaje: 'ARCA no encontró datos para ese número.' }));
+        return;
+      }
+      if (encontradas.length === 1) { await completarClienteVentaConPersona(encontradas[0]); return; }
+      setCuitClienteVenta((prev) => ({ ...prev, buscando: false, personas: encontradas, tipo: 'elegir', mensaje: 'Ese DNI tiene más de un CUIT. Elegí cuál usar:' }));
+    } catch (error) {
+      const sinServidor = /Failed to fetch|NetworkError|Load failed|404/i.test(String(error?.message || ''));
+      setCuitClienteVenta((prev) => ({ ...prev, buscando: false, tipo: 'error', mensaje: sinServidor
+        ? 'No se pudo conectar con el servidor de ARCA. Revisá Ajustes > ARCA.'
+        : `ARCA: ${error?.message || 'error desconocido'}` }));
+    }
+  };
   const buscarClienteVentaEnArca = async () => {
     const digitos = String(formPuntoVenta.busquedaCliente || '').replace(/\D/g, '');
     if (!(digitos.length === 11 || (digitos.length >= 7 && digitos.length <= 8))) return;
@@ -5148,6 +5206,7 @@ function AppInterna() {
   const [presupuestosSubvista, setPresupuestosSubvista] = useState('listado');
   const [analizadorCostosPresupuesto, setAnalizadorCostosPresupuesto] = useState(null);
   const [formPuntoVenta, setFormPuntoVenta] = useState(() => crearFormularioPuntoVentaVacio());
+  useEffect(() => { setCuitClienteVenta({ texto: '', buscando: false, mensaje: '', tipo: '', personas: [] }); }, [formPuntoVenta.clienteId]);
   const [formRemitoR, setFormRemitoR] = useState(() => crearFormularioRemitoRVacio());
   const [mostrarSugerenciasClientePuntoVenta, setMostrarSugerenciasClientePuntoVenta] = useState(false);
   const [mostrarSugerenciasClienteRemitoR, setMostrarSugerenciasClienteRemitoR] = useState(false);
@@ -12160,6 +12219,8 @@ const abrirPuntoVenta = () => {
           netoGravado: datos.netoGravado,
           iva: datos.iva,
           total: datos.total,
+          lineasIva: letra === 'C' ? [] : lineasIva.map((linea) => ({ alicuota: String(linea.alicuota), neto: Number(linea.neto || 0), iva: Number((Number(linea.neto || 0) * Number(linea.alicuota) / 100).toFixed(2)) })),
+          exento: letra === 'C' ? 0 : Number(exento.toFixed(2)),
           qrUrl: datos.qrUrl,
           qrImagen,
           cuitEmisor: configArca.cuit,
@@ -13490,7 +13551,46 @@ const abrirPuntoVenta = () => {
       const lineas = [];
       if (cuitEmisor) lineas.push(`CUIT ${cuitEmisor}`);
       lineas.push(configArcaDoc.condicionIva === 'monotributo' ? 'Responsable Monotributo' : (configArcaDoc.condicionIva === 'iva_exento' ? 'IVA Exento' : 'IVA Responsable Inscripto'));
+      const extras = [];
+      if (configArcaDoc.ingresosBrutos) extras.push(`IIBB: ${configArcaDoc.ingresosBrutos}`);
+      if (configArcaDoc.inicioActividades) { const [a, m, d] = configArcaDoc.inicioActividades.split('-'); extras.push(`Inicio de actividades: ${d}/${m}/${a}`); }
+      if (extras.length) lineas.push(extras.join(' · '));
       return lineas;
+    })();
+    // Factura A (y sus notas): el total muestra el IVA discriminado.
+    const desgloseIvaDoc = (() => {
+      const letraDoc = String(arcaDocHtml?.tipo || '').slice(-1) || (detalles?.tipoComprobante === 'factura_a' ? 'A' : '');
+      if (letraDoc !== 'A') return null;
+      let lineas = Array.isArray(arcaDocHtml?.lineasIva) && arcaDocHtml.lineasIva.length
+        ? arcaDocHtml.lineasIva.map((l) => ({ alicuota: String(l.alicuota), neto: Number(l.neto || 0), iva: Number(l.iva ?? (Number(l.neto || 0) * Number(l.alicuota) / 100)) }))
+        : null;
+      let exentoDoc = Number(arcaDocHtml?.exento || 0);
+      if (!lineas) {
+        // Comprobantes anteriores: se reconstruye con la alícuota de cada ítem.
+        const itemsDoc = obtenerItemsDocumentoVenta(mov) || [];
+        const brutos = itemsDoc.map((item) => {
+          const cant = Number(parseNumeroBasico(item?.cantidad) || 0);
+          const precio = Number(parseNumeroBasico(item?.precio) || 0);
+          const desc = Math.min(100, Math.max(0, Number(parseNumeroBasico(item?.descuento) || 0)));
+          return { alicuota: String(item?.iva || '').replace(',', '.'), bruto: cant * precio * (1 - desc / 100) };
+        });
+        const suma = brutos.reduce((acc, b) => acc + b.bruto, 0);
+        const totalDoc = Math.abs(Number(arcaDocHtml?.total ?? mov?.monto ?? 0));
+        const factor = suma > 0 ? totalDoc / suma : 0;
+        const mapa = new Map();
+        exentoDoc = 0;
+        brutos.forEach(({ alicuota, bruto }) => {
+          const importe = bruto * factor;
+          if (!['21', '10.5', '27', '5', '2.5'].includes(alicuota)) { exentoDoc += importe; return; }
+          mapa.set(alicuota, (mapa.get(alicuota) || 0) + importe);
+        });
+        lineas = Array.from(mapa.entries()).map(([alicuota, bruto]) => { const neto = bruto / (1 + Number(alicuota) / 100); return { alicuota, neto, iva: bruto - neto }; });
+      }
+      const netoTotal = lineas.reduce((acc, l) => acc + l.neto, 0);
+      const filasDesglose = [['Neto gravado', netoTotal]];
+      lineas.slice().sort((x, y) => Number(y.alicuota) - Number(x.alicuota)).forEach((l) => filasDesglose.push([`IVA ${String(l.alicuota).replace('.', ',')}%`, l.iva]));
+      if (exentoDoc > 0.009) filasDesglose.push(['Exento / no gravado', exentoDoc]);
+      return filasDesglose;
     })();
     // Datos para transferencia al pie (opcional, se elige en la vista previa).
     const incluirDatosPagoHtml = opciones?.incluirDatosPago ?? incluirDatosPagoDocumento;
@@ -13648,6 +13748,7 @@ const abrirPuntoVenta = () => {
       if (resumenRecargoRemito) alto += 100;
       if (bloqueArcaHtml) alto += 136;
       if (datosPagoHtml) alto += 62;
+      if (desgloseIvaDoc) alto += 10 + desgloseIvaDoc.length * 16;
       return alto;
     };
     const agruparFilasPorPagina = (filasOrigen = []) => {
@@ -13754,6 +13855,7 @@ const abrirPuntoVenta = () => {
               ${esUltima ? `
               <div class="tot-wrap">
                 <div class="tot-box">
+                  ${desgloseIvaDoc ? `<div style="display:grid;grid-template-columns:auto auto;gap:1px 18px;font-size:11px;color:#334155;margin-bottom:5px;padding-bottom:5px;border-bottom:1px solid currentColor;opacity:.95;">${desgloseIvaDoc.map(([etiqueta, valor]) => `<span style="text-align:left;">${etiqueta}</span><b>${formatearDinero(valor)}</b>`).join('')}</div>` : ''}
                   <div class="tot-label">Total</div>
                   <div class="tot-value">${formatearDinero(total)}</div>
                 </div>
@@ -15453,6 +15555,17 @@ const abrirPuntoVenta = () => {
     }
 
     if (clienteAEditar) {
+      // Si cambia el nombre, primero se anclan al cliente (por su id) los
+      // movimientos viejos que estaban vinculados solo por el nombre: así la
+      // cuenta corriente (remitos, cobros, saldo) queda igual con el nombre nuevo.
+      const cambiaNombre = normalizarTextoBusqueda(clienteAEditar.nombre || '') !== normalizarTextoBusqueda(nombre);
+      if (cambiaNombre) {
+        const movimientosDelCliente = calcularEstadoCuentaCliente(clienteAEditar)?.movimientosDesc || [];
+        const sinVinculo = movimientosDelCliente.filter((mov) => mov?.id && !textoSeguroTrim(mov?.detallesPago?.clienteId, ''));
+        for (let i = 0; i < sinVinculo.length; i += 20) {
+          await Promise.all(sinVinculo.slice(i, i + 20).map((mov) => updateDoc(doc(db, 'movimientos', mov.id), { 'detallesPago.clienteId': clienteAEditar.id })));
+        }
+      }
       await updateDoc(doc(db, 'clientes', clienteAEditar.id), data);
     } else {
       await addDoc(collection(db, 'clientes'), { ...data, numero: obtenerSiguienteNumeroCliente(), saldo: 0 });
@@ -16445,6 +16558,31 @@ const abrirPuntoVenta = () => {
     }));
   };
 
+  // Una factura de cuenta corriente se muestra con el mismo comprobante que una venta.
+  const construirMovimientoDesdeFacturaEmitida = (factura = null) => {
+    if (!factura) return null;
+    const items = (factura.remitos || []).flatMap((remito) => remito?.items || []);
+    return {
+      id: `factura-${factura.id}`,
+      tipo: 'venta',
+      fecha: factura.fechaFactura || factura.fechaCreacion,
+      monto: Number(factura.total || 0),
+      metodoPago: factura.metodoPago === 'pendiente' ? 'cuenta_corriente' : (factura.metodoPago || 'cuenta_corriente'),
+      usuario: factura.usuario || '',
+      descripcion: `Factura ${factura.numeroFactura || ''}`,
+      detallesPago: {
+        tipoComprobante: factura.tipoComprobante || 'factura_b',
+        numeroComprobante: factura.numeroFactura || '',
+        cliente: factura.clienteNombre || '',
+        clienteId: factura.clienteId || '',
+        whatsapp: factura.whatsapp || '',
+        notas: factura.notas || '',
+        items,
+        ...(factura.arca ? { arca: factura.arca } : {})
+      }
+    };
+  };
+
   const guardarFacturaCuentaCorriente = async (e) => {
     if (e?.preventDefault) e.preventDefault();
     try {
@@ -16491,12 +16629,117 @@ const abrirPuntoVenta = () => {
       const fechaFactura = esFechaInputValida(formFacturaCuentaCorriente.fechaFactura)
         ? combinarFechaInputConHoraReferenciaISO(formFacturaCuentaCorriente.fechaFactura, new Date())
         : new Date().toISOString();
-      const numeroFactura = textoSeguroTrim(
+      let numeroFactura = textoSeguroTrim(
         formFacturaCuentaCorriente.numeroFactura,
         obtenerSiguienteNumeroFacturaEmitida(tipoFactura)
       );
 
+      // ---------- Factura electrónica ARCA (CAE) ----------
+      let arcaFactura = null;
+      const configArcaCc = normalizarConfigArca(configuracion);
+      if (configArcaCc.activa && ['factura_a', 'factura_b', 'factura_c'].includes(tipoFactura)) {
+        const condicionCliente = claveCondicionFiscalCliente(clienteSeleccionado);
+        const documentoArca = documentoClienteArca(clienteSeleccionado);
+        const letra = LETRA_FACTURA_ARCA[tipoFactura] || '';
+        const errorArca = (() => {
+          if (configArcaCc.condicionIva === 'monotributo' && letra !== 'C') return 'La empresa está configurada como monotributista: solo puede emitir Factura C.';
+          if (configArcaCc.condicionIva === 'responsable_inscripto' && letra === 'C') return 'La empresa es Responsable Inscripto: no emite Factura C. Elegí Factura A o B.';
+          if (letra === 'A' && documentoArca.docTipo !== 'CUIT') return 'Para Factura A el cliente tiene que tener cargado su CUIT (11 dígitos). Completalo en la ficha del cliente (podés usar «Buscar en ARCA»).';
+          if (totalFactura <= 0.009) return 'El total a facturar es cero.';
+          return '';
+        })();
+        if (errorArca) {
+          await notificarSistema(errorArca, { tipo: 'warning', titulo: 'Facturación ARCA' });
+          return;
+        }
+        const ALICUOTAS_VALIDAS = ['21', '10.5', '27', '5', '2.5'];
+        const limpiarAlicuota = (v) => String(v ?? '').trim().replace(',', '.').replace(/%$/, '');
+        const alicuotaItem = (item) => {
+          const producto = item?.productoId ? (productos || []).find((p) => p?.id === item.productoId) : null;
+          const deProducto = limpiarAlicuota(producto?.iva);
+          if (ALICUOTAS_VALIDAS.includes(deProducto)) return deProducto;
+          const deItem = limpiarAlicuota(item?.iva);
+          if (ALICUOTAS_VALIDAS.includes(deItem)) return deItem;
+          if (deItem === 'exento' || deProducto === 'exento') return 'exento';
+          return '21';
+        };
+        // Se reparte el total facturado (lo pendiente de cada remito) entre sus ítems.
+        const porAlicuota = new Map();
+        let exento = 0;
+        remitosConDetalle.forEach(({ itemsSeleccionados, totalSeleccionado }) => {
+          const brutos = (itemsSeleccionados || []).map((item) => {
+            const cant = Math.max(0, parseNumeroBasico(item?.cantidad) || 0);
+            const precio = Math.max(0, parseNumeroBasico(item?.precio || item?.precioUnitario || item?.monto || 0));
+            const desc = Math.min(100, Math.max(0, parseNumeroBasico(item?.descuento) || 0));
+            return { item, bruto: cant * precio * (1 - desc / 100) };
+          });
+          const suma = brutos.reduce((acc, b) => acc + b.bruto, 0);
+          const montoRemito = Math.max(0, Number(totalSeleccionado || 0));
+          if (suma <= 0.009) { porAlicuota.set('21', (porAlicuota.get('21') || 0) + montoRemito); return; }
+          const factor = montoRemito / suma;
+          brutos.forEach(({ item, bruto }) => {
+            const importe = bruto * factor;
+            const alicuota = alicuotaItem(item);
+            if (alicuota === 'exento') { exento += importe; return; }
+            porAlicuota.set(alicuota, (porAlicuota.get(alicuota) || 0) + importe);
+          });
+        });
+        const lineasIva = letra === 'C'
+          ? [{ alicuota: '0', neto: Number(totalFactura.toFixed(2)) }]
+          : Array.from(porAlicuota.entries()).map(([alicuota, bruto]) => ({ alicuota, neto: Number((bruto / (1 + Number(alicuota) / 100)).toFixed(2)) }));
+        try {
+          const respuesta = await promesaConTimeout(seguirOperacionUsuario(fetch(`${configArcaCc.servidorUrl}/arca/factura`, {
+            method: 'POST',
+            headers: await encabezadosArca(configArcaCc.servidorUrl, { 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+              tipo: letra,
+              puntoVenta: Number(configArcaCc.puntoVenta || 0) || undefined,
+              docTipo: documentoArca.docTipo,
+              docNro: documentoArca.docNro,
+              condicionIvaReceptor: CONDICION_IVA_RECEPTOR_ARCA[condicionCliente] || 5,
+              lineasIva,
+              exento: letra === 'C' ? 0 : Number(exento.toFixed(2))
+            })
+          }), 'Solicitando autorización (CAE) a ARCA…'), 45000, 'ARCA no respondió a tiempo.');
+          const datos = await respuesta.json().catch(() => ({}));
+          if (!respuesta.ok || !datos?.ok) throw new Error(datos?.error || `El servidor de facturación respondió ${respuesta.status}.`);
+          let qrImagen = '';
+          try { qrImagen = await generarQrDataUrl(datos.qrUrl); } catch (errorQr) { qrImagen = ''; }
+          arcaFactura = {
+            ambiente: datos.ambiente,
+            tipo: datos.tipo,
+            tipoCbte: datos.tipoCbte,
+            puntoVenta: datos.puntoVenta,
+            numero: datos.numero,
+            numeroFormateado: datos.numeroFormateado,
+            fecha: datos.fecha,
+            cae: datos.cae,
+            caeVencimiento: datos.caeVencimiento,
+            netoGravado: datos.netoGravado,
+            iva: datos.iva,
+            total: datos.total,
+            lineasIva: letra === 'C' ? [] : lineasIva.map((linea) => ({ alicuota: String(linea.alicuota), neto: Number(linea.neto || 0), iva: Number((Number(linea.neto || 0) * Number(linea.alicuota) / 100).toFixed(2)) })),
+            exento: letra === 'C' ? 0 : Number(exento.toFixed(2)),
+            qrUrl: datos.qrUrl,
+            qrImagen,
+            cuitEmisor: configArcaCc.cuit,
+            docTipo: documentoArca.docTipo,
+            docNro: documentoArca.docNro,
+            condicionReceptor: condicionCliente
+          };
+          numeroFactura = datos.numeroFormateado || numeroFactura;
+        } catch (errorArca2) {
+          console.error('Facturación ARCA (cuenta corriente)', errorArca2);
+          const sinServidor = /Failed to fetch|NetworkError|Load failed/i.test(String(errorArca2?.message || ''));
+          await notificarSistema(sinServidor
+            ? 'No se pudo conectar con el servidor de facturación de ARCA. La factura no se guardó.'
+            : `ARCA no autorizó la factura: ${errorArca2?.message || 'error desconocido'}. La factura no se guardó.`, { tipo: 'error', titulo: 'Facturación ARCA' });
+          return;
+        }
+      }
+
       const facturaPayload = limpiarDatoFirestore({
+        ...(arcaFactura ? { arca: arcaFactura } : {}),
         clienteId: clienteSeleccionado.id || '',
         clienteNombre: textoSeguroTrim(clienteSeleccionado?.nombre, ''),
         whatsapp: textoSeguroTrim(clienteSeleccionado?.whatsapp, ''),
@@ -16520,7 +16763,13 @@ const abrirPuntoVenta = () => {
             cantidad: Math.max(0, parseNumeroBasico(item?.cantidad) || 0),
             unidad: textoSeguroTrim(item?.unidad, 'unid'),
             precio: Math.max(0, parseNumeroBasico(item?.precio || item?.precioUnitario || item?.monto || 0)),
-            descuento: Math.min(100, Math.max(0, parseNumeroBasico(item?.descuento) || 0))
+            descuento: Math.min(100, Math.max(0, parseNumeroBasico(item?.descuento) || 0)),
+            productoId: textoSeguroTrim(item?.productoId, ''),
+            iva: (() => {
+              const producto = item?.productoId ? (productos || []).find((p) => p?.id === item.productoId) : null;
+              const valor = String(producto?.iva ?? item?.iva ?? '').trim().replace(',', '.');
+              return ['21', '10.5', '27', '5', '2.5', 'exento'].includes(valor) ? valor : (arcaFactura ? '21' : textoSeguroTrim(item?.iva, ''));
+            })()
           })),
           fecha: mov.fecha || new Date().toISOString()
         })),
@@ -16612,7 +16861,7 @@ const abrirPuntoVenta = () => {
       setFormFacturaCuentaCorriente(crearFormularioFacturaCuentaCorrienteVacio());
       await notificarSistema(
         textoSeguroTrim(formFacturaCuentaCorriente.metodoPago, 'pendiente') === 'pendiente'
-          ? `Factura ${obtenerEtiquetaFactura(tipoFactura)} N° ${numeroFactura} generada para ${remitosSeleccionados.length} remito(s).`
+          ? `Factura ${obtenerEtiquetaFactura(tipoFactura)} N° ${numeroFactura}${arcaFactura ? ` autorizada por ARCA (CAE ${arcaFactura.cae})` : ''} generada para ${remitosSeleccionados.length} remito(s).`
           : `Factura ${obtenerEtiquetaFactura(tipoFactura)} N° ${numeroFactura} y cobro registrados correctamente.`,
         {
           tipo: 'success',
@@ -36169,6 +36418,14 @@ function obtenerCategoriaProducto(producto) {
                             <input disabled={!editandoConfiguracion} value={arcaCrudo.puntoVenta} onChange={(e) => cambiarArca('puntoVenta', e.target.value)} inputMode="numeric" placeholder="Ej: 3" className={campoClase} />
                           </label>
                           <label className="block">
+                            <span className="text-[10px] font-black text-sky-800 uppercase tracking-wider">Ingresos Brutos (N° o «Convenio Multilateral»)</span>
+                            <input disabled={!editandoConfiguracion} value={arcaCrudo.ingresosBrutos || ''} onChange={(e) => cambiarArca('ingresosBrutos', e.target.value)} placeholder="Ej: 20-37070452-0 o Exento" className={campoClase} />
+                          </label>
+                          <label className="block">
+                            <span className="text-[10px] font-black text-sky-800 uppercase tracking-wider">Inicio de actividades</span>
+                            <input type="date" disabled={!editandoConfiguracion} value={arcaCrudo.inicioActividades || ''} onChange={(e) => cambiarArca('inicioActividades', e.target.value)} className={campoClase} />
+                          </label>
+                          <label className="block">
                             <span className="text-[10px] font-black text-sky-800 uppercase tracking-wider">Servidor de facturación</span>
                             <input disabled={!editandoConfiguracion} value={/:8790\/?$/.test(String(arcaCrudo.servidorUrl || '')) ? '' : arcaCrudo.servidorUrl} onChange={(e) => cambiarArca('servidorUrl', e.target.value)} placeholder="Vacío = esta computadora · o la dirección de la nube" className={campoClase} />
                           </label>
@@ -41405,6 +41662,10 @@ function obtenerCategoriaProducto(producto) {
                           {esComprobanteVentaCuenta && yaFacturadoMovimiento && (
                             <p className="text-[10px] font-black uppercase tracking-wider text-blue-700 mt-0.5">
                               Facturado{facturaRelacionadaMovimiento?.numeroFactura ? ` · ${obtenerEtiquetaFactura(textoSeguroTrim(facturaRelacionadaMovimiento?.tipoComprobante, 'factura_b'))} N° ${facturaRelacionadaMovimiento.numeroFactura}` : ''}
+                              {facturaRelacionadaMovimiento?.arca?.cae ? ' · ARCA' : ''}
+                              {facturaRelacionadaMovimiento && (
+                                <button type="button" onClick={() => abrirPreviewVentaDocumento(construirMovimientoDesdeFacturaEmitida(facturaRelacionadaMovimiento), { clienteIdRetorno: clienteSeleccionado?.id })} className="ml-2 underline normal-case font-black text-blue-700 hover:text-blue-900">Ver factura</button>
+                              )}
                             </p>
                           )}
                           {esComprobanteVentaCuenta && facturaParcialMovimiento && !yaFacturadoMovimiento && (
@@ -43027,6 +43288,42 @@ function obtenerCategoriaProducto(producto) {
                                     <button key={`padron-venta-${persona.cuit}`} type="button" onClick={() => usarPersonaPadronEnVenta(persona)} className="w-full text-left px-3 py-2 rounded-lg bg-white border border-sky-200 hover:border-sky-500 hover:bg-sky-50">
                                       <span className="font-black text-slate-900">{persona.nombre || 'Sin nombre'}</span>
                                       <span className="block text-[11px] text-slate-600">CUIT {formatearCuitTexto(persona.cuit)}{persona.domicilio?.localidad ? ` · ${persona.domicilio.localidad}` : ''}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                    {(() => {
+                      if (!clienteSeleccionadoPuntoVenta || formPuntoVenta.modoCliente !== 'existente') return null;
+                      const tieneCuit = documentoClienteArca(clienteSeleccionadoPuntoVenta).docTipo === 'CUIT';
+                      const mostrarCarga = formPuntoVenta.tipoComprobante === 'factura_a' && !tieneCuit;
+                      if (!mostrarCarga && !cuitClienteVenta.mensaje) return null;
+                      const colores = cuitClienteVenta.tipo === 'error' ? 'bg-red-50 text-red-700 border-red-200' : cuitClienteVenta.tipo === 'ok' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : cuitClienteVenta.tipo === 'aviso' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-sky-50 text-sky-900 border-sky-200';
+                      return (
+                        <div className="sf-pvw-suggest" style={{ padding: 8, overflow: 'visible', maxHeight: 'none', boxShadow: '0 8px 24px rgba(0,0,0,.16)' }}>
+                          {mostrarCarga && (
+                            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+                              <div className="text-xs font-black text-amber-900">Para Factura A falta el CUIT de {clienteSeleccionadoPuntoVenta.nombre}</div>
+                              <div className="mt-1.5 flex gap-1.5">
+                                <input type="text" inputMode="numeric" value={cuitClienteVenta.texto} onChange={(e) => setCuitClienteVenta((prev) => ({ ...prev, texto: e.target.value, mensaje: '', tipo: '' }))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); buscarCuitClienteVentaEnArca(); } }} placeholder="CUIT del cliente" className="flex-1 min-w-0 px-2 py-1.5 rounded-md border border-amber-300 bg-white text-sm font-bold" />
+                                <button type="button" onClick={buscarCuitClienteVentaEnArca} disabled={cuitClienteVenta.buscando} className="shrink-0 px-3 rounded-md bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-xs font-black">{cuitClienteVenta.buscando ? 'Buscando…' : 'Buscar en ARCA'}</button>
+                              </div>
+                              <div className="mt-1 text-[11px] font-bold text-amber-800">Se guarda en la ficha el CUIT, la dirección y la condición fiscal. El nombre no se cambia.</div>
+                            </div>
+                          )}
+                          {cuitClienteVenta.mensaje && (
+                            <div onClick={() => { if (cuitClienteVenta.tipo !== 'elegir') setCuitClienteVenta((prev) => ({ ...prev, mensaje: '', tipo: '' })); }} className={`mt-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${colores}`}>
+                              <div>{cuitClienteVenta.mensaje}</div>
+                              {cuitClienteVenta.personas.length > 0 && (
+                                <div className="mt-2 space-y-1.5">
+                                  {cuitClienteVenta.personas.map((persona) => (
+                                    <button key={`cuit-venta-${persona.cuit}`} type="button" onClick={() => completarClienteVentaConPersona(persona)} className="w-full text-left px-3 py-2 rounded-lg bg-white border border-sky-200 hover:border-sky-500">
+                                      <span className="font-black text-slate-900">{persona.nombre || 'Sin nombre'}</span>
+                                      <span className="block text-[11px] text-slate-600">CUIT {formatearCuitTexto(persona.cuit)}</span>
                                     </button>
                                   ))}
                                 </div>
