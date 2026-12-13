@@ -766,7 +766,7 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
-    version: '2026.12.13-185',
+    version: '2026.12.13-186',
     fecha: '2026-12-13',
     titulo: 'Facturación ARCA, PDF sin cortes, cartel de carga y mejoras en ventas',
     cambios: [
@@ -778,6 +778,7 @@ const ACTUALIZACIONES_SISTEMA = [
       'La búsqueda en ARCA del cliente se muestra como desplegable y no empuja la pantalla.',
       'Facturas A/B/C y notas de crédito o débito ya no llevan la leyenda de cuenta corriente al pie (evita la segunda hoja en blanco).',
       'En las facturas ARCA, la columna IVA de cada ítem muestra la alícuota que se informó a ARCA.',
+      'Facturas y notas de crédito o débito: el recuadro del cliente muestra CUIT o DNI, condición frente al IVA y domicilio (los datos traídos de ARCA). El recuadro de la derecha muestra el CUIT y la condición de IVA del emisor.',
       'Vista previa del comprobante: nueva opción «Incluir datos para transferencia» que agrega banco, titular, CBU y alias al pie de la última hoja. Queda recordada para las próximas impresiones.',
       'PDF descargados: la hoja se ubica dentro de los márgenes del A4. Ya no se corta el pie (CAE y QR) en una segunda página casi vacía.',
       'Al tocar Guardar, Confirmar o cualquier botón que guarda, aparece un cartel «Guardando…», «Cerrando la venta…» o «Solicitando autorización (CAE) a ARCA…» y la pantalla queda bloqueada hasta que termina: no se puede volver a tocar el botón.',
@@ -13464,6 +13465,33 @@ const abrirPuntoVenta = () => {
     const tipoComp = detalles?.tipoComprobante || 'remito_x';
     const etiquetaComprobante = OPCIONES_COMPROBANTE_VENTA.find((op) => op.value === tipoComp)?.label || 'Comprobante';
     const arcaDocHtml = detalles?.arca?.cae ? detalles.arca : null;
+    // Datos fiscales del cliente y del emisor en facturas y notas.
+    const ETIQUETAS_IVA_DOC = { responsable_inscripto: 'IVA Responsable Inscripto', monotributo: 'Responsable Monotributo', iva_exento: 'IVA Exento', consumidor_final: 'Consumidor Final', sujeto_no_categorizado: 'Sujeto no categorizado', exterior: 'Cliente del exterior' };
+    const escDatoDoc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const formatearCuitDoc = (valor = '') => { const d = String(valor || '').replace(/\D/g, ''); return d.length === 11 ? `${d.slice(0, 2)}-${d.slice(2, 10)}-${d.slice(10)}` : d; };
+    const clienteDocFiscal = (() => {
+      const esFiscal = Boolean(arcaDocHtml) || ['factura_a', 'factura_b', 'factura_c', 'nota_credito', 'nota_debito'].includes(detalles?.tipoComprobante || '');
+      if (!esFiscal) return null;
+      const clienteRegistro = (clientes || []).find((c) => c.id === textoSeguroTrim(detalles?.clienteId, '')) || null;
+      const documento = String(clienteRegistro?.documento || clienteRegistro?.cuit || arcaDocHtml?.docNro || '').replace(/\D/g, '');
+      const lineas = [];
+      if (documento.length === 11) lineas.push(`CUIT ${formatearCuitDoc(documento)}`);
+      else if (documento.length >= 7) lineas.push(`DNI ${documento}`);
+      const condicion = clienteRegistro ? claveCondicionFiscalCliente(clienteRegistro) : textoSeguroTrim(arcaDocHtml?.condicionReceptor, 'consumidor_final');
+      lineas.push(ETIQUETAS_IVA_DOC[condicion] || 'Consumidor Final');
+      const direccion = textoSeguroTrim(clienteRegistro?.direccion, '');
+      if (direccion) lineas.push(`Domicilio: ${direccion}`);
+      return lineas;
+    })();
+    const emisorDocFiscal = (() => {
+      if (!clienteDocFiscal) return null;
+      const configArcaDoc = normalizarConfigArca(configuracion);
+      const cuitEmisor = formatearCuitDoc(arcaDocHtml?.cuitEmisor || configArcaDoc.cuit);
+      const lineas = [];
+      if (cuitEmisor) lineas.push(`CUIT ${cuitEmisor}`);
+      lineas.push(configArcaDoc.condicionIva === 'monotributo' ? 'Responsable Monotributo' : (configArcaDoc.condicionIva === 'iva_exento' ? 'IVA Exento' : 'IVA Responsable Inscripto'));
+      return lineas;
+    })();
     // Datos para transferencia al pie (opcional, se elige en la vista previa).
     const incluirDatosPagoHtml = opciones?.incluirDatosPago ?? incluirDatosPagoDocumento;
     const datosPagoHtml = (() => {
@@ -13626,7 +13654,8 @@ const abrirPuntoVenta = () => {
       const grupos = [];
       let grupoActual = [];
       let costoActual = 0;
-      const capacidad = (indice) => ALTO_UTIL_HOJA - ALTO_PIE_LEYENDA - (indice === 0 ? FIJO_PRIMERA_HOJA : FIJO_HOJA_CONTINUACION);
+      const lineasExtraTarjetas = Math.max(0, Math.max(clienteDocFiscal?.length || 1, (emisorDocFiscal?.length || 0) + 1) - 1);
+      const capacidad = (indice) => ALTO_UTIL_HOJA - ALTO_PIE_LEYENDA - (indice === 0 ? FIJO_PRIMERA_HOJA + lineasExtraTarjetas * 18 : FIJO_HOJA_CONTINUACION);
       filasOrigen.forEach((item) => {
         const costo = estimarCostoFila(item);
         if (grupoActual.length && (costoActual + costo) > capacidad(grupos.length)) {
@@ -13704,11 +13733,14 @@ const abrirPuntoVenta = () => {
                 <div class="card">
                   <div class="label">Cliente</div>
                   <div class="v">${detalles?.cliente || '-'}</div>
-                  <div class="v-sm">${detalles?.whatsapp || 'Sin WhatsApp'}</div>
+                  ${clienteDocFiscal
+                    ? clienteDocFiscal.map((linea) => `<div class="v-sm">${escDatoDoc(linea)}</div>`).join('')
+                    : `<div class="v-sm">${detalles?.whatsapp || 'Sin WhatsApp'}</div>`}
                 </div>
                 <div class="card">
-                  <div class="label">Resumen</div>
+                  <div class="label">${emisorDocFiscal ? 'Emisor' : 'Resumen'}</div>
                   <div class="v">${etiquetaComprobante}</div>
+                  ${emisorDocFiscal ? emisorDocFiscal.map((linea) => `<div class="v-sm">${escDatoDoc(linea)}</div>`).join('') : ''}
                   <div class="v-sm">Emitido por: ${textoSeguroTrim(mov?.usuario, '-')}</div>
                 </div>
               </div>
