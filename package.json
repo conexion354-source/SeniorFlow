@@ -7,13 +7,15 @@
     "build": "esbuild app.source.jsx --bundle --format=esm --target=es2020 --minify --define:process.env.NODE_ENV='\"production\"' --outfile=app.js",
     "build:dev": "esbuild app.source.jsx --bundle --format=esm --target=es2020 --outfile=app.js",
     "test:pdf": "node scripts/verify-pdf-a4.cjs",
+    "audit:ui": "node scripts/audit-ui.cjs",
     "server:ofertas": "node server/oferta-ia-endpoint.cjs",
-    "server:proveedores": "node server/proveedores-web-endpoint.cjs"
+    "server:proveedores": "node server/proveedores-web-endpoint.cjs",
+    "server:arca": "node server/arca/arca-server.cjs"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
+  "type": "module",
   "devDependencies": {
     "esbuild": "^0.28.0",
     "lucide-react": "^1.8.0",

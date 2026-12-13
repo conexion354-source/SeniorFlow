@@ -22,8 +22,10 @@ export default function CompraExcelModal({ libro, onClose, onImportar }) {
     if (!campo(valores, 'descripcion')) return 'Falta descripción';
     const cantidad = campo(valores, 'cantidad');
     if (cantidad && (!Number.isFinite(numeroCompraImportada(cantidad)) || numeroCompraImportada(cantidad) <= 0)) return 'Cantidad inválida';
-    const costo = campo(valores, 'costo');
-    if (costo && (!Number.isFinite(numeroCompraImportada(costo)) || numeroCompraImportada(costo) < 0)) return 'Precio inválido';
+    for (const id of ['costo', 'costoSinIva', 'costoConIva']) {
+      const costo = campo(valores, id);
+      if (costo && (!Number.isFinite(numeroCompraImportada(costo)) || numeroCompraImportada(costo) < 0)) return 'Precio inválido';
+    }
     for (const id of ['descuento', 'iva']) {
       const valor = campo(valores, id);
       if (valor && (!Number.isFinite(numeroCompraImportada(valor)) || numeroCompraImportada(valor) < 0 || numeroCompraImportada(valor) > 100)) return `${id.toUpperCase()} inválido`;
@@ -31,7 +33,8 @@ export default function CompraExcelModal({ libro, onClose, onImportar }) {
     return '';
   };
   const errores = seleccionadas.filter(({ valores }) => revisar(valores));
-  const sinPrecio = seleccionadas.filter(({ valores }) => !campo(valores, 'costo')).length;
+  const textoPrecio = (valores) => campo(valores, 'costo') || campo(valores, 'costoSinIva') || campo(valores, 'costoConIva');
+  const sinPrecio = seleccionadas.filter(({ valores }) => !textoPrecio(valores)).length;
   const columnasRepetidas = Object.values(mapeo).filter((indice) => indice !== '').some((indice, posicion, valores) => valores.indexOf(indice) !== posicion);
 
   useEffect(() => {
@@ -52,15 +55,19 @@ export default function CompraExcelModal({ libro, onClose, onImportar }) {
         const valor = campo(valores, id);
         return valor ? numeroCompraImportada(valor) : null;
       };
+      const costoGeneral = numero('costo');
+      const costoSinIva = numero('costoSinIva');
+      const costoConIva = numero('costoConIva');
       return {
         filaExcel: indice + 1,
+        costoGeneral, costoSinIva, costoConIva,
         codigo: campo(valores, 'codigo'),
         codigoProveedor: campo(valores, 'codigoProveedor'),
         descripcion: campo(valores, 'descripcion'),
         cantidad: numero('cantidad') ?? 1,
         unidad: campo(valores, 'unidad') || 'unid',
-        costoPesos: numero('costo') === null ? '' : String(numero('costo')),
-        costoExcelPendiente: numero('costo') === null,
+        costoPesos: '',
+        costoExcelPendiente: costoGeneral === null && costoSinIva === null && costoConIva === null,
         descuento: numero('descuento') === null ? '' : String(numero('descuento')),
         iva: numero('iva') === null ? '' : String(numero('iva')),
         proveedor: campo(valores, 'proveedor')
@@ -77,7 +84,7 @@ export default function CompraExcelModal({ libro, onClose, onImportar }) {
           <button type="button" onClick={onClose} aria-label="Cerrar importación" className="rounded-lg p-2 hover:bg-slate-100"><X size={20} /></button>
         </div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-sm">
-          <p className="rounded-lg border border-blue-200 bg-blue-50 p-2 text-xs text-blue-900">Elegí la hoja, indicá qué columnas querés usar y revisá los renglones. No se modifica la compra hasta que pulses «Agregar a la compra».</p>
+          <p className="rounded-lg border border-blue-200 bg-blue-50 p-2 text-xs text-blue-900">Elegí la hoja y la fila de encabezados, indicá qué columna del archivo corresponde a cada dato (código, descripción, cantidad, unidad, costo sin IVA, costo con IVA…) y revisá los renglones. No se modifica la compra hasta que pulses «Agregar a la compra».</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-xs font-bold text-slate-700">Hoja
               <select value={indiceHoja} onChange={(e) => cambiarHoja(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2">
@@ -110,7 +117,7 @@ export default function CompraExcelModal({ libro, onClose, onImportar }) {
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="font-black text-slate-800">Vista previa · {seleccionadas.length} de {filas.length} renglones</h3><label className="text-xs font-bold"><input type="checkbox" checked={filas.length > 0 && seleccionadas.length === filas.length} onChange={(e) => setSeleccion(e.target.checked ? new Set(filas.map(({ indice }) => indice)) : new Set())} /> Seleccionar todos</label></div>
             <div className="max-h-[38dvh] overflow-auto rounded-lg border border-slate-200">
               <table className="w-full min-w-[720px] border-collapse text-left text-xs"><thead className="sticky top-0 z-10 bg-slate-900 text-white"><tr><th className="p-2">✓</th><th className="p-2">Fila</th><th className="p-2">Código</th><th className="p-2">Descripción</th><th className="p-2">Cantidad</th><th className="p-2">Precio</th><th className="p-2">Revisión</th></tr></thead><tbody>
-                {filasVisibles.map(({ indice, valores }) => <tr key={indice} className="border-t border-slate-100 even:bg-slate-50"><td className="p-2"><input type="checkbox" checked={seleccion.has(indice)} onChange={(e) => setSeleccion((actual) => { const siguiente = new Set(actual); e.target.checked ? siguiente.add(indice) : siguiente.delete(indice); return siguiente; })} /></td><td className="p-2">{indice + 1}</td><td className="p-2">{campo(valores, 'codigo') || campo(valores, 'codigoProveedor')}</td><td className="p-2">{campo(valores, 'descripcion')}</td><td className="p-2">{campo(valores, 'cantidad') || '1 (predet.)'}</td><td className="p-2">{campo(valores, 'costo') || 'Pendiente'}</td><td className="p-2 font-bold text-amber-700">{revisar(valores) || (!campo(valores, 'costo') ? 'Completar precio' : '')}</td></tr>)}
+                {filasVisibles.map(({ indice, valores }) => <tr key={indice} className="border-t border-slate-100 even:bg-slate-50"><td className="p-2"><input type="checkbox" checked={seleccion.has(indice)} onChange={(e) => setSeleccion((actual) => { const siguiente = new Set(actual); e.target.checked ? siguiente.add(indice) : siguiente.delete(indice); return siguiente; })} /></td><td className="p-2">{indice + 1}</td><td className="p-2">{campo(valores, 'codigo') || campo(valores, 'codigoProveedor')}</td><td className="p-2">{campo(valores, 'descripcion')}</td><td className="p-2">{campo(valores, 'cantidad') || '1 (predet.)'}</td><td className="p-2">{textoPrecio(valores) || 'Pendiente'}</td><td className="p-2 font-bold text-amber-700">{revisar(valores) || (!textoPrecio(valores) ? 'Completar precio' : '')}</td></tr>)}
               </tbody></table>
               {!filas.length && <p className="p-4 text-center text-slate-500">No hay renglones debajo del encabezado.</p>}
             </div>

@@ -1,18 +1,19 @@
-// Valores de respaldo de la interfaz. Los datos propios de Mundo LED se
-// cargan desde la configuración guardada en Firebase.
+// Configuración visual de esta instalación. No contiene datos de Firebase.
+// La base de datos y los usuarios siguen definidos exclusivamente en
+// firebase-config.js.
 export const COMPANY_RUNTIME_CONFIG = Object.freeze({
-  nombre: 'Mundo LED',
-  direccion: '',
-  web: '',
-  whatsapp: '',
-  correo: '',
-  pagoAlias: '',
+  nombre: 'MUNDOLED',
+  direccion: 'Avenida San Martin 646',
+  web: 'www.mundoledchaco.com',
+  whatsapp: '3735506858',
+  correo: 'info@mundoledchaco.com',
+  pagoAlias: 'mundoled1',
   pagoCbu: '',
-  pagoTitular: '',
-  pagoBanco: '',
+  pagoTitular: 'POLINI MAURO MAXIMILIANO',
+  pagoBanco: 'Mercado Pago',
   pagoDetalle: '',
   logo: '',
   logoEmpresaFallbackUrl: './logo-empresa-mundoled.png',
   logoReciboPremiumUrl: './logo-ofertas-mundoled-white.png',
-  ofertaTemplateBaseUrl: ''
+  ofertaTemplateBaseUrl: './oferta-template-base.jpg'
 });
