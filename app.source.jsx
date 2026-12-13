@@ -766,6 +766,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.13-191',
+    fecha: '2026-12-13',
+    titulo: 'Validación de Factura A/B según condición fiscal del cliente',
+    cambios: [
+      'Si el cliente es Responsable Inscripto, el sistema no deja emitir Factura B (corresponde Factura A) y avisa antes de mandar el comprobante a ARCA.',
+      'Si el cliente no es Responsable Inscripto, el sistema no deja emitir Factura A (corresponde Factura B o C) y avisa antes de mandar el comprobante a ARCA.',
+      'Evita el error de ARCA "Condición IVA receptor no es válido para la clase de comprobante informado" cuando se elige a mano un tipo de factura que no corresponde al cliente.'
+    ]
+  },
+  {
     version: '2026.12.13-190',
     fecha: '2026-12-13',
     titulo: 'Facturación ARCA, PDF sin cortes, cartel de carga y mejoras en ventas',
@@ -12146,6 +12156,8 @@ const abrirPuntoVenta = () => {
         if (configArca.condicionIva === 'monotributo' && letra !== 'C') return 'La empresa está configurada como monotributista: solo puede emitir comprobantes C.';
         if (configArca.condicionIva === 'responsable_inscripto' && letra === 'C') return 'La empresa es Responsable Inscripto: no emite comprobantes C. Elegí Factura A o B.';
         if (letra === 'A' && documentoArca.docTipo !== 'CUIT') return 'Para Factura A el cliente tiene que tener cargado su CUIT (11 dígitos) en el documento.';
+        if (letra === 'A' && condicionCliente !== 'responsable_inscripto') return 'Para Factura A el cliente tiene que ser Responsable Inscripto frente al IVA. Este cliente no lo es: corresponde Factura B o C.';
+        if (letra === 'B' && condicionCliente === 'responsable_inscripto') return 'El cliente es Responsable Inscripto frente al IVA: a ese cliente le corresponde Factura A, no B.';
         if (esNota && !origenArca?.cae) return 'La nota de crédito o débito tiene que estar asociada a una factura autorizada por ARCA. Generala desde la factura, con el botón «Nota de crédito / débito».';
         return '';
       })();
@@ -16645,6 +16657,8 @@ const abrirPuntoVenta = () => {
           if (configArcaCc.condicionIva === 'monotributo' && letra !== 'C') return 'La empresa está configurada como monotributista: solo puede emitir Factura C.';
           if (configArcaCc.condicionIva === 'responsable_inscripto' && letra === 'C') return 'La empresa es Responsable Inscripto: no emite Factura C. Elegí Factura A o B.';
           if (letra === 'A' && documentoArca.docTipo !== 'CUIT') return 'Para Factura A el cliente tiene que tener cargado su CUIT (11 dígitos). Completalo en la ficha del cliente (podés usar «Buscar en ARCA»).';
+          if (letra === 'A' && condicionCliente !== 'responsable_inscripto') return 'Para Factura A el cliente tiene que ser Responsable Inscripto frente al IVA. Este cliente no lo es: corresponde Factura B o C.';
+          if (letra === 'B' && condicionCliente === 'responsable_inscripto') return 'El cliente es Responsable Inscripto frente al IVA: a ese cliente le corresponde Factura A, no B.';
           if (totalFactura <= 0.009) return 'El total a facturar es cero.';
           return '';
         })();
