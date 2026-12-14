@@ -766,6 +766,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.14-195',
+    fecha: '2026-12-14',
+    titulo: 'Carga de datos mucho más rápida',
+    cambios: [
+      'Los datos (ventas, clientes, productos, cuentas corrientes) quedan guardados en la compu: al abrir el sistema aparecen casi al instante y Firebase solo trae lo que cambió.',
+      'La caja se sigue tomando siempre del servidor, nunca de la copia local, para que dos PCs no trabajen con una caja distinta.',
+      'La primera vez que se abre en cada compu tarda lo mismo que antes; desde la segunda vez es más rápido.'
+    ]
+  },
+  {
     version: '2026.12.14-194',
     fecha: '2026-12-14',
     titulo: 'Condición frente al IVA del cliente en Ventas y regla A/B de ARCA corregida',
@@ -5587,8 +5597,10 @@ function AppInterna() {
     }, (err) => console.error(err));
 
     const unsubCaja = onSnapshot(doc(db, 'sistema', 'caja'), (d) => {
+        // La caja nunca se toma de la copia local de la compu: se espera
+        // siempre el dato real del servidor (dos PCs comparten la misma caja).
+        if (d.metadata?.fromCache) return;
         if (d.exists()) {
-          if (d.metadata?.fromCache && cajaSnapshotRef.current) return;
           const cajaDB = d.data();
           setCaja(cajaDB);
           ultimaCajaPersistidaRef.current = JSON.stringify(cajaDB);
