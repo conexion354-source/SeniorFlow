@@ -766,6 +766,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.14-194',
+    fecha: '2026-12-14',
+    titulo: 'Condición frente al IVA del cliente en Ventas y regla A/B de ARCA corregida',
+    cambios: [
+      'Punto de Venta: al lado de la forma de pago hay un desplegable «Cond. IVA». Viene con la condición del cliente (por ejemplo Monotributo) y se puede cambiar para esa venta.',
+      'Esa condición es la que se informa a ARCA. Si ARCA autoriza la factura, queda guardada en la ficha del cliente.',
+      'Regla de ARCA corregida: a Responsables Inscriptos y Monotributistas les corresponde Factura A; a Consumidor Final, Exento, No Categorizado y Exterior, Factura B. Al cambiar la condición, la factura pasa sola a A o B.'
+    ]
+  },
+  {
     version: '2026.12.13-193',
     fecha: '2026-12-13',
     titulo: 'Diseño restaurado y condición fiscal del cliente en Ventas',
@@ -1844,6 +1854,10 @@ const CONDICION_IVA_RECEPTOR_ARCA = {
   sujeto_no_categorizado: 7,
   exterior: 9
 };
+// Tabla de ARCA (FEParamGetCondicionIvaReceptor): la clase A la reciben los
+// Responsables Inscriptos y los Monotributistas; la clase B el resto.
+const CONDICIONES_RECEPTOR_CLASE_A = ['responsable_inscripto', 'monotributo'];
+const condicionRecibeFacturaA = (condicion) => CONDICIONES_RECEPTOR_CLASE_A.includes(String(condicion || ''));
 const ETIQUETAS_CONDICION_FISCAL = {
   responsable_inscripto: 'Responsable Inscripto',
   monotributo: 'Monotributo',
@@ -4714,6 +4728,8 @@ function AppInterna() {
   };
   // Ventas: escribir DNI/CUIT en el buscador de cliente y traerlo de ARCA.
   const [padronVenta, setPadronVenta] = useState({ buscando: false, mensaje: '', tipo: '', personas: [] });
+  // Ventas: condición frente al IVA del receptor elegida en la venta ('' = la del cliente).
+  const [condicionIvaVenta, setCondicionIvaVenta] = useState('');
   const refCabeceraPuntoVentaEstable = useAltoEstable(modalActivo === 'punto_venta');
   const [tarjetaVentaAbierta, setTarjetaVentaAbierta] = useState(false);
   const consultarPadronArca = async (digitos = '') => {
@@ -4753,7 +4769,7 @@ function AppInterna() {
     }
     seleccionarClientePuntoVenta(cliente);
     // Sugerir Factura A o B según la condición fiscal, si ya era una factura.
-    const esRi = claveCondicionFiscalCliente(cliente) === 'responsable_inscripto';
+    const esRi = condicionRecibeFacturaA(claveCondicionFiscalCliente(cliente));
     setFormPuntoVenta((prev) => {
       if (!['factura_a', 'factura_b'].includes(prev.tipoComprobante)) return prev;
       const nuevoTipo = esRi ? 'factura_a' : 'factura_b';
@@ -4783,7 +4799,7 @@ function AppInterna() {
       setCuitClienteVenta((prev) => ({ ...prev, buscando: false, personas: [], tipo: 'error', mensaje: `No se pudo guardar en el cliente: ${error?.message || 'error desconocido'}` }));
       return;
     }
-    const esRi = cambios.condicionFiscal === 'responsable_inscripto';
+    const esRi = condicionRecibeFacturaA(cambios.condicionFiscal);
     if (!esRi) {
       setFormPuntoVenta((prev) => (prev.tipoComprobante !== 'factura_a' ? prev : (prev.numeroComprobanteManual
         ? { ...prev, tipoComprobante: 'factura_b' }
@@ -4791,7 +4807,7 @@ function AppInterna() {
     }
     const etiquetas = { responsable_inscripto: 'Responsable Inscripto', monotributo: 'Monotributo', iva_exento: 'IVA Exento', consumidor_final: 'Consumidor Final' };
     setCuitClienteVenta({ texto: '', buscando: false, personas: [], tipo: esRi ? 'ok' : 'aviso', mensaje: esRi
-      ? `CUIT ${formatearCuitTexto(persona.cuit)} guardado en el cliente · Responsable Inscripto.`
+      ? `CUIT ${formatearCuitTexto(persona.cuit)} guardado en el cliente · ${etiquetas[cambios.condicionFiscal] || 'Responsable Inscripto'}.`
       : `CUIT ${formatearCuitTexto(persona.cuit)} guardado · ${etiquetas[cambios.condicionFiscal] || 'Consumidor Final'}: no corresponde Factura A, se cambió a Factura B.` });
   };
   const buscarCuitClienteVentaEnArca = async () => {
@@ -9418,6 +9434,21 @@ function AppInterna() {
     () => clientes.find((c) => c.id === formPuntoVenta.clienteId) || null,
     [clientes, formPuntoVenta.clienteId]
   );
+  // Al cambiar de cliente, la condición frente al IVA vuelve a la de su ficha.
+  useEffect(() => { setCondicionIvaVenta(''); }, [formPuntoVenta.clienteId]);
+  const condicionIvaVentaEfectiva = condicionIvaVenta || claveCondicionFiscalCliente(clienteSeleccionadoPuntoVenta);
+  const cambiarCondicionIvaVenta = (condicion) => {
+    setCondicionIvaVenta(condicion);
+    // Si es Factura A o B, se pasa sola a la letra que corresponde según ARCA.
+    setFormPuntoVenta((prev) => {
+      if (!['factura_a', 'factura_b'].includes(prev.tipoComprobante)) return prev;
+      const nuevoTipo = condicionRecibeFacturaA(condicion) ? 'factura_a' : 'factura_b';
+      if (nuevoTipo === prev.tipoComprobante) return prev;
+      return prev.numeroComprobanteManual
+        ? { ...prev, tipoComprobante: nuevoTipo }
+        : { ...prev, tipoComprobante: nuevoTipo, numeroComprobante: obtenerSiguienteNumeroComprobanteVenta(nuevoTipo, prev.idMovimiento || '') };
+    });
+  };
 
   const estadoCuentaClientePuntoVenta = clienteSeleccionadoPuntoVenta
     ? (estadoCuentaClientes[clienteSeleccionadoPuntoVenta.id] || {})
@@ -12160,7 +12191,7 @@ const abrirPuntoVenta = () => {
       }
     } else if (configArca.activa && TIPOS_COMPROBANTE_ARCA.includes(tipoComp)) {
       const clienteArca = (clientes || []).find((c) => c.id === clienteId) || null;
-      const condicionCliente = claveCondicionFiscalCliente(clienteArca);
+      const condicionCliente = condicionIvaVenta || claveCondicionFiscalCliente(clienteArca);
       const documentoArca = documentoClienteArca(clienteArca);
       const notaOrigenIdArca = devolucionOrigenId || textoSeguroTrim(formPuntoVenta.notaDebitoOrigenId, '');
       const origenArca = notaOrigenIdArca ? ((movimientos || []).find((mov) => mov?.id === notaOrigenIdArca)?.detallesPago?.arca || null) : null;
@@ -12168,14 +12199,14 @@ const abrirPuntoVenta = () => {
       let letra = LETRA_FACTURA_ARCA[tipoComp] || '';
       if (esNota) {
         letra = origenArca?.tipo ? String(origenArca.tipo).slice(-1)
-          : (configArca.condicionIva === 'monotributo' ? 'C' : (condicionCliente === 'responsable_inscripto' ? 'A' : 'B'));
+          : (configArca.condicionIva === 'monotributo' ? 'C' : (condicionRecibeFacturaA(condicionCliente) ? 'A' : 'B'));
       }
       const errorArca = (() => {
         if (configArca.condicionIva === 'monotributo' && letra !== 'C') return 'La empresa está configurada como monotributista: solo puede emitir comprobantes C.';
         if (configArca.condicionIva === 'responsable_inscripto' && letra === 'C') return 'La empresa es Responsable Inscripto: no emite comprobantes C. Elegí Factura A o B.';
         if (letra === 'A' && documentoArca.docTipo !== 'CUIT') return 'Para Factura A el cliente tiene que tener cargado su CUIT (11 dígitos) en el documento.';
-        if (letra === 'A' && condicionCliente !== 'responsable_inscripto') return 'Para Factura A el cliente tiene que ser Responsable Inscripto frente al IVA. Este cliente no lo es: corresponde Factura B o C.';
-        if (letra === 'B' && condicionCliente === 'responsable_inscripto') return 'El cliente es Responsable Inscripto frente al IVA: a ese cliente le corresponde Factura A, no B.';
+        if (letra === 'A' && !condicionRecibeFacturaA(condicionCliente)) return `La condición frente al IVA del cliente es «${ETIQUETAS_CONDICION_FISCAL[condicionCliente] || 'Consumidor Final'}»: le corresponde Factura B, no A.`;
+        if (letra === 'B' && condicionRecibeFacturaA(condicionCliente)) return `La condición frente al IVA del cliente es «${ETIQUETAS_CONDICION_FISCAL[condicionCliente]}»: ARCA exige Factura A (con CUIT), no B.`;
         if (esNota && !origenArca?.cae) return 'La nota de crédito o débito tiene que estar asociada a una factura autorizada por ARCA. Generala desde la factura, con el botón «Nota de crédito / débito».';
         return '';
       })();
@@ -12259,6 +12290,10 @@ const abrirPuntoVenta = () => {
           condicionReceptor: condicionCliente,
           ...(esNota ? { asociado: { tipo: origenArca.tipo, numeroFormateado: origenArca.numeroFormateado } } : {})
         };
+        // ARCA aceptó la condición elegida en la venta: queda guardada en el cliente.
+        if (clienteArca?.id && condicionIvaVenta && claveCondicionFiscalCliente(clienteArca) !== condicionIvaVenta) {
+          try { await updateDoc(doc(db, 'clientes', clienteArca.id), { condicionFiscal: condicionIvaVenta }); } catch (errorCond) { console.warn('No se pudo guardar la condición fiscal en el cliente.', errorCond); }
+        }
       } catch (errorArca2) {
         console.error('Facturación ARCA', errorArca2);
         liberarBloqueoVenta();
@@ -16675,8 +16710,8 @@ const abrirPuntoVenta = () => {
           if (configArcaCc.condicionIva === 'monotributo' && letra !== 'C') return 'La empresa está configurada como monotributista: solo puede emitir Factura C.';
           if (configArcaCc.condicionIva === 'responsable_inscripto' && letra === 'C') return 'La empresa es Responsable Inscripto: no emite Factura C. Elegí Factura A o B.';
           if (letra === 'A' && documentoArca.docTipo !== 'CUIT') return 'Para Factura A el cliente tiene que tener cargado su CUIT (11 dígitos). Completalo en la ficha del cliente (podés usar «Buscar en ARCA»).';
-          if (letra === 'A' && condicionCliente !== 'responsable_inscripto') return 'Para Factura A el cliente tiene que ser Responsable Inscripto frente al IVA. Este cliente no lo es: corresponde Factura B o C.';
-          if (letra === 'B' && condicionCliente === 'responsable_inscripto') return 'El cliente es Responsable Inscripto frente al IVA: a ese cliente le corresponde Factura A, no B.';
+          if (letra === 'A' && !condicionRecibeFacturaA(condicionCliente)) return `La condición frente al IVA del cliente es «${ETIQUETAS_CONDICION_FISCAL[condicionCliente] || 'Consumidor Final'}»: le corresponde Factura B, no A.`;
+          if (letra === 'B' && condicionRecibeFacturaA(condicionCliente)) return `La condición frente al IVA del cliente es «${ETIQUETAS_CONDICION_FISCAL[condicionCliente]}»: ARCA exige Factura A (con CUIT), no B.`;
           if (totalFactura <= 0.009) return 'El total a facturar es cero.';
           return '';
         })();
@@ -43416,6 +43451,16 @@ function obtenerCategoriaProducto(producto) {
                     <button key={`pv-pago-${metodo}`} type="button" onClick={() => seleccionarMetodoPagoPuntoVenta(metodo)} className={normalizarMetodoPago(formPuntoVenta.metodoPago) === metodo ? 'is-active' : ''}>{etiqueta}</button>
                   ))}
                 </div>
+                {normalizarConfigArca(configuracion).activa && (
+                  <label className="sf-pvw-condiva" title="Condición frente al IVA del cliente que se informa a ARCA. Se guarda en la ficha del cliente al facturar." style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flex: 'none', margin: 0 }}>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: '#5d6b7a', whiteSpace: 'nowrap' }}>Cond. IVA</span>
+                    <select value={condicionIvaVentaEfectiva} onChange={(e) => cambiarCondicionIvaVenta(e.target.value)} style={{ height: 32, padding: '0 8px', border: '1px solid #c8d1d9', borderRadius: 4, fontSize: 13, background: '#fff', maxWidth: 190 }}>
+                      {Object.entries(ETIQUETAS_CONDICION_FISCAL).map(([clave, etiqueta]) => (
+                        <option key={`pv-condiva-${clave}`} value={clave}>{etiqueta}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 {['cheque', 'echeq'].includes(normalizarMetodoPago(formPuntoVenta.metodoPago)) && (
                   <button type="button" className={`sf-chq-hint ${obtenerFaltantesChequeVenta().length ? 'is-pending' : 'is-ok'}`} onClick={() => setChequeVentaAbierto(true)}>
                     {obtenerFaltantesChequeVenta().length
