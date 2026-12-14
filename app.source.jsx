@@ -766,6 +766,15 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.14-196',
+    fecha: '2026-12-14',
+    titulo: 'El diseño ya no se rompe por archivos que fallaron al cargar',
+    cambios: [
+      'El sistema ya no guarda en la compu un archivo que falló al cargar (por ejemplo, los estilos subidos tarde a la página web). Antes ese error quedaba guardado y el diseño seguía roto aunque el archivo ya estuviera.',
+      'Al abrir esta versión se descarta todo lo guardado anteriormente y se baja de nuevo.'
+    ]
+  },
+  {
     version: '2026.12.14-195',
     fecha: '2026-12-14',
     titulo: 'Carga de datos mucho más rápida',
