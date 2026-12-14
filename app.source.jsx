@@ -766,6 +766,14 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.14-197',
+    fecha: '2026-12-14',
+    titulo: 'Se revierte la carga rápida de datos',
+    cambios: [
+      'Se quitó la copia local de datos de la versión 195: hacía que la caja apareciera cerrada y no se vieran los movimientos del día. Vuelve a funcionar como antes, leyendo todo directo de Firebase.'
+    ]
+  },
+  {
     version: '2026.12.14-196',
     fecha: '2026-12-14',
     titulo: 'El diseño ya no se rompe por archivos que fallaron al cargar',
@@ -5606,10 +5614,8 @@ function AppInterna() {
     }, (err) => console.error(err));
 
     const unsubCaja = onSnapshot(doc(db, 'sistema', 'caja'), (d) => {
-        // La caja nunca se toma de la copia local de la compu: se espera
-        // siempre el dato real del servidor (dos PCs comparten la misma caja).
-        if (d.metadata?.fromCache) return;
         if (d.exists()) {
+          if (d.metadata?.fromCache && cajaSnapshotRef.current) return;
           const cajaDB = d.data();
           setCaja(cajaDB);
           ultimaCajaPersistidaRef.current = JSON.stringify(cajaDB);
