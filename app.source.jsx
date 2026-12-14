@@ -766,6 +766,15 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.14-198',
+    fecha: '2026-12-14',
+    titulo: 'Corregir la hora de apertura de la caja',
+    cambios: [
+      'En Caja diaria, el lápiz junto a «Inició con» ahora permite corregir también la fecha y hora de apertura del turno.',
+      'La caja suma los movimientos desde esa hora. No se puede poner una hora anterior al último cierre (así ningún movimiento se cuenta dos veces) ni posterior a este momento.'
+    ]
+  },
+  {
     version: '2026.12.14-197',
     fecha: '2026-12-14',
     titulo: 'Se revierte la carga rápida de datos',
@@ -1883,6 +1892,13 @@ const CONDICION_IVA_RECEPTOR_ARCA = {
 };
 // Tabla de ARCA (FEParamGetCondicionIvaReceptor): la clase A la reciben los
 // Responsables Inscriptos y los Monotributistas; la clase B el resto.
+// ISO -> valor para <input type="datetime-local"> en hora local.
+const isoADatetimeLocal = (iso) => {
+  const fecha = iso ? new Date(iso) : null;
+  if (!fecha || Number.isNaN(fecha.getTime())) return '';
+  const p2 = (n) => String(n).padStart(2, '0');
+  return `${fecha.getFullYear()}-${p2(fecha.getMonth() + 1)}-${p2(fecha.getDate())}T${p2(fecha.getHours())}:${p2(fecha.getMinutes())}`;
+};
 const CONDICIONES_RECEPTOR_CLASE_A = ['responsable_inscripto', 'monotributo'];
 const condicionRecibeFacturaA = (condicion) => CONDICIONES_RECEPTOR_CLASE_A.includes(String(condicion || ''));
 const ETIQUETAS_CONDICION_FISCAL = {
@@ -14595,11 +14611,34 @@ const abrirPuntoVenta = () => {
 
   const editarApertura = async (e) => {
     e.preventDefault();
+    // Fecha y hora de apertura: solo entre el último cierre y ahora, para que
+    // ningún movimiento de un turno anterior se cuente dos veces.
+    let fechaAperturaNueva = null;
+    if (formData.fechaApertura && formData.fechaApertura !== isoADatetimeLocal(caja.fechaApertura)) {
+      const fecha = new Date(formData.fechaApertura);
+      if (Number.isNaN(fecha.getTime())) {
+        await notificarSistema('La fecha y hora de apertura no es válida.', { tipo: 'warning', titulo: 'Fecha inválida' });
+        return;
+      }
+      if (fecha.getTime() > Date.now()) {
+        await notificarSistema('La apertura no puede ser posterior a este momento.', { tipo: 'warning', titulo: 'Fecha inválida' });
+        return;
+      }
+      const ultimoCierre = [caja.ultimoCierreFecha, ...(historialCaja || []).map((h) => h?.cierreFecha || h?.fechaCierre)]
+        .map((f) => new Date(f || 0).getTime()).filter((t) => Number.isFinite(t) && t > 0)
+        .reduce((max, t) => Math.max(max, t), 0);
+      if (ultimoCierre && fecha.getTime() < ultimoCierre) {
+        await notificarSistema(`La apertura no puede ser anterior al último cierre de caja (${formatearFecha(new Date(ultimoCierre).toISOString())} ${formatearHora(new Date(ultimoCierre).toISOString())}).`, { tipo: 'warning', titulo: 'Fecha inválida' });
+        return;
+      }
+      fechaAperturaNueva = fecha.toISOString();
+    }
     try {
       const docRef = doc(db, 'sistema', 'caja');
       await setDoc(docRef, {
         efectivoInicial: parseMontoCaja(formData.efectivo),
-        chequesInicial: formData.tieneCheques ? parseMontoCaja(formData.cheques) : 0
+        chequesInicial: formData.tieneCheques ? parseMontoCaja(formData.cheques) : 0,
+        ...(fechaAperturaNueva ? { fechaApertura: fechaAperturaNueva } : {})
       }, { merge: true });
       setFormData({ monto: '', efectivo: '', cheques: '', tieneCheques: false, descripcion: '', metodoPago: 'efectivo', detallesPago: {} });
       setModalActivo(null);
@@ -31115,7 +31154,7 @@ function obtenerCategoriaProducto(producto) {
                   <div className="flex items-center gap-2 mt-1 flex-wrap">
                     <p className="text-xs font-bold text-gray-400">Inició con {formatearDinero(caja.efectivoInicial)}</p>
                     {caja.chequesInicial > 0 && <span className="text-[10px] font-black bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-md truncate">+{formatearDinero(caja.chequesInicial)} cheques</span>}
-                    <button onClick={(e) => { e.stopPropagation(); setFormData({...formData, efectivo: caja.efectivoInicial.toString(), cheques: caja.chequesInicial.toString(), tieneCheques: caja.chequesInicial > 0}); setModalActivo('editar_apertura'); }} className="text-gray-400 hover:text-blue-600 p-1 rounded transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100" title="Editar apertura"><Edit2 size={12} /></button>
+                    <button onClick={(e) => { e.stopPropagation(); setFormData({...formData, efectivo: caja.efectivoInicial.toString(), cheques: caja.chequesInicial.toString(), tieneCheques: caja.chequesInicial > 0, fechaApertura: isoADatetimeLocal(caja.fechaApertura)}); setModalActivo('editar_apertura'); }} className="text-gray-400 hover:text-blue-600 p-1 rounded transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100" title="Editar apertura"><Edit2 size={12} /></button>
                   </div>
                 </div>
                 <div className="p-3 rounded-full shrink-0 bg-blue-100"><Wallet size={24} className="text-blue-600" /></div>
@@ -37718,6 +37757,16 @@ function obtenerCategoriaProducto(producto) {
       {modalActivo === 'editar_apertura' && (
         <Modal titulo="Editar Apertura de Caja" onClose={() => setModalActivo(null)}>
           <form onSubmit={editarApertura} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wider">Fecha y hora de apertura</label>
+              <input
+                type="datetime-local"
+                value={formData.fechaApertura || ''}
+                onChange={(e) => setFormData({ ...formData, fechaApertura: e.target.value })}
+                className="w-full px-4 py-2.5 bg-white border-2 border-gray-200 rounded-xl text-base font-bold text-gray-800 outline-none focus:border-blue-600"
+              />
+              <p className="mt-1 text-[11px] text-gray-500">La caja suma los movimientos desde esta hora. No puede ser anterior al último cierre.</p>
+            </div>
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wider">Efectivo inicial</label>
               <div className="relative">
