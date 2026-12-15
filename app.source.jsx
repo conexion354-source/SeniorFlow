@@ -237,13 +237,37 @@ const BNA_COTIZACION_JINA_URLS = [
 ];
 const DOLAR_BLUE_COTIZACION_URL = 'https://dolarhoy.com/';
 const DOLAR_HOY_BLUE_WIDGET_URL = 'https://dolarhoy.com/i/cotizaciones/dolar-blue';
+// DolarApi (JSON, permite consultas desde el navegador): primera fuente.
+const DOLARAPI_OFICIAL_URL = 'https://dolarapi.com/v1/dolares/oficial';
+const DOLARAPI_BLUE_URL = 'https://dolarapi.com/v1/dolares/blue';
+const cotizacionDesdeDolarApi = (texto = '', fuente = '') => {
+  try {
+    const datos = JSON.parse(String(texto || ''));
+    const venta = Number(datos?.venta);
+    if (!(venta > 0)) return null;
+    const fechaIso = datos?.fechaActualizacion ? new Date(datos.fechaActualizacion) : null;
+    const valida = fechaIso && !Number.isNaN(fechaIso.getTime());
+    const p2 = (n) => String(n).padStart(2, '0');
+    return {
+      venta,
+      compra: Number(datos?.compra) || 0,
+      fecha: valida ? `${p2(fechaIso.getDate())}/${p2(fechaIso.getMonth() + 1)}/${fechaIso.getFullYear()}` : '',
+      hora: valida ? `${p2(fechaIso.getHours())}:${p2(fechaIso.getMinutes())}` : '',
+      fuente
+    };
+  } catch {
+    return null;
+  }
+};
 const BNA_CORS_URLS = [
+  DOLARAPI_OFICIAL_URL,
   BNA_COTIZACION_URL,
   ...BNA_COTIZACION_JINA_URLS,
   `https://api.allorigins.win/raw?url=${encodeURIComponent(BNA_COTIZACION_URL)}`,
   `https://corsproxy.io/?url=${encodeURIComponent(BNA_COTIZACION_URL)}`
 ];
 const DOLAR_BLUE_CORS_URLS = [
+  DOLARAPI_BLUE_URL,
   DOLAR_BLUE_COTIZACION_URL,
   'https://dolarhoy.com/cotizacion-dolar-blue',
   DOLAR_HOY_BLUE_WIDGET_URL,
@@ -628,6 +652,8 @@ const normalizarNumeroCotizacion = (valor = '') => {
 const extraerCotizacionDolarBna = (html = '') => {
   const textoHtml = (html || '').toString();
   if (!textoHtml) return null;
+  const desdeApi = cotizacionDesdeDolarApi(textoHtml, DOLARAPI_OFICIAL_URL);
+  if (desdeApi) return desdeApi;
 
   if (typeof DOMParser !== 'undefined') {
     const doc = new DOMParser().parseFromString(textoHtml, 'text/html');
@@ -670,6 +696,8 @@ const extraerCotizacionDolarBna = (html = '') => {
 };
 const extraerCotizacionDolarBlue = (html = '') => {
   const textoOriginal = (html || '').toString();
+  const desdeApi = cotizacionDesdeDolarApi(textoOriginal, DOLARAPI_BLUE_URL);
+  if (desdeApi) return desdeApi;
   let doc = null;
   if (typeof DOMParser !== 'undefined') {
     doc = new DOMParser().parseFromString(textoOriginal, 'text/html');
@@ -765,6 +793,16 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.15-201',
+    fecha: '2026-12-15',
+    titulo: 'Productos: cotización del dólar y cambio de moneda que funcionan',
+    cambios: [
+      'La cotización del dólar oficial y del blue ahora se toma primero de DolarApi, un servicio hecho para esto, en vez de leer las páginas del banco a través de intermediarios que fallaban seguido. Las fuentes anteriores quedan de respaldo.',
+      'Al editar un producto con costo de proveedor en dólares, elegir «Pesos» en «Moneda costo» ya no vuelve solo a dólares.',
+      'El costo del proveedor principal se convierte con la cotización del momento, así el precio de venta no cambia. Lo mismo al pasar de pesos a dólares.'
+    ]
+  },
   {
     version: '2026.12.14-199',
     fecha: '2026-12-14',
@@ -18949,33 +18987,59 @@ const abrirPuntoVenta = () => {
     return promesa;
   };
 
+  // Si el producto tiene costos por proveedor, la moneda la manda el proveedor
+  // principal: se le cambia la moneda y se convierte su costo con la cotización
+  // (el precio de venta no salta). Devuelve null si falta una cotización.
+  const convertirMonedaProveedorPrincipal = (productoForm, monedaNueva, tasaNueva = 0) => {
+    const lista = Array.isArray(productoForm?.proveedoresCostos) ? productoForm.proveedoresCostos : [];
+    const normalizados = lista.map((costo, index) => normalizarProveedorCosto(costo, index));
+    const principal = elegirProveedorVigente(normalizados);
+    if (!principal) return { ...productoForm, monedaCosto: monedaNueva };
+    const indice = normalizados.indexOf(principal);
+    const monedaVieja = principal.moneda || 'ARS';
+    if (monedaVieja === monedaNueva) return { ...productoForm, monedaCosto: monedaNueva };
+    const tasaVieja = monedaVieja === 'ARS' ? 1 : obtenerTasaDolarProducto({ ...productoForm, monedaCosto: monedaVieja });
+    const tasaDestino = monedaNueva === 'ARS' ? 1 : parseNumeroBasico(tasaNueva);
+    if (!(tasaVieja > 0) || !(tasaDestino > 0)) return null;
+    const costoPesos = parseNumeroBasico(principal.costo) * tasaVieja;
+    const costoNuevo = String(Number((costoPesos / tasaDestino).toFixed(2)));
+    return {
+      ...productoForm,
+      monedaCosto: monedaNueva,
+      proveedoresCostos: lista.map((costo, index) => (index === indice ? { ...costo, moneda: monedaNueva, costo: costoNuevo } : costo))
+    };
+  };
+
   const actualizarMonedaCostoProducto = async (moneda) => {
     const monedaCosto = ['USD_BNA', 'USD_BLUE'].includes(moneda) ? moneda : 'ARS';
-    setFormProducto((prev) => sincronizarCostoNetoFormularioProducto({ ...prev, monedaCosto }));
+    let extraCotizacion = {};
+    let tasaNueva = 0;
     if (monedaCosto === 'USD_BNA') {
       const datos = await consultarCotizacionDolarBna({ silencioso: false });
       if (datos?.venta > 0) {
-        setFormProducto((prev) => sincronizarCostoNetoFormularioProducto({
-          ...prev,
-          monedaCosto,
-          cotizacionDolarBna: datos.venta,
-          cotizacionDolarBnaFecha: datos.fecha || '',
-          cotizacionDolarBnaHora: datos.hora || ''
-        }));
+        tasaNueva = datos.venta;
+        extraCotizacion = { cotizacionDolarBna: datos.venta, cotizacionDolarBnaFecha: datos.fecha || '', cotizacionDolarBnaHora: datos.hora || '' };
       }
     }
     if (monedaCosto === 'USD_BLUE') {
       const datos = await consultarCotizacionDolarBlue({ silencioso: false });
       if (datos?.venta > 0) {
-        setFormProducto((prev) => sincronizarCostoNetoFormularioProducto({
-          ...prev,
-          monedaCosto,
-          cotizacionDolarBlue: datos.venta,
-          cotizacionDolarBlueFecha: datos.fecha || '',
-          cotizacionDolarBlueHora: datos.hora || ''
-        }));
+        tasaNueva = datos.venta;
+        extraCotizacion = { cotizacionDolarBlue: datos.venta, cotizacionDolarBlueFecha: datos.fecha || '', cotizacionDolarBlueHora: datos.hora || '' };
       }
     }
+    const base = { ...formProducto, ...extraCotizacion };
+    const convertido = convertirMonedaProveedorPrincipal(base, monedaCosto, tasaNueva);
+    if (!convertido) {
+      await notificarSistema('No se pudo cambiar la moneda porque falta la cotización del dólar para convertir el costo del proveedor. Volvé a intentar en un momento.', { tipo: 'warning', titulo: 'Cotización requerida' });
+      return;
+    }
+    setFormProducto((prev) => sincronizarCostoNetoFormularioProducto({
+      ...prev,
+      ...extraCotizacion,
+      monedaCosto: convertido.monedaCosto,
+      proveedoresCostos: convertido.proveedoresCostos ?? prev.proveedoresCostos
+    }));
   };
 
   useEffect(() => {
