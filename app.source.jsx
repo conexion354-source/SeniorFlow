@@ -794,6 +794,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.15-202',
+    fecha: '2026-12-15',
+    titulo: 'Proveedores: cambiar el nombre ya no duplica ni divide la cuenta',
+    cambios: [
+      'Al cambiarle el nombre a un proveedor, el sistema ya no vuelve a crear automáticamente un proveedor con el nombre viejo.',
+      'Las compras y los pagos del proveedor pasan al nombre nuevo, así la cuenta corriente queda en un solo lugar.',
+      'Si al editar ponés el nombre de otro proveedor que ya existe, el sistema ofrece unificarlos: queda uno solo, con todos sus productos, compras y pagos, y se elimina el duplicado.'
+    ]
+  },
+  {
     version: '2026.12.15-201',
     fecha: '2026-12-15',
     titulo: 'Productos: cotización del dólar y cambio de moneda que funcionan',
@@ -20635,9 +20645,18 @@ const abrirPuntoVenta = () => {
         || normalizarClaveProveedorFlexible(prov?.nombre || '') === keyFlexible
       )
     );
+    let proveedorAUnificar = null;
     if (duplicado) {
-      await notificarSistema('Ya existe un proveedor con ese nombre.', { tipo: 'warning', titulo: 'Proveedor duplicado' });
-      return;
+      if (!proveedorAEditar?.id) {
+        await notificarSistema('Ya existe un proveedor con ese nombre.', { tipo: 'warning', titulo: 'Proveedor duplicado' });
+        return;
+      }
+      const unificar = await confirmarSistema(
+        `Ya existe otro proveedor llamado «${textoSeguroTrim(duplicado?.nombre, nombre)}». ¿Querés unificarlos? Queda un solo proveedor llamado «${nombre}», con todos sus productos, compras y pagos en una sola cuenta, y se elimina el duplicado.`,
+        { titulo: 'Unificar proveedores', textoAceptar: 'Unificar' }
+      );
+      if (!unificar) return;
+      proveedorAUnificar = duplicado;
     }
     setGuardandoProveedor(true);
     try {
@@ -20673,10 +20692,21 @@ const abrirPuntoVenta = () => {
         notas: textoSeguroTrim(formProveedor?.notas, ''),
         fechaActualizacion: new Date().toISOString()
       });
+      if (proveedorAUnificar) {
+        ['cuit', 'direccion', 'telefono', 'email', 'notas', 'transportista', 'origenLogistico', 'destinoLogistico'].forEach((campo) => {
+          if (!textoSeguroTrim(payload[campo], '') && textoSeguroTrim(proveedorAUnificar?.[campo], '')) payload[campo] = textoSeguroTrim(proveedorAUnificar[campo], '');
+        });
+      }
 
       if (proveedorAEditar?.id) {
-        await updateDoc(doc(db, 'proveedores', proveedorAEditar.id), payload);
         const nombreAnterior = textoSeguroTrim(proveedorAEditar?.nombre, '');
+        // Mientras se renombra, el alta automática de proveedores (desde los
+        // productos) no debe volver a crear el proveedor con el nombre viejo.
+        [nombreAnterior, nombre, proveedorAUnificar?.nombre].filter(Boolean).forEach((n) => {
+          proveedoresCreadosSesionRef.current.add(normalizarTextoBusqueda(n));
+          proveedoresCreadosSesionRef.current.add(normalizarClaveProveedorFlexible(n));
+        });
+        await updateDoc(doc(db, 'proveedores', proveedorAEditar.id), payload);
         const nombreAnteriorNormalizado = normalizarTextoBusqueda(nombreAnterior || nombre);
         const nombreNuevoNormalizado = normalizarTextoBusqueda(nombre);
         const nombreAnteriorFlexible = normalizarClaveProveedorFlexible(nombreAnterior || nombre);
@@ -20751,6 +20781,52 @@ const abrirPuntoVenta = () => {
               titulo: 'Sincronización parcial'
             });
           }
+        }
+        // La cuenta corriente del proveedor se arma por nombre: los pagos y
+        // las compras pasan al nombre nuevo para que la cuenta no se divida.
+        const nombresViejos = [nombreAnterior, proveedorAUnificar?.nombre]
+          .map((n) => textoSeguroTrim(n, '')).filter(Boolean);
+        const clavesViejas = new Set(nombresViejos.flatMap((n) => [normalizarTextoBusqueda(n), normalizarClaveProveedorFlexible(n)]).filter(Boolean));
+        const esNombreViejo = (valor = '') => {
+          const texto = textoSeguroTrim(valor, '');
+          if (!texto || texto === nombre) return false;
+          return clavesViejas.has(normalizarTextoBusqueda(texto)) || clavesViejas.has(normalizarClaveProveedorFlexible(texto));
+        };
+        const idUnificado = textoSeguroTrim(proveedorAUnificar?.id, '');
+        const cambiosCuenta = [];
+        (pagosProveedores || []).forEach((pago) => {
+          const cambiaNombre = esNombreViejo(pago?.proveedor);
+          const cambiaId = idUnificado && textoSeguroTrim(pago?.proveedorId, '') === idUnificado;
+          if (!pago?.id || (!cambiaNombre && !cambiaId)) return;
+          cambiosCuenta.push(() => updateDoc(doc(db, 'pagos_proveedores', pago.id), {
+            ...(cambiaNombre ? { proveedor: nombre } : {}),
+            ...(cambiaId || cambiaNombre ? { proveedorId: proveedorAEditar.id } : {})
+          }));
+        });
+        (pedidosCompra || []).forEach((pedido) => {
+          if (!pedido?.id) return;
+          const items = Array.isArray(pedido?.items) ? pedido.items : [];
+          const lista = Array.isArray(pedido?.proveedores) ? pedido.proveedores : [];
+          const tocaItems = items.some((item) => esNombreViejo(item?.proveedor));
+          const tocaLista = lista.some((n) => esNombreViejo(n));
+          const tocaCampo = esNombreViejo(pedido?.proveedor);
+          if (!tocaItems && !tocaLista && !tocaCampo) return;
+          cambiosCuenta.push(() => updateDoc(doc(db, 'pedidos_compra', pedido.id), {
+            ...(tocaItems ? { items: items.map((item) => (esNombreViejo(item?.proveedor) ? { ...item, proveedor: nombre } : item)) } : {}),
+            ...(tocaLista ? { proveedores: Array.from(new Set(lista.map((n) => (esNombreViejo(n) ? nombre : n)))) } : {}),
+            ...(tocaCampo ? { proveedor: nombre } : {})
+          }));
+        });
+        let fallosCuenta = 0;
+        for (let i = 0; i < cambiosCuenta.length; i += 20) {
+          const resultados = await Promise.allSettled(cambiosCuenta.slice(i, i + 20).map((fn) => fn()));
+          fallosCuenta += resultados.filter((r) => r.status === 'rejected').length;
+        }
+        if (fallosCuenta) {
+          await notificarSistema(`El proveedor se guardó, pero ${fallosCuenta} compra(s) o pago(s) no se pudieron pasar al nombre nuevo. Volvé a guardar el proveedor para reintentar.`, { tipo: 'warning', titulo: 'Cuenta corriente' });
+        }
+        if (idUnificado && idUnificado !== proveedorAEditar.id) {
+          try { await deleteDoc(doc(db, 'proveedores', idUnificado)); } catch (errorBorrar) { console.warn('No se pudo eliminar el proveedor duplicado.', errorBorrar); }
         }
       } else {
         await addDoc(collection(db, 'proveedores'), payload);
