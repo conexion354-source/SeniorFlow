@@ -766,6 +766,14 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.14-199',
+    fecha: '2026-12-14',
+    titulo: 'Inventario: columnas que ya no se pisan',
+    cambios: [
+      'En el listado de inventario, los nombres largos de proveedor, código y marca se cortan con «…» y ya no se encimaban sobre Costo y Código. El texto completo aparece al pasar el mouse.'
+    ]
+  },
+  {
     version: '2026.12.14-198',
     fecha: '2026-12-14',
     titulo: 'Corregir la hora de apertura de la caja',
@@ -34593,7 +34601,7 @@ function obtenerCategoriaProducto(producto) {
                               <span className="sf-inv-muted sf-inv-faint">—</span>
                             )}
                           </td>
-                          <td className="sf-inv-code">{p.codigo || '-'}</td>
+                          <td className="sf-inv-code"><span title={p.codigo || ''}>{p.codigo || '-'}</span></td>
                           <td className="sf-inv-brand-cell">{p.marca ? <span title={p.marca}>{p.marca}</span> : <span className="sf-inv-muted sf-inv-faint">—</span>}</td>
                           <td className="sf-inv-num">
                             <span className={`sf-inv-stock ${p.cantidad <= 0 ? 'sf-inv-stock-out' : 'sf-inv-stock-ok'}`}>

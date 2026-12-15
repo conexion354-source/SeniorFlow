@@ -4567,3 +4567,14 @@ html body .sf-app-shell .sf-pagination {
   z-index: 4;
   background: #fff;
 }
+
+/* ---------- Inventario: proveedor, código y marca no se pisan (v199) ---------- */
+html body .sf-app-shell .sf-inv-data-table td.sf-inv-provider-cell,
+html body .sf-app-shell .sf-inv-data-table td.sf-inv-code,
+html body .sf-app-shell .sf-inv-data-table td.sf-inv-brand-cell { overflow: hidden !important; }
+html body .sf-app-shell .sf-inv-data-table td.sf-inv-provider-cell > span,
+html body .sf-app-shell .sf-inv-data-table td.sf-inv-code > span,
+html body .sf-app-shell .sf-inv-data-table td.sf-inv-brand-cell > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body .sf-app-shell .sf-inv-data-table td.sf-inv-provider-cell > span { max-width: 160px; }
+html body .sf-app-shell .sf-inv-data-table td.sf-inv-code > span { max-width: 130px; }
+html body .sf-app-shell .sf-inv-data-table td.sf-inv-brand-cell > span { max-width: 110px; }
