@@ -119,7 +119,14 @@ const formatearCantidad = (valor) => {
 };
 const formatearPorcentaje = (valor) => new Intl.NumberFormat('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(valor) || 0);
 const formatearHora = (fecha) => new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit' }).format(new Date(fecha));
-const formatearFecha = (fecha) => new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(fecha));
+// Una fecha 'AAAA-MM-DD' (sin hora) es un día de calendario: se arma al mediodía local
+// para que en Argentina (UTC-3) no retroceda al día anterior.
+const fechaLocalDesdeTexto = (valor) => (
+  typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(valor.trim())
+    ? new Date(`${valor.trim()}T12:00:00`)
+    : new Date(valor)
+);
+const formatearFecha = (fecha) => new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(fechaLocalDesdeTexto(fecha));
 const parseNumeroBasico = (valor) => {
   if (typeof valor === 'number') return Number.isFinite(valor) ? valor : 0;
   let texto = (valor ?? '').toString().trim().replace(/\s/g, '').replace(/[^\d,.-]/g, '');
@@ -520,8 +527,8 @@ const agregarCanvasComoPaginasA4 = (pdf, canvas, orientacion = 'portrait', esPri
 
 const calcularDiasEntreComprobanteYPago = (fechaComprobante = '', fechaPago = '') => {
   if (!fechaComprobante || !fechaPago) return null;
-  const inicio = new Date(fechaComprobante || 0);
-  const fin = new Date(fechaPago || 0);
+  const inicio = fechaLocalDesdeTexto(fechaComprobante || 0);
+  const fin = fechaLocalDesdeTexto(fechaPago || 0);
   if (Number.isNaN(inicio.getTime()) || Number.isNaN(fin.getTime())) return null;
   return Math.max(0, Math.round((fin.getTime() - inicio.getTime()) / (1000 * 60 * 60 * 24)));
 };
@@ -793,6 +800,24 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.16-214',
+    fecha: '2026-12-16',
+    titulo: 'Equivalencia de compra por proveedor',
+    cambios: [
+      'La unidad de compra y cuántas unidades trae (rollo de 100 m, caja de 50, bolsa de 25 kg…) ahora se guardan en cada proveedor del producto. Cada proveedor puede tener su propia equivalencia.',
+      'Compras, sugerencias de compra e importaciones de Excel usan la equivalencia del proveedor elegido. Los productos que ya tenían equivalencia cargada la mantienen para todos sus proveedores hasta que la cambies.'
+    ]
+  },
+  {
+    version: '2026.12.16-213',
+    fecha: '2026-12-16',
+    titulo: 'Fechas de compras: ya no se muestran un día antes',
+    cambios: [
+      'Las fechas sin hora (por ejemplo la fecha de una compra o pedido) se interpretaban en horario UTC y en Argentina se veían un día antes (cargada el 15, mostrada el 14). Ahora se muestran con el día que se cargó.',
+      'Se corrigió también en el período del IVA compras, el filtro por fechas de pedidos y el cálculo de días entre comprobante y pago.'
+    ]
+  },
   {
     version: '2026.12.16-212',
     fecha: '2026-12-16',
@@ -3076,7 +3101,10 @@ const normalizarProveedorCosto = (costo = {}, index = 0) => ({
   // De dónde salió el último costo (compra, lista importada, carga manual…),
   // para mostrarlo en la ficha del producto.
   origenActualizacion: textoSeguroTrim(costo?.origenActualizacion, ''),
-  origenDetalle: textoSeguroTrim(costo?.origenDetalle, '')
+  origenDetalle: textoSeguroTrim(costo?.origenDetalle, ''),
+  // Equivalencia de compra de este proveedor (null = usa la del producto).
+  unidadCompra: textoSeguroTrim(costo?.unidadCompra, ''),
+  unidadesPorCompra: (costo?.unidadesPorCompra === null || costo?.unidadesPorCompra === undefined) ? null : costo.unidadesPorCompra
 });
 const elegirProveedorVigente = (costos = []) => {
   const validos = (costos || []).filter((costo) => parseNumeroBasico(costo?.costo) > 0);
@@ -3122,10 +3150,16 @@ const SelectorUnidadCompra = ({ valor = '', opciones = [], onChange, placeholder
 const UNIDADES_COMPRA_PRODUCTO = ['Rollo', 'Bolsa', 'Caja', 'Bulto', 'Paquete', 'Pack', 'Bobina', 'Tambor', 'Bidón', 'Barra', 'Pallet', 'Kilos', 'Litros'];
 const etiquetaUnidadVentaPlural = (unidad = '') => ({ mts: 'metros', lts: 'litros', kg: 'kilos', cm: 'cm', unid: 'unidades' }[unidad] || 'unidades');
 // Unidad de compra (rollo, caja, bulto): cuántas unidades de venta trae cada una.
-const obtenerFactorCompraProducto = (producto = null) => {
-  const factor = Number(String(producto?.unidadesPorCompra ?? '').replace(',', '.'));
-  return Number.isFinite(factor) && factor > 1 ? factor : 1;
+const obtenerEquivalenciaCompra = (producto = null, proveedor = '') => {
+  const clave = normalizarClaveProveedorFlexible(proveedor);
+  const fila = clave ? (producto?.proveedoresCostos || []).find((c) => normalizarClaveProveedorFlexible(c?.proveedor || '') === clave) : null;
+  const usaFila = Boolean(fila) && fila.unidadesPorCompra !== null && fila.unidadesPorCompra !== undefined;
+  const origen = usaFila ? fila : producto;
+  const factor = Number(String(origen?.unidadesPorCompra ?? '').replace(',', '.'));
+  const valido = Number.isFinite(factor) && factor > 1;
+  return { factor: valido ? factor : 1, unidad: valido ? (textoSeguroTrim(origen?.unidadCompra, '') || 'bulto') : '' };
 };
+const obtenerFactorCompraProducto = (producto = null, proveedor = '') => obtenerEquivalenciaCompra(producto, proveedor).factor;
 const obtenerFactorCompraItem = (item = null) => {
   const factor = Number(item?.factorCompra);
   return Number.isFinite(factor) && factor > 1 ? factor : 1;
@@ -6382,7 +6416,7 @@ function AppInterna() {
       // La imputación del IVA va por fecha del comprobante. Sin esa fecha no se
       // puede saber a qué período fiscal corresponde, así que queda fuera y se avisa.
       const fechaComprobanteValida = esFechaInputValida(p?.fechaComprobante) || Boolean(p?.fechaComprobante);
-      const fecha = new Date(p.fechaComprobante || p.fechaPedido || p.fechaCreacion);
+      const fecha = fechaLocalDesdeTexto(p.fechaComprobante || p.fechaPedido || p.fechaCreacion);
       if (Number.isNaN(fecha.getTime()) || fecha < inicio || fecha > fin) return;
       if (!computable) {
         if (ivaPedido > 0.009) { impuestos.comprasExcluidas += 1; impuestos.comprasExcluidasMonto += ivaPedido; }
@@ -8531,7 +8565,7 @@ function AppInterna() {
         const tieneProveedor = (pedido?.proveedores || []).some((prov) => normalizarTextoBusqueda(prov) === normalizarTextoBusqueda(filtroProveedorPedidosCompra));
         if (!tieneProveedor) return false;
       }
-      const fechaPedido = new Date(pedido?.fechaComprobante || pedido?.fechaActualizacion || pedido?.fechaCreacion || 0).getTime();
+      const fechaPedido = fechaLocalDesdeTexto(pedido?.fechaComprobante || pedido?.fechaActualizacion || pedido?.fechaCreacion || 0).getTime();
       if (desde && fechaPedido < desde) return false;
       if (hasta && fechaPedido > hasta) return false;
       const campos = [
@@ -21302,6 +21336,8 @@ const abrirPuntoVenta = () => {
       descuentos: overrideDesc ? fila.descuentosOverride : (condActual?.descuentos || ['', '', '', '', '']),
       gastos: overrideGastos ? fila.gastosOverride : (condActual?.gastos ?? ''),
       lista: String(listaConIvaFila ? Number((costoFila * (1 + factorIvaLista(ivaListaFila))).toFixed(2)) : costoFila),
+      unidadCompra: (fila.unidadesPorCompra !== null && fila.unidadesPorCompra !== undefined) ? (fila.unidadCompra || '') : (formProducto.unidadCompra || ''),
+      unidadesPorCompra: (fila.unidadesPorCompra !== null && fila.unidadesPorCompra !== undefined) ? String(fila.unidadesPorCompra || '') : (formProducto.unidadesPorCompra || ''),
       moneda: fila.moneda || 'ARS',
       conIva: false,
       overrideDesc,
@@ -21338,6 +21374,8 @@ const abrirPuntoVenta = () => {
       proveedor: maestro?.nombre || nombre,
       codigoProveedor: ed.codigoProveedor,
       costo: costoSinIva > 0 ? costoSinIva.toFixed(2) : '',
+      unidadCompra: parseNumeroBasico(unidadesPorCompraGuardar) > 1 ? textoSeguroTrim(unidadCompraGuardar, 'bulto') : '',
+      unidadesPorCompra: parseNumeroBasico(unidadesPorCompraGuardar) > 1 ? parseNumeroBasico(unidadesPorCompraGuardar) : '',
       moneda: ed.moneda,
       condicionCompra: ed.esCompra ? 'Compra' : ed.condicionCompra,
       descuentosOverride: !ed.esCompra && ed.overrideDesc ? ed.descuentos : null,
@@ -21358,7 +21396,7 @@ const abrirPuntoVenta = () => {
     setFormProducto((prev) => {
       const lista = prev.proveedoresCostos || [];
       const nuevos = ed.index >= 0 ? lista.map((c, i) => (i === ed.index ? fila : c)) : [...lista, fila];
-      return sincronizarCostoNetoFormularioProducto({ ...prev, unidadCompra: unidadCompraGuardar, unidadesPorCompra: unidadesPorCompraGuardar, proveedoresCostos: nuevos });
+      return sincronizarCostoNetoFormularioProducto({ ...prev, proveedoresCostos: nuevos });
     });
     setProveedorProductoEditor(null);
   };
@@ -23675,7 +23713,7 @@ function obtenerCategoriaProducto(producto) {
 
         const precio = obtenerNumeroColumnaImportacion(fila, colPrecio);
         const costoArchivo = obtenerNumeroColumnaImportacion(fila, colCosto);
-        const costo = (costoArchivo !== null && configImport.costoPorBulto && producto) ? costoArchivo / obtenerFactorCompraProducto(producto) : costoArchivo;
+        const costo = (costoArchivo !== null && configImport.costoPorBulto && producto) ? costoArchivo / obtenerFactorCompraProducto(producto, proveedorNombre) : costoArchivo;
         const ganancia = obtenerNumeroColumnaImportacion(fila, configImport.columnaGanancia);
         const cantidad = obtenerNumeroColumnaImportacion(fila, configImport.columnaStock);
         const categoria = textoSeguroTrim(obtenerValorColumnaImportacion(fila, configImport.columnaCategoria), '');
@@ -24083,7 +24121,7 @@ function obtenerCategoriaProducto(producto) {
           return;
         }
         coincidencias.forEach((coincidencia, coincidenciaIndex) => {
-          const costoNuevoFila = configCostosProveedor.costoPorBulto ? costoNuevo / obtenerFactorCompraProducto(coincidencia.producto) : costoNuevo;
+          const costoNuevoFila = configCostosProveedor.costoPorBulto ? costoNuevo / obtenerFactorCompraProducto(coincidencia.producto, configCostosProveedor.proveedor) : costoNuevo;
           const costoAnterior = parseNumeroBasico(coincidencia.costo?.costo || 0);
           const cambioIvaIncluido = Boolean(coincidencia.costo?.ivaIncluido) !== Boolean(configCostosProveedor.ivaIncluido);
           const porcentaje = costoAnterior > 0 ? ((costoNuevoFila - costoAnterior) / costoAnterior) * 100 : null;
@@ -24212,7 +24250,7 @@ function obtenerCategoriaProducto(producto) {
         if (costoNuevoArchivo === null || costoNuevoArchivo < 0) { costoInvalido += 1; continue; }
 
         const productoVista = (productos || []).find((producto) => producto.id === entradaVista.productoId);
-        const costoNuevo = (configCostosProveedor.costoPorBulto && productoVista) ? costoNuevoArchivo / obtenerFactorCompraProducto(productoVista) : costoNuevoArchivo;
+        const costoNuevo = (configCostosProveedor.costoPorBulto && productoVista) ? costoNuevoArchivo / obtenerFactorCompraProducto(productoVista, configCostosProveedor.proveedor) : costoNuevoArchivo;
         const coincidencias = productoVista ? [{ producto: productoVista, index: entradaVista.costoIndex }] : null;
         if (!coincidencias?.length) { sinCoincidencia += 1; continue; }
         productosCoincidentes += coincidencias.length;
@@ -25409,12 +25447,15 @@ function obtenerCategoriaProducto(producto) {
     const producto = obtenerProductoParaPedidoCompra(item);
     const costoProveedor = obtenerCostoProveedorParaPedidoCompra(producto, proveedorElegido);
     if (!costoProveedor || (!producto && !textoSeguroTrim(item?.descripcion, ''))) return { ...item, proveedor: proveedorElegido };
-    const factorItem = obtenerFactorCompraItem(item);
+    const equivalenciaItem = obtenerEquivalenciaCompra(producto, proveedorElegido || costoProveedor.proveedor || '');
+    const factorItem = equivalenciaItem.factor;
     const costoBaseCompraPesos = (compraDirectaActiva
       ? convertirCostoProveedorBrutoParaPedidoCompra(costoProveedor, producto)
       : (costoProveedor.costoPesos || 0)) * factorItem;
     return {
       ...item,
+      factorCompra: factorItem,
+      unidad: factorItem > 1 ? equivalenciaItem.unidad : (producto?.unidad || item?.unidad || 'unid'),
       proveedor: proveedorElegido || costoProveedor.proveedor || '',
       codigoProveedor: costoProveedor.codigoProveedor || '',
       costo: (factorItem > 1 && String(costoProveedor.costo ?? '').trim() !== '') ? String(Math.round(parseNumeroBasico(costoProveedor.costo) * factorItem * 100) / 100) : (costoProveedor.costo ?? ''),
@@ -25747,7 +25788,8 @@ function obtenerCategoriaProducto(producto) {
   const agregarProductoAPedidoCompra = (producto = {}, costoProveedorPreferido = null) => {
     const costoProveedor = obtenerCostoProveedorParaPedidoCompra(producto, proveedorCompraSeleccionado, costoProveedorPreferido);
     if (!costoProveedor) return;
-    const factorCompra = obtenerFactorCompraProducto(producto);
+    const equivalenciaCompra = obtenerEquivalenciaCompra(producto, proveedorCompraSeleccionado || costoProveedor.proveedor || '');
+    const factorCompra = equivalenciaCompra.factor;
     const costoBaseCompraPesos = (compraDirectaActiva
       ? convertirCostoProveedorBrutoParaPedidoCompra(costoProveedor, producto)
       : (costoProveedor.costoPesos || 0)) * factorCompra;
@@ -25767,7 +25809,7 @@ function obtenerCategoriaProducto(producto) {
           productoId: producto.id,
           codigo: producto.codigo || '',
           descripcion: producto.descripcion || '',
-          unidad: factorCompra > 1 ? (producto.unidadCompra || 'bulto') : (producto.unidad || 'unid'),
+          unidad: factorCompra > 1 ? equivalenciaCompra.unidad : (producto.unidad || 'unid'),
           factorCompra,
           cantidad: 1,
           proveedor: proveedorItem,
@@ -25799,20 +25841,21 @@ function obtenerCategoriaProducto(producto) {
     const items = seleccionadas.map((fila, index) => {
       const producto = fila.producto || (fila.productoId ? (productos || []).find((p) => p.id === fila.productoId) : null);
       const mejor = producto ? obtenerMejorProveedorProducto(producto) : null;
+      const equivalenciaSug = obtenerEquivalenciaCompra(producto, mejor?.proveedor || fila.proveedor || '');
       return normalizarItemPedidoCompra({
         productoId: producto?.id || fila.productoId || '',
         codigo: producto?.codigo || fila.codigo || '',
         descripcion: producto?.descripcion || fila.descripcion || '',
-        unidad: obtenerFactorCompraProducto(producto) > 1 ? (producto?.unidadCompra || 'bulto') : (producto?.unidad || fila.unidad || 'unid'),
-        factorCompra: obtenerFactorCompraProducto(producto),
-        cantidad: obtenerFactorCompraProducto(producto) > 1 ? Math.max(1, Math.ceil((fila.cantidadSugerida || 1) / obtenerFactorCompraProducto(producto))) : (fila.cantidadSugerida || 1),
+        unidad: equivalenciaSug.factor > 1 ? equivalenciaSug.unidad : (producto?.unidad || fila.unidad || 'unid'),
+        factorCompra: equivalenciaSug.factor,
+        cantidad: equivalenciaSug.factor > 1 ? Math.max(1, Math.ceil((fila.cantidadSugerida || 1) / equivalenciaSug.factor)) : (fila.cantidadSugerida || 1),
         proveedor: mejor?.proveedor || fila.proveedor || '',
         codigoProveedor: mejor?.codigoProveedor || fila.codigoProveedor || '',
-        costo: (obtenerFactorCompraProducto(producto) > 1 && mejor && String(mejor?.costo ?? '').trim() !== '') ? String(Math.round(parseNumeroBasico(mejor.costo) * obtenerFactorCompraProducto(producto) * 100) / 100) : (mejor?.costo ?? ''),
+        costo: (equivalenciaSug.factor > 1 && mejor && String(mejor?.costo ?? '').trim() !== '') ? String(Math.round(parseNumeroBasico(mejor.costo) * equivalenciaSug.factor * 100) / 100) : (mejor?.costo ?? ''),
         moneda: mejor?.moneda || 'ARS',
         costoPesos: (producto && mejor
           ? convertirCostoProveedorNetoParaPedidoCompra(mejor, producto)
-          : (fila.costoPesos || 0)) * obtenerFactorCompraProducto(producto),
+          : (fila.costoPesos || 0)) * equivalenciaSug.factor,
         iva: producto?.iva ?? '',
         imagen: producto?.imagen || ''
       }, index);
