@@ -794,6 +794,15 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.16-208',
+    fecha: '2026-12-16',
+    titulo: 'Listas de precios por rollo/bulto',
+    cambios: [
+      'En las importaciones de Excel (inventario y costos de proveedor) hay una opción nueva: «El costo del archivo es por rollo/bulto». El sistema divide cada costo por la equivalencia del producto (ej. rollo de 100 m ÷ 100).',
+      'Los productos sin equivalencia cargada no se modifican.'
+    ]
+  },
+  {
     version: '2026.12.16-207',
     fecha: '2026-12-16',
     titulo: 'Unidad de compra y unidad de venta',
@@ -5100,6 +5109,7 @@ function AppInterna() {
     columnaIva: '',
     columnaMoneda: '',
     ivaIncluido: false,
+    costoPorBulto: false,
     crearProductosNuevos: false
   });
   const [importandoInventario, setImportandoInventario] = useState(false);
@@ -5126,7 +5136,7 @@ function AppInterna() {
   const [archivoCostosProveedor, setArchivoCostosProveedor] = useState(null);
   const [filasCostosProveedor, setFilasCostosProveedor] = useState([]);
   const [columnasArchivoCostosProveedor, setColumnasArchivoCostosProveedor] = useState([]);
-  const [configCostosProveedor, setConfigCostosProveedor] = useState({ proveedor: '', columnaCodigo: '', columnaCosto: '', ivaIncluido: false });
+  const [configCostosProveedor, setConfigCostosProveedor] = useState({ proveedor: '', columnaCodigo: '', columnaCosto: '', ivaIncluido: false, costoPorBulto: false });
   const [importandoCostosProveedor, setImportandoCostosProveedor] = useState(false);
   const [resumenCostosProveedor, setResumenCostosProveedor] = useState(null);
   const [vistaPreviaCostosProveedor, setVistaPreviaCostosProveedor] = useState(null);
@@ -23323,6 +23333,7 @@ function obtenerCategoriaProducto(producto) {
     columnaIva: '',
     columnaMoneda: '',
     ivaIncluido: false,
+    costoPorBulto: false,
     crearProductosNuevos: false
   });
 
@@ -23596,7 +23607,8 @@ function obtenerCategoriaProducto(producto) {
         }
 
         const precio = obtenerNumeroColumnaImportacion(fila, colPrecio);
-        const costo = obtenerNumeroColumnaImportacion(fila, colCosto);
+        const costoArchivo = obtenerNumeroColumnaImportacion(fila, colCosto);
+        const costo = (costoArchivo !== null && configImport.costoPorBulto && producto) ? costoArchivo / obtenerFactorCompraProducto(producto) : costoArchivo;
         const ganancia = obtenerNumeroColumnaImportacion(fila, configImport.columnaGanancia);
         const cantidad = obtenerNumeroColumnaImportacion(fila, configImport.columnaStock);
         const categoria = textoSeguroTrim(obtenerValorColumnaImportacion(fila, configImport.columnaCategoria), '');
@@ -24004,15 +24016,17 @@ function obtenerCategoriaProducto(producto) {
           return;
         }
         coincidencias.forEach((coincidencia, coincidenciaIndex) => {
+          const costoNuevoFila = configCostosProveedor.costoPorBulto ? costoNuevo / obtenerFactorCompraProducto(coincidencia.producto) : costoNuevo;
           const costoAnterior = parseNumeroBasico(coincidencia.costo?.costo || 0);
           const cambioIvaIncluido = Boolean(coincidencia.costo?.ivaIncluido) !== Boolean(configCostosProveedor.ivaIncluido);
-          const porcentaje = costoAnterior > 0 ? ((costoNuevo - costoAnterior) / costoAnterior) * 100 : null;
+          const porcentaje = costoAnterior > 0 ? ((costoNuevoFila - costoAnterior) / costoAnterior) * 100 : null;
           const claveProducto = `${coincidencia.producto.id}:${coincidencia.index}`;
           const duplicado = productosYaIncluidos.has(claveProducto);
           productosYaIncluidos.add(claveProducto);
-          const sinCambios = Math.abs(costoAnterior - costoNuevo) < 0.0001 && !cambioIvaIncluido;
+          const sinCambios = Math.abs(costoAnterior - costoNuevoFila) < 0.0001 && !cambioIvaIncluido;
           filasVista.push({
             ...base,
+            costoNuevo: costoNuevoFila,
             id: `${base.id}-${coincidenciaIndex}-${coincidencia.producto.id}`,
             productoId: coincidencia.producto.id,
             costoIndex: coincidencia.index,
@@ -24127,10 +24141,11 @@ function obtenerCategoriaProducto(producto) {
         const codigoNumerico = normalizarCodigoNumerico(codigoRaw);
         if (!codigo) { sinCodigo += 1; continue; }
 
-        const costoNuevo = obtenerNumeroColumnaImportacion(fila, columnaCosto);
-        if (costoNuevo === null || costoNuevo < 0) { costoInvalido += 1; continue; }
+        const costoNuevoArchivo = obtenerNumeroColumnaImportacion(fila, columnaCosto);
+        if (costoNuevoArchivo === null || costoNuevoArchivo < 0) { costoInvalido += 1; continue; }
 
         const productoVista = (productos || []).find((producto) => producto.id === entradaVista.productoId);
+        const costoNuevo = (configCostosProveedor.costoPorBulto && productoVista) ? costoNuevoArchivo / obtenerFactorCompraProducto(productoVista) : costoNuevoArchivo;
         const coincidencias = productoVista ? [{ producto: productoVista, index: entradaVista.costoIndex }] : null;
         if (!coincidencias?.length) { sinCoincidencia += 1; continue; }
         productosCoincidentes += coincidencias.length;
@@ -38310,6 +38325,10 @@ function obtenerCategoriaProducto(producto) {
                   </div>
                 ))}
                 <label className="sf-imp-check">
+                  <input type="checkbox" checked={Boolean(cfg.costoPorBulto)} onChange={(e) => setConfigImportacionInventario((prev) => ({ ...prev, costoPorBulto: e.target.checked }))} />
+                  <span><b>El costo del archivo es por rollo/bulto</b><small>Se divide por la equivalencia cargada en cada producto (ej. rollo de 100 m ÷ 100). Si el producto no tiene equivalencia, queda igual.</small></span>
+                </label>
+                <label className="sf-imp-check">
                   <input type="checkbox" checked={Boolean(cfg.ivaIncluido)} onChange={(e) => setConfigImportacionInventario((prev) => ({ ...prev, ivaIncluido: e.target.checked }))} />
                   <span><b>Los costos del archivo ya incluyen IVA</b><small>Se guarda así en el proveedor para no volver a sumar IVA.</small></span>
                 </label>
@@ -38593,6 +38612,18 @@ function obtenerCategoriaProducto(producto) {
                     {columnasArchivoCostosProveedor.map((columna) => <option key={`col-costo-${columna}`} value={columna}>{columna}</option>)}
                   </select>
 	                </div>
+	                <label className="md:col-span-2 flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2.5 cursor-pointer">
+	                  <input
+	                    type="checkbox"
+	                    checked={Boolean(configCostosProveedor.costoPorBulto)}
+	                    onChange={(e) => { setConfigCostosProveedor((prev) => ({ ...prev, costoPorBulto: e.target.checked })); setVistaPreviaCostosProveedor(null); }}
+	                    className="mt-0.5 w-4 h-4 text-sky-600 border-sky-300 rounded focus:ring-sky-500"
+	                  />
+	                  <span>
+	                    <span className="block text-[10px] font-black uppercase tracking-wider text-sky-800">El costo del archivo es por rollo/bulto</span>
+	                    <span className="block text-[11px] font-bold text-sky-700">Se divide por la equivalencia de cada producto (ej. rollo de 100 m ÷ 100). Sin equivalencia, queda igual.</span>
+	                  </span>
+	                </label>
 	                <label className="md:col-span-2 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 cursor-pointer">
 	                  <input
 	                    type="checkbox"
