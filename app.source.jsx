@@ -794,6 +794,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.16-207',
+    fecha: '2026-12-16',
+    titulo: 'Unidad de compra y unidad de venta',
+    cambios: [
+      'En el producto podés cargar «Unidad de compra» (ej. rollo) y su equivalencia (ej. 100 metros). El stock, el costo y el precio siguen en la unidad de venta (metros).',
+      'En Compras el producto se pide por unidad de compra: 1 rollo suma 100 metros al stock y el costo por metro se calcula solo (rollo ÷ 100).',
+      'Los productos existentes no cambian (equivalencia 1).'
+    ]
+  },
+  {
     version: '2026.12.16-206',
     fecha: '2026-12-16',
     titulo: 'Eliminar proveedor: ya no reaparece',
@@ -2579,6 +2589,8 @@ const crearFormularioProducto = (producto = {}) => {
   precio: producto?.precio ?? '',
   redondeoPrecio: producto?.redondeoPrecio ?? 'ninguno',
   unidad: producto?.unidad ?? 'unid',
+  unidadCompra: producto?.unidadCompra ?? '',
+  unidadesPorCompra: producto?.unidadesPorCompra && Number(producto.unidadesPorCompra) > 1 ? producto.unidadesPorCompra : '',
   cantidad: producto?.cantidad ?? '',
   stockMinimo: producto?.stockMinimo ?? producto?.minimoStock ?? '',
   imagen: producto?.imagen ?? '',
@@ -3036,6 +3048,15 @@ const elegirProveedorVigente = (costos = []) => {
 const obtenerPorcentajeFleteProveedor = (valor = 0) => Math.max(0, parseNumeroBasico(valor));
 const esMovimientoPagoProveedor = (m) => m?.tipo === 'gasto' && Boolean(m?.pagoProveedorId || m?.detallesPago?.origen === 'pago_proveedor' || normalizarTextoBusqueda(m?.categoria || '').includes('pago a proveedor'));
 const normalizarClaveProveedorFlexible = (valor = '') => normalizarTextoBusqueda(valor).replace(/[^a-z0-9]+/g, '');
+// Unidad de compra (rollo, caja, bulto): cuántas unidades de venta trae cada una.
+const obtenerFactorCompraProducto = (producto = null) => {
+  const factor = Number(String(producto?.unidadesPorCompra ?? '').replace(',', '.'));
+  return Number.isFinite(factor) && factor > 1 ? factor : 1;
+};
+const obtenerFactorCompraItem = (item = null) => {
+  const factor = Number(item?.factorCompra);
+  return Number.isFinite(factor) && factor > 1 ? factor : 1;
+};
 const obtenerCondicionProveedorNumero = (proveedorMaestro = null, claves = []) => {
   if (!proveedorMaestro) return '';
   for (const clave of claves) {
@@ -21901,6 +21922,8 @@ const abrirPuntoVenta = () => {
         precio: precioFinal,
         redondeoPrecio: formProducto.redondeoPrecio || 'ninguno',
         unidad: formProducto.unidad || 'unid',
+        unidadCompra: (!esProductoCompuesto && parseNumeroBasico(formProducto.unidadesPorCompra) > 1) ? textoSeguroTrim(formProducto.unidadCompra, 'bulto') : '',
+        unidadesPorCompra: (!esProductoCompuesto && parseNumeroBasico(formProducto.unidadesPorCompra) > 1) ? parseNumeroBasico(formProducto.unidadesPorCompra) : 1,
         cantidad: esProductoCompuesto ? 0 : cantidadProductoFormulario,
         stockMinimo: esProductoCompuesto ? null : stockMinimoFormulario,
         imagen: imagenProductoFinal || '',
@@ -25057,6 +25080,7 @@ function obtenerCategoriaProducto(producto) {
     codigo: textoSeguroTrim(item?.codigo, ''),
     descripcion: textoSeguroTrim(item?.descripcion, ''),
     unidad: textoSeguroTrim(item?.unidad, 'unid'),
+    factorCompra: obtenerFactorCompraItem(item),
     cantidad: item?.cantidad ?? 1,
     // Solo se completa al cargar una compra desde un pedido existente: es la
     // cantidad original del pedido, para comparar contra "cantidad" (lo
@@ -25303,14 +25327,15 @@ function obtenerCategoriaProducto(producto) {
     const producto = obtenerProductoParaPedidoCompra(item);
     const costoProveedor = obtenerCostoProveedorParaPedidoCompra(producto, proveedorElegido);
     if (!costoProveedor || (!producto && !textoSeguroTrim(item?.descripcion, ''))) return { ...item, proveedor: proveedorElegido };
-    const costoBaseCompraPesos = compraDirectaActiva
+    const factorItem = obtenerFactorCompraItem(item);
+    const costoBaseCompraPesos = (compraDirectaActiva
       ? convertirCostoProveedorBrutoParaPedidoCompra(costoProveedor, producto)
-      : (costoProveedor.costoPesos || 0);
+      : (costoProveedor.costoPesos || 0)) * factorItem;
     return {
       ...item,
       proveedor: proveedorElegido || costoProveedor.proveedor || '',
       codigoProveedor: costoProveedor.codigoProveedor || '',
-      costo: costoProveedor.costo ?? '',
+      costo: (factorItem > 1 && String(costoProveedor.costo ?? '').trim() !== '') ? String(Math.round(parseNumeroBasico(costoProveedor.costo) * factorItem * 100) / 100) : (costoProveedor.costo ?? ''),
       moneda: costoProveedor.moneda || 'ARS',
       costoPesos: costoBaseCompraPesos,
       costoBaseCompraPesos: compraDirectaActiva ? costoBaseCompraPesos : '',
@@ -25640,9 +25665,10 @@ function obtenerCategoriaProducto(producto) {
   const agregarProductoAPedidoCompra = (producto = {}, costoProveedorPreferido = null) => {
     const costoProveedor = obtenerCostoProveedorParaPedidoCompra(producto, proveedorCompraSeleccionado, costoProveedorPreferido);
     if (!costoProveedor) return;
-    const costoBaseCompraPesos = compraDirectaActiva
+    const factorCompra = obtenerFactorCompraProducto(producto);
+    const costoBaseCompraPesos = (compraDirectaActiva
       ? convertirCostoProveedorBrutoParaPedidoCompra(costoProveedor, producto)
-      : (costoProveedor.costoPesos || 0);
+      : (costoProveedor.costoPesos || 0)) * factorCompra;
     setItemsPedidoCompra((prev) => {
       const proveedorItem = proveedorCompraSeleccionado || costoProveedor.proveedor || '';
       const existente = prev.find((item) => item.productoId === producto.id && item.proveedor === proveedorItem);
@@ -25659,11 +25685,12 @@ function obtenerCategoriaProducto(producto) {
           productoId: producto.id,
           codigo: producto.codigo || '',
           descripcion: producto.descripcion || '',
-          unidad: producto.unidad || 'unid',
+          unidad: factorCompra > 1 ? (producto.unidadCompra || 'bulto') : (producto.unidad || 'unid'),
+          factorCompra,
           cantidad: 1,
           proveedor: proveedorItem,
           codigoProveedor: costoProveedor.codigoProveedor || '',
-          costo: costoProveedor.costo ?? '',
+          costo: (factorCompra > 1 && String(costoProveedor.costo ?? '').trim() !== '') ? String(Math.round(parseNumeroBasico(costoProveedor.costo) * factorCompra * 100) / 100) : (costoProveedor.costo ?? ''),
           moneda: costoProveedor.moneda || 'ARS',
           costoPesos: costoBaseCompraPesos,
           costoBaseCompraPesos: compraDirectaActiva ? costoBaseCompraPesos : '',
@@ -25694,15 +25721,16 @@ function obtenerCategoriaProducto(producto) {
         productoId: producto?.id || fila.productoId || '',
         codigo: producto?.codigo || fila.codigo || '',
         descripcion: producto?.descripcion || fila.descripcion || '',
-        unidad: producto?.unidad || fila.unidad || 'unid',
-        cantidad: fila.cantidadSugerida || 1,
+        unidad: obtenerFactorCompraProducto(producto) > 1 ? (producto?.unidadCompra || 'bulto') : (producto?.unidad || fila.unidad || 'unid'),
+        factorCompra: obtenerFactorCompraProducto(producto),
+        cantidad: obtenerFactorCompraProducto(producto) > 1 ? Math.max(1, Math.ceil((fila.cantidadSugerida || 1) / obtenerFactorCompraProducto(producto))) : (fila.cantidadSugerida || 1),
         proveedor: mejor?.proveedor || fila.proveedor || '',
         codigoProveedor: mejor?.codigoProveedor || fila.codigoProveedor || '',
-        costo: mejor?.costo ?? '',
+        costo: (obtenerFactorCompraProducto(producto) > 1 && mejor && String(mejor?.costo ?? '').trim() !== '') ? String(Math.round(parseNumeroBasico(mejor.costo) * obtenerFactorCompraProducto(producto) * 100) / 100) : (mejor?.costo ?? ''),
         moneda: mejor?.moneda || 'ARS',
-        costoPesos: producto && mejor
+        costoPesos: (producto && mejor
           ? convertirCostoProveedorNetoParaPedidoCompra(mejor, producto)
-          : (fila.costoPesos || 0),
+          : (fila.costoPesos || 0)) * obtenerFactorCompraProducto(producto),
         iva: producto?.iva ?? '',
         imagen: producto?.imagen || ''
       }, index);
@@ -26153,7 +26181,7 @@ function obtenerCategoriaProducto(producto) {
       const filasParaPrevia = aplicarAjustesAFilasPedidoCompra(filas, descuentoPorcentaje, ajusteMonto);
       const cambios = filasParaPrevia.map((item) => {
         const producto = obtenerProductoRelacionadoRecepcionCompra(item);
-        const costoFactura = obtenerCostoUnitarioConfirmadoCompra(item);
+        const costoFactura = obtenerCostoUnitarioConfirmadoCompra(item) / obtenerFactorCompraItem(item);
         if (!producto?.id || item?.temporal || costoFactura <= 0) return null;
         const proveedorKey = normalizarTextoBusqueda(item.proveedor);
         const costosActuales = obtenerCostosProveedorProducto(producto);
@@ -26659,7 +26687,7 @@ function obtenerCategoriaProducto(producto) {
     for (const item of filasConProducto) {
       const producto = item.productoRelacionado;
       productoPorId.set(producto.id, producto);
-      cantidadPorProducto.set(producto.id, (cantidadPorProducto.get(producto.id) || 0) + Number(item.cantidad || 0));
+      cantidadPorProducto.set(producto.id, (cantidadPorProducto.get(producto.id) || 0) + Number(item.cantidad || 0) * obtenerFactorCompraItem(item));
     }
     for (const [productoId, cantidadTotal] of cantidadPorProducto.entries()) {
       const producto = productoPorId.get(productoId);
@@ -26692,7 +26720,7 @@ function obtenerCategoriaProducto(producto) {
     for (const item of itemsConProducto) {
       const producto = item.productoRelacionado;
       productoPorId.set(producto.id, producto);
-      cantidadPorProducto.set(producto.id, (cantidadPorProducto.get(producto.id) || 0) + Number(item.cantidad || 0));
+      cantidadPorProducto.set(producto.id, (cantidadPorProducto.get(producto.id) || 0) + Number(item.cantidad || 0) * obtenerFactorCompraItem(item));
     }
     for (const [productoId, cantidadTotal] of cantidadPorProducto.entries()) {
       const producto = productoPorId.get(productoId);
@@ -26717,7 +26745,7 @@ function obtenerCategoriaProducto(producto) {
         const cantidad = Number(parseNumeroBasico(item?.cantidad) || 0);
         if (!producto?.id || !Number.isFinite(cantidad) || cantidad <= 0) return;
         productos.set(producto.id, producto);
-        mapa.set(producto.id, (mapa.get(producto.id) || 0) + signo * cantidad);
+        mapa.set(producto.id, (mapa.get(producto.id) || 0) + signo * cantidad * obtenerFactorCompraItem(item));
       });
     };
     const diferencias = new Map();
@@ -26764,7 +26792,7 @@ function obtenerCategoriaProducto(producto) {
     await Promise.all(filasConProducto.map(async (item) => {
       const producto = item.productoRelacionado;
       if (!producto?.id) return;
-      const costoUnitarioFactura = obtenerCostoUnitarioConfirmadoCompra(item);
+      const costoUnitarioFactura = obtenerCostoUnitarioConfirmadoCompra(item) / obtenerFactorCompraItem(item);
       const costoSinIvaFactura = item?.preciosConIva ? costoUnitarioFactura / (1 + obtenerFactorIvaProducto(producto?.iva)) : costoUnitarioFactura;
       const proveedorKey = normalizarTextoBusqueda(item.proveedor);
       const costosBase = obtenerCostosProveedorProducto(producto);
@@ -40048,6 +40076,19 @@ function obtenerCategoriaProducto(producto) {
               </div>
             </div>
             
+            <div className={`grid grid-cols-3 gap-2 items-end mt-1 ${formProducto.esProductoCompuesto ? 'hidden' : ''}`}>
+              <div>
+                <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Unidad de compra</label>
+                <input type="text" value={formProducto.unidadCompra || ''} onChange={(e) => setFormProducto({ ...formProducto, unidadCompra: e.target.value })} placeholder="Ej: rollo, caja" className="w-full px-2 py-2 bg-white border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none text-xs font-bold" />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Trae cuántas {formProducto.unidad === 'mts' ? 'metros' : 'unidades'}</label>
+                <input type="text" inputMode="decimal" value={formProducto.unidadesPorCompra || ''} onChange={(e) => setFormProducto({ ...formProducto, unidadesPorCompra: e.target.value.replace(/[^0-9.,]/g, '') })} placeholder="Ej: 100" className="w-full px-2 py-2 bg-white border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none text-xs font-bold" />
+              </div>
+              <div className="text-[9px] text-gray-500 font-bold leading-tight pb-2">
+                {parseNumeroBasico(formProducto.unidadesPorCompra) > 1 ? `1 ${textoSeguroTrim(formProducto.unidadCompra, 'bulto')} = ${formatearCantidad(parseNumeroBasico(formProducto.unidadesPorCompra))} ${formProducto.unidad === 'mts' ? 'metros' : 'unid.'}. Compra en ${textoSeguroTrim(formProducto.unidadCompra, 'bulto')}, stock y venta en ${formProducto.unidad === 'mts' ? 'metros' : 'unidades'}.` : 'Opcional: si comprás por bulto y vendés suelto.'}
+              </div>
+            </div>
             <div className={`sf-product-cost-hint text-[9px] text-indigo-600 font-bold mt-0.5 uppercase tracking-wider min-h-3 ${formProducto.esProductoCompuesto ? 'hidden' : ''}`}>
               {usaPromedioCostosFormulario ? (
                 <span>Costo calculado usando el promedio de los proveedores.</span>
