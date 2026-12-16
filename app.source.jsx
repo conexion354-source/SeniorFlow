@@ -794,6 +794,15 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.16-206',
+    fecha: '2026-12-16',
+    titulo: 'Eliminar proveedor: ya no reaparece',
+    cambios: [
+      'La lista mostraba un solo proveedor por nombre aunque hubiera copias idénticas guardadas. Al eliminar el visible aparecía la copia oculta y parecía que no se borraba.',
+      'Ahora «Eliminar» borra todas las copias con ese nombre, y al editar/unificar también se limpian las copias ocultas.'
+    ]
+  },
+  {
     version: '2026.12.16-205',
     fecha: '2026-12-16',
     titulo: 'Unificar proveedores: une todos los duplicados',
@@ -5456,6 +5465,7 @@ function AppInterna() {
   const cacheRecorteImagenRef = useRef(new Map());
   const sincronizandoRecargosRef = useRef(false);
   const sincronizandoProveedoresRef = useRef(false);
+  const proveedoresCrudosRef = useRef([]);
   const sincronizandoMarcasRef = useRef(false);
   const proveedoresCreadosSesionRef = useRef(new Set());
   // Proveedores eliminados en esta sesión: el alta automática no los recrea.
@@ -5825,8 +5835,10 @@ function AppInterna() {
 
     const unsubProveedores = programarSuscripcion(750, () => onSnapshot(collection(db, 'proveedores'), (snapshot) => {
         const porNombre = new Map();
+        const crudos = [];
         snapshot.forEach(doc => {
           const prov = { id: doc.id, ...doc.data() };
+          crudos.push(prov);
           const key = normalizarTextoBusqueda(prov?.nombre || '');
           if (!key) return;
           const existente = porNombre.get(key);
@@ -5846,6 +5858,7 @@ function AppInterna() {
             porNombre.set(key, { ...prov, normalizada: key });
           }
         });
+        proveedoresCrudosRef.current = crudos;
         const loaded = Array.from(porNombre.values());
         loaded.sort((a, b) => (a?.nombre || '').localeCompare((b?.nombre || ''), 'es', { sensitivity: 'base' }));
         setProveedores(loaded);
@@ -20850,6 +20863,11 @@ const abrirPuntoVenta = () => {
           return clavesViejas.has(normalizarTextoBusqueda(texto)) || clavesViejas.has(normalizarClaveProveedorFlexible(texto));
         };
         const idsUnificados = new Set(proveedoresAUnificar.map((otro) => textoSeguroTrim(otro?.id, '')).filter((id) => id && id !== proveedorAEditar.id));
+        // Copias ocultas: registros con el mismo nombre (viejo o nuevo) que la lista no muestra.
+        const clavesCopias = new Set([normalizarTextoBusqueda(proveedorAEditar?.nombre || ''), normalizarTextoBusqueda(nombre || '')].filter(Boolean));
+        (proveedoresCrudosRef.current || []).forEach((item) => {
+          if (item?.id && item.id !== proveedorAEditar.id && clavesCopias.has(normalizarTextoBusqueda(item?.nombre || ''))) idsUnificados.add(item.id);
+        });
         const cambiosCuenta = [];
         (pagosProveedores || []).forEach((pago) => {
           const cambiaNombre = esNombreViejo(pago?.proveedor);
@@ -20948,8 +20966,12 @@ const abrirPuntoVenta = () => {
       // Primero se quita de los productos y recién después se borra: así
       // ninguna compu ve un producto que nombra a un proveedor inexistente.
       const resultadosProductos = await Promise.allSettled(actualizacionesProductos);
-      await deleteDoc(doc(db, 'proveedores', proveedor.id));
-      setProveedores((prev) => (prev || []).filter((item) => item?.id !== proveedor.id));
+      const claveNombreExacto = normalizarTextoBusqueda(proveedor.nombre || '');
+      const idsACopias = new Set([proveedor.id, ...(proveedoresCrudosRef.current || [])
+        .filter((item) => item?.id && claveNombreExacto && normalizarTextoBusqueda(item?.nombre || '') === claveNombreExacto)
+        .map((item) => item.id)]);
+      await Promise.all(Array.from(idsACopias).map((id) => deleteDoc(doc(db, 'proveedores', id))));
+      setProveedores((prev) => (prev || []).filter((item) => !idsACopias.has(item?.id)));
       const referenciasNoActualizadas = resultadosProductos.filter((resultado) => resultado.status === 'rejected').length;
       if (proveedorAEditar?.id === proveedor.id) {
         setProveedorAEditar(null);
