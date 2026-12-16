@@ -794,6 +794,15 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.16-205',
+    fecha: '2026-12-16',
+    titulo: 'Unificar proveedores: une todos los duplicados',
+    cambios: [
+      'Si hay varios proveedores con el mismo nombre, «Unificar» ahora los junta todos en uno (antes eliminaba solo uno y los demás seguían apareciendo).',
+      'Si algún duplicado no se puede eliminar, el sistema avisa con el motivo en lugar de fallar en silencio.'
+    ]
+  },
+  {
     version: '2026.12.16-204',
     fecha: '2026-12-16',
     titulo: 'Redondeo de precios que funciona siempre',
@@ -20682,25 +20691,29 @@ const abrirPuntoVenta = () => {
     }
     const key = normalizarTextoBusqueda(nombre);
     const keyFlexible = normalizarClaveProveedorFlexible(nombre);
-    const duplicado = (proveedores || []).find((prov) =>
-      prov?.id !== proveedorAEditar?.id
+    // Puede haber más de un duplicado (el alta automática pudo crear varios).
+    const duplicados = (proveedores || []).filter((prov) =>
+      prov?.id && prov.id !== proveedorAEditar?.id
       && (
         normalizarTextoBusqueda(prov?.nombre || '') === key
         || normalizarClaveProveedorFlexible(prov?.nombre || '') === keyFlexible
       )
     );
-    let proveedorAUnificar = null;
+    const duplicado = duplicados[0] || null;
+    let proveedoresAUnificar = [];
     if (duplicado) {
       if (!proveedorAEditar?.id) {
         await notificarSistema('Ya existe un proveedor con ese nombre.', { tipo: 'warning', titulo: 'Proveedor duplicado' });
         return;
       }
       const unificar = await confirmarSistema(
-        `Ya existe otro proveedor llamado «${textoSeguroTrim(duplicado?.nombre, nombre)}». ¿Querés unificarlos? Queda un solo proveedor llamado «${nombre}», con todos sus productos, compras y pagos en una sola cuenta, y se elimina el duplicado.`,
+        duplicados.length > 1
+          ? `Hay ${duplicados.length} proveedores más llamados «${textoSeguroTrim(duplicado?.nombre, nombre)}». ¿Querés unificarlos? Queda un solo proveedor llamado «${nombre}», con todos sus productos, compras y pagos en una sola cuenta, y se eliminan los duplicados.`
+          : `Ya existe otro proveedor llamado «${textoSeguroTrim(duplicado?.nombre, nombre)}». ¿Querés unificarlos? Queda un solo proveedor llamado «${nombre}», con todos sus productos, compras y pagos en una sola cuenta, y se elimina el duplicado.`,
         { titulo: 'Unificar proveedores', textoAceptar: 'Unificar' }
       );
       if (!unificar) return;
-      proveedorAUnificar = duplicado;
+      proveedoresAUnificar = duplicados;
     }
     setGuardandoProveedor(true);
     try {
@@ -20736,17 +20749,17 @@ const abrirPuntoVenta = () => {
         notas: textoSeguroTrim(formProveedor?.notas, ''),
         fechaActualizacion: new Date().toISOString()
       });
-      if (proveedorAUnificar) {
+      proveedoresAUnificar.forEach((otro) => {
         ['cuit', 'direccion', 'telefono', 'email', 'notas', 'transportista', 'origenLogistico', 'destinoLogistico'].forEach((campo) => {
-          if (!textoSeguroTrim(payload[campo], '') && textoSeguroTrim(proveedorAUnificar?.[campo], '')) payload[campo] = textoSeguroTrim(proveedorAUnificar[campo], '');
+          if (!textoSeguroTrim(payload[campo], '') && textoSeguroTrim(otro?.[campo], '')) payload[campo] = textoSeguroTrim(otro[campo], '');
         });
-      }
+      });
 
       if (proveedorAEditar?.id) {
         const nombreAnterior = textoSeguroTrim(proveedorAEditar?.nombre, '');
         // Mientras se renombra, el alta automática de proveedores (desde los
         // productos) no debe volver a crear el proveedor con el nombre viejo.
-        [nombreAnterior, nombre, proveedorAUnificar?.nombre].filter(Boolean).forEach((n) => {
+        [nombreAnterior, nombre, ...proveedoresAUnificar.map((otro) => otro?.nombre)].filter(Boolean).forEach((n) => {
           proveedoresCreadosSesionRef.current.add(normalizarTextoBusqueda(n));
           proveedoresCreadosSesionRef.current.add(normalizarClaveProveedorFlexible(n));
         });
@@ -20828,7 +20841,7 @@ const abrirPuntoVenta = () => {
         }
         // La cuenta corriente del proveedor se arma por nombre: los pagos y
         // las compras pasan al nombre nuevo para que la cuenta no se divida.
-        const nombresViejos = [nombreAnterior, proveedorAUnificar?.nombre]
+        const nombresViejos = [nombreAnterior, ...proveedoresAUnificar.map((otro) => otro?.nombre)]
           .map((n) => textoSeguroTrim(n, '')).filter(Boolean);
         const clavesViejas = new Set(nombresViejos.flatMap((n) => [normalizarTextoBusqueda(n), normalizarClaveProveedorFlexible(n)]).filter(Boolean));
         const esNombreViejo = (valor = '') => {
@@ -20836,11 +20849,11 @@ const abrirPuntoVenta = () => {
           if (!texto || texto === nombre) return false;
           return clavesViejas.has(normalizarTextoBusqueda(texto)) || clavesViejas.has(normalizarClaveProveedorFlexible(texto));
         };
-        const idUnificado = textoSeguroTrim(proveedorAUnificar?.id, '');
+        const idsUnificados = new Set(proveedoresAUnificar.map((otro) => textoSeguroTrim(otro?.id, '')).filter((id) => id && id !== proveedorAEditar.id));
         const cambiosCuenta = [];
         (pagosProveedores || []).forEach((pago) => {
           const cambiaNombre = esNombreViejo(pago?.proveedor);
-          const cambiaId = idUnificado && textoSeguroTrim(pago?.proveedorId, '') === idUnificado;
+          const cambiaId = idsUnificados.has(textoSeguroTrim(pago?.proveedorId, ''));
           if (!pago?.id || (!cambiaNombre && !cambiaId)) return;
           cambiosCuenta.push(() => updateDoc(doc(db, 'pagos_proveedores', pago.id), {
             ...(cambiaNombre ? { proveedor: nombre } : {}),
@@ -20869,8 +20882,15 @@ const abrirPuntoVenta = () => {
         if (fallosCuenta) {
           await notificarSistema(`El proveedor se guardó, pero ${fallosCuenta} compra(s) o pago(s) no se pudieron pasar al nombre nuevo. Volvé a guardar el proveedor para reintentar.`, { tipo: 'warning', titulo: 'Cuenta corriente' });
         }
-        if (idUnificado && idUnificado !== proveedorAEditar.id) {
-          try { await deleteDoc(doc(db, 'proveedores', idUnificado)); } catch (errorBorrar) { console.warn('No se pudo eliminar el proveedor duplicado.', errorBorrar); }
+        if (idsUnificados.size) {
+          const borrados = await Promise.allSettled(Array.from(idsUnificados).map((id) => deleteDoc(doc(db, 'proveedores', id))));
+          const fallidos = borrados.filter((r) => r.status === 'rejected');
+          if (fallidos.length) {
+            console.error('No se pudieron eliminar proveedores duplicados', fallidos.map((r) => r.reason));
+            await notificarSistema(`Se unificaron las cuentas, pero ${fallidos.length} proveedor(es) duplicado(s) no se pudieron eliminar: ${fallidos[0]?.reason?.message || 'error de Firebase'}. Eliminalos a mano desde Proveedores.`, { tipo: 'warning', titulo: 'Unificar proveedores' });
+          } else {
+            setProveedores((prev) => (prev || []).filter((item) => !idsUnificados.has(item?.id)));
+          }
         }
       } else {
         await addDoc(collection(db, 'proveedores'), payload);
