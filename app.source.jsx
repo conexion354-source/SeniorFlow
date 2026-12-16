@@ -794,6 +794,14 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.16-209',
+    fecha: '2026-12-16',
+    titulo: 'Costo del proveedor por rollo/bulto en la ficha del producto',
+    cambios: [
+      'Al cargar o editar el costo de un proveedor en un producto con unidad de compra, aparece la opción «La lista es por rollo/bulto»: escribís el precio del rollo y el sistema guarda el costo por metro/litro/kilo.'
+    ]
+  },
+  {
     version: '2026.12.16-208',
     fecha: '2026-12-16',
     titulo: 'Listas de precios por rollo/bulto',
@@ -21261,7 +21269,8 @@ const abrirPuntoVenta = () => {
       notificarSistema('Ese proveedor ya está asignado a este producto.', { tipo: 'warning', titulo: 'Proveedor duplicado' });
       return;
     }
-    const listaNum = parseNumeroBasico(ed.lista);
+    const factorListaBulto = (ed.listaPorBulto && parseNumeroBasico(formProducto.unidadesPorCompra) > 1) ? parseNumeroBasico(formProducto.unidadesPorCompra) : 1;
+    const listaNum = parseNumeroBasico(ed.lista) / factorListaBulto;
     const aplicaIvaLista = Boolean(ed.listaConIva) && !ed.esCompra;
     const costoSinIva = aplicaIvaLista ? listaNum / (1 + factorIvaLista(ed.ivaLista)) : listaNum;
     const filaPrev = ed.index >= 0 ? (formProducto.proveedoresCostos || [])[ed.index] : null;
@@ -40312,6 +40321,15 @@ function obtenerCategoriaProducto(producto) {
                           )}
                         </div>
                       </label>
+                      {parseNumeroBasico(formProducto.unidadesPorCompra) > 1 && (
+                        <label className="col-span-2 flex items-start gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 cursor-pointer">
+                          <input type="checkbox" checked={Boolean(ed.listaPorBulto)} onChange={(e) => cambiarEd({ listaPorBulto: e.target.checked })} className="mt-0.5 w-4 h-4" />
+                          <span className="text-[11px] font-bold text-sky-800">
+                            La lista es por {textoSeguroTrim(formProducto.unidadCompra, 'bulto')} (trae {formatearCantidad(parseNumeroBasico(formProducto.unidadesPorCompra))} {formProducto.unidad === 'mts' ? 'metros' : (formProducto.unidad === 'lts' ? 'litros' : (formProducto.unidad === 'kg' ? 'kilos' : 'unid.'))})
+                            {ed.listaPorBulto && parseNumeroBasico(ed.lista) > 0 ? <span className="block text-sky-700">Se guarda {formatearDinero(parseNumeroBasico(ed.lista) / parseNumeroBasico(formProducto.unidadesPorCompra))} por {formProducto.unidad === 'mts' ? 'metro' : (formProducto.unidad === 'lts' ? 'litro' : (formProducto.unidad === 'kg' ? 'kilo' : 'unidad'))}.</span> : null}
+                          </span>
+                        </label>
+                      )}
                     </div>
                     <div>
                       <div className="flex items-center justify-between">
