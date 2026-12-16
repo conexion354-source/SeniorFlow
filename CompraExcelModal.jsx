@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FileSpreadsheet, X } from 'lucide-react';
+import SelectSF from './select-sf.jsx';
 import {
   CAMPOS_IMPORTACION_COMPRA, columnasCompraImportada, sugerirMapeoCompra,
   filasCompraImportada, obtenerValorCompraImportada, numeroCompraImportada, esFilaTotalCompra
@@ -87,15 +88,15 @@ export default function CompraExcelModal({ libro, onClose, onImportar }) {
           <p className="rounded-lg border border-blue-200 bg-blue-50 p-2 text-xs text-blue-900">Elegí la hoja y la fila de encabezados, indicá qué columna del archivo corresponde a cada dato (código, descripción, cantidad, unidad, costo sin IVA, costo con IVA…) y revisá los renglones. No se modifica la compra hasta que pulses «Agregar a la compra».</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-xs font-bold text-slate-700">Hoja
-              <select value={indiceHoja} onChange={(e) => cambiarHoja(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2">
+              <SelectSF value={indiceHoja} onChange={(e) => cambiarHoja(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2">
                 {libro.hojas.map((item, indice) => <option key={indice} value={indice}>{item.nombre}</option>)}
-              </select>
+              </SelectSF>
             </label>
             <label className="block text-xs font-bold text-slate-700">Fila de encabezados
-              <select value={encabezado} onChange={(e) => setEncabezado(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2">
+              <SelectSF value={encabezado} onChange={(e) => setEncabezado(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2">
                 <option value={-1}>Sin encabezados</option>
                 {hoja.matriz.slice(0, 25).map((fila, indice) => <option key={indice} value={indice}>Fila {indice + 1}: {fila.filter(Boolean).slice(0, 4).join(' · ').slice(0, 95)}</option>)}
-              </select>
+              </SelectSF>
             </label>
           </div>
           <div>
@@ -104,10 +105,10 @@ export default function CompraExcelModal({ libro, onClose, onImportar }) {
               {CAMPOS_IMPORTACION_COMPRA.map(({ id, etiqueta }) => <label key={id} className="flex min-w-0 items-center gap-2 rounded-lg border border-slate-200 p-2 text-xs font-bold text-slate-700">
                 <input type="checkbox" checked={mapeo[id] !== ''} onChange={(e) => setMapeo((actual) => ({ ...actual, [id]: e.target.checked ? String(columnas[0]?.indice ?? '') : '' }))} className="h-4 w-4 shrink-0" />
                 <span className="min-w-[80px] shrink-0">{etiqueta}</span>
-                <select aria-label={`Columna para ${etiqueta}`} value={mapeo[id]} onChange={(e) => setMapeo((actual) => ({ ...actual, [id]: e.target.value }))} className="min-w-0 flex-1 rounded border border-slate-300 bg-white p-1" >
+                <SelectSF aria-label={`Columna para ${etiqueta}`} value={mapeo[id]} onChange={(e) => setMapeo((actual) => ({ ...actual, [id]: e.target.value }))} className="min-w-0 flex-1 rounded border border-slate-300 bg-white p-1" >
                   <option value="">No cargar</option>
                   {columnas.map((columna) => <option key={columna.indice} value={columna.indice}>{columna.nombre} {columna.ejemplo ? `(${columna.ejemplo.slice(0, 24)})` : ''}</option>)}
-                </select>
+                </SelectSF>
               </label>)}
             </div>
             {mapeo.descripcion === '' && <p className="mt-2 text-xs font-bold text-amber-700">Elegí una columna de descripción para importar.</p>}
