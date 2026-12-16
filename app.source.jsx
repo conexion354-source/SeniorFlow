@@ -794,6 +794,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.16-204',
+    fecha: '2026-12-16',
+    titulo: 'Redondeo de precios que funciona siempre',
+    cambios: [
+      'En la ficha del producto, el redondeo (a la centena o al millar) se ve en el precio mientras se edita, aunque cambies la ganancia, el costo o la cotización.',
+      'Cambiar el modo de redondeo parte siempre del precio actual (antes podía volver a un precio viejo).',
+      'Editar un proveedor, la modificación masiva y la importación de listas ahora respetan el redondeo de cada producto al recalcular el precio.'
+    ]
+  },
+  {
     version: '2026.12.16-203',
     fecha: '2026-12-16',
     titulo: 'Proveedores que no vuelven y productos que siempre se pueden guardar',
@@ -18696,17 +18706,23 @@ const abrirPuntoVenta = () => {
     }
 
     if (tieneGanancia) {
+      const precioCalculado = calcularPrecioVenta(
+        formulario.costo,
+        formulario.ganancia,
+        formulario.iva,
+        monedaCosto,
+        cotizacion,
+        costoPesosOverride,
+        Number(costoPesosOverride || 0) > 0 || Boolean(formulario.costoIvaIncluido)
+      );
+      const modoRedondeo = formulario.redondeoPrecio || 'ninguno';
+      const precioNumero = parseNumeroBasico(precioCalculado);
       return {
         ...formulario,
-        precio: calcularPrecioVenta(
-          formulario.costo,
-          formulario.ganancia,
-          formulario.iva,
-          monedaCosto,
-          cotizacion,
-          costoPesosOverride,
-          Number(costoPesosOverride || 0) > 0 || Boolean(formulario.costoIvaIncluido)
-        )
+        // El redondeo elegido se ve en el precio mientras se edita.
+        precio: modoRedondeo !== 'ninguno' && precioNumero > 0
+          ? String(redondearPrecioProducto(precioNumero, modoRedondeo))
+          : precioCalculado
       };
     }
 
@@ -20774,7 +20790,7 @@ const abrirPuntoVenta = () => {
             ? costoPromedioProveedores
             : (proveedorPrincipal ? obtenerCostoProveedorNetoMoneda(proveedorPrincipal) : parseNumeroBasico((producto?.costoOriginal ?? producto?.costo) || 0));
           const costoIvaIncluidoActualizado = Boolean(proveedorPrincipal?.ivaIncluido || producto?.costoIvaIncluido);
-          const precioConGananciaActual = parseNumeroBasico(calcularPrecioVenta(
+          const precioConGananciaActual = redondearPrecioProducto(parseNumeroBasico(calcularPrecioVenta(
             costoProductoActualizado,
             producto?.ganancia,
             producto?.iva || '21',
@@ -20782,7 +20798,7 @@ const abrirPuntoVenta = () => {
             1,
             costoProductoActualizado,
             costoIvaIncluidoActualizado
-          )) || parseNumeroBasico(producto?.precio);
+          )) || parseNumeroBasico(producto?.precio), producto?.redondeoPrecio || 'ninguno');
           const updatePayload = {
             proveedoresCostos: proveedoresCostosActualizados,
             proveedor: proveedorPrincipal?.proveedor || '',
@@ -22612,6 +22628,7 @@ const abrirPuntoVenta = () => {
         console.error('No se pudo recalcular el precio de venta', producto?.codigo, errorPrecio);
       }
       if (Number.isFinite(calculado) && calculado > 0) {
+        calculado = redondearPrecioProducto(calculado, producto?.redondeoPrecio || 'ninguno');
         precioDespues = Number(calculado.toFixed(2));
         payload.precio = precioDespues;
         cambios.push({ campo: 'Precio (por margen)', antes: formatearDinero(precioAntes), despues: formatearDinero(precioDespues) });
@@ -22928,7 +22945,7 @@ const abrirPuntoVenta = () => {
           ? parseNumeroBasico(modMasivaGananciaDuplicado)
           : parseNumeroBasico(producto?.ganancia);
         const ivaNuevo = ivaGeneralMasivo || textoSeguroTrim(modMasivaIvaDuplicado, producto?.iva || '21');
-        const precioCalculadoNuevo = parseNumeroBasico(
+        const precioCalculadoNuevo = redondearPrecioProducto(parseNumeroBasico(
           calcularPrecioVenta(
             costoOriginalNuevo,
             gananciaNueva,
@@ -22938,7 +22955,7 @@ const abrirPuntoVenta = () => {
 	            costoPrincipalPesos,
 	            Boolean(proveedorPrincipal?.ivaIncluido || producto?.costoIvaIncluido)
 	          )
-        );
+        ), producto?.redondeoPrecio || 'ninguno');
         const precioNuevo = (modMasivaRecalcularPrecio || !modMasivaMantenerProveedores || (modMasivaGananciaDuplicado ?? '').toString().trim() !== '' || (modMasivaIvaDuplicado ?? '').toString().trim() !== '')
           ? precioCalculadoNuevo
           : parseNumeroBasico(producto?.precio || 0);
@@ -22994,7 +23011,7 @@ const abrirPuntoVenta = () => {
 	          updatePayload.monedaCosto = proveedorPrincipal?.moneda || producto?.monedaCosto || 'ARS';
 	          updatePayload.costoIvaIncluido = Boolean(proveedorPrincipal?.ivaIncluido);
 	            if (modMasivaRecalcularPrecio) {
-	              updatePayload.precio = parseNumeroBasico(calcularPrecioVenta(
+	              updatePayload.precio = redondearPrecioProducto(parseNumeroBasico(calcularPrecioVenta(
 	                updatePayload.costoOriginal,
 	                producto?.ganancia,
 	                updatePayload.iva || producto?.iva,
@@ -23002,7 +23019,7 @@ const abrirPuntoVenta = () => {
 	                obtenerCotizacionParaMoneda(updatePayload.monedaCosto),
 	                costoPrincipalPesos,
 	                Boolean(proveedorPrincipal?.ivaIncluido)
-	              ));
+	              )), producto?.redondeoPrecio || 'ninguno');
             }
           }
         }
@@ -23600,9 +23617,9 @@ function obtenerCategoriaProducto(producto) {
           // Si se actualizó el costo del proveedor, se usa el costo final en
           // pesos (con condiciones del proveedor y el proveedor principal),
           // igual que en el caso sin columna de ganancia.
-          updates.precio = updates.costo > 0 && debeActualizarProveedor
+          updates.precio = redondearPrecioProducto(updates.costo > 0 && debeActualizarProveedor
             ? parseNumeroBasico(calcularPrecioVenta(updates.costo, ganancia, iva, 'ARS', 1, updates.costo, Boolean(updates.costoIvaIncluido)))
-            : parseNumeroBasico(calcularPrecioVenta(costo, ganancia, iva, moneda, obtenerCotizacionParaMoneda(moneda), null, Boolean(configImport.ivaIncluido)));
+            : parseNumeroBasico(calcularPrecioVenta(costo, ganancia, iva, moneda, obtenerCotizacionParaMoneda(moneda), null, Boolean(configImport.ivaIncluido))), producto?.redondeoPrecio || 'ninguno');
         }
         // Solo se recalcula con la ganancia guardada si el producto tiene una
         // cargada: con ganancia vacía, Number('') daba 0 y el precio quedaba
@@ -23611,7 +23628,7 @@ function obtenerCategoriaProducto(producto) {
         const gananciaProductoValida = gananciaProductoTexto !== '' && Number.isFinite(parseNumeroBasico(gananciaProductoTexto)) && parseNumeroBasico(gananciaProductoTexto) >= 0;
         if (!precioValido && !gananciaValida && costoValido && producto && gananciaProductoValida && updates.costo > 0) {
           const recalculado = parseNumeroBasico(calcularPrecioVenta(updates.costo, producto.ganancia, updates.iva || producto.iva || '21', 'ARS', 1, updates.costo, Boolean(updates.costoIvaIncluido)));
-          if (recalculado > 0) updates.precio = recalculado;
+          if (recalculado > 0) updates.precio = redondearPrecioProducto(recalculado, producto?.redondeoPrecio || 'ninguno');
         }
 
         if (producto) {
@@ -24118,7 +24135,7 @@ function obtenerCategoriaProducto(producto) {
               // costo + IVA, sin margen).
               const gananciaTexto = textoSeguroTrim(producto?.ganancia, '');
               if (gananciaTexto !== '' && Number.isFinite(parseNumeroBasico(gananciaTexto))) {
-                payload.precio = parseNumeroBasico(calcularPrecioVenta(
+                payload.precio = redondearPrecioProducto(parseNumeroBasico(calcularPrecioVenta(
                   costoPrincipalPesos,
                   producto?.ganancia,
                   producto?.iva || '21',
@@ -24126,7 +24143,7 @@ function obtenerCategoriaProducto(producto) {
                   1,
                   costoPrincipalPesos,
                   Boolean(proveedorPrincipal?.ivaIncluido)
-                )) || parseNumeroBasico(producto?.precio);
+                )) || parseNumeroBasico(producto?.precio), producto?.redondeoPrecio || 'ninguno');
               }
             }
           }
@@ -40357,7 +40374,7 @@ function obtenerCategoriaProducto(producto) {
             <div className={`sf-product-final-price mt-1.5 ${formProducto.esProductoCompuesto ? 'hidden' : ''}`}>
                <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Precio Final de Venta</label>
                <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 font-bold text-xl">$</span><input type="text" inputMode="decimal" required value={formProducto.precio} disabled={Boolean(formProducto.esProductoCompuesto)} onChange={(e) => { const val = e.target.value.replace(',', '.'); setCampoPrecioProductoPreferido('precio'); setFormProducto((prev) => recalcularFormularioProducto({ ...prev, precio: val }, 'precio')); }} className="w-full pl-8 pr-4 py-2.5 bg-indigo-50/50 border-2 border-indigo-200 rounded-xl focus:border-indigo-600 outline-none text-2xl font-black text-indigo-800 disabled:bg-fuchsia-50 disabled:text-fuchsia-900" placeholder="0.00"/></div>
-               <div className="mt-2 flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg border border-indigo-100 bg-indigo-50/60 px-2.5 py-2"><label className="text-[10px] font-black uppercase tracking-wider text-indigo-700">Redondear precio</label><select value={formProducto.redondeoPrecio || 'ninguno'} onChange={(e) => { const modo = e.target.value; setCampoPrecioProductoPreferido('precio'); setFormProducto((prev) => { const precioBase = prev.precioSinRedondear ?? prev.precio; return { ...prev, redondeoPrecio: modo, precioSinRedondear: precioBase, precio: precioBase === '' ? '' : String(redondearPrecioProducto(precioBase, modo)) }; }); }} className="w-full sm:w-auto min-w-[150px] px-2 py-1.5 rounded-md border border-indigo-200 bg-white text-xs font-black text-indigo-800"><option value="ninguno">Sin redondear</option><option value="cien">A la centena</option><option value="mil">Al millar</option></select><span className="text-[10px] font-bold text-indigo-600">Se aplica al guardar el producto.</span></div>
+               <div className="mt-2 flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg border border-indigo-100 bg-indigo-50/60 px-2.5 py-2"><label className="text-[10px] font-black uppercase tracking-wider text-indigo-700">Redondear precio</label><select value={formProducto.redondeoPrecio || 'ninguno'} onChange={(e) => { const modo = e.target.value; setFormProducto((prev) => { const siguiente = { ...prev, redondeoPrecio: modo }; if ((prev.ganancia ?? '').toString().trim() !== '' && !prev.esProductoCompuesto) { setCampoPrecioProductoPreferido('ganancia'); return recalcularFormularioProducto(siguiente, 'ganancia'); } const precioActual = parseNumeroBasico(prev.precio); return { ...siguiente, precio: precioActual > 0 ? String(redondearPrecioProducto(precioActual, modo)) : prev.precio }; }); }} className="w-full sm:w-auto min-w-[150px] px-2 py-1.5 rounded-md border border-indigo-200 bg-white text-xs font-black text-indigo-800"><option value="ninguno">Sin redondear</option><option value="cien">A la centena</option><option value="mil">Al millar</option></select><span className="text-[10px] font-bold text-indigo-600">Se aplica al precio de venta y se mantiene en las actualizaciones de precio.</span></div>
                <div className="text-[9px] text-indigo-700 font-bold mt-1 uppercase tracking-wider h-3">{formProducto.precio ? numeroALetras(parseFloat(formProducto.precio) || 0) : ''}</div>
             </div>
 
