@@ -794,6 +794,17 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.16-203',
+    fecha: '2026-12-16',
+    titulo: 'Proveedores que no vuelven y productos que siempre se pueden guardar',
+    cambios: [
+      'Eliminar un proveedor: primero se quita de los productos y después se borra, y el alta automática ya no lo vuelve a crear (tampoco desde otra compu con el sistema abierto).',
+      'El alta automática de proveedores ahora espera unos segundos a que los datos estén quietos antes de crear uno, así no recrea proveedores mientras se renombran o eliminan.',
+      'Productos nuevos: si Firebase tarda o falla un paso después de guardar, tocar Guardar de nuevo ya no da «código duplicado»: se completa el mismo producto en lugar de intentar crearlo otra vez.',
+      'Un error al registrar el historial de variación de precio ya no hace aparecer «No se pudo guardar el producto» cuando el producto sí se guardó.'
+    ]
+  },
+  {
     version: '2026.12.15-202',
     fecha: '2026-12-15',
     titulo: 'Proveedores: cambiar el nombre ya no duplica ni divide la cuenta',
@@ -4799,6 +4810,10 @@ function AppInterna() {
   const [productoCompuestoDetalle, setProductoCompuestoDetalle] = useState(null);
   const [productoHistorialVentas, setProductoHistorialVentas] = useState(null);
   const [guardandoProducto, setGuardandoProducto] = useState(false);
+  // Id reservado para el producto nuevo que se está cargando: si un intento
+  // falla por demora pero Firebase igual lo guardó, el reintento escribe sobre
+  // el mismo producto en lugar de chocar con «código duplicado».
+  const idProductoNuevoRef = useRef('');
   // Mantiene la escritura de los formularios fluida mientras React actualiza
   // los listados grandes de productos/clientes que viven en esta pantalla.
   const actualizarFormCliente = (cambios) => {
@@ -5424,6 +5439,8 @@ function AppInterna() {
   const sincronizandoProveedoresRef = useRef(false);
   const sincronizandoMarcasRef = useRef(false);
   const proveedoresCreadosSesionRef = useRef(new Set());
+  // Proveedores eliminados en esta sesión: el alta automática no los recrea.
+  const proveedoresEliminadosSesionRef = useRef(new Set());
   const marcasCreadasSesionRef = useRef(new Set());
   const guardandoMarcaRef = useRef(false);
   const guardandoProveedorRef = useRef(false);
@@ -8021,21 +8038,28 @@ function AppInterna() {
         });
       });
     });
+    proveedoresEliminadosSesionRef.current.forEach((clave) => faltantes.delete(clave));
     if (!faltantes.size) return;
 
-    sincronizandoProveedoresRef.current = true;
-    (async () => {
-      try {
-        for (const payload of faltantes.values()) {
-          proveedoresCreadosSesionRef.current.add(normalizarTextoBusqueda(payload.nombre)); proveedoresCreadosSesionRef.current.add(normalizarClaveProveedorFlexible(payload.nombre));
-          await addDoc(collection(db, 'proveedores'), payload);
+    // Se espera unos segundos con los datos quietos: mientras se renombra o se
+    // elimina un proveedor (en esta u otra compu), productos y proveedores se
+    // actualizan por separado y por un instante parecen no coincidir.
+    const temporizador = setTimeout(() => {
+      sincronizandoProveedoresRef.current = true;
+      (async () => {
+        try {
+          for (const payload of faltantes.values()) {
+            proveedoresCreadosSesionRef.current.add(normalizarTextoBusqueda(payload.nombre)); proveedoresCreadosSesionRef.current.add(normalizarClaveProveedorFlexible(payload.nombre));
+            await addDoc(collection(db, 'proveedores'), payload);
+          }
+        } catch (error) {
+          console.error('No se pudieron sincronizar proveedores desde productos', error);
+        } finally {
+          sincronizandoProveedoresRef.current = false;
         }
-      } catch (error) {
-        console.error('No se pudieron sincronizar proveedores desde productos', error);
-      } finally {
-        sincronizandoProveedoresRef.current = false;
-      }
-    })();
+      })();
+    }, 10000);
+    return () => clearTimeout(temporizador);
   }, [firebaseUser, productos, proveedores]);
 
   useEffect(() => {
@@ -18695,6 +18719,10 @@ const abrirPuntoVenta = () => {
   );
 
   useEffect(() => {
+    if (modalActivo !== 'nuevo_producto') idProductoNuevoRef.current = '';
+  }, [modalActivo]);
+
+  useEffect(() => {
     if (modalActivo !== 'nuevo_producto') return;
     const campoPreferido = campoPrecioProductoPreferido === 'precio' ? 'precio' : 'ganancia';
     if (campoPreferido === 'precio' && !(formProducto?.precio ?? '').toString().trim()) return;
@@ -20876,11 +20904,16 @@ const abrirPuntoVenta = () => {
           fechaActualizacion: new Date().toISOString()
         }));
       });
-      await deleteDoc(doc(db, 'proveedores', proveedor.id));
-      // Borrar el proveedor no debe depender de que todos sus productos se
-      // puedan actualizar: así una referencia antigua no bloquea la acción.
-      setProveedores((prev) => (prev || []).filter((item) => item?.id !== proveedor.id));
+      // El alta automática de proveedores no debe volver a crearlo.
+      [normalizarTextoBusqueda(proveedor.nombre || ''), claveProveedorEliminado].filter(Boolean).forEach((clave) => {
+        proveedoresEliminadosSesionRef.current.add(clave);
+        proveedoresCreadosSesionRef.current.add(clave);
+      });
+      // Primero se quita de los productos y recién después se borra: así
+      // ninguna compu ve un producto que nombra a un proveedor inexistente.
       const resultadosProductos = await Promise.allSettled(actualizacionesProductos);
+      await deleteDoc(doc(db, 'proveedores', proveedor.id));
+      setProveedores((prev) => (prev || []).filter((item) => item?.id !== proveedor.id));
       const referenciasNoActualizadas = resultadosProductos.filter((resultado) => resultado.status === 'rejected').length;
       if (proveedorAEditar?.id === proveedor.id) {
         setProveedorAEditar(null);
@@ -21609,6 +21642,7 @@ const abrirPuntoVenta = () => {
       const esProductoEditando = (producto = {}) => {
         if (producto === productoAEditar) return true;
         const idCandidato = textoSeguroTrim(producto?.id || producto?.docId || producto?._id, '');
+        if (!productoAEditar && idProductoNuevoRef.current && idCandidato === idProductoNuevoRef.current) return true;
         return Boolean(idProductoEditando && idCandidato && idCandidato === idProductoEditando);
       };
       const codigoInternoNormalizado = normalizarCodigoParaComparar(codigoInternoFinal);
@@ -21837,25 +21871,33 @@ const abrirPuntoVenta = () => {
           'Firebase tardó demasiado en actualizar el producto.'
         );
       } else {
-        const productoRef = await promesaConTimeout(
-          addDoc(collection(db, 'productos'), {
+        if (!idProductoNuevoRef.current) idProductoNuevoRef.current = doc(collection(db, 'productos')).id;
+        const productoNuevoRef = doc(db, 'productos', idProductoNuevoRef.current);
+        await promesaConTimeout(
+          setDoc(productoNuevoRef, {
             ...payloadProducto,
             fechaCreacion: new Date().toISOString()
-          }),
+          }, { merge: true }),
           15000,
-          'Firebase tardó demasiado en crear el producto.'
+          'Firebase tardó demasiado en crear el producto. Si vuelve a pasar, tocá Guardar de nuevo: no se va a duplicar.'
         );
-        productoGuardadoId = productoRef?.id || '';
+        productoGuardadoId = productoNuevoRef.id;
       }
+      // El producto ya quedó guardado: lo que sigue (historial de variaciones)
+      // no puede hacer fallar el guardado ni provocar un reintento duplicado.
       if (productoGuardadoId && variacionesCostosProveedor.length) {
-        await Promise.all(variacionesCostosProveedor.map((variacion) => registrarVariacionPrecio({
-          producto: { ...(productoAEditar || {}), id: productoGuardadoId },
-          precioAnterior: variacion.anterior,
-          precioNuevo: variacion.nuevo,
-          proveedor: variacion.proveedor,
-          origen: 'lista_proveedor',
-          tipoVariacion: 'costo_proveedor'
-        })));
+        try {
+          await Promise.all(variacionesCostosProveedor.map((variacion) => registrarVariacionPrecio({
+            producto: { ...(productoAEditar || {}), id: productoGuardadoId },
+            precioAnterior: variacion.anterior,
+            precioNuevo: variacion.nuevo,
+            proveedor: variacion.proveedor,
+            origen: 'lista_proveedor',
+            tipoVariacion: 'costo_proveedor'
+          })));
+        } catch (errorVariacion) {
+          console.warn('Producto guardado; no se pudo registrar la variación de precio.', errorVariacion);
+        }
       }
       if (productoGuardadoId && imagenesPendientesStorage.length) {
         Promise.all(imagenesPendientesStorage.map((imagenPendienteStorage) => promesaConTimeout(
@@ -21885,6 +21927,7 @@ const abrirPuntoVenta = () => {
             console.warn('El producto se guardó, pero la imagen no terminó de subirse a Storage.', errorImagen);
           });
       }
+      idProductoNuevoRef.current = '';
       setModalActivo(null); setProductoAEditar(null); limpiarEdicionTaxonomias();
       setCampoPrecioProductoPreferido('ganancia');
       setFormProducto(crearFormularioProducto());
