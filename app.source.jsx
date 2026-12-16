@@ -794,6 +794,23 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.16-211',
+    fecha: '2026-12-16',
+    titulo: 'Unidad de compra con desplegable',
+    cambios: [
+      'La unidad de compra se elige de una lista (Rollo, Bolsa, Caja, Bulto, Paquete, Bobina, Tambor, Bidón, Barra, Pallet, Kilos, Litros u «Otra…») y se completa cuántas unidades de venta trae.',
+      'Las etiquetas hablan de metros, litros, kilos o unidades según la unidad de venta del producto.'
+    ]
+  },
+  {
+    version: '2026.12.16-210',
+    fecha: '2026-12-16',
+    titulo: 'Costo por rollo: la ventana del proveedor muestra el resultado',
+    cambios: [
+      'Al tildar «La lista es por rollo/bulto», el «Costo neto sin IVA» de la ventana del proveedor ya se muestra dividido, antes de guardar.'
+    ]
+  },
+  {
     version: '2026.12.16-209',
     fecha: '2026-12-16',
     titulo: 'Costo del proveedor por rollo/bulto en la ficha del producto',
@@ -3065,6 +3082,8 @@ const elegirProveedorVigente = (costos = []) => {
 const obtenerPorcentajeFleteProveedor = (valor = 0) => Math.max(0, parseNumeroBasico(valor));
 const esMovimientoPagoProveedor = (m) => m?.tipo === 'gasto' && Boolean(m?.pagoProveedorId || m?.detallesPago?.origen === 'pago_proveedor' || normalizarTextoBusqueda(m?.categoria || '').includes('pago a proveedor'));
 const normalizarClaveProveedorFlexible = (valor = '') => normalizarTextoBusqueda(valor).replace(/[^a-z0-9]+/g, '');
+const UNIDADES_COMPRA_PRODUCTO = ['Rollo', 'Bolsa', 'Caja', 'Bulto', 'Paquete', 'Pack', 'Bobina', 'Tambor', 'Bidón', 'Barra', 'Pallet', 'Kilos', 'Litros'];
+const etiquetaUnidadVentaPlural = (unidad = '') => ({ mts: 'metros', lts: 'litros', kg: 'kilos', cm: 'cm', unid: 'unidades' }[unidad] || 'unidades');
 // Unidad de compra (rollo, caja, bulto): cuántas unidades de venta trae cada una.
 const obtenerFactorCompraProducto = (producto = null) => {
   const factor = Number(String(producto?.unidadesPorCompra ?? '').replace(',', '.'));
@@ -40119,14 +40138,35 @@ function obtenerCategoriaProducto(producto) {
             <div className={`grid grid-cols-3 gap-2 items-end mt-1 ${formProducto.esProductoCompuesto ? 'hidden' : ''}`}>
               <div>
                 <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Unidad de compra</label>
-                <input type="text" value={formProducto.unidadCompra || ''} onChange={(e) => setFormProducto({ ...formProducto, unidadCompra: e.target.value })} placeholder="Ej: rollo, caja" className="w-full px-2 py-2 bg-white border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none text-xs font-bold" />
+                {(() => {
+                  const actual = textoSeguroTrim(formProducto.unidadCompra, '');
+                  const esOtra = Boolean(formProducto.unidadCompraOtra) || (actual && !UNIDADES_COMPRA_PRODUCTO.includes(actual));
+                  return (
+                    <>
+                      <select
+                        value={esOtra ? '__otra' : actual}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (v === '__otra') setFormProducto({ ...formProducto, unidadCompraOtra: true, unidadCompra: UNIDADES_COMPRA_PRODUCTO.includes(actual) ? '' : actual });
+                          else setFormProducto({ ...formProducto, unidadCompraOtra: false, unidadCompra: v });
+                        }}
+                        className="w-full px-2 py-2 bg-white border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none text-xs font-bold"
+                      >
+                        <option value="">Sin unidad de compra</option>
+                        {UNIDADES_COMPRA_PRODUCTO.map((u) => <option key={`uc-${u}`} value={u}>{u}</option>)}
+                        <option value="__otra">Otra…</option>
+                      </select>
+                      {esOtra && <input type="text" value={formProducto.unidadCompra || ''} onChange={(e) => setFormProducto({ ...formProducto, unidadCompra: e.target.value })} placeholder="Escribí la unidad" className="mt-1 w-full px-2 py-2 bg-white border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none text-xs font-bold" />}
+                    </>
+                  );
+                })()}
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Trae cuántas {formProducto.unidad === 'mts' ? 'metros' : 'unidades'}</label>
+                <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Trae cuántos {etiquetaUnidadVentaPlural(formProducto.unidad)}</label>
                 <input type="text" inputMode="decimal" value={formProducto.unidadesPorCompra || ''} onChange={(e) => setFormProducto({ ...formProducto, unidadesPorCompra: e.target.value.replace(/[^0-9.,]/g, '') })} placeholder="Ej: 100" className="w-full px-2 py-2 bg-white border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none text-xs font-bold" />
               </div>
               <div className="text-[9px] text-gray-500 font-bold leading-tight pb-2">
-                {parseNumeroBasico(formProducto.unidadesPorCompra) > 1 ? `1 ${textoSeguroTrim(formProducto.unidadCompra, 'bulto')} = ${formatearCantidad(parseNumeroBasico(formProducto.unidadesPorCompra))} ${formProducto.unidad === 'mts' ? 'metros' : 'unid.'}. Compra en ${textoSeguroTrim(formProducto.unidadCompra, 'bulto')}, stock y venta en ${formProducto.unidad === 'mts' ? 'metros' : 'unidades'}.` : 'Opcional: si comprás por bulto y vendés suelto.'}
+                {parseNumeroBasico(formProducto.unidadesPorCompra) > 1 ? `1 ${textoSeguroTrim(formProducto.unidadCompra, 'bulto')} = ${formatearCantidad(parseNumeroBasico(formProducto.unidadesPorCompra))} ${etiquetaUnidadVentaPlural(formProducto.unidad)}. Compra en ${textoSeguroTrim(formProducto.unidadCompra, 'bulto')}, stock y venta en ${etiquetaUnidadVentaPlural(formProducto.unidad)}.` : 'Opcional: si comprás por bulto y vendés suelto.'}
               </div>
             </div>
             <div className={`sf-product-cost-hint text-[9px] text-indigo-600 font-bold mt-0.5 uppercase tracking-wider min-h-3 ${formProducto.esProductoCompuesto ? 'hidden' : ''}`}>
@@ -40254,7 +40294,8 @@ function obtenerCategoriaProducto(producto) {
               const maestroEd = obtenerProveedorMaestroPorNombre(ed.proveedor || '');
               const condsEd = normalizarCondicionesCompra(maestroEd);
               const condEd = condsEd.find((c) => normalizarTextoBusqueda(c.nombre) === normalizarTextoBusqueda(ed.condicionCompra || 'Contado')) || condsEd[0];
-              const listaEd = parseNumeroBasico(ed.lista);
+              const factorBultoEd = (ed.listaPorBulto && parseNumeroBasico(formProducto.unidadesPorCompra) > 1) ? parseNumeroBasico(formProducto.unidadesPorCompra) : 1;
+              const listaEd = parseNumeroBasico(ed.lista) / factorBultoEd;
               const aplicaIvaListaEd = Boolean(ed.listaConIva) && !ed.esCompra;
               const costoSinIvaEd = aplicaIvaListaEd ? listaEd / (1 + factorIvaLista(ed.ivaLista)) : listaEd;
               const descEd = ed.overrideDesc ? ed.descuentos : (condEd?.descuentos || []);
@@ -40325,7 +40366,7 @@ function obtenerCategoriaProducto(producto) {
                         <label className="col-span-2 flex items-start gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 cursor-pointer">
                           <input type="checkbox" checked={Boolean(ed.listaPorBulto)} onChange={(e) => cambiarEd({ listaPorBulto: e.target.checked })} className="mt-0.5 w-4 h-4" />
                           <span className="text-[11px] font-bold text-sky-800">
-                            La lista es por {textoSeguroTrim(formProducto.unidadCompra, 'bulto')} (trae {formatearCantidad(parseNumeroBasico(formProducto.unidadesPorCompra))} {formProducto.unidad === 'mts' ? 'metros' : (formProducto.unidad === 'lts' ? 'litros' : (formProducto.unidad === 'kg' ? 'kilos' : 'unid.'))})
+                            La lista es por {textoSeguroTrim(formProducto.unidadCompra, 'bulto')} (trae {formatearCantidad(parseNumeroBasico(formProducto.unidadesPorCompra))} {etiquetaUnidadVentaPlural(formProducto.unidad)})
                             {ed.listaPorBulto && parseNumeroBasico(ed.lista) > 0 ? <span className="block text-sky-700">Se guarda {formatearDinero(parseNumeroBasico(ed.lista) / parseNumeroBasico(formProducto.unidadesPorCompra))} por {formProducto.unidad === 'mts' ? 'metro' : (formProducto.unidad === 'lts' ? 'litro' : (formProducto.unidad === 'kg' ? 'kilo' : 'unidad'))}.</span> : null}
                           </span>
                         </label>
