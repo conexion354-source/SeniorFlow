@@ -801,6 +801,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.16-215',
+    fecha: '2026-12-16',
+    titulo: 'Ajuste visual: unidad de compra alineada',
+    cambios: ['Los campos «Unidad de compra» y «Trae cuántos…» quedan alineados en la ventana del proveedor.']
+  },
+  {
     version: '2026.12.16-214',
     fecha: '2026-12-16',
     titulo: 'Equivalencia de compra por proveedor',
@@ -3131,7 +3137,7 @@ const SelectorUnidadCompra = ({ valor = '', opciones = [], onChange, placeholder
   const actual = opciones.find((o) => o.valor === valor);
   return (
     <div ref={refContenedor} className="relative">
-      <button type="button" onClick={() => setAbierto((v) => !v)} className="w-full px-2 py-2 rounded-md border border-gray-200 bg-white font-bold text-left flex items-center justify-between gap-2">
+      <button type="button" onClick={() => setAbierto((v) => !v)} className="w-full h-[38px] px-2 rounded-md border border-gray-200 bg-white font-bold text-left flex items-center justify-between gap-2">
         <span className={actual && actual.valor ? '' : 'text-gray-400'}>{actual && actual.valor ? actual.etiqueta : placeholder}</span>
         <span className="text-gray-400 text-[10px]">▼</span>
       </button>
@@ -40416,8 +40422,8 @@ function obtenerCategoriaProducto(producto) {
                         </div>
                       </label>
                       <div className="col-span-2 grid grid-cols-2 gap-3">
-                        <div>
-                          <span className="sf-prov-editor-label text-[10px] font-bold text-gray-500 uppercase">Unidad de compra</span>
+                        <div className="block">
+                          <span className="sf-prov-editor-label block mb-1 text-[10px] font-bold text-gray-500 uppercase leading-none">Unidad de compra</span>
                           <SelectorUnidadCompra
                             valor={esOtraUnidadCompraEd ? '__otra' : unidadCompraEd}
                             placeholder="Sin unidad de compra"
@@ -40429,14 +40435,14 @@ function obtenerCategoriaProducto(producto) {
                           />
                           {esOtraUnidadCompraEd && <input value={unidadCompraEd} onChange={(e) => cambiarEd({ unidadCompra: e.target.value })} placeholder="Escribí la unidad" className="mt-1 w-full px-2 py-2 rounded-md border border-gray-200 font-bold" />}
                         </div>
-                        <label className="block">
-                          <span className="sf-prov-editor-label text-[10px] font-bold text-gray-500 uppercase">Trae cuántos {etiquetaUnidadVentaPlural(formProducto.unidad)}</span>
+                        <div className="block">
+                          <span className="sf-prov-editor-label block mb-1 text-[10px] font-bold text-gray-500 uppercase leading-none">Trae cuántos {etiquetaUnidadVentaPlural(formProducto.unidad)}</span>
                           <input value={unidadesPorCompraEd} inputMode="decimal" onChange={(e) => {
                             const nuevo = e.target.value.replace(/[^0-9.,]/g, '');
                             const activa = parseNumeroBasico(nuevo) > 1 && !(parseNumeroBasico(unidadesPorCompraEd) > 1);
                             cambiarEd({ unidadesPorCompra: nuevo, ...(activa ? { listaPorBulto: true } : {}), ...(parseNumeroBasico(nuevo) > 1 ? {} : { listaPorBulto: false }) });
-                          }} placeholder="Ej: 100" className="w-full px-2 py-2 rounded-md border border-gray-200 font-bold" />
-                        </label>
+                          }} placeholder="Ej: 100" className="w-full h-[38px] px-2 rounded-md border border-gray-200 font-bold" />
+                        </div>
                       </div>
                       {factorEquivalenciaEd > 1 && (
                         <label className="col-span-2 flex items-start gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 cursor-pointer">
