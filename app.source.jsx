@@ -23,7 +23,7 @@ import { COMPANY_RUNTIME_CONFIG } from './company-runtime-config.js';
 // --- INTEGRACIÓN FIREBASE ---
 import { auth, db, storage } from './firebase-config.js?v=seniorflow-online-firestore-20260825-33';
 import { signInWithCustomToken, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
-import { collection as firestoreCollection, doc as firestoreDoc, setDoc as setDocFirestore, onSnapshot, deleteDoc as deleteDocFirestore, updateDoc as updateDocFirestore, addDoc as addDocFirestore, increment, getDoc, getDocs, arrayUnion } from 'firebase/firestore';
+import { collection as firestoreCollection, doc as firestoreDoc, setDoc as setDocFirestore, onSnapshot, deleteDoc as deleteDocFirestore, updateDoc as updateDocFirestore, addDoc as addDocFirestore, increment, getDoc, getDocs, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { ref as storageRef, uploadString as uploadStringStorage, getDownloadURL } from 'firebase/storage';
 
 // ---------- Indicador de carga global ----------
@@ -801,6 +801,12 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.17-221',
+    fecha: '2026-12-17',
+    titulo: 'Facturar varios: una factura por remito y notas de crédito',
+    cambios: ['En «Facturar varios» elegís «Todo en una sola factura» o «Una factura por remito» (cada una con su CAE).', 'Nuevo botón «Nota de crédito» en cada factura (lista «Facturas» del cliente): anula la factura, pide la NC a ARCA si tenía CAE y libera los remitos para volver a facturarlos.', 'Si la nota queda vacía, la factura agrega sola la leyenda con los remitos que comprende.']
+  },
   {
     version: '2026.12.17-220',
     fecha: '2026-12-17',
@@ -2070,7 +2076,7 @@ const OPCIONES_FACTURA_CUENTA_CORRIENTE = [
   { value: 'factura_b', label: 'Factura B' }
 ];
 const obtenerEtiquetaFactura = (tipo = 'factura_b') => (
-  OPCIONES_FACTURA_CUENTA_CORRIENTE.find((op) => op.value === tipo)?.label || 'Factura B'
+  tipo === 'nota_credito' ? 'Nota de crédito' : (OPCIONES_FACTURA_CUENTA_CORRIENTE.find((op) => op.value === tipo)?.label || 'Factura B')
 );
 const normalizarReferenciaFacturaExterna = (detalles = {}) => {
   const factura = detalles?.facturaExterna || detalles?.recibo?.facturaExterna || {};
@@ -3576,6 +3582,7 @@ const crearFormularioFacturaCuentaCorrienteVacio = () => ({
   fechaFactura: obtenerFechaInputLocal(),
   tipoComprobante: 'factura_b',
   numeroFactura: '',
+  modoFactura: 'unica',
   remitoIds: [],
   itemsPorRemito: {},
   metodoPago: 'pendiente',
@@ -12202,10 +12209,12 @@ const abrirPuntoVenta = () => {
           numeroFactura: '',
           remitoIds: formPuntoVenta.facturaRemitoIds,
           itemsPorRemito: formPuntoVenta.facturaRemitoItemsPorRemito || {},
+          modoFactura: formPuntoVenta.facturaModo === 'por_remito' ? 'por_remito' : 'unica',
           metodoPago: 'pendiente',
           montoCobro: '',
           formaPagoPrevista: metodo,
-          notas: textoSeguroTrim(formPuntoVenta.notas, '')
+          // En «una por remito» cada factura arma su propia leyenda automática.
+          notas: formPuntoVenta.facturaModo === 'por_remito' ? '' : textoSeguroTrim(formPuntoVenta.notas, '')
         });
         if (ok) {
           setFormPuntoVenta(crearFormularioPuntoVentaVacio());
@@ -17039,6 +17048,124 @@ const abrirPuntoVenta = () => {
     };
   };
 
+  // Anula una factura emitida con una Nota de crédito y deja sus remitos libres para volver a facturarlos.
+  const emitirNotaCreditoFactura = async (factura = null) => {
+    if (!factura?.id || factura.anulada || factura.esNotaCredito || factura.tipoComprobante === 'nota_credito') return;
+    const etiqueta = `${obtenerEtiquetaFactura(textoSeguroTrim(factura.tipoComprobante, 'factura_b'))} N° ${factura.numeroFactura || '-'}`;
+    const confirmado = await confirmarSistema(
+      `Se emitirá una Nota de crédito por ${formatearDinero(Number(factura.total || 0))} que anula la ${etiqueta}${factura?.arca?.cae ? ' (se solicita a ARCA)' : ''}. Los remitos incluidos vuelven a quedar disponibles para facturar. Si ya registraste un cobro de esta factura, no se modifica. ¿Continuar?`,
+      { titulo: 'Anular factura', textoAceptar: 'Emitir nota de crédito' }
+    );
+    if (!confirmado) return;
+    try {
+      let arcaNc = null;
+      let numeroNc = obtenerSiguienteNumeroFacturaEmitida('nota_credito');
+      if (factura?.arca?.cae) {
+        const configArcaNc = normalizarConfigArca(configuracion);
+        if (!configArcaNc.activa) {
+          await notificarSistema('La factura tiene CAE de ARCA: para anularla hay que activar la facturación ARCA en Ajustes.', { tipo: 'warning', titulo: 'Facturación ARCA' });
+          return;
+        }
+        const origen = factura.arca;
+        const letraNc = String(origen.tipo || '').slice(-1) || 'B';
+        const lineasIvaNc = letraNc === 'C'
+          ? [{ alicuota: '0', neto: Number(Number(origen.total || factura.total || 0).toFixed(2)) }]
+          : (origen.lineasIva || []).map((l) => ({ alicuota: String(l.alicuota), neto: Number(l.neto || 0) }));
+        try {
+          const respuesta = await promesaConTimeout(seguirOperacionUsuario(fetch(`${configArcaNc.servidorUrl}/arca/factura`, {
+            method: 'POST',
+            headers: await encabezadosArca(configArcaNc.servidorUrl, { 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+              tipo: `NC_${letraNc}`,
+              puntoVenta: Number(configArcaNc.puntoVenta || 0) || undefined,
+              docTipo: origen.docTipo,
+              docNro: origen.docNro,
+              condicionIvaReceptor: CONDICION_IVA_RECEPTOR_ARCA[origen.condicionReceptor] || 5,
+              lineasIva: lineasIvaNc,
+              exento: letraNc === 'C' ? 0 : Number(origen.exento || 0),
+              comprobanteAsociado: { tipo: origen.tipo, puntoVenta: origen.puntoVenta, numero: origen.numero, fecha: fechaArcaDesdeIso(origen.fecha) }
+            })
+          }), 'Solicitando la nota de crédito a ARCA…'), 45000, 'ARCA no respondió a tiempo.');
+          const datos = await respuesta.json().catch(() => ({}));
+          if (!respuesta.ok || !datos?.ok) throw new Error(datos?.error || `El servidor de facturación respondió ${respuesta.status}.`);
+          let qrImagen = '';
+          try { qrImagen = await generarQrDataUrl(datos.qrUrl); } catch (errorQr) { qrImagen = ''; }
+          arcaNc = {
+            ambiente: datos.ambiente, tipo: datos.tipo, tipoCbte: datos.tipoCbte, puntoVenta: datos.puntoVenta,
+            numero: datos.numero, numeroFormateado: datos.numeroFormateado, fecha: datos.fecha, cae: datos.cae,
+            caeVencimiento: datos.caeVencimiento, netoGravado: datos.netoGravado, iva: datos.iva, total: datos.total,
+            lineasIva: origen.lineasIva || [], exento: origen.exento || 0, qrUrl: datos.qrUrl, qrImagen,
+            cuitEmisor: origen.cuitEmisor || configArcaNc.cuit, docTipo: origen.docTipo, docNro: origen.docNro,
+            condicionReceptor: origen.condicionReceptor,
+            asociado: { tipo: origen.tipo, numeroFormateado: origen.numeroFormateado }
+          };
+          numeroNc = datos.numeroFormateado || numeroNc;
+        } catch (errorArcaNc) {
+          console.error('Nota de crédito ARCA', errorArcaNc);
+          await notificarSistema(`ARCA no autorizó la nota de crédito: ${errorArcaNc?.message || 'error desconocido'}. La factura no se anuló.`, { tipo: 'error', titulo: 'Facturación ARCA' });
+          return;
+        }
+      }
+      const ahoraIso = new Date().toISOString();
+      const idsRemitos = Array.isArray(factura.remitoIds) ? factura.remitoIds.filter(Boolean) : [];
+      await addDoc(collection(db, 'facturas_emitidas'), limpiarDatoFirestore({
+        ...(arcaNc ? { arca: arcaNc } : {}),
+        esNotaCredito: true,
+        tipoComprobante: 'nota_credito',
+        numeroFactura: numeroNc,
+        fechaFactura: ahoraIso,
+        clienteId: factura.clienteId || '',
+        clienteNombre: factura.clienteNombre || '',
+        whatsapp: factura.whatsapp || '',
+        condicionFiscal: factura.condicionFiscal || '',
+        remitoIds: [],
+        remitosAnulados: idsRemitos,
+        remitos: factura.remitos || [],
+        total: Number(factura.total || 0),
+        facturaOrigenId: factura.id,
+        facturaOrigenNumero: factura.numeroFactura || '',
+        facturaOrigenTipo: factura.tipoComprobante || '',
+        metodoPago: 'pendiente',
+        estadoPago: 'pendiente',
+        notas: `Anula ${etiqueta}.`,
+        fechaCreacion: ahoraIso,
+        usuario: usuarioActual?.nombre || 'Sistema'
+      }));
+      // La factura queda anulada y sin remitos asociados, así los remitos se pueden volver a facturar.
+      await updateDoc(doc(db, 'facturas_emitidas', factura.id), {
+        anulada: true,
+        fechaAnulacion: ahoraIso,
+        notaCreditoNumero: numeroNc,
+        remitoIds: [],
+        remitoIdsAnulados: idsRemitos
+      });
+      await Promise.all(idsRemitos.map(async (idRemito) => {
+        const mov = (movimientos || []).find((m) => m.id === idRemito);
+        if (!mov) return;
+        const montoEnFactura = Number((factura.remitos || []).find((r) => r?.movimientoId === idRemito)?.monto || 0);
+        if (mov.detalleFacturaId === factura.id) {
+          await updateDoc(doc(db, 'movimientos', idRemito), {
+            detalleFacturaId: '', detalleFacturaNumero: '', detalleFacturaTipo: '', detalleFacturaFecha: '',
+            detalleFacturaMonto: 0, detalleFacturaEstadoPago: '', detalleFacturaParcial: false,
+            facturaParcialMonto: 0, facturaParcialTotalRemito: 0, facturaParcialItems: [],
+            facturaParcialIds: arrayRemove(factura.id)
+          });
+        } else {
+          const restante = Math.max(0, Number(mov.facturaParcialMonto || 0) - montoEnFactura);
+          await updateDoc(doc(db, 'movimientos', idRemito), {
+            facturaParcialMonto: restante,
+            detalleFacturaParcial: restante > 0.009,
+            facturaParcialIds: arrayRemove(factura.id)
+          });
+        }
+      }));
+      await notificarSistema(`Nota de crédito N° ${numeroNc} emitida: la ${etiqueta} quedó anulada y sus remitos están disponibles para facturar otra vez.`, { tipo: 'success', titulo: 'Factura anulada' });
+    } catch (error) {
+      console.error('Error al emitir la nota de crédito', error);
+      await notificarSistema('No se pudo emitir la nota de crédito. Revisá la conexión e intentá nuevamente.', { tipo: 'error', titulo: 'Error' });
+    }
+  };
+
   // Lleva los remitos tildados al Punto de venta como una factura sobre remitos.
   const cargarRemitosFacturaEnPuntoVenta = async () => {
     if (!clienteSeleccionado || !facturacionCuentaCorriente) return;
@@ -17099,7 +17226,10 @@ const abrirPuntoVenta = () => {
       metodoPago: 'cuenta_corriente',
       facturaRemitoIds: remitos.map((mov) => mov.id),
       facturaRemitoItemsPorRemito: seleccion,
-      notas: `Esta factura comprende los remitos: ${numerosRemitos.join(', ')}.`,
+      facturaModo: formFacturaCuentaCorriente.modoFactura === 'por_remito' ? 'por_remito' : 'unica',
+      notas: formFacturaCuentaCorriente.modoFactura === 'por_remito'
+        ? `Se emitirá una factura por cada remito: ${numerosRemitos.join(', ')}.`
+        : `Esta factura comprende ${numerosRemitos.length === 1 ? 'el remito' : 'los remitos'}: ${numerosRemitos.join(', ')}.`,
       items
     });
     setModalActivo('punto_venta');
@@ -17109,6 +17239,34 @@ const abrirPuntoVenta = () => {
     if (e?.preventDefault) e.preventDefault();
     try {
       const formFac = { ...formFacturaCuentaCorriente, ...(sobrescribir || {}) };
+      // Una factura por remito: se emite una factura independiente (con su CAE) por cada remito tildado.
+      if (formFac.modoFactura === 'por_remito' && (formFac.remitoIds || []).filter(Boolean).length > 1) {
+        const idsRemitos = formFac.remitoIds.filter(Boolean);
+        let emitidas = 0;
+        for (const idRemito of idsRemitos) {
+          const okUna = await guardarFacturaCuentaCorriente(null, {
+            ...(sobrescribir || {}),
+            modoFactura: 'unica',
+            remitoIds: [idRemito],
+            itemsPorRemito: { [idRemito]: (formFac.itemsPorRemito || {})[idRemito] || [] },
+            numeroFactura: '',
+            montoCobro: '',
+            _silencioso: true
+          });
+          if (!okUna) break;
+          emitidas += 1;
+        }
+        setModalActivo('cliente_detalle');
+        setFacturacionCuentaCorriente(null);
+        setFormFacturaCuentaCorriente(crearFormularioFacturaCuentaCorrienteVacio());
+        await notificarSistema(
+          emitidas === idsRemitos.length
+            ? `Se emitieron ${emitidas} facturas, una por cada remito. Las ves en el botón «Facturas».`
+            : `Se emitieron ${emitidas} de ${idsRemitos.length} facturas. Las restantes no se generaron: revisá el aviso anterior y volvé a intentar con los remitos que sigan pendientes.`,
+          { tipo: emitidas === idsRemitos.length ? 'success' : 'warning', titulo: 'Facturas generadas' }
+        );
+        return emitidas === idsRemitos.length;
+      }
       if (!clienteSeleccionado || !facturacionCuentaCorriente) return;
       const remitoIds = Array.isArray(formFac.remitoIds)
         ? formFac.remitoIds.filter(Boolean)
@@ -17301,7 +17459,7 @@ const abrirPuntoVenta = () => {
         total: totalFactura,
         metodoPago: textoSeguroTrim(formFac.metodoPago, 'pendiente'),
         cobroProgramadoMonto: montoCobro,
-        notas: textoSeguroTrim(formFac.notas, ''),
+        notas: textoSeguroTrim(formFac.notas, '') || `Esta factura comprende ${remitosConDetalle.length === 1 ? 'el remito' : 'los remitos'}: ${remitosConDetalle.map(({ mov }) => textoSeguroTrim(mov?.detallesPago?.numeroComprobante, '') || 'S/N').join(', ')}.`,
         formaPagoPrevista: textoSeguroTrim(formFac.formaPagoPrevista, ''),
         banco: textoSeguroTrim(formFac.banco, ''),
         emisor: textoSeguroTrim(formFac.emisor, ''),
@@ -17382,6 +17540,7 @@ const abrirPuntoVenta = () => {
         await addDoc(collection(db, 'movimientos'), cobroFactura);
       }
 
+      if (formFac._silencioso) return true;
       setModalActivo('cliente_detalle');
       setFacturacionCuentaCorriente(null);
       setFormFacturaCuentaCorriente(crearFormularioFacturaCuentaCorrienteVacio());
@@ -42809,13 +42968,19 @@ function obtenerCategoriaProducto(producto) {
                           <p className="text-sm font-black text-slate-900">
                             {obtenerEtiquetaFactura(textoSeguroTrim(factura?.tipoComprobante, 'factura_b'))} N° {factura?.numeroFactura || '-'}
                             {factura?.arca?.cae ? <span className="ml-2 text-[10px] font-black uppercase px-2 py-0.5 rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200">ARCA · CAE</span> : null}
+                            {factura?.anulada ? <span className="ml-2 text-[10px] font-black uppercase px-2 py-0.5 rounded-md border bg-red-50 text-red-700 border-red-200">Anulada · NC {factura.notaCreditoNumero || ''}</span> : null}
+                            {factura?.esNotaCredito ? <span className="ml-2 text-[10px] font-black uppercase px-2 py-0.5 rounded-md border bg-amber-50 text-amber-700 border-amber-200">Anula {factura.facturaOrigenNumero || ''}</span> : null}
                           </p>
-                          <p className="text-[11px] font-bold text-slate-500 mt-0.5">{formatearFecha(factura?.fechaFactura || factura?.fechaCreacion)} · {estado}{factura?.formaPagoPrevista ? ` · Forma de pago prevista: ${obtenerEtiquetaMetodoPago(factura.formaPagoPrevista)}` : ''}</p>
+                          <p className="text-[11px] font-bold text-slate-500 mt-0.5">{formatearFecha(factura?.fechaFactura || factura?.fechaCreacion)}{factura?.esNotaCredito ? '' : ` · ${estado}`}{factura?.formaPagoPrevista ? ` · Forma de pago prevista: ${obtenerEtiquetaMetodoPago(factura.formaPagoPrevista)}` : ''}</p>
                           {remitosTexto && <p className="text-[11px] font-bold text-slate-500 mt-0.5">Remitos: {remitosTexto}</p>}
+                          {factura?.anulada && <p className="text-[11px] font-bold text-red-600 mt-0.5">Anulada: sus remitos pueden facturarse de nuevo.</p>}
                         </div>
                         <div className="text-right shrink-0">
                           <p className="text-sm font-black text-slate-900">{formatearDinero(Number(factura?.total || 0))}</p>
-                          <button type="button" onClick={() => abrirPreviewVentaDocumento(construirMovimientoDesdeFacturaEmitida(factura), { clienteIdRetorno: clienteSeleccionado?.id })} className="mt-1 text-[11px] font-black uppercase tracking-wider text-blue-700 hover:text-blue-900 underline">Ver factura</button>
+                          <button type="button" onClick={() => abrirPreviewVentaDocumento(construirMovimientoDesdeFacturaEmitida(factura), { clienteIdRetorno: clienteSeleccionado?.id })} className="mt-1 text-[11px] font-black uppercase tracking-wider text-blue-700 hover:text-blue-900 underline">{factura?.esNotaCredito ? 'Ver nota' : 'Ver factura'}</button>
+                          {!factura?.anulada && !factura?.esNotaCredito && (
+                            <button type="button" onClick={() => emitirNotaCreditoFactura(factura)} className="mt-1 block ml-auto text-[11px] font-black uppercase tracking-wider text-red-600 hover:text-red-800 underline">Nota de crédito</button>
+                          )}
                         </div>
                       </div>
                     );
@@ -42863,6 +43028,23 @@ function obtenerCategoriaProducto(producto) {
                       <p className="text-[10px] font-bold text-slate-500">{remitosSeleccionadosFactura.length} remito(s) seleccionados</p>
                     </div>
                   </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-gray-200 bg-white px-4 py-3">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-gray-500">Cómo facturar</span>
+                  {[['unica', 'Todo en una sola factura'], ['por_remito', 'Una factura por remito']].map(([valor, etiqueta]) => (
+                    <button
+                      key={`modo-fact-${valor}`}
+                      type="button"
+                      onClick={() => setFormFacturaCuentaCorriente((prev) => ({ ...prev, modoFactura: valor }))}
+                      className={`px-3 py-2 rounded-xl text-[11px] font-black uppercase tracking-wider border ${(formFacturaCuentaCorriente.modoFactura || 'unica') === valor ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}
+                    >
+                      {etiqueta}
+                    </button>
+                  ))}
+                  {formFacturaCuentaCorriente.modoFactura === 'por_remito' && remitosSeleccionadosFactura.length > 1 && (
+                    <span className="text-[11px] font-bold text-blue-700">Se emitirán {remitosSeleccionadosFactura.length} facturas.</span>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 xl:grid-cols-[1.3fr_0.9fr] gap-4">
@@ -43997,7 +44179,7 @@ function obtenerCategoriaProducto(producto) {
             <h1 className="sr-only">Punto de Venta</h1>
             {Array.isArray(formPuntoVenta.facturaRemitoIds) && formPuntoVenta.facturaRemitoIds.length > 0 && (
               <div className="shrink-0 bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 text-xs font-bold text-blue-800">
-                Factura sobre {formPuntoVenta.facturaRemitoIds.length} remito(s) impago(s). No suma a la cuenta corriente ni descuenta stock: la deuda ya está en los remitos. La forma de pago queda como referencia; el cobro (transferencia, cheque o tarjeta) se registra después con un recibo. Los ítems vienen de los remitos tildados.
+                {formPuntoVenta.facturaModo === 'por_remito' ? `Se emitirán ${formPuntoVenta.facturaRemitoIds.length} facturas, una por remito. ` : ''}Factura sobre {formPuntoVenta.facturaRemitoIds.length} remito(s) impago(s). No suma a la cuenta corriente ni descuenta stock: la deuda ya está en los remitos. La forma de pago queda como referencia; el cobro (transferencia, cheque o tarjeta) se registra después con un recibo. Los ítems vienen de los remitos tildados.
               </div>
             )}
             <div className="sf-pvw-bar shrink-0">
