@@ -802,6 +802,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.17-220',
+    fecha: '2026-12-17',
+    titulo: 'Cuenta corriente: botón Facturas',
+    cambios: ['Nuevo botón «Facturas» en la cuenta del cliente: lista todas las facturas emitidas (número, fecha, total, remitos incluidos, estado de cobro, ARCA) con acceso a «Ver factura».']
+  },
+  {
     version: '2026.12.17-219',
     fecha: '2026-12-17',
     titulo: 'Facturar varios: cargar remitos en el Punto de venta',
@@ -42089,6 +42095,7 @@ function obtenerCategoriaProducto(producto) {
                 <div className="sf-ca-actions">
                   <button type="button" onClick={() => abrirCobroCliente(clienteSeleccionado)} className="sf-ca-btn sf-ca-btn-primary"><ArrowRight size={15} /> Registrar cobro</button>
                   <button type="button" disabled={remitosFacturablesClienteSeleccionado.length === 0} onClick={() => abrirFacturacionVariosCliente(clienteSeleccionado)} className="sf-ca-btn"><FilePlus2 size={15} /> Facturar varios</button>
+                  <button type="button" onClick={() => setModalActivo('facturas_cliente')} className="sf-ca-btn"><FileText size={15} /> Facturas ({facturasClienteSeleccionado.length})</button>
                   <button type="button" onClick={() => enviarRecordatorioCliente(clienteSeleccionado, estado)} disabled={!estado.tieneDeuda} className="sf-ca-btn"><Send size={15} /> Recordatorio ({recordatorios})</button>
                   <button type="button" onClick={() => setMostrarSeguimientoCuenta((actual) => !actual)} aria-pressed={mostrarSeguimientoCuenta} className={`sf-ca-btn ${mostrarSeguimientoCuenta ? 'is-on' : ''}`}><Bell size={15} /> Seguimiento ({seguimientosCuentaCorriente.filter((item) => item.clienteId === clienteSeleccionado.id).length})</button>
                   <button type="button" onClick={() => abrirWidgetCuentaCorrienteDisplay(clienteSeleccionado, estado)} disabled={!puedeAbonar} className="sf-ca-btn"><Monitor size={15} /> Display deuda</button>
@@ -42777,6 +42784,44 @@ function obtenerCategoriaProducto(producto) {
                 onPorPaginaChange={(porPagina) => setPaginacionCuentaCliente({ pagina: 1, porPagina })}
               />}
             </div>
+          </div>
+        </Modal>
+      )}
+
+      {modalActivo === 'facturas_cliente' && clienteSeleccionado && (
+        <Modal titulo={`Facturas de ${clienteSeleccionado.nombre || 'Cliente'}`} onClose={() => setModalActivo('cliente_detalle')} customWidth="max-w-4xl">
+          <div className="space-y-3">
+            <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-[11px] font-bold text-blue-800">
+              Las facturas son el comprobante fiscal de los remitos: no suman deuda. El saldo de la cuenta baja cuando se registra el cobro (recibo) de los remitos.
+            </div>
+            {facturasClienteSeleccionado.length === 0 ? (
+              <div className="p-8 text-center text-gray-400"><FileText size={30} className="mx-auto mb-2 opacity-40" /><p className="font-bold text-sm">Este cliente todavía no tiene facturas emitidas.</p></div>
+            ) : (
+              <div className="divide-y divide-gray-100 rounded-2xl border border-gray-200 bg-white overflow-hidden">
+                {[...facturasClienteSeleccionado]
+                  .sort((a, b) => new Date(b?.fechaFactura || b?.fechaCreacion || 0) - new Date(a?.fechaFactura || a?.fechaCreacion || 0))
+                  .map((factura) => {
+                    const remitosTexto = (factura?.remitos || []).map((r) => textoSeguroTrim(r?.numero, '') || 'S/N').join(', ');
+                    const estado = factura?.estadoPago === 'pagado' ? 'Cobrada' : (factura?.estadoPago === 'pagado_parcial' ? 'Cobro parcial' : 'Sin cobro registrado');
+                    return (
+                      <div key={`fact-cli-${factura.id}`} className="px-4 py-3 flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-black text-slate-900">
+                            {obtenerEtiquetaFactura(textoSeguroTrim(factura?.tipoComprobante, 'factura_b'))} N° {factura?.numeroFactura || '-'}
+                            {factura?.arca?.cae ? <span className="ml-2 text-[10px] font-black uppercase px-2 py-0.5 rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200">ARCA · CAE</span> : null}
+                          </p>
+                          <p className="text-[11px] font-bold text-slate-500 mt-0.5">{formatearFecha(factura?.fechaFactura || factura?.fechaCreacion)} · {estado}{factura?.formaPagoPrevista ? ` · Forma de pago prevista: ${obtenerEtiquetaMetodoPago(factura.formaPagoPrevista)}` : ''}</p>
+                          {remitosTexto && <p className="text-[11px] font-bold text-slate-500 mt-0.5">Remitos: {remitosTexto}</p>}
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="text-sm font-black text-slate-900">{formatearDinero(Number(factura?.total || 0))}</p>
+                          <button type="button" onClick={() => abrirPreviewVentaDocumento(construirMovimientoDesdeFacturaEmitida(factura), { clienteIdRetorno: clienteSeleccionado?.id })} className="mt-1 text-[11px] font-black uppercase tracking-wider text-blue-700 hover:text-blue-900 underline">Ver factura</button>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
           </div>
         </Modal>
       )}
