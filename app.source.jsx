@@ -802,6 +802,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.17-222',
+    fecha: '2026-12-17',
+    titulo: 'Caja diaria: facturas y notas de crédito',
+    cambios: ['Las facturas y notas de crédito emitidas sobre remitos aparecen en la Caja diaria como renglones informativos («Sin impacto»): no suman ni restan dinero de la caja.']
+  },
+  {
     version: '2026.12.17-221',
     fecha: '2026-12-17',
     titulo: 'Facturar varios: una factura por remito y notas de crédito',
@@ -6294,8 +6300,31 @@ function AppInterna() {
     return calcularTotalesMovimientosCaja(movimientosDelTurno);
   }, [movimientosDelTurno]);
 
+  // Facturas y notas de crédito sobre remitos: se muestran en la caja diaria como
+  // renglones informativos («Sin impacto»): no suman ni restan dinero.
+  const renglonesFacturasCaja = useMemo(() => (facturasEmitidas || []).map((factura) => {
+    const esNc = factura?.esNotaCredito === true || factura?.tipoComprobante === 'nota_credito';
+    const remitosTexto = (factura?.remitos || []).map((r) => textoSeguroTrim(r?.numero, '') || 'S/N').join(', ');
+    const etiqueta = obtenerEtiquetaFactura(textoSeguroTrim(factura?.tipoComprobante, 'factura_b'));
+    return {
+      id: `factura-info-${factura.id}`,
+      tipo: 'factura',
+      informativo: true,
+      etiquetaInformativa: esNc ? 'Nota de crédito' : 'Factura',
+      fecha: factura?.fechaCreacion || factura?.fechaFactura || '',
+      descripcion: `${etiqueta} N° ${factura?.numeroFactura || '-'}${factura?.clienteNombre ? ` · ${factura.clienteNombre}` : ''}${remitosTexto ? ` · Remitos: ${remitosTexto}` : ''}${factura?.anulada ? ' · ANULADA' : ''}`,
+      metodoPago: '',
+      usuario: factura?.usuario || '',
+      monto: Number(factura?.total || 0),
+      noImpactaCaja: true,
+      esNotaCreditoInformativa: esNc
+    };
+  }).filter((r) => r.fecha), [facturasEmitidas]);
+
   const movimientosVisualizados = useMemo(() => {
-    return movimientosHistoricos.filter(m => {
+    return [...movimientosHistoricos, ...renglonesFacturasCaja]
+      .sort((a, b) => new Date(b?.fecha || 0) - new Date(a?.fecha || 0))
+      .filter(m => {
       const matchTipo = filtroTipo === 'todos'
         || (filtroTipo === 'gasto' ? (m.tipo === 'gasto' && !esMovimientoPagoProveedor(m)) : (filtroTipo === 'pago_proveedor' ? esMovimientoPagoProveedor(m) : m.tipo === filtroTipo));
       let matchFecha = true;
@@ -6306,7 +6335,7 @@ function AppInterna() {
       }
       return matchTipo && matchFecha;
     });
-  }, [movimientosHistoricos, filtroTipo, fechaDesde, fechaHasta]);
+  }, [movimientosHistoricos, renglonesFacturasCaja, filtroTipo, fechaDesde, fechaHasta]);
 
   const totalesFiltradosCaja = useMemo(() => {
     const hayFiltroFecha = Boolean(fechaDesde || fechaHasta);
@@ -31921,7 +31950,7 @@ function obtenerCategoriaProducto(producto) {
                       )
                       : '';
                     const claseTipo = mov.tipo === 'gasto' ? 'is-gasto' : (mov.tipo === 'cobro' ? 'is-cobro' : (mov.tipo === 'ingreso_extra' ? 'is-ingreso' : (isRetiro ? 'is-retiro' : 'is-venta')));
-                        const etiquetaTipo = mov.tipo === 'gasto' ? 'Gasto' : (mov.tipo === 'cobro' ? 'Cobro' : (mov.tipo === 'ingreso_extra' ? 'Ingreso' : (isRetiro ? 'Retiro' : 'Venta')));
+                        const etiquetaTipo = mov.informativo ? mov.etiquetaInformativa : mov.tipo === 'gasto' ? 'Gasto' : (mov.tipo === 'cobro' ? 'Cobro' : (mov.tipo === 'ingreso_extra' ? 'Ingreso' : (isRetiro ? 'Retiro' : 'Venta')));
                         return (
                           <tr key={mov.id} className="sf-cash-row">
                             <td className="sf-nowrap">{formatearFecha(mov.fecha)} <span className="sf-muted">{formatearHora(mov.fecha)}</span></td>
@@ -31930,11 +31959,11 @@ function obtenerCategoriaProducto(producto) {
                             <td className="sf-nowrap" style={{ textTransform: 'capitalize' }}>{(mov.metodoPago || '').replace('_', ' ') || '—'}</td>
                             <td className="sf-nowrap sf-muted">{mov.usuario || '—'}</td>
                             <td className={`sf-r sf-cash-amount ${noImpactaCaja ? 'is-neutral' : (mov.tipo === 'gasto' || isRetiro ? 'is-out' : 'is-in')}`}>
-                              {noImpactaCaja ? <span className="sf-muted">Sin impacto · </span> : (mov.tipo === 'gasto' || isRetiro ? '-' : '+')}{formatearDinero(mov.monto)}
+                              {noImpactaCaja ? <span className="sf-muted">Sin impacto · </span> : (mov.tipo === 'gasto' || isRetiro ? '-' : '+')}{mov.esNotaCreditoInformativa ? '-' : ''}{formatearDinero(mov.monto)}
                             </td>
                             <td className="sf-r sf-cash-rowactions">
-                              <button onClick={() => iniciarEdicionMovimiento(mov)} className="sf-icon-btn" title="Editar"><Edit2 size={16} /></button>
-                              <button onClick={() => confirmarEliminacion(mov.id)} className="sf-icon-btn sf-icon-btn-danger" title="Eliminar"><Trash2 size={16} /></button>
+                              {!mov.informativo && <button onClick={() => iniciarEdicionMovimiento(mov)} className="sf-icon-btn" title="Editar"><Edit2 size={16} /></button>}
+                              {!mov.informativo && <button onClick={() => confirmarEliminacion(mov.id)} className="sf-icon-btn sf-icon-btn-danger" title="Eliminar"><Trash2 size={16} /></button>}
                             </td>
                           </tr>
                         );
