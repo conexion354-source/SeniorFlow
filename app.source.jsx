@@ -802,6 +802,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.17-217',
+    fecha: '2026-12-17',
+    titulo: 'Retiros de vendedores: error al eliminar',
+    cambios: ['Si al eliminar un retiro de vendedor fallaba el borrado del movimiento de caja, el error se ignoraba y la caja quedaba descuadrada. Ahora se avisa y el retiro no se elimina.']
+  },
+  {
     version: '2026.12.16-216',
     fecha: '2026-12-16',
     titulo: 'Desplegables propios del sistema',
@@ -4304,8 +4310,23 @@ const ModuloVendedores = ({ vendedores = [], retiros = [], movimientos = [], not
     const confirmar = await notificar(`¿Eliminar el retiro de ${formatearDinero(retiro.monto)}? Las comisiones volverán a quedar pendientes.`, { tipo: 'confirm', titulo: 'Eliminar retiro', textoAceptar: 'Eliminar' });
     if (!confirmar) return;
 
-    if (retiro.movimientoCajaId) { try { await deleteDoc(doc(db, 'movimientos', retiro.movimientoCajaId)); } catch {} }
-    await deleteDoc(doc(db, 'retiros_vendedores', retiro.id));
+    // Primero se quita el movimiento de caja: si falla, no se borra el retiro
+    // (antes el error se ignoraba y la caja quedaba descuadrada).
+    if (retiro.movimientoCajaId) {
+      try {
+        await deleteDoc(doc(db, 'movimientos', retiro.movimientoCajaId));
+      } catch (error) {
+        console.error('No se pudo quitar el movimiento de caja del retiro', error);
+        await notificar('No se pudo quitar el movimiento de caja de este retiro, por eso no se eliminó. Revisá la conexión e intentá de nuevo.', { tipo: 'error', titulo: 'Retiro no eliminado' });
+        return;
+      }
+    }
+    try {
+      await deleteDoc(doc(db, 'retiros_vendedores', retiro.id));
+    } catch (error) {
+      console.error('No se pudo eliminar el retiro', error);
+      await notificar('No se pudo eliminar el retiro. Intentá de nuevo.', { tipo: 'error', titulo: 'Error' });
+    }
   };
 
   const eliminarVendedor = async (vendedor) => {
