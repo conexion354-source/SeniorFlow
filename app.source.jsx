@@ -802,6 +802,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.17-219',
+    fecha: '2026-12-17',
+    titulo: 'Facturar varios: cargar remitos en el Punto de venta',
+    cambios: ['En «Facturar varios» tildás/destildás remitos e ítems y el botón «Cargar en Punto de venta» abre el panel de venta con todos los ítems.', 'La nota de la factura trae la leyenda con todos los remitos que comprende (sale en el PDF).', 'La factura no suma a la cuenta corriente ni descuenta stock; la forma de pago queda de referencia y el cobro se registra después con un recibo.']
+  },
+  {
     version: '2026.12.17-218',
     fecha: '2026-12-17',
     titulo: 'Facturar varios: solo remitos impagos',
@@ -12179,6 +12185,30 @@ const abrirPuntoVenta = () => {
 
   const guardarPuntoVenta = async (e, opciones = {}) => {
     if (e?.preventDefault) e.preventDefault();
+    // Factura sobre remitos: no genera venta, deuda, stock ni comisión nuevos.
+    if (Array.isArray(formPuntoVenta.facturaRemitoIds) && formPuntoVenta.facturaRemitoIds.length) {
+      definirContextoCarga('Generando factura…');
+      try {
+        const metodo = textoSeguroTrim(formPuntoVenta.metodoPago, 'cuenta_corriente');
+        const ok = await guardarFacturaCuentaCorriente(null, {
+          fechaFactura: formPuntoVenta.fechaComprobante,
+          tipoComprobante: formPuntoVenta.tipoComprobante,
+          numeroFactura: '',
+          remitoIds: formPuntoVenta.facturaRemitoIds,
+          itemsPorRemito: formPuntoVenta.facturaRemitoItemsPorRemito || {},
+          metodoPago: 'pendiente',
+          montoCobro: '',
+          formaPagoPrevista: metodo,
+          notas: textoSeguroTrim(formPuntoVenta.notas, '')
+        });
+        if (ok) {
+          setFormPuntoVenta(crearFormularioPuntoVentaVacio());
+        }
+      } finally {
+        definirContextoCarga('');
+      }
+      return;
+    }
     definirContextoCarga(opciones?.confirmarPago ? 'Cerrando la venta…' : 'Guardando venta…');
     try {
       return await guardarPuntoVentaBase(e, opciones);
@@ -17003,12 +17033,79 @@ const abrirPuntoVenta = () => {
     };
   };
 
-  const guardarFacturaCuentaCorriente = async (e) => {
+  // Lleva los remitos tildados al Punto de venta como una factura sobre remitos.
+  const cargarRemitosFacturaEnPuntoVenta = async () => {
+    if (!clienteSeleccionado || !facturacionCuentaCorriente) return;
+    const remitosDisp = facturacionCuentaCorriente.remitosDisponibles || [];
+    const ids = (formFacturaCuentaCorriente.remitoIds || []).filter(Boolean);
+    const remitos = remitosDisp.filter((mov) => ids.includes(mov.id));
+    if (!remitos.length) {
+      await notificarSistema('Tildá al menos un remito para cargar.', { tipo: 'warning', titulo: 'Remitos requeridos' });
+      return;
+    }
+    const seleccion = formFacturaCuentaCorriente.itemsPorRemito || {};
+    const items = [];
+    remitos.forEach((mov) => {
+      const itemsRemito = obtenerItemsCuentaParaFacturacion(mov);
+      const claves = new Set(Array.isArray(seleccion[mov.id]) ? seleccion[mov.id].filter(Boolean) : []);
+      itemsRemito.forEach((item, index) => {
+        if (claves.size && !claves.has(obtenerClaveItemFactura(item, index))) return;
+        items.push({
+          ...crearItemPuntoVentaVacio(),
+          id: `pv-fact-${mov.id}-${index}-${Date.now()}`,
+          productoId: textoSeguroTrim(item?.productoId, ''),
+          codigo: textoSeguroTrim(item?.codigo, ''),
+          descripcion: textoSeguroTrim(item?.descripcion, ''),
+          marca: textoSeguroTrim(item?.marca, ''),
+          cantidad: String(parseNumeroBasico(item?.cantidad) || 1),
+          unidad: textoSeguroTrim(item?.unidad, 'unid'),
+          precio: String(parseNumeroBasico(item?.precio || item?.precioUnitario) || 0),
+          descuento: String(Math.min(100, Math.max(0, parseNumeroBasico(item?.descuento) || 0))),
+          iva: textoSeguroTrim(item?.iva, 'sin_iva'),
+          imagen: textoSeguroTrim(item?.imagen, '')
+        });
+      });
+    });
+    if (!items.length) {
+      await notificarSistema('Los remitos tildados no tienen ítems para facturar.', { tipo: 'warning', titulo: 'Sin ítems' });
+      return;
+    }
+    const numerosRemitos = remitos.map((mov) => textoSeguroTrim(mov?.detallesPago?.numeroComprobante, '') || 'S/N');
+    const tipoFactura = textoSeguroTrim(formFacturaCuentaCorriente.tipoComprobante, obtenerTipoFacturaSugeridaCliente(clienteSeleccionado));
+    setItemIdPuntoVentaParaStock('');
+    setMostrarSugerenciasClientePuntoVenta(false);
+    setSelectorClientesPuntoVentaAbierto(false);
+    setBusquedaSelectorClientePuntoVenta('');
+    setVentaDocumentoSeleccionado(null);
+    setEfectivoRecibidoPuntoVenta('');
+    setPagoPendientePuntoVenta(null);
+    setCierrePantallaClientePuntoVenta(null);
+    setFormPuntoVenta({
+      ...crearFormularioPuntoVentaVacio(),
+      modoCliente: 'existente',
+      clienteId: clienteSeleccionado.id || '',
+      busquedaCliente: textoSeguroTrim(clienteSeleccionado.nombre, ''),
+      clienteNombre: textoSeguroTrim(clienteSeleccionado.nombre, ''),
+      whatsapp: textoSeguroTrim(clienteSeleccionado.whatsapp, ''),
+      tipoComprobante: tipoFactura,
+      numeroComprobante: obtenerSiguienteNumeroFacturaEmitida(tipoFactura),
+      numeroComprobanteManual: false,
+      metodoPago: 'cuenta_corriente',
+      facturaRemitoIds: remitos.map((mov) => mov.id),
+      facturaRemitoItemsPorRemito: seleccion,
+      notas: `Esta factura comprende los remitos: ${numerosRemitos.join(', ')}.`,
+      items
+    });
+    setModalActivo('punto_venta');
+  };
+
+  const guardarFacturaCuentaCorriente = async (e, sobrescribir = null) => {
     if (e?.preventDefault) e.preventDefault();
     try {
+      const formFac = { ...formFacturaCuentaCorriente, ...(sobrescribir || {}) };
       if (!clienteSeleccionado || !facturacionCuentaCorriente) return;
-      const remitoIds = Array.isArray(formFacturaCuentaCorriente.remitoIds)
-        ? formFacturaCuentaCorriente.remitoIds.filter(Boolean)
+      const remitoIds = Array.isArray(formFac.remitoIds)
+        ? formFac.remitoIds.filter(Boolean)
         : [];
       const remitosSeleccionados = (facturacionCuentaCorriente.remitosDisponibles || []).filter((mov) => remitoIds.includes(mov.id));
       if (!remitosSeleccionados.length) {
@@ -17018,8 +17115,8 @@ const abrirPuntoVenta = () => {
         });
         return;
       }
-      const tipoFactura = textoSeguroTrim(formFacturaCuentaCorriente.tipoComprobante, obtenerTipoFacturaSugeridaCliente(clienteSeleccionado));
-      const itemsPorRemito = formFacturaCuentaCorriente.itemsPorRemito || {};
+      const tipoFactura = textoSeguroTrim(formFac.tipoComprobante, obtenerTipoFacturaSugeridaCliente(clienteSeleccionado));
+      const itemsPorRemito = formFac.itemsPorRemito || {};
       const remitosConDetalle = remitosSeleccionados.map((mov) => {
         const items = obtenerItemsCuentaParaFacturacion(mov);
         const clavesSeleccionadas = Array.isArray(itemsPorRemito[mov.id]) ? itemsPorRemito[mov.id].filter(Boolean) : [];
@@ -17045,12 +17142,12 @@ const abrirPuntoVenta = () => {
         };
       });
       const totalFactura = remitosConDetalle.reduce((acc, dato) => acc + Math.max(0, Number(dato.totalSeleccionado || 0)), 0);
-      const montoCobro = Math.max(0, parseNumeroBasico(formFacturaCuentaCorriente.montoCobro) || totalFactura);
-      const fechaFactura = esFechaInputValida(formFacturaCuentaCorriente.fechaFactura)
-        ? combinarFechaInputConHoraReferenciaISO(formFacturaCuentaCorriente.fechaFactura, new Date())
+      const montoCobro = Math.max(0, parseNumeroBasico(formFac.montoCobro) || totalFactura);
+      const fechaFactura = esFechaInputValida(formFac.fechaFactura)
+        ? combinarFechaInputConHoraReferenciaISO(formFac.fechaFactura, new Date())
         : new Date().toISOString();
       let numeroFactura = textoSeguroTrim(
-        formFacturaCuentaCorriente.numeroFactura,
+        formFac.numeroFactura,
         obtenerSiguienteNumeroFacturaEmitida(tipoFactura)
       );
 
@@ -17196,17 +17293,18 @@ const abrirPuntoVenta = () => {
           fecha: mov.fecha || new Date().toISOString()
         })),
         total: totalFactura,
-        metodoPago: textoSeguroTrim(formFacturaCuentaCorriente.metodoPago, 'pendiente'),
+        metodoPago: textoSeguroTrim(formFac.metodoPago, 'pendiente'),
         cobroProgramadoMonto: montoCobro,
-        notas: textoSeguroTrim(formFacturaCuentaCorriente.notas, ''),
-        banco: textoSeguroTrim(formFacturaCuentaCorriente.banco, ''),
-        emisor: textoSeguroTrim(formFacturaCuentaCorriente.emisor, ''),
-        fechaEmision: textoSeguroTrim(formFacturaCuentaCorriente.fechaEmision, ''),
-        fechaCobro: textoSeguroTrim(formFacturaCuentaCorriente.fechaCobro, ''),
-        plazoDias: textoSeguroTrim(formFacturaCuentaCorriente.plazoDias, ''),
-        numeroComprobantePago: textoSeguroTrim(formFacturaCuentaCorriente.numeroComprobantePago, ''),
-        adjuntos: formFacturaCuentaCorriente.adjuntos || [],
-        estadoPago: textoSeguroTrim(formFacturaCuentaCorriente.metodoPago, 'pendiente') === 'pendiente'
+        notas: textoSeguroTrim(formFac.notas, ''),
+        formaPagoPrevista: textoSeguroTrim(formFac.formaPagoPrevista, ''),
+        banco: textoSeguroTrim(formFac.banco, ''),
+        emisor: textoSeguroTrim(formFac.emisor, ''),
+        fechaEmision: textoSeguroTrim(formFac.fechaEmision, ''),
+        fechaCobro: textoSeguroTrim(formFac.fechaCobro, ''),
+        plazoDias: textoSeguroTrim(formFac.plazoDias, ''),
+        numeroComprobantePago: textoSeguroTrim(formFac.numeroComprobantePago, ''),
+        adjuntos: formFac.adjuntos || [],
+        estadoPago: textoSeguroTrim(formFac.metodoPago, 'pendiente') === 'pendiente'
           ? 'pendiente'
           : (montoCobro >= totalFactura ? 'pagado' : 'pagado_parcial'),
         fechaCreacion: new Date().toISOString(),
@@ -17221,7 +17319,7 @@ const abrirPuntoVenta = () => {
           detalleFacturaTipo: tipoFactura,
           detalleFacturaFecha: fechaFactura,
           detalleFacturaMonto: totalSeleccionado,
-          detalleFacturaEstadoPago: textoSeguroTrim(formFacturaCuentaCorriente.metodoPago, 'pendiente') === 'pendiente'
+          detalleFacturaEstadoPago: textoSeguroTrim(formFac.metodoPago, 'pendiente') === 'pendiente'
             ? 'pendiente'
             : (montoCobro >= totalFactura ? 'pagada' : 'pagada_parcial'),
           facturaParcialMonto: totalSeleccionado,
@@ -17244,15 +17342,15 @@ const abrirPuntoVenta = () => {
       });
       await Promise.all(actualizacionesRemitos);
 
-      if (textoSeguroTrim(formFacturaCuentaCorriente.metodoPago, 'pendiente') !== 'pendiente' && montoCobro > 0.009) {
-        const fechaCobroIso = esFechaInputValida(formFacturaCuentaCorriente.fechaCobro)
-          ? combinarFechaInputConHoraReferenciaISO(formFacturaCuentaCorriente.fechaCobro, new Date())
+      if (textoSeguroTrim(formFac.metodoPago, 'pendiente') !== 'pendiente' && montoCobro > 0.009) {
+        const fechaCobroIso = esFechaInputValida(formFac.fechaCobro)
+          ? combinarFechaInputConHoraReferenciaISO(formFac.fechaCobro, new Date())
           : fechaFactura;
         const cobroFactura = {
           tipo: 'cobro',
           monto: montoCobro,
           descripcion: `Cobro factura ${obtenerEtiquetaFactura(tipoFactura)} N° ${numeroFactura} - ${clienteSeleccionado.nombre}`,
-          metodoPago: textoSeguroTrim(formFacturaCuentaCorriente.metodoPago, 'transferencia'),
+          metodoPago: textoSeguroTrim(formFac.metodoPago, 'transferencia'),
           fecha: fechaCobroIso,
           noImpactaCaja: false,
           usuario: usuarioActual?.nombre || 'Sistema',
@@ -17265,14 +17363,14 @@ const abrirPuntoVenta = () => {
             facturaId,
             facturaNumero: numeroFactura,
             facturaTipo: tipoFactura,
-            numeroComprobante: textoSeguroTrim(formFacturaCuentaCorriente.numeroComprobantePago, ''),
-            banco: textoSeguroTrim(formFacturaCuentaCorriente.banco, ''),
-            emisor: textoSeguroTrim(formFacturaCuentaCorriente.emisor, ''),
-            fechaEmision: textoSeguroTrim(formFacturaCuentaCorriente.fechaEmision, ''),
-            fechaCobro: textoSeguroTrim(formFacturaCuentaCorriente.fechaCobro, ''),
-            plazoDias: textoSeguroTrim(formFacturaCuentaCorriente.plazoDias, ''),
-            notas: textoSeguroTrim(formFacturaCuentaCorriente.notas, ''),
-            adjuntos: formFacturaCuentaCorriente.adjuntos || []
+            numeroComprobante: textoSeguroTrim(formFac.numeroComprobantePago, ''),
+            banco: textoSeguroTrim(formFac.banco, ''),
+            emisor: textoSeguroTrim(formFac.emisor, ''),
+            fechaEmision: textoSeguroTrim(formFac.fechaEmision, ''),
+            fechaCobro: textoSeguroTrim(formFac.fechaCobro, ''),
+            plazoDias: textoSeguroTrim(formFac.plazoDias, ''),
+            notas: textoSeguroTrim(formFac.notas, ''),
+            adjuntos: formFac.adjuntos || []
           })
         };
         await addDoc(collection(db, 'movimientos'), cobroFactura);
@@ -17282,7 +17380,7 @@ const abrirPuntoVenta = () => {
       setFacturacionCuentaCorriente(null);
       setFormFacturaCuentaCorriente(crearFormularioFacturaCuentaCorrienteVacio());
       await notificarSistema(
-        textoSeguroTrim(formFacturaCuentaCorriente.metodoPago, 'pendiente') === 'pendiente'
+        textoSeguroTrim(formFac.metodoPago, 'pendiente') === 'pendiente'
           ? `Factura ${obtenerEtiquetaFactura(tipoFactura)} N° ${numeroFactura}${arcaFactura ? ` autorizada por ARCA (CAE ${arcaFactura.cae})` : ''} generada para ${remitosSeleccionados.length} remito(s).`
           : `Factura ${obtenerEtiquetaFactura(tipoFactura)} N° ${numeroFactura} y cobro registrados correctamente.`,
         {
@@ -17290,6 +17388,7 @@ const abrirPuntoVenta = () => {
           titulo: 'Factura guardada'
         }
       );
+      return true;
     } catch (error) {
       console.error('Error al guardar la factura de cuenta corriente', error);
       await notificarSistema('No se pudo guardar la factura. Revisá la conexión e intentá nuevamente.', {
@@ -43132,6 +43231,14 @@ function obtenerCategoriaProducto(producto) {
                     Cancelar
                   </button>
                   <button
+                    type="button"
+                    onClick={cargarRemitosFacturaEnPuntoVenta}
+                    disabled={remitosSeleccionadosFactura.length === 0}
+                    className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-black uppercase tracking-wider"
+                  >
+                    Cargar en Punto de venta
+                  </button>
+                  <button
                     type="submit"
                     disabled={remitosSeleccionadosFactura.length === 0}
                     className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-black uppercase tracking-wider"
@@ -43843,6 +43950,11 @@ function obtenerCategoriaProducto(producto) {
           <form onSubmit={guardarPuntoVenta} noValidate className="sf-pv-workspace sf-pvw sf-pvw-layout h-full min-h-0">
             <div className="sf-pvw-main">
             <h1 className="sr-only">Punto de Venta</h1>
+            {Array.isArray(formPuntoVenta.facturaRemitoIds) && formPuntoVenta.facturaRemitoIds.length > 0 && (
+              <div className="shrink-0 bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 text-xs font-bold text-blue-800">
+                Factura sobre {formPuntoVenta.facturaRemitoIds.length} remito(s) impago(s). No suma a la cuenta corriente ni descuenta stock: la deuda ya está en los remitos. La forma de pago queda como referencia; el cobro (transferencia, cheque o tarjeta) se registra después con un recibo. Los ítems vienen de los remitos tildados.
+              </div>
+            )}
             <div className="sf-pvw-bar shrink-0">
               <div className="sf-pvw-display">
                 <span className="sf-pvw-display-ico"><Monitor size={15} /></span>
