@@ -802,6 +802,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.17-218',
+    fecha: '2026-12-17',
+    titulo: 'Facturar varios: solo remitos impagos',
+    cambios: ['«Facturar varios» ahora ofrece únicamente los remitos con saldo impago (los cobrados ya no aparecen).', '«Seleccionar todos los impagos» marca todos los remitos de la lista y carga todos sus ítems para facturar.']
+  },
+  {
     version: '2026.12.17-217',
     fecha: '2026-12-17',
     titulo: 'Retiros de vendedores: error al eliminar',
@@ -16920,7 +16926,12 @@ const abrirPuntoVenta = () => {
   const abrirFacturacionVariosCliente = (cliente = null) => {
     if (!cliente || !puedeVerClienteEnCuentas(cliente)) return;
     const tipoFactura = obtenerTipoFacturaSugeridaCliente(cliente);
-    const remitosDisponibles = remitosFacturablesClienteSeleccionado;
+    // Solo remitos con saldo impago: los ya cobrados no se ofrecen en "Facturar varios".
+    const remitosDisponibles = remitosFacturablesClienteSeleccionado.filter((mov) => Number(pendientePorCargoIdSeleccionado[mov.id] ?? 0) > 0.009);
+    if (!remitosDisponibles.length) {
+      notificarSistema('Este cliente no tiene remitos impagos para facturar.', { tipo: 'warning', titulo: 'Sin remitos impagos' });
+      return;
+    }
     setClienteSeleccionado(cliente);
     setFacturacionCuentaCorriente({
       clienteId: cliente.id,
@@ -42715,7 +42726,7 @@ function obtenerCategoriaProducto(producto) {
                     <div className="px-4 py-3 border-b border-gray-100 bg-gray-50 flex items-center justify-between">
                       <div>
                         <h4 className="text-sm font-black uppercase tracking-wider text-gray-800">Remitos a facturar</h4>
-                        <p className="text-[11px] font-bold text-gray-500">Podés marcar uno o varios remitos. Los ya facturados quedan fuera de la selección.</p>
+                        <p className="text-[11px] font-bold text-gray-500">Podés marcar uno o varios remitos. Solo se muestran los impagos y no facturados.</p>
                       </div>
                       <button
                         type="button"
@@ -42726,7 +42737,7 @@ function obtenerCategoriaProducto(producto) {
                         }))}
                         className="px-3 py-2 rounded-xl text-[11px] font-black uppercase tracking-wider border border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-100"
                       >
-                        Seleccionar todos
+                        Seleccionar todos los impagos
                       </button>
                     </div>
                     <div className="max-h-[calc(58*var(--sf-1vh,1vh))] overflow-y-auto divide-y divide-gray-100">
