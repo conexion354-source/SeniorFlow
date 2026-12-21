@@ -119,7 +119,16 @@ const formatearCantidad = (valor) => {
   }).format(Number.isFinite(numero) ? numero : 0);
 };
 const formatearPorcentaje = (valor) => new Intl.NumberFormat('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(valor) || 0);
-const formatearHora = (fecha) => new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit' }).format(new Date(fecha));
+// Una fecha vacía o rota no puede voltear la pantalla: Intl tira
+// "Invalid time value" y eso corta el render de todo el sistema.
+const fechaEsValida = (fecha) => fecha instanceof Date && !Number.isNaN(fecha.getTime());
+// null, 0 y '' no son fechas: sin esto JavaScript los muestra como 31/12/1969.
+const fechaVacia = (valor) => valor === null || valor === undefined || valor === '' || valor === 0;
+const formatearHora = (fecha) => {
+  if (fechaVacia(fecha)) return '-';
+  const valor = new Date(fecha);
+  return fechaEsValida(valor) ? new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit' }).format(valor) : '-';
+};
 // Una fecha 'AAAA-MM-DD' (sin hora) es un día de calendario: se arma al mediodía local
 // para que en Argentina (UTC-3) no retroceda al día anterior.
 const fechaLocalDesdeTexto = (valor) => (
@@ -127,7 +136,11 @@ const fechaLocalDesdeTexto = (valor) => (
     ? new Date(`${valor.trim()}T12:00:00`)
     : new Date(valor)
 );
-const formatearFecha = (fecha) => new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(fechaLocalDesdeTexto(fecha));
+const formatearFecha = (fecha) => {
+  if (fechaVacia(fecha)) return '-';
+  const valor = fechaLocalDesdeTexto(fecha);
+  return fechaEsValida(valor) ? new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(valor) : '-';
+};
 const parseNumeroBasico = (valor) => {
   if (typeof valor === 'number') return Number.isFinite(valor) ? valor : 0;
   let texto = (valor ?? '').toString().trim().replace(/\s/g, '').replace(/[^\d,.-]/g, '');
@@ -801,6 +814,12 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.21-230',
+    fecha: '2026-12-21',
+    titulo: 'Una fecha vacía ya no voltea la pantalla',
+    cambios: ['Corregido el error «Invalid time value» al ver el informe de un cheque en Rastreo: si el cheque no tenía fecha, el sistema cortaba la carga y aparecía la pantalla de error. Ahora, en cualquier pantalla, una fecha vacía o rota se muestra como «-» en vez de tumbar el sistema.']
+  },
   {
     version: '2026.12.21-229',
     fecha: '2026-12-21',
