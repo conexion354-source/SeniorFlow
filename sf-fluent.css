@@ -4654,30 +4654,32 @@ html body .sf-app-shell .sf-ord-prov { color: #4b4b4b; font-weight: 600; }
 html body .sf-app-shell .sf-ord-prov::before { content: ' · '; color: #a8a8a8; }
 html body .sf-app-shell .sf-ord-meta { margin-top: 1px !important; font-size: 11px; font-weight: 600; color: #8a8a8a; }
 
-/* Las reglas viejas de esta pantalla pisaban la etiqueta de estado, así que
-   acá va todo marcado como importante. */
-html body .sf-app-shell .sf-module-orders button.sf-ord-pill,
-html body .sf-app-shell button.sf-ord-pill {
+/* La etiqueta de estado es un <span>, no un <button>: así no le caen encima
+   las reglas de los botones de ícono de las tablas. */
+html body .sf-app-shell .sf-module-orders .sf-ord-table .sf-ord-pill,
+html body .sf-app-shell .sf-ord-pill {
   display: inline-flex !important; align-items: center !important; justify-content: center !important;
-  gap: 3px !important; width: auto !important; height: 24px !important; min-height: 24px !important;
-  padding: 0 9px !important; margin: 0 !important; border: 0 !important; border-radius: 999px !important;
-  font-size: 11px !important; font-weight: 700 !important; line-height: 1 !important; text-transform: none !important; letter-spacing: 0 !important;
-  cursor: pointer !important; box-shadow: none !important; white-space: nowrap !important;
+  gap: 3px !important; width: auto !important; max-width: none !important; height: 24px !important;
+  min-width: 0 !important; min-height: 0 !important; padding: 0 9px !important; margin: 0 !important;
+  border: 0 !important; border-radius: 999px !important; box-shadow: none !important;
+  font-size: 11px !important; font-weight: 700 !important; line-height: 1 !important;
+  text-transform: none !important; letter-spacing: 0 !important; white-space: nowrap !important;
+  cursor: pointer !important; user-select: none; vertical-align: middle;
   background: #efefef !important; color: #3b3b3b !important;
 }
-html body .sf-app-shell button.sf-ord-pill > svg { width: 12px !important; height: 12px !important; flex: none !important; opacity: .7; }
-html body .sf-app-shell button.sf-ord-pill:hover { filter: brightness(.95); }
-html body .sf-app-shell .sf-module-orders button.sf-ord-pill.is-borrador,
-html body .sf-app-shell button.sf-ord-pill.is-borrador { background: #fdf0d9 !important; color: #7a4f06 !important; }
-html body .sf-app-shell .sf-module-orders button.sf-ord-pill.is-enviado,
-html body .sf-app-shell button.sf-ord-pill.is-enviado { background: #e6f1fb !important; color: #0c447c !important; }
-html body .sf-app-shell .sf-module-orders button.sf-ord-pill.is-recibida,
-html body .sf-app-shell button.sf-ord-pill.is-recibida { background: #e1f5ee !important; color: #085041 !important; }
+html body .sf-app-shell .sf-ord-pill > .sf-ord-pill-txt { color: inherit !important; font: inherit !important; }
+html body .sf-app-shell .sf-ord-pill > svg { width: 12px !important; height: 12px !important; flex: none !important; opacity: .7; }
+html body .sf-app-shell .sf-ord-pill:hover { filter: brightness(.95); }
+html body .sf-app-shell .sf-module-orders .sf-ord-table .sf-ord-pill.is-borrador,
+html body .sf-app-shell .sf-ord-pill.is-borrador { background: #fdf0d9 !important; color: #7a4f06 !important; }
+html body .sf-app-shell .sf-module-orders .sf-ord-table .sf-ord-pill.is-enviado,
+html body .sf-app-shell .sf-ord-pill.is-enviado { background: #e6f1fb !important; color: #0c447c !important; }
+html body .sf-app-shell .sf-module-orders .sf-ord-table .sf-ord-pill.is-recibida,
+html body .sf-app-shell .sf-ord-pill.is-recibida { background: #e1f5ee !important; color: #085041 !important; }
 
 /* La tabla vieja de pedidos tenía reglas por posición de columna. */
 html body .sf-app-shell .sf-module-orders td.sf-ord-main > p { display: block !important; margin-right: 0 !important; }
 html body .sf-app-shell .sf-module-orders table.sf-ord-table { min-width: 720px; }
-html body .sf-app-shell .sf-module-orders .sf-ord-table td button:has(> svg:only-child) { color: inherit !important; }
 
 html body .sf-app-shell td.sf-ord-total { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 html body .sf-app-shell .sf-ord-monto { display: block; font-weight: 700; color: #1b1b1b; }

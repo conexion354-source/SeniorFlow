@@ -802,6 +802,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.21-229',
+    fecha: '2026-12-21',
+    titulo: 'Pedidos: la etiqueta de estado se veía rota',
+    cambios: ['La etiqueta de estado mostraba el fondo de color más chico que el texto, que se le salía por los costados, y el color de la letra no se aplicaba. La causa: al ser un botón con un ícono adentro, le caían encima las reglas de los botones de ícono de las tablas. Ahora no es un botón, así que esas reglas ya no la alcanzan. Se sigue tocando igual y también funciona con el teclado.']
+  },
+  {
     version: '2026.12.21-228',
     fecha: '2026-12-21',
     titulo: 'Pedidos: etiqueta de estado, doble clic y menú',
@@ -34192,15 +34198,21 @@ function obtenerCategoriaProducto(producto) {
                               <p className="sf-ord-meta">{detalle}</p>
                             </td>
                             <td>
-                              <button
-                                type="button"
+                              <span
                                 className={`sf-ord-pill is-${claveEstado}`}
+                                role="button"
+                                tabIndex={0}
                                 onClick={(e) => abrirMenuPedidoCompra(e, pedido, 'estado')}
+                                onKeyDown={(e) => {
+                                  if (e.key !== 'Enter' && e.key !== ' ') return;
+                                  e.preventDefault();
+                                  abrirMenuPedidoCompra(e, pedido, 'estado');
+                                }}
                                 title="Cambiar estado"
                               >
-                                {obtenerEtiquetaEstadoPedidoCompra(pedido?.estado)}
+                                <span className="sf-ord-pill-txt">{obtenerEtiquetaEstadoPedidoCompra(pedido?.estado)}</span>
                                 <ChevronDown size={12} />
-                              </button>
+                              </span>
                             </td>
                             <td className="sf-ord-total">
                               <span className="sf-ord-monto">{formatearDinero(parseNumeroBasico(pedido?.totalEstimado || 0))}</span>
