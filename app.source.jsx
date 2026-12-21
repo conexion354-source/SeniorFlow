@@ -802,6 +802,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.21-228',
+    fecha: '2026-12-21',
+    titulo: 'Pedidos: etiqueta de estado, doble clic y menú',
+    cambios: ['Corregido: la etiqueta de estado se veía como texto suelto, sin su color de fondo ni la flecha, porque reglas viejas de esta pantalla le pisaban el estilo.', 'El doble clic en una fila ahora abre la vista previa del PDF del pedido; para editarlo está el lápiz.', 'El menú de tres puntos ya no repite «Abrir pedido», que es lo que hace el lápiz al lado. Con el clic derecho sobre la fila esa opción sigue apareciendo.']
+  },
+  {
     version: '2026.12.21-227',
     fecha: '2026-12-21',
     titulo: 'Pedidos: lista rediseñada',
@@ -34167,14 +34173,14 @@ function obtenerCategoriaProducto(producto) {
                           <tr
                             key={`pedido-guardado-${pedido.id}`}
                             className={`sf-ord-row is-${claveEstado}`}
-                            title="Doble clic para abrir"
-                            onDoubleClick={(e) => {
+                            title="Doble clic para ver el PDF"
+                            onDoubleClick={async (e) => {
                               if (e.target?.closest?.('button, a, input, select')) return;
-                              abrirPedidoCompraGuardado(pedido);
+                              await descargarPdfPedidoCompraGuardado(pedido);
                             }}
                             onContextMenu={(e) => {
                               e.preventDefault();
-                              setMenuContextualPedidoCompra({ x: e.clientX, y: e.clientY, pedido, modo: 'acciones' });
+                              setMenuContextualPedidoCompra({ x: e.clientX, y: e.clientY, pedido, modo: 'acciones', conAbrir: true });
                             }}
                           >
                             <td className="sf-ord-fecha">{obtenerFechaCortaPedidoCompra(pedido)}</td>
@@ -37856,16 +37862,18 @@ function obtenerCategoriaProducto(producto) {
             </>
           ) : (
             <>
-              <button
-                type="button"
-                onClick={() => {
-                  const pedido = menuContextualPedidoCompra?.pedido;
-                  setMenuContextualPedidoCompra(null);
-                  if (pedido) abrirPedidoCompraGuardado(pedido);
-                }}
-              >
-                <Edit2 size={14} /> Abrir pedido
-              </button>
+              {menuContextualPedidoCompra.conAbrir && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pedido = menuContextualPedidoCompra?.pedido;
+                    setMenuContextualPedidoCompra(null);
+                    if (pedido) abrirPedidoCompraGuardado(pedido);
+                  }}
+                >
+                  <Edit2 size={14} /> Abrir pedido
+                </button>
+              )}
               <button
                 type="button"
                 onClick={async () => {
@@ -37874,7 +37882,7 @@ function obtenerCategoriaProducto(producto) {
                   if (pedido) await descargarPdfPedidoCompraGuardado(pedido);
                 }}
               >
-                <Download size={14} /> Descargar PDF
+                <Download size={14} /> Ver PDF
               </button>
               <button
                 type="button"
