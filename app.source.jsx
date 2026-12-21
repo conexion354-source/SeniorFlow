@@ -230,7 +230,11 @@ const parseNumeroConSigno = (valor) => {
   texto = texto.includes(',') ? texto.replace(/\./g, '').replace(',', '.') : texto.replace(/,/g, '');
   return parseFloat(texto) || 0;
 };
-const normalizarTextoBusqueda = (valor = '') => valor.toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+// (valor ?? '') y no (valor = ''): el valor por defecto no cubre null, y un
+// campo guardado como null hacía reventar la búsqueda y con ella la pantalla.
+const normalizarTextoBusqueda = (valor) => (valor ?? '').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+// Un teléfono, un CUIT o un código se buscan como se ven o sin separadores.
+const soloDigitosBusqueda = (valor = '') => (valor ?? '').toString().replace(/[^0-9]/g, '').replace(/^0+/, '');
 const normalizarMetodoPago = (valor = '') => normalizarTextoBusqueda(valor).replace(/\s+/g, '_');
 const normalizarCodigoParaComparar = (valor = '') => (valor ?? '').toString().trim().toLowerCase();
 const normalizarCodigoNumericoParaComparar = (valor = '') => normalizarCodigoParaComparar(valor).replace(/\D/g, '').replace(/^0+/, '') || '';
@@ -244,12 +248,22 @@ const tokenizarBusquedaCompuesta = (busqueda = '') => normalizarTextoBusqueda(bu
 const coincideBusquedaCompuesta = (campos = [], busqueda = '') => {
   const tokens = tokenizarBusquedaCompuesta(busqueda);
   if (!tokens.length) return true;
-  const texto = campos
+  const valores = campos
     .flatMap((campo) => Array.isArray(campo) ? campo : [campo])
     .map((campo) => normalizarTextoBusqueda(campo))
-    .filter(Boolean)
-    .join(' ');
-  return tokens.every((token) => texto.includes(token));
+    .filter(Boolean);
+  const texto = valores.join(' ');
+  // Los dígitos se comparan campo por campo, no todos juntos, para no unir el
+  // final de un teléfono con el principio de un documento.
+  const digitos = valores.map(soloDigitosBusqueda).filter(Boolean);
+  return tokens.every((token) => {
+    if (texto.includes(token)) return true;
+    const tokenDigitos = soloDigitosBusqueda(token);
+    if (!tokenDigitos) return false;
+    // Igual exacto siempre ("0015" encuentra el 15). Parcial solo con 4 dígitos
+    // o más, para que buscar "12" no devuelva todo teléfono que tenga un 12.
+    return digitos.some((valor) => valor === tokenDigitos || (tokenDigitos.length >= 4 && valor.includes(tokenDigitos)));
+  });
 };
 const BNA_COTIZACION_URL = 'https://www.bna.com.ar/Personas/';
 const BNA_COTIZACION_JINA_URLS = [
@@ -814,6 +828,12 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.21-231',
+    fecha: '2026-12-21',
+    titulo: 'Buscadores corregidos y prueba de conexión con ARCA',
+    cambios: ['Una búsqueda ya no puede tumbar la pantalla: si un dato estaba guardado como nulo, la comparación fallaba y cortaba la carga del sistema.', 'Siete buscadores (rastreo de cheques, movimientos de la cuenta del cliente, notificaciones, stock bajo, planes de tarjeta y cheques para pagar al proveedor) ahora buscan por varias palabras sueltas, como el resto del sistema: «juan perez» encuentra «Pérez, Juan».', 'Teléfonos, CUIT y documentos se encuentran con o sin guiones y espacios: «3515551234» encuentra «+54 9 351 555-1234». Un código con ceros adelante también encuentra el mismo código sin ellos.', 'En la cuenta del cliente se puede buscar el importe como se ve en pantalla («1.500»), no solo el número pelado.', 'Rastreo: cada pestaña arranca con el buscador vacío, así no parece que faltan cheques por un filtro puesto en la otra.', 'Escribir en los buscadores de Clientes, Pedidos, Proveedores y Rastreo ya no se traba con muchos registros.', 'ARCA: «Probar conexión» ahora se bloquea mientras consulta, muestra «Probando…» y deja el resultado a la vista: ambiente, CUIT del certificado, puntos de venta habilitados y demora. Avisa si el punto de venta configurado no está habilitado o está bloqueado, y si el CUIT del certificado no es el configurado.']
+  },
   {
     version: '2026.12.21-230',
     fecha: '2026-12-21',
@@ -4864,6 +4884,9 @@ function AppInterna() {
   const [configuracion, setConfiguracion] = useState(CONFIG_DEFAULT);
   const [configuracionPersistida, setConfiguracionPersistida] = useState(CONFIG_DEFAULT);
   const [editandoConfiguracion, setEditandoConfiguracion] = useState(false);
+  // Resultado visible de "Probar conexión" con ARCA: el cartel se va solo y no
+  // deja ver qué contestó el servidor.
+  const [pruebaArca, setPruebaArca] = useState({ estado: 'inicial' });
   const [seccionesConfiguracionAbiertas, setSeccionesConfiguracionAbiertas] = useState({
     negocio: true,
     cobro: true,
@@ -4888,13 +4911,13 @@ function AppInterna() {
     [configuracion?.tarjetasPlanes]
   );
   const planesTarjetaConfiguracionFiltrados = useMemo(() => {
-    const termino = normalizarTextoBusqueda(busquedaPlanesTarjetaConfiguracion);
+    const termino = textoSeguroTrim(busquedaPlanesTarjetaConfiguracion, '');
     return tarjetasPlanesConfiguracion
       .map((plan, index) => ({ plan, index }))
       .filter(({ plan }) => {
         if (!termino) return true;
         const planNormalizado = normalizarPlanTarjeta(plan);
-        return normalizarTextoBusqueda([
+        return coincideBusquedaCompuesta([
           planNormalizado.tipo === 'debito' ? 'debito débito' : 'credito crédito',
           planNormalizado.tarjeta,
 	          planNormalizado.plan,
@@ -4904,7 +4927,7 @@ function AppInterna() {
 	          planNormalizado.vigenciaActiva ? 'vigencia vigente promocion promoción' : '',
 	          planNormalizado.vigenciaDesde,
 	          planNormalizado.vigenciaHasta
-	        ].join(' ')).includes(termino);
+	        ], termino);
       });
   }, [busquedaPlanesTarjetaConfiguracion, tarjetasPlanesConfiguracion]);
   const [gestionAccesosAbierta, setGestionAccesosAbierta] = useState(true);
@@ -5601,7 +5624,6 @@ function AppInterna() {
   const [operacionPreciosEnCurso, setOperacionPreciosEnCurso] = useState({ activo: false, titulo: '', fase: '', total: 0, procesadas: 0, detalle: '' });
   const [proveedorCompraSeleccionado, setProveedorCompraSeleccionado] = useState('');
   const [itemsPedidoCompra, setItemsPedidoCompra] = useState([]);
-  const [busquedaProductosPedidoCompra, setBusquedaProductosPedidoCompra] = useState('');
   const [selectorInventarioPedidoCompraAbierto, setSelectorInventarioPedidoCompraAbierto] = useState(false);
   const [busquedaSelectorInventarioPedidoCompra, setBusquedaSelectorInventarioPedidoCompra] = useState('');
   const [incluirImagenPedidoCompraPdf, setIncluirImagenPedidoCompraPdf] = useState(false);
@@ -5719,6 +5741,11 @@ function AppInterna() {
   const busquedaInventarioDiferida = useDeferredValue(busquedaInventario);
   const busquedaModMasivaDiferida = useDeferredValue(busquedaModMasiva);
   const busquedaComparativaDiferida = useDeferredValue(busquedaComparativa);
+  const busquedaDirectorioDiferida = useDeferredValue(busquedaDirectorio);
+  const busquedaProveedoresDiferida = useDeferredValue(busquedaProveedores);
+  const busquedaPedidosCompraDiferida = useDeferredValue(busquedaPedidosCompra);
+  const busquedaRastreoChequesDiferida = useDeferredValue(busquedaRastreoCheques);
+  const busquedaMovCuentaDiferida = useDeferredValue(busquedaMovCuenta);
 
   const html5QrCodeScannerRef = useRef(null);
   const migrandoNumerosPresupuestoRef = useRef(false);
@@ -7303,20 +7330,21 @@ function AppInterna() {
   );
 
   const registrosRastreoChequesFiltrados = useMemo(() => {
-    const query = normalizarTextoBusqueda(busquedaRastreoCheques);
+    const query = textoSeguroTrim(busquedaRastreoChequesDiferida, '');
     return obtenerRegistrosRastreoCheques.filter((registro) => {
       if (filtroEstadoRastreoCheques !== 'todos' && claseEstadoRastreoCheque(registro) !== filtroEstadoRastreoCheques) return false;
       if (!query) return true;
-      return normalizarTextoBusqueda([
+      return coincideBusquedaCompuesta([
         registro.numeroCheque,
         registro.clienteNombre,
         registro.titular,
         registro.banco,
         registro.descripcion,
-        registro.remitosTexto
-      ].join(' ')).includes(query);
+        registro.remitosTexto,
+        formatearDinero(registro.monto)
+      ], query);
     });
-  }, [obtenerRegistrosRastreoCheques, busquedaRastreoCheques, filtroEstadoRastreoCheques]);
+  }, [obtenerRegistrosRastreoCheques, busquedaRastreoChequesDiferida, filtroEstadoRastreoCheques]);
 
   const resumenRastreoCheques = useMemo(() => {
     const resumen = { total: 0, importe: 0, vigente: { cantidad: 0, importe: 0 }, depositado: { cantidad: 0, importe: 0 }, entregado: { cantidad: 0, importe: 0 } };
@@ -7331,7 +7359,7 @@ function AppInterna() {
 
   const informeChequesEntregados = useMemo(() => {
     const { proveedor, desde, hasta } = filtroInformeEntregados;
-    const query = normalizarTextoBusqueda(busquedaRastreoCheques);
+    const query = textoSeguroTrim(busquedaRastreoChequesDiferida, '');
     const desdeTs = desde ? new Date(`${desde}T00:00:00`).getTime() : null;
     const hastaTs = hasta ? new Date(`${hasta}T23:59:59`).getTime() : null;
     const registros = obtenerRegistrosRastreoCheques
@@ -7342,7 +7370,7 @@ function AppInterna() {
         if (desdeTs !== null && fechaTs < desdeTs) return false;
         if (hastaTs !== null && fechaTs > hastaTs) return false;
         if (!query) return true;
-        return normalizarTextoBusqueda([registro.numeroCheque, registro.clienteNombre, registro.titular, registro.banco, registro.proveedorEntrega, registro.remitosEntregaTexto].join(' ')).includes(query);
+        return coincideBusquedaCompuesta([registro.numeroCheque, registro.clienteNombre, registro.titular, registro.banco, registro.proveedorEntrega, registro.remitosEntregaTexto, formatearDinero(registro.monto)], query);
       })
       .sort((a, b) => new Date(b.fechaEntrega || b.fecha) - new Date(a.fechaEntrega || a.fecha));
     const grupos = {};
@@ -7359,7 +7387,7 @@ function AppInterna() {
       total: registros.reduce((acc, registro) => acc + Math.max(0, Number(registro.monto || 0)), 0),
       proveedoresDisponibles: Array.from(new Set(obtenerRegistrosRastreoCheques.filter((r) => r.entregadoAProveedor).map((r) => r.proveedorEntrega || 'Proveedor sin identificar'))).sort((a, b) => a.localeCompare(b, 'es'))
     };
-  }, [obtenerRegistrosRastreoCheques, filtroInformeEntregados, busquedaRastreoCheques]);
+  }, [obtenerRegistrosRastreoCheques, filtroInformeEntregados, busquedaRastreoChequesDiferida]);
 
   const filasExportacionChequesEntregados = () => informeChequesEntregados.registros.map((registro) => [
     formatearFecha(registro.fechaEntrega || registro.fecha),
@@ -7430,11 +7458,11 @@ function AppInterna() {
   ), [obtenerRegistrosRastreoCheques, formPagoProveedor?.chequesRecibidosIds]);
 
   const chequesDisponiblesFiltradosPagoProveedor = useMemo(() => {
-    const query = normalizarTextoBusqueda(busquedaChequesPagoProveedor);
+    const query = textoSeguroTrim(busquedaChequesPagoProveedor, '');
     if (!query) return chequesDisponiblesParaPagoProveedor;
-    return chequesDisponiblesParaPagoProveedor.filter((cheque) => normalizarTextoBusqueda([
-      cheque.clienteNombre, cheque.numeroCheque, cheque.titular, cheque.banco, cheque.descripcion, cheque.fechaCobro
-    ].join(' ')).includes(query));
+    return chequesDisponiblesParaPagoProveedor.filter((cheque) => coincideBusquedaCompuesta([
+      cheque.clienteNombre, cheque.numeroCheque, cheque.titular, cheque.banco, cheque.descripcion, cheque.fechaCobro, formatearDinero(cheque.monto)
+    ], query));
   }, [chequesDisponiblesParaPagoProveedor, busquedaChequesPagoProveedor]);
 
   const cambiarEstadoChequeManual = async (registro = null, cobrado = true) => {
@@ -7841,7 +7869,7 @@ function AppInterna() {
 
   const movimientosClienteSeleccionadoFiltrados = useMemo(() => {
     const pendientes = Object.fromEntries((estadoCuentaClienteSeleccionado.cargosProcesados || []).map((cargo) => [cargo.id, cargo.pendiente]));
-    const termino = normalizarTextoBusqueda(busquedaMovCuenta);
+    const termino = textoSeguroTrim(busquedaMovCuentaDiferida, '');
     const desde = periodoMovCuenta === 'todo' ? 0 : Date.now() - Number(periodoMovCuenta) * 86400000;
     const idsCargosConAjustes = new Set((estadoCuentaClienteSeleccionado.cargosProcesados || []).map((cargo) => String(cargo.id)));
     return movimientosClienteSeleccionadoVisibles.filter((mov) => {
@@ -7857,12 +7885,12 @@ function AppInterna() {
       if (termino) {
         const detalle = mov?.detallesPago || {};
         const items = Array.isArray(detalle.items) ? detalle.items.map((i) => `${i?.descripcion || ''} ${i?.codigo || ''}`).join(' ') : '';
-        const texto = [mov?.descripcion, detalle.numeroComprobante, detalle.cliente, detalle.tipoComprobante, formatearFecha(mov?.fecha), mov?.monto, items].join(' ');
-        if (!normalizarTextoBusqueda(texto).includes(termino)) return false;
+        const campos = [mov?.descripcion, detalle.numeroComprobante, detalle.cliente, detalle.tipoComprobante, formatearFecha(mov?.fecha), mov?.monto, formatearDinero(mov?.monto), items];
+        if (!coincideBusquedaCompuesta(campos, termino)) return false;
       }
       return true;
     });
-  }, [movimientosClienteSeleccionadoVisibles, estadoCuentaClienteSeleccionado, busquedaMovCuenta, filtroMovCuenta, periodoMovCuenta]);
+  }, [movimientosClienteSeleccionadoVisibles, estadoCuentaClienteSeleccionado, busquedaMovCuentaDiferida, filtroMovCuenta, periodoMovCuenta]);
 
   const movimientosClienteSeleccionadoPaginados = useMemo(
     () => obtenerPaginaLista(movimientosClienteSeleccionadoFiltrados, paginacionCuentaCliente.pagina, paginacionCuentaCliente.porPagina),
@@ -8423,7 +8451,7 @@ function AppInterna() {
   const construirClientesVisualizados = (soloConSaldo) => {
     const baseFiltrada = clientesVisiblesSegunAcceso.filter((c) => {
       const campos = [c.nombre, c.whatsapp, c.documento, c.email, c.direccion, c.numero, obtenerNumeroClienteTexto(c)];
-      return coincideBusquedaCompuesta(campos, busquedaDirectorio);
+      return coincideBusquedaCompuesta(campos, busquedaDirectorioDiferida);
     });
 
     const enriquecidos = baseFiltrada
@@ -8452,11 +8480,11 @@ function AppInterna() {
 
   const clientesVisualizadosDirectorio = useMemo(
     () => construirClientesVisualizados(false),
-    [clientesVisiblesSegunAcceso, busquedaDirectorio, estadoCuentaClientes]
+    [clientesVisiblesSegunAcceso, busquedaDirectorioDiferida, estadoCuentaClientes]
   );
   const clientesVisualizadosCuentaCorriente = useMemo(
     () => construirClientesVisualizados(true),
-    [clientesVisiblesSegunAcceso, busquedaDirectorio, estadoCuentaClientes]
+    [clientesVisiblesSegunAcceso, busquedaDirectorioDiferida, estadoCuentaClientes]
   );
 
   const clientesPaginadosDirectorio = useMemo(
@@ -8743,7 +8771,7 @@ function AppInterna() {
         ...(pedido?.proveedores || []),
         ...((pedido?.items || []).flatMap((item) => [item?.descripcion, item?.codigo, item?.codigoProveedor]))
       ];
-      return coincideBusquedaCompuesta(campos, busquedaPedidosCompra);
+      return coincideBusquedaCompuesta(campos, busquedaPedidosCompraDiferida);
     });
     // Más nuevo primero: por fecha del pedido y, a igual fecha, por número.
     return filtrados.sort((a, b) => {
@@ -8755,7 +8783,7 @@ function AppInterna() {
     });
   }, [
     pedidosCompra,
-    busquedaPedidosCompra,
+    busquedaPedidosCompraDiferida,
     filtroEstadoPedidosCompra,
     filtroProveedorPedidosCompra,
     filtroFechaDesdePedidosCompra,
@@ -9421,7 +9449,7 @@ function AppInterna() {
 
   const proveedoresVisualizados = useMemo(() => {
     return (proveedores || []).filter((prov) => {
-      return coincideBusquedaCompuesta([prov?.nombre, prov?.cuit, prov?.direccion, prov?.telefono, prov?.email, prov?.notas], busquedaProveedores);
+      return coincideBusquedaCompuesta([prov?.nombre, prov?.cuit, prov?.direccion, prov?.telefono, prov?.email, prov?.notas], busquedaProveedoresDiferida);
     });
   }, [proveedores, busquedaProveedores]);
 
@@ -31669,7 +31697,7 @@ function obtenerCategoriaProducto(producto) {
         {puedeVerNotificaciones && vista === 'notificaciones' && (() => {
           const ahoraNt = Date.now();
           const areaDe = (alerta) => AREAS_NOTIFICACION.find((a) => String(alerta.id).startsWith(a.prefijo)) || AREAS_NOTIFICACION[AREAS_NOTIFICACION.length - 1];
-          const termino = normalizarTextoBusqueda(busquedaNotificaciones);
+          const termino = textoSeguroTrim(busquedaNotificaciones, '');
           const cntUrgentes = notificacionesSistema.filter((a) => a.prioridad === 'urgente').length;
           const cntAtencion = notificacionesSistema.length - cntUrgentes;
           const cntNoLeidas = notificacionesNoLeidas.length;
@@ -31679,7 +31707,7 @@ function obtenerCategoriaProducto(producto) {
             if (filtroNotificaciones === 'urgente' && alerta.prioridad !== 'urgente') return false;
             if (filtroNotificaciones === 'atencion' && alerta.prioridad === 'urgente') return false;
             if (areaNotificaciones !== 'todas' && areaDe(alerta).id !== areaNotificaciones) return false;
-            if (termino && !normalizarTextoBusqueda(`${alerta.titulo} ${alerta.detalle}`).includes(termino)) return false;
+            if (termino && !coincideBusquedaCompuesta([alerta.titulo, alerta.detalle], termino)) return false;
             return true;
           });
           const ocultas = Math.max(0, notificacionesBase.length - notificacionesSistema.length);
@@ -34932,12 +34960,12 @@ function obtenerCategoriaProducto(producto) {
             return { producto, stockActual, stockMinimo, nivel, reponer, costo, inversion: reponer * costo, v30, diasCobertura, proveedor: provs[0] || 'Sin proveedor', provs, cobertura: stockMinimo > 0 ? Math.max(0, Math.min(100, (stockActual / stockMinimo) * 100)) : 0 };
           });
           const cnt = (n) => filas.filter((f) => f.nivel === n).length;
-          const termino = normalizarTextoBusqueda(busquedaStockBajo);
+          const termino = textoSeguroTrim(busquedaStockBajo, '');
           const proveedoresLista = Array.from(new Set(filas.flatMap((f) => f.provs.length ? f.provs : ['Sin proveedor']))).sort((a, b) => a.localeCompare(b, 'es'));
           const visibles = filas.filter((f) => {
             if (filtroStockBajo !== 'todos' && f.nivel !== filtroStockBajo) return false;
             if (proveedorStockBajo !== 'todos' && !(f.provs.length ? f.provs : ['Sin proveedor']).includes(proveedorStockBajo)) return false;
-            if (termino && !normalizarTextoBusqueda(`${f.producto.descripcion} ${f.producto.codigo} ${f.producto.codigoInterno} ${f.producto.marca} ${f.provs.join(' ')}`).includes(termino)) return false;
+            if (termino && !coincideBusquedaCompuesta([f.producto.descripcion, f.producto.codigo, f.producto.codigoInterno, f.producto.marca, f.provs], termino)) return false;
             return true;
           }).sort((a, b) => {
             if (ordenStockBajo === 'inversion') return b.inversion - a.inversion;
@@ -35953,8 +35981,8 @@ function obtenerCategoriaProducto(producto) {
             <div className="sf-trk-bar sf-screen-header shrink-0">
               <div className="sf-trk-title"><span className="sf-trk-ico"><Search size={16} /></span><h2>Rastreo de cheques</h2></div>
               <div className="sf-trk-tabs" role="tablist">
-                <button type="button" role="tab" aria-selected={rastreoVista === 'cartera'} className={rastreoVista === 'cartera' ? 'is-on' : ''} onClick={() => setRastreoVista('cartera')}>Cheques recibidos</button>
-                <button type="button" role="tab" aria-selected={rastreoVista === 'entregados'} className={rastreoVista === 'entregados' ? 'is-on' : ''} onClick={() => setRastreoVista('entregados')}>Entregados a proveedores <em>{resumenRastreoCheques.entregado.cantidad}</em></button>
+                <button type="button" role="tab" aria-selected={rastreoVista === 'cartera'} className={rastreoVista === 'cartera' ? 'is-on' : ''} onClick={() => { setRastreoVista('cartera'); setBusquedaRastreoCheques(''); }}>Cheques recibidos</button>
+                <button type="button" role="tab" aria-selected={rastreoVista === 'entregados'} className={rastreoVista === 'entregados' ? 'is-on' : ''} onClick={() => { setRastreoVista('entregados'); setBusquedaRastreoCheques(''); }}>Entregados a proveedores <em>{resumenRastreoCheques.entregado.cantidad}</em></button>
               </div>
               <div className="sf-trk-search">
                 <Search size={15} />
@@ -37361,20 +37389,79 @@ function obtenerCategoriaProducto(producto) {
                           </label>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <button type="button" onClick={async () => {
+                          <button type="button" disabled={pruebaArca.estado === 'probando'} onClick={async () => {
+                            const inicio = Date.now();
+                            setPruebaArca({ estado: 'probando' });
                             try {
                               const respuesta = await promesaConTimeout(fetch(`${arca.servidorUrl}/arca/estado`, { headers: await encabezadosArca(arca.servidorUrl) }), 30000, 'ARCA no respondió a tiempo.');
                               const datos = await respuesta.json().catch(() => ({}));
                               if (!respuesta.ok || !datos?.ok) throw new Error(datos?.error || `El servidor respondió ${respuesta.status}.`);
-                              const puntos = (datos.puntosDeVenta || []).map((p) => `${p.numero}${p.bloqueado ? ' (bloqueado)' : ''}`).join(', ');
+                              const habilitados = (datos.puntosDeVenta || []).map((p) => ({ numero: String(p?.numero ?? ''), bloqueado: Boolean(p?.bloqueado) }));
+                              const puntos = habilitados.map((p) => `${p.numero}${p.bloqueado ? ' (bloqueado)' : ''}`).join(', ');
+                              const puntoConfigurado = textoSeguroTrim(arca.puntoVenta, '');
+                              const puntoEncontrado = habilitados.find((p) => Number(p.numero) === Number(puntoConfigurado)) || null;
+                              setPruebaArca({
+                                estado: 'ok',
+                                fecha: new Date().toISOString(),
+                                demora: Date.now() - inicio,
+                                servidor: arca.servidorUrl,
+                                nube: Boolean(datos.nube),
+                                ambiente: datos.ambiente === 'produccion' ? 'Producción (facturas reales)' : 'Homologación (pruebas)',
+                                cuitArca: String(datos.cuit || ''),
+                                cuitConfigurado: textoSeguroTrim(arca.cuit, ''),
+                                puntoConfigurado,
+                                puntoEncontrado,
+                                puntos
+                              });
                               await notificarSistema(`Conexión correcta con ARCA ${datos.nube ? 'desde la nube ' : ''}(${datos.ambiente === 'produccion' ? 'producción' : 'homologación / prueba'}). CUIT ${datos.cuit}. Puntos de venta habilitados: ${puntos || 'ninguno informado'}.`, { tipo: 'success', titulo: 'ARCA' });
                             } catch (error) {
                               const sinServidor = /Failed to fetch|NetworkError|Load failed/i.test(String(error?.message || ''));
-                              await notificarSistema(sinServidor ? `No se pudo conectar con el servidor de facturación${arca.servidorUrl ? ` (${arca.servidorUrl})` : ''}. Abrí el sistema con «Abrir SeniorFlow (compilar y ver).command», que incluye la facturación.` : `ARCA: ${error?.message}`, { tipo: 'warning', titulo: 'ARCA' });
+                              const mensaje = sinServidor ? `No se pudo conectar con el servidor de facturación${arca.servidorUrl ? ` (${arca.servidorUrl})` : ''}. Abrí el sistema con «Abrir SeniorFlow (compilar y ver).command».` : textoSeguroTrim(error?.message, 'No se pudo probar la conexión con ARCA.');
+                              setPruebaArca({ estado: 'error', fecha: new Date().toISOString(), demora: Date.now() - inicio, servidor: arca.servidorUrl, mensaje });
+                              await notificarSistema(mensaje, { tipo: 'error', titulo: 'ARCA' });
                             }
-                          }} className="px-3 py-2 rounded-xl bg-sky-600 text-white text-[11px] font-black uppercase tracking-wider hover:bg-sky-700">Probar conexión</button>
+                          }} className="px-3 py-2 rounded-xl bg-sky-600 text-white text-[11px] font-black uppercase tracking-wider hover:bg-sky-700 disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center gap-2">
+                            {pruebaArca.estado === 'probando' && <Loader2 size={13} className="animate-spin" />}
+                            {pruebaArca.estado === 'probando' ? 'Probando…' : 'Probar conexión'}
+                          </button>
                           <p className="text-[11px] font-bold text-sky-800">El certificado y la clave están en server/arca de esta computadora. Para facturar, abrí el sistema con «Abrir SeniorFlow (compilar y ver).command».</p>
                         </div>
+                        {pruebaArca.estado !== 'inicial' && (
+                          <div className={`mt-3 rounded-xl border p-3 ${pruebaArca.estado === 'error' ? 'border-red-200 bg-red-50' : pruebaArca.estado === 'probando' ? 'border-gray-200 bg-gray-50' : 'border-emerald-200 bg-emerald-50'}`}>
+                            {pruebaArca.estado === 'probando' ? (
+                              <p className="text-xs font-bold text-gray-700 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Consultando el servidor de facturación… (hasta 30 segundos)</p>
+                            ) : pruebaArca.estado === 'error' ? (
+                              <>
+                                <p className="text-xs font-black uppercase tracking-wider text-red-700">No se pudo conectar</p>
+                                <p className="mt-1 text-xs font-bold text-red-800">{pruebaArca.mensaje}</p>
+                                <p className="mt-2 text-[11px] font-bold text-red-600">Servidor consultado: {pruebaArca.servidor || '—'} · {formatearHora(pruebaArca.fecha)} · {(pruebaArca.demora / 1000).toFixed(1)} s</p>
+                              </>
+                            ) : (
+                              <>
+                                <p className="text-xs font-black uppercase tracking-wider text-emerald-800">Conexión correcta</p>
+                                <dl className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                                  <div className="flex gap-1"><dt className="font-black text-gray-500">Ambiente:</dt><dd className="font-bold text-gray-800">{pruebaArca.ambiente}</dd></div>
+                                  <div className="flex gap-1"><dt className="font-black text-gray-500">Responde:</dt><dd className="font-bold text-gray-800">{pruebaArca.nube ? 'Servidor en la nube' : 'Servidor de esta computadora'}</dd></div>
+                                  <div className="flex gap-1"><dt className="font-black text-gray-500">CUIT en ARCA:</dt><dd className="font-bold text-gray-800">{pruebaArca.cuitArca || '—'}</dd></div>
+                                  <div className="flex gap-1"><dt className="font-black text-gray-500">Demora:</dt><dd className="font-bold text-gray-800">{(pruebaArca.demora / 1000).toFixed(1)} s · {formatearHora(pruebaArca.fecha)}</dd></div>
+                                  <div className="flex gap-1 md:col-span-2"><dt className="font-black text-gray-500">Puntos de venta habilitados:</dt><dd className="font-bold text-gray-800">{pruebaArca.puntos || 'ninguno informado'}</dd></div>
+                                </dl>
+                                {pruebaArca.cuitArca && pruebaArca.cuitConfigurado && pruebaArca.cuitArca !== pruebaArca.cuitConfigurado && (
+                                  <p className="mt-2 text-xs font-bold text-red-700">El certificado es del CUIT {pruebaArca.cuitArca}, pero acá está configurado el {pruebaArca.cuitConfigurado}. Las facturas van a salir a nombre del CUIT del certificado.</p>
+                                )}
+                                {pruebaArca.puntoConfigurado && !pruebaArca.puntoEncontrado && (
+                                  <p className="mt-2 text-xs font-bold text-red-700">Cuidado: el punto de venta {pruebaArca.puntoConfigurado} no figura entre los habilitados. Al facturar, ARCA va a rechazar el pedido.</p>
+                                )}
+                                {pruebaArca.puntoEncontrado?.bloqueado && (
+                                  <p className="mt-2 text-xs font-bold text-red-700">El punto de venta {pruebaArca.puntoConfigurado} figura como bloqueado en ARCA.</p>
+                                )}
+                                {pruebaArca.puntoEncontrado && !pruebaArca.puntoEncontrado.bloqueado && (
+                                  <p className="mt-2 text-xs font-bold text-emerald-800">El punto de venta {pruebaArca.puntoConfigurado} está habilitado. Ya se puede facturar.</p>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })()}
