@@ -802,6 +802,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.21-224',
+    fecha: '2026-12-21',
+    titulo: 'Ficha de producto: precio y ganancia se pueden escribir libremente',
+    cambios: ['Corregido: al escribir el «Precio final de venta» el sistema lo recalculaba y lo pisaba con el valor derivado de la ganancia, por eso a veces no dejaba editarlo.', 'Corregido: al borrar el campo «Ganancia %» se volvía a rellenar solo; ahora se puede vaciar y escribir otro valor.']
+  },
+  {
     version: '2026.12.18-223',
     fecha: '2026-12-18',
     titulo: 'Resumen de cuenta corriente en PDF rediseñado',
@@ -5034,6 +5040,8 @@ function AppInterna() {
   // El IVA y el costo recalculan el precio final; la ganancia (%) se mantiene siempre.
   const campoPrecioProductoPreferido = 'ganancia';
   const setCampoPrecioProductoPreferido = () => {};
+  // Cuando la persona escribe en «Precio» o en «Ganancia %», el recálculo automático no debe pisar lo que está tipeando.
+  const saltarRecalculoPrecioRef = useRef(false);
   const [productoAEditar, setProductoAEditar] = useState(null);
   const [modoFormularioProducto, setModoFormularioProducto] = useState('nuevo');
   const [menuContextualInventario, setMenuContextualInventario] = useState(null);
@@ -18909,7 +18917,7 @@ const abrirPuntoVenta = () => {
     }, campoPreferido);
   };
 
-  const recalcularFormularioProducto = (productoForm, campoPreferido = 'ganancia') => {
+  const recalcularFormularioProducto = (productoForm, campoPreferido = 'ganancia', opciones = {}) => {
     const monedaCosto = ['USD_BNA', 'USD_BLUE'].includes(productoForm?.monedaCosto) ? productoForm.monedaCosto : 'ARS';
     const cotizacion = obtenerTasaDolarProducto(productoForm);
     const costoPesosOverride = obtenerCostoBaseCalculoFormulario(productoForm);
@@ -18923,7 +18931,8 @@ const abrirPuntoVenta = () => {
     const tieneGanancia = (formulario?.ganancia ?? '').toString().trim() !== '';
     const tienePrecio = (formulario?.precio ?? '').toString().trim() !== '';
 
-    if (campoPreferido === 'precio' || (!tieneGanancia && tienePrecio)) {
+    // Si la persona vació el campo Ganancia para escribir otro valor, no se lo rellenamos automáticamente.
+    if (campoPreferido === 'precio' || (!tieneGanancia && tienePrecio && !opciones?.conservarGananciaVacia)) {
       return {
         ...formulario,
         ganancia: calcularGananciaDesdePrecioVenta(
@@ -18973,6 +18982,11 @@ const abrirPuntoVenta = () => {
 
   useEffect(() => {
     if (modalActivo !== 'nuevo_producto') return;
+    // El cambio vino de lo que la persona está escribiendo en Precio o Ganancia: ya quedó calculado, no se recalcula de nuevo.
+    if (saltarRecalculoPrecioRef.current) {
+      saltarRecalculoPrecioRef.current = false;
+      return;
+    }
     const campoPreferido = campoPrecioProductoPreferido === 'precio' ? 'precio' : 'ganancia';
     if (campoPreferido === 'precio' && !(formProducto?.precio ?? '').toString().trim()) return;
     if (campoPreferido === 'ganancia' && !(formProducto?.ganancia ?? '').toString().trim()) return;
@@ -40282,7 +40296,7 @@ function obtenerCategoriaProducto(producto) {
               </div>
               <div className="col-span-1">
                 <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Ganancia %</label>
-                <div className="relative"><input type="text" inputMode="decimal" value={formProducto.ganancia} onChange={(e) => { const val = e.target.value.replace(',', '.'); setCampoPrecioProductoPreferido('ganancia'); setFormProducto((prev) => recalcularFormularioProducto({ ...prev, ganancia: val }, 'ganancia')); }} className="w-full pr-6 pl-2 py-2 bg-white border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none text-sm font-bold text-right" placeholder="0"/><span className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 font-bold">%</span></div>
+                <div className="relative"><input type="text" inputMode="decimal" value={formProducto.ganancia} onChange={(e) => { const val = e.target.value.replace(',', '.'); setFormProducto((prev) => { const sig = recalcularFormularioProducto({ ...prev, ganancia: val }, 'ganancia', { conservarGananciaVacia: true }); saltarRecalculoPrecioRef.current = sig.precio !== prev.precio || sig.ganancia !== prev.ganancia; return sig; }); }} className="w-full pr-6 pl-2 py-2 bg-white border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none text-sm font-bold text-right" placeholder="0"/><span className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 font-bold">%</span></div>
               </div>
               <div className="col-span-1">
                 <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">IVA</label>
@@ -40704,7 +40718,7 @@ function obtenerCategoriaProducto(producto) {
               </div>
             <div className={`sf-product-final-price mt-1.5 ${formProducto.esProductoCompuesto ? 'hidden' : ''}`}>
                <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Precio Final de Venta</label>
-               <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 font-bold text-xl">$</span><input type="text" inputMode="decimal" required value={formProducto.precio} disabled={Boolean(formProducto.esProductoCompuesto)} onChange={(e) => { const val = e.target.value.replace(',', '.'); setCampoPrecioProductoPreferido('precio'); setFormProducto((prev) => recalcularFormularioProducto({ ...prev, precio: val }, 'precio')); }} className="w-full pl-8 pr-4 py-2.5 bg-indigo-50/50 border-2 border-indigo-200 rounded-xl focus:border-indigo-600 outline-none text-2xl font-black text-indigo-800 disabled:bg-fuchsia-50 disabled:text-fuchsia-900" placeholder="0.00"/></div>
+               <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 font-bold text-xl">$</span><input type="text" inputMode="decimal" required value={formProducto.precio} disabled={Boolean(formProducto.esProductoCompuesto)} onChange={(e) => { const val = e.target.value.replace(',', '.'); setFormProducto((prev) => { const sig = recalcularFormularioProducto({ ...prev, precio: val }, 'precio'); saltarRecalculoPrecioRef.current = sig.precio !== prev.precio || sig.ganancia !== prev.ganancia; return sig; }); }} className="w-full pl-8 pr-4 py-2.5 bg-indigo-50/50 border-2 border-indigo-200 rounded-xl focus:border-indigo-600 outline-none text-2xl font-black text-indigo-800 disabled:bg-fuchsia-50 disabled:text-fuchsia-900" placeholder="0.00"/></div>
                <div className="mt-2 flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg border border-indigo-100 bg-indigo-50/60 px-2.5 py-2"><label className="text-[10px] font-black uppercase tracking-wider text-indigo-700">Redondear precio</label><SelectSF value={formProducto.redondeoPrecio || 'ninguno'} onChange={(e) => { const modo = e.target.value; setFormProducto((prev) => { const siguiente = { ...prev, redondeoPrecio: modo }; if ((prev.ganancia ?? '').toString().trim() !== '' && !prev.esProductoCompuesto) { setCampoPrecioProductoPreferido('ganancia'); return recalcularFormularioProducto(siguiente, 'ganancia'); } const precioActual = parseNumeroBasico(prev.precio); return { ...siguiente, precio: precioActual > 0 ? String(redondearPrecioProducto(precioActual, modo)) : prev.precio }; }); }} className="w-full sm:w-auto min-w-[150px] px-2 py-1.5 rounded-md border border-indigo-200 bg-white text-xs font-black text-indigo-800"><option value="ninguno">Sin redondear</option><option value="cien">A la centena</option><option value="mil">Al millar</option></SelectSF><span className="text-[10px] font-bold text-indigo-600">Se aplica al precio de venta y se mantiene en las actualizaciones de precio.</span></div>
                <div className="text-[9px] text-indigo-700 font-bold mt-1 uppercase tracking-wider h-3">{formProducto.precio ? numeroALetras(parseFloat(formProducto.precio) || 0) : ''}</div>
             </div>
