@@ -802,6 +802,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.21-225',
+    fecha: '2026-12-21',
+    titulo: 'Pedidos: orden, filtros, pago al proveedor y más',
+    cambios: ['La lista se ordena por fecha del pedido (más nuevo primero) y el filtro de fechas usa esa misma fecha.', 'La búsqueda ahora encuentra «PC-000031», «compra directa» y el usuario.', 'Nueva barra de resumen (cantidad, total y pedidos sin recibir), filtros «Sin recibir», «Este mes» y «Limpiar filtros», fechas con etiquetas Desde/Hasta y páginas de 50.', 'Nueva columna «Pago al proveedor» (Pagado, Parcial o Cuenta corriente) y botón para duplicar un pedido; doble clic en la fila para abrirlo.', 'Cambiar una compra recibida a Guardado/Enviado ahora avisa que no revierte stock ni deuda.', 'Eliminar una compra ya no la borra si falló el descuento de stock; los errores al cambiar estado o eliminar ahora se avisan.']
+  },
+  {
     version: '2026.12.21-224',
     fecha: '2026-12-21',
     titulo: 'Ficha de producto: precio y ganancia se pueden escribir libremente',
@@ -5448,6 +5454,7 @@ function AppInterna() {
   const [filtroProveedorPedidosCompra, setFiltroProveedorPedidosCompra] = useState('');
   const [filtroFechaDesdePedidosCompra, setFiltroFechaDesdePedidosCompra] = useState('');
   const [filtroFechaHastaPedidosCompra, setFiltroFechaHastaPedidosCompra] = useState('');
+  const [paginaPedidosCompra, setPaginaPedidosCompra] = useState(1);
   const [pedidoCompraEditandoId, setPedidoCompraEditandoId] = useState('');
   const [pedidoCompraEstado, setPedidoCompraEstado] = useState('guardado');
   const [pedidoCompraNotas, setPedidoCompraNotas] = useState('');
@@ -8664,25 +8671,44 @@ function AppInterna() {
   const pedidosCompraVisualizados = useMemo(() => {
     const desde = filtroFechaDesdePedidosCompra ? new Date(`${filtroFechaDesdePedidosCompra}T00:00:00`).getTime() : 0;
     const hasta = filtroFechaHastaPedidosCompra ? new Date(`${filtroFechaHastaPedidosCompra}T23:59:59`).getTime() : 0;
-    return (pedidosCompra || []).filter((pedido) => {
+    // Misma fecha que se muestra en la tabla (fecha del pedido), para que el
+    // filtro y el orden coincidan con lo que ve el usuario.
+    const fechaVisible = (pedido) => fechaLocalDesdeTexto(pedido?.fechaPedido || pedido?.fechaComprobante || pedido?.fechaCreacion || pedido?.fechaActualizacion || 0).getTime() || 0;
+    const filtrados = (pedidosCompra || []).filter((pedido) => {
       const estadoPedido = textoSeguroTrim(pedido?.estado, 'guardado');
-      if (filtroEstadoPedidosCompra !== 'todos' && estadoPedido !== filtroEstadoPedidosCompra) return false;
+      if (filtroEstadoPedidosCompra === 'sin_recibir') {
+        if (estadoPedido === 'recibido') return false;
+      } else if (filtroEstadoPedidosCompra !== 'todos' && estadoPedido !== filtroEstadoPedidosCompra) return false;
       if (filtroProveedorPedidosCompra) {
         const tieneProveedor = (pedido?.proveedores || []).some((prov) => normalizarTextoBusqueda(prov) === normalizarTextoBusqueda(filtroProveedorPedidosCompra));
         if (!tieneProveedor) return false;
       }
-      const fechaPedido = fechaLocalDesdeTexto(pedido?.fechaComprobante || pedido?.fechaActualizacion || pedido?.fechaCreacion || 0).getTime();
+      const fechaPedido = fechaVisible(pedido);
       if (desde && fechaPedido < desde) return false;
       if (hasta && fechaPedido > hasta) return false;
+      const numeroTexto = textoSeguroTrim(pedido?.numero, '');
       const campos = [
-        pedido?.numero,
+        numeroTexto,
+        `PC-${numeroTexto}`,
+        `PC ${numeroTexto}`,
         pedido?.estado,
+        esCompraConIvaEnTotal(pedido) ? 'compra directa' : 'pedido',
+        pedido?.usuario,
         pedido?.notas,
         pedido?.remitoProveedor,
+        pedido?.numeroComprobanteProveedor,
         ...(pedido?.proveedores || []),
         ...((pedido?.items || []).flatMap((item) => [item?.descripcion, item?.codigo, item?.codigoProveedor]))
       ];
       return coincideBusquedaCompuesta(campos, busquedaPedidosCompra);
+    });
+    // Más nuevo primero: por fecha del pedido y, a igual fecha, por número.
+    return filtrados.sort((a, b) => {
+      const diff = fechaVisible(b) - fechaVisible(a);
+      if (diff !== 0) return diff;
+      const numA = parseInt(String(a?.numero || '').replace(/\D/g, ''), 10) || 0;
+      const numB = parseInt(String(b?.numero || '').replace(/\D/g, ''), 10) || 0;
+      return numB - numA;
     });
   }, [
     pedidosCompra,
@@ -8692,6 +8718,29 @@ function AppInterna() {
     filtroFechaDesdePedidosCompra,
     filtroFechaHastaPedidosCompra
   ]);
+
+  const PEDIDOS_COMPRA_POR_PAGINA = 50;
+  const totalPaginasPedidosCompra = Math.max(1, Math.ceil(pedidosCompraVisualizados.length / PEDIDOS_COMPRA_POR_PAGINA));
+  const paginaPedidosCompraActual = Math.min(Math.max(1, paginaPedidosCompra), totalPaginasPedidosCompra);
+  const pedidosCompraPagina = useMemo(() => pedidosCompraVisualizados.slice(
+    (paginaPedidosCompraActual - 1) * PEDIDOS_COMPRA_POR_PAGINA,
+    paginaPedidosCompraActual * PEDIDOS_COMPRA_POR_PAGINA
+  ), [pedidosCompraVisualizados, paginaPedidosCompraActual]);
+
+  useEffect(() => {
+    setPaginaPedidosCompra(1);
+  }, [busquedaPedidosCompra, filtroEstadoPedidosCompra, filtroProveedorPedidosCompra, filtroFechaDesdePedidosCompra, filtroFechaHastaPedidosCompra]);
+
+  const resumenPedidosCompra = useMemo(() => {
+    let total = 0; let sinRecibir = 0; let totalSinRecibir = 0; let recibidos = 0; let totalRecibidos = 0;
+    pedidosCompraVisualizados.forEach((pedido) => {
+      const monto = parseNumeroBasico(pedido?.totalEstimado || 0) || 0;
+      total += monto;
+      if (textoSeguroTrim(pedido?.estado, 'guardado') === 'recibido') { recibidos += 1; totalRecibidos += monto; }
+      else { sinRecibir += 1; totalSinRecibir += monto; }
+    });
+    return { cantidad: pedidosCompraVisualizados.length, total, sinRecibir, totalSinRecibir, recibidos, totalRecibidos };
+  }, [pedidosCompraVisualizados]);
 
   const productosModMasivaVisualizados = useMemo(() => {
     return (productos || []).filter((producto) => {
@@ -26738,23 +26787,58 @@ function obtenerCategoriaProducto(producto) {
   const cambiarEstadoPedidoCompra = async (pedido = null, estado = 'guardado') => {
     if (!pedido?.id) return;
     const estadoNormalizado = textoSeguroTrim(estado, 'guardado') || 'guardado';
+    const estadoActual = textoSeguroTrim(pedido?.estado, 'guardado');
+    if (estadoNormalizado === estadoActual) return;
     if (estadoNormalizado === 'recibido') {
       abrirCargaCompraDesdePedido(pedido);
       return;
     }
-    const filas = construirFilasPedidoCompra(pedido?.items || []);
-    const debeActualizarStock = estadoNormalizado === 'recibido'
-      && pedido?.actualizarStock !== false
-      && !Boolean(pedido?.stockActualizado);
-    const stockActualizadoAhora = debeActualizarStock
-      ? await actualizarStockDesdePedidoCompra(filas)
-      : false;
-    await updateDoc(doc(db, 'pedidos_compra', pedido.id), {
-      estado: estadoNormalizado,
-      stockActualizado: Boolean(pedido?.stockActualizado || stockActualizadoAhora),
-      stockActualizadoEn: stockActualizadoAhora ? new Date().toISOString() : (pedido?.stockActualizadoEn || ''),
-      fechaActualizacion: new Date().toISOString()
-    });
+    if (estadoActual === 'recibido') {
+      const confirmar = await confirmarSistema(
+        `La compra ${pedido?.numero ? `PC-${pedido.numero} ` : ''}ya fue recibida: su stock, costos y deuda con el proveedor ya quedaron cargados.\n\nCambiarla a «${estadoNormalizado === 'enviado' ? 'Enviado' : 'Guardado'}» solo cambia la etiqueta. NO revierte el stock, los costos ni la deuda.\n\nSi lo que querés es deshacer la compra, eliminala (eso sí revierte stock y precios).`,
+        { tipo: 'warning', titulo: 'Cambiar estado de una compra recibida', textoAceptar: 'Cambiar igual' }
+      );
+      if (!confirmar) return;
+    }
+    try {
+      await updateDoc(doc(db, 'pedidos_compra', pedido.id), {
+        estado: estadoNormalizado,
+        fechaActualizacion: new Date().toISOString()
+      });
+    } catch (error) {
+      console.error('No se pudo cambiar el estado del pedido.', error);
+      await notificarSistema('No se pudo cambiar el estado del pedido. Revisá la conexión e intentá de nuevo.', { tipo: 'error', titulo: 'Pedido' });
+    }
+  };
+
+  const duplicarPedidoCompra = (pedido = null) => {
+    if (!pedido) return;
+    abrirModalNuevaCompra();
+    const items = (pedido?.items || []).map((item, index) => normalizarItemPedidoCompra({
+      ...item,
+      id: '',
+      cantidad: item?.cantidadPedida !== undefined && item?.cantidadPedida !== '' ? item.cantidadPedida : item?.cantidad,
+      cantidadPedida: ''
+    }, index));
+    setItemsPedidoCompra(items);
+    setProveedorCompraSeleccionado(obtenerProveedorPrincipalPedidoCompra(pedido));
+    setPedidoCompraNotas(textoSeguroTrim(pedido?.notas, ''));
+    setPedidoCompraTransporte(textoSeguroTrim(pedido?.transporte, ''));
+  };
+
+  const obtenerEstadoPagoPedidoCompra = (pedido = null) => {
+    if (!pedido) return { texto: '—', clase: 'text-gray-400' };
+    const estado = textoSeguroTrim(pedido?.estado, 'guardado');
+    const total = parseNumeroBasico(pedido?.totalEstimado || 0) || 0;
+    const pagado = parseNumeroBasico(pedido?.pagoRegistradoProveedorMonto || 0) || 0;
+    if (estado !== 'recibido') {
+      return pedido?.pagoRegistradoProveedor
+        ? { texto: `Pagado sin recibir ${formatearDinero(pagado)}`, clase: 'text-amber-700' }
+        : { texto: '—', clase: 'text-gray-400' };
+    }
+    if (pagado > 0 && pagado >= total - 1) return { texto: 'Pagado', clase: 'text-emerald-700' };
+    if (pagado > 0) return { texto: `Parcial · debe ${formatearDinero(Math.max(0, total - pagado))}`, clase: 'text-amber-700' };
+    return { texto: `Cuenta corriente · ${formatearDinero(total)}`, clase: 'text-slate-600' };
   };
 
   const eliminarPedidoCompraGuardado = async (pedido = null) => {
@@ -26762,6 +26846,9 @@ function obtenerCategoriaProducto(producto) {
     pedidosCompraEliminandoRef.current.add(pedido.id);
     try {
       await eliminarPedidoCompraGuardadoInterno(pedido);
+    } catch (error) {
+      console.error('No se pudo eliminar el pedido.', error);
+      await notificarSistema('No se pudo eliminar el pedido. Revisá la conexión e intentá de nuevo.', { tipo: 'error', titulo: 'Pedido' });
     } finally {
       pedidosCompraEliminandoRef.current.delete(pedido.id);
     }
@@ -26783,21 +26870,35 @@ function obtenerCategoriaProducto(producto) {
       textoAceptar: 'Eliminar'
     });
     if (!confirmar) return;
-    const anticiposVinculados = (pagosProveedores || []).filter((pago) => pago?.pagoAnticipado && pago?.anticipoVinculado && pago?.anticipoPedidoCompraId === pedido.id);
-    for (const pago of anticiposVinculados) {
-      try {
-        await updateDoc(doc(db, 'pagos_proveedores', pago.id), { anticipoVinculado: false, anticipoPedidoCompraId: '', anticipoPedidoCompraNumero: '', pedidoCompraId: '', pedidoCompraNumero: '', pedidoCompraEstado: '', pedidoCompraIds: [], aplicacionesComprobantes: [], montoAplicadoComprobantes: 0, importeAplicadoTotal: 0 });
-      } catch (error) { console.warn('No se pudo liberar el anticipo del pedido eliminado.', error); }
-    }
     let stockRevertido = false;
+    let errorStock = false;
     if (hizoStock) {
       try { stockRevertido = await revertirStockDesdePedidoCompra(pedido.items || []); }
-      catch (error) { console.error('No se pudo revertir el stock de la compra eliminada.', error); }
+      catch (error) { errorStock = true; console.error('No se pudo revertir el stock de la compra eliminada.', error); }
+    }
+    if (errorStock) {
+      await notificarSistema('No se pudo descontar el stock de esta compra, así que el pedido NO se eliminó. Revisá la conexión e intentá de nuevo.', { tipo: 'error', titulo: 'Compra no eliminada' });
+      return;
     }
     let precioRevertido = false;
     if (hizoPrecio) {
       try { precioRevertido = Boolean((await restaurarRespaldoPreciosSilencioso(pedido.respaldoPreciosId)).ok); }
       catch (error) { console.error('No se pudo revertir el precio de la compra eliminada.', error); }
+      if (!precioRevertido) {
+        const seguir = await confirmarSistema('No se pudo restaurar el costo y precio de los productos. ¿Eliminar la compra igual? (el stock ya se descontó)', { tipo: 'danger', titulo: 'Restauración de precios fallida', textoAceptar: 'Eliminar igual' });
+        if (!seguir) {
+          if (stockRevertido) {
+            try { await updateDoc(doc(db, 'pedidos_compra', pedido.id), { stockActualizado: false }); } catch (error) { console.warn('No se pudo marcar el stock como revertido.', error); }
+          }
+          return;
+        }
+      }
+    }
+    const anticiposVinculados = (pagosProveedores || []).filter((pago) => pago?.pagoAnticipado && pago?.anticipoVinculado && pago?.anticipoPedidoCompraId === pedido.id);
+    for (const pago of anticiposVinculados) {
+      try {
+        await updateDoc(doc(db, 'pagos_proveedores', pago.id), { anticipoVinculado: false, anticipoPedidoCompraId: '', anticipoPedidoCompraNumero: '', pedidoCompraId: '', pedidoCompraNumero: '', pedidoCompraEstado: '', pedidoCompraIds: [], aplicacionesComprobantes: [], montoAplicadoComprobantes: 0, importeAplicadoTotal: 0 });
+      } catch (error) { console.warn('No se pudo liberar el anticipo del pedido eliminado.', error); }
     }
     await deleteDoc(doc(db, 'pedidos_compra', pedido.id));
     if (hizoStock || hizoPrecio) {
@@ -33857,22 +33958,42 @@ function obtenerCategoriaProducto(producto) {
               </SelectSF>
               <SelectSF value={filtroEstadoPedidosCompra} onChange={(e) => setFiltroEstadoPedidosCompra(e.target.value)} className="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm font-bold text-gray-700 outline-none focus:ring-2 focus:ring-emerald-500">
                 <option value="todos">Todos los estados</option>
+                <option value="sin_recibir">Sin recibir (guardado + enviado)</option>
                 <option value="guardado">Guardado (sin terminar)</option>
                 <option value="enviado">Enviado</option>
                 <option value="recibido">Recibido</option>
               </SelectSF>
               <div className="grid grid-cols-2 gap-2">
-                <input type="date" value={filtroFechaDesdePedidosCompra} onChange={(e) => setFiltroFechaDesdePedidosCompra(e.target.value)} className="w-full px-2.5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500" />
-                <input type="date" value={filtroFechaHastaPedidosCompra} onChange={(e) => setFiltroFechaHastaPedidosCompra(e.target.value)} className="w-full px-2.5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500" />
+                <label className="block"><span className="block text-[10px] font-black uppercase tracking-wider text-gray-500 mb-0.5">Desde</span>
+                <input type="date" value={filtroFechaDesdePedidosCompra} onChange={(e) => setFiltroFechaDesdePedidosCompra(e.target.value)} className="w-full px-2.5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500" /></label>
+                <label className="block"><span className="block text-[10px] font-black uppercase tracking-wider text-gray-500 mb-0.5">Hasta</span>
+                <input type="date" value={filtroFechaHastaPedidosCompra} onChange={(e) => setFiltroFechaHastaPedidosCompra(e.target.value)} className="w-full px-2.5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500" /></label>
+              </div>
+              <div className="md:col-span-2 flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => setFiltroEstadoPedidosCompra('sin_recibir')} className={`px-3 py-1 rounded-full border text-[11px] font-black uppercase tracking-wider ${filtroEstadoPedidosCompra === 'sin_recibir' ? 'bg-amber-100 border-amber-300 text-amber-800' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}>Sin recibir</button>
+                <button type="button" onClick={() => {
+                  const hoy = new Date();
+                  setFiltroFechaDesdePedidosCompra(obtenerFechaInputLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 1)));
+                  setFiltroFechaHastaPedidosCompra(obtenerFechaInputLocal(hoy));
+                }} className="px-3 py-1 rounded-full border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 text-[11px] font-black uppercase tracking-wider">Este mes</button>
+                {(busquedaPedidosCompra || filtroProveedorPedidosCompra || filtroEstadoPedidosCompra !== 'todos' || filtroFechaDesdePedidosCompra || filtroFechaHastaPedidosCompra) && (
+                  <button type="button" onClick={() => {
+                    setBusquedaPedidosCompra(''); setFiltroProveedorPedidosCompra(''); setFiltroEstadoPedidosCompra('todos');
+                    setFiltroFechaDesdePedidosCompra(''); setFiltroFechaHastaPedidosCompra('');
+                  }} className="px-3 py-1 rounded-full border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 text-[11px] font-black uppercase tracking-wider">Limpiar filtros</button>
+                )}
               </div>
             </div>
 
             <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
               <div className="p-4 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between gap-2">
                 <h3 className="font-bold text-gray-800 text-base uppercase tracking-tight">Pedidos</h3>
-                <span className="px-2 py-1 rounded-md bg-emerald-50 border border-emerald-100 text-emerald-700 text-xs font-black">
-                  {pedidosCompraVisualizados.length}
-                </span>
+                <div className="flex flex-wrap items-center justify-end gap-1.5 text-[11px] font-black uppercase tracking-wider">
+                  <span className="px-2 py-1 rounded-md bg-emerald-50 border border-emerald-100 text-emerald-700">{resumenPedidosCompra.cantidad} pedidos · {formatearDinero(resumenPedidosCompra.total)}</span>
+                  {resumenPedidosCompra.sinRecibir > 0 && (
+                    <span className="px-2 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-800">{resumenPedidosCompra.sinRecibir} sin recibir · {formatearDinero(resumenPedidosCompra.totalSinRecibir)}</span>
+                  )}
+                </div>
               </div>
               {pedidosCompraVisualizados.length === 0 ? (
                 <div className="p-12 text-center text-gray-400 flex flex-col items-center bg-gray-50/30">
@@ -33882,26 +34003,32 @@ function obtenerCategoriaProducto(producto) {
               ) : (
                 <div className="overflow-x-auto max-h-[calc(68*var(--sf-1vh,1vh))]">
                   <table className="w-full text-left text-sm text-gray-700">
-                    <thead className="text-xs text-gray-500 uppercase bg-gray-50 font-bold border-b border-gray-200">
+                    <thead className="text-xs text-gray-500 uppercase bg-gray-50 font-bold border-b border-gray-200 sticky top-0 z-10">
                       <tr>
                         <th className="px-4 py-3">Fecha</th>
                         <th className="px-4 py-3">Pedido</th>
                         <th className="px-4 py-3">Proveedores</th>
                         <th className="px-4 py-3 text-center">Items</th>
-                        <th className="px-4 py-3 text-right">Total estimado</th>
+                        <th className="px-4 py-3 text-right">Total</th>
                         <th className="px-4 py-3 text-center">Estado</th>
+                        <th className="px-4 py-3">Pago al proveedor</th>
                         <th className="px-4 py-3 text-right">Acciones</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
-                      {pedidosCompraVisualizados.map((pedido) => {
+                      {pedidosCompraPagina.map((pedido) => {
                         const proveedoresPedido = (pedido?.proveedores || []).filter(Boolean);
                         const itemsPedido = Array.isArray(pedido?.items) ? pedido.items.length : 0;
-                        const etiquetaEstadoPago = obtenerEtiquetaEstadoCompraProveedor(pedido);
+                        const estadoPagoPedido = obtenerEstadoPagoPedidoCompra(pedido);
                         return (
                           <tr
                             key={`pedido-guardado-${pedido.id}`}
-                            className="hover:bg-emerald-50/30"
+                            className="hover:bg-emerald-50/30 cursor-pointer"
+                            title="Doble clic para abrir"
+                            onDoubleClick={(e) => {
+                              if (e.target?.closest?.('button, select, input, a, [role="listbox"], [role="option"]')) return;
+                              abrirPedidoCompraGuardado(pedido);
+                            }}
                             onContextMenu={(e) => {
                               e.preventDefault();
                               setMenuContextualPedidoCompra({ x: e.clientX, y: e.clientY, pedido });
@@ -33926,7 +34053,7 @@ function obtenerCategoriaProducto(producto) {
                               </div>
                             </td>
                             <td className="px-4 py-3 text-center sf-prov-num">{itemsPedido}</td>
-                            <td className="px-4 py-3 text-right sf-prov-num sf-orders-total">{formatearDinero(parseNumeroBasico(pedido?.totalEstimado || 0))}</td>
+                            <td className="px-4 py-3 text-right sf-prov-num sf-orders-total">{formatearDinero(parseNumeroBasico(pedido?.totalEstimado || 0))}{textoSeguroTrim(pedido?.estado, 'guardado') !== 'recibido' && <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400">estimado</span>}</td>
                             <td className="px-4 py-3 text-center sf-orders-state">
                               <SelectSF
                                 value={textoSeguroTrim(pedido?.estado, 'guardado')}
@@ -33937,10 +34064,8 @@ function obtenerCategoriaProducto(producto) {
                                 <option value="enviado">Enviado</option>
                                 <option value="recibido">Recibido</option>
                               </SelectSF>
-                              <p className={`mt-1 text-[10px] font-black uppercase tracking-wider ${pedido?.estado === 'recibido' ? 'text-emerald-700' : pedido?.pagoRegistradoProveedor ? 'text-amber-700' : 'text-slate-500'}`}>
-                                {etiquetaEstadoPago}
-                              </p>
                             </td>
+                            <td className={`px-4 py-3 text-[11px] font-black uppercase tracking-wider ${estadoPagoPedido.clase}`}>{estadoPagoPedido.texto}</td>
                             <td className="px-4 py-3 text-right">
                               <div className="flex justify-end gap-1.5">
                                 <button type="button" onClick={() => abrirPedidoCompraGuardado(pedido)} className="p-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100" title="Editar pedido" aria-label="Editar pedido"><Edit2 size={14} /></button>
@@ -33962,7 +34087,8 @@ function obtenerCategoriaProducto(producto) {
                                     incluirTransporte: Boolean(pedido?.mostrarTransporte),
                                     resumenImpuestos: obtenerResumenImpuestosCompraGuardada(pedido)
                                   });
-                                }} className="p-2 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="PDF general"><Download size={14} /></button>
+                                }} className="p-2 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="Descargar PDF del pedido"><Download size={14} /></button>
+                                <button type="button" onClick={() => duplicarPedidoCompra(pedido)} className="p-2 rounded-lg border border-gray-200 bg-white text-gray-600 hover:bg-gray-50" title="Duplicar como pedido nuevo" aria-label="Duplicar pedido"><Copy size={14} /></button>
                                 <button type="button" onClick={() => eliminarPedidoCompraGuardado(pedido)} className="p-2 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100" title="Eliminar"><Trash2 size={14} /></button>
                               </div>
                             </td>
@@ -33971,6 +34097,13 @@ function obtenerCategoriaProducto(producto) {
                       })}
                     </tbody>
                   </table>
+                </div>
+              )}
+              {totalPaginasPedidosCompra > 1 && (
+                <div className="p-3 border-t border-gray-100 bg-gray-50/50 flex items-center justify-between gap-2 text-xs font-black uppercase tracking-wider text-gray-600">
+                  <button type="button" disabled={paginaPedidosCompraActual <= 1} onClick={() => setPaginaPedidosCompra(paginaPedidosCompraActual - 1)} className="px-3 py-1.5 rounded-lg border border-gray-200 bg-white disabled:opacity-40">Anterior</button>
+                  <span>Página {paginaPedidosCompraActual} de {totalPaginasPedidosCompra}</span>
+                  <button type="button" disabled={paginaPedidosCompraActual >= totalPaginasPedidosCompra} onClick={() => setPaginaPedidosCompra(paginaPedidosCompraActual + 1)} className="px-3 py-1.5 rounded-lg border border-gray-200 bg-white disabled:opacity-40">Siguiente</button>
                 </div>
               )}
             </div>
