@@ -802,6 +802,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.21-226',
+    fecha: '2026-12-21',
+    titulo: 'Botones de acción alineados en todas las tablas',
+    cambios: ['Los botones de acción de las filas (alertas, caja diaria, presupuestos, pedidos, proveedores, marcas, usuarios, planes y más) ahora tienen el mismo tamaño y quedan centrados en la fila; antes algunos (por ejemplo el reloj de posponer) quedaban más abajo.', 'Pedidos: el filtro de fechas quedó alineado con el resto de los filtros y los atajos ocupan su propia fila.']
+  },
+  {
     version: '2026.12.21-225',
     fecha: '2026-12-21',
     titulo: 'Pedidos: orden, filtros, pago al proveedor y más',
@@ -31604,6 +31610,7 @@ function obtenerCategoriaProducto(producto) {
                                 <td className="sf-nowrap"><span className="sf-nt-area">{area.etiqueta}</span></td>
                                 <td className="sf-nt-main"><strong>{alerta.titulo}</strong><small>{alerta.detalle}</small></td>
                                 <td className="sf-r sf-nowrap" onClick={(e) => e.stopPropagation()}>
+<div className="sf-row-actions">
                                   <button type="button" className="sf-bud-btn sf-nt-go" onClick={() => abrirNotificacion(alerta)}>{area.accion} <ChevronRight size={14} /></button>
                                   <button type="button" className="sf-icon-btn" onClick={() => (leida ? marcarNoLeida(alerta.id) : marcarLeida(alerta.id))} title={leida ? 'Marcar como no leída' : 'Marcar como leída'} aria-label="Cambiar estado de lectura">{leida ? <EyeOff size={15} /> : <Eye size={15} />}</button>
                                   <details className="sf-nt-menu">
@@ -31616,7 +31623,8 @@ function obtenerCategoriaProducto(producto) {
                                     </div>
                                   </details>
                                   <button type="button" className="sf-icon-btn sf-icon-btn-danger" onClick={() => descartar(alerta.id)} title="Descartar" aria-label="Descartar alerta"><X size={15} /></button>
-                                </td>
+                                </div>
+</td>
                               </tr>
                             );
                           })}
@@ -31818,9 +31826,11 @@ function obtenerCategoriaProducto(producto) {
                               {noImpactaCaja ? <span className="sf-muted">Sin impacto · </span> : (mov.tipo === 'gasto' || isRetiro ? '-' : '+')}{mov.esNotaCreditoInformativa ? '-' : ''}{formatearDinero(mov.monto)}
                             </td>
                             <td className="sf-r sf-cash-rowactions">
+<div className="sf-row-actions">
                               {!mov.informativo && <button onClick={() => iniciarEdicionMovimiento(mov)} className="sf-icon-btn" title="Editar"><Edit2 size={16} /></button>}
                               {!mov.informativo && <button onClick={() => confirmarEliminacion(mov.id)} className="sf-icon-btn sf-icon-btn-danger" title="Eliminar"><Trash2 size={16} /></button>}
-                            </td>
+                            </div>
+</td>
                           </tr>
                         );
                       })}
@@ -33947,7 +33957,7 @@ function obtenerCategoriaProducto(producto) {
               </div>
             </div>
 
-            <div className="sf-orders-filters grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div className="sf-orders-filters grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
               <div className="relative">
                 <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input value={busquedaPedidosCompra} onChange={(e) => setBusquedaPedidosCompra(e.target.value)} placeholder="Buscar pedido, item o proveedor..." className="w-full pl-9 pr-3 py-2 bg-white border border-gray-200 rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-500" />
@@ -34067,7 +34077,7 @@ function obtenerCategoriaProducto(producto) {
                             </td>
                             <td className={`px-4 py-3 text-[11px] font-black uppercase tracking-wider ${estadoPagoPedido.clase}`}>{estadoPagoPedido.texto}</td>
                             <td className="px-4 py-3 text-right">
-                              <div className="flex justify-end gap-1.5">
+                              <div className="sf-row-actions">
                                 <button type="button" onClick={() => abrirPedidoCompraGuardado(pedido)} className="p-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100" title="Editar pedido" aria-label="Editar pedido"><Edit2 size={14} /></button>
                                 <button type="button" onClick={async () => {
                                   const filas = construirFilasPedidoCompra(pedido?.items || []);
@@ -34398,7 +34408,7 @@ function obtenerCategoriaProducto(producto) {
                                 ) : <span className="sf-prov-meta">—</span>}
                               </td>
                               <td className="px-4 py-3 text-right">
-                                <div className="flex justify-end gap-1.5">
+                                <div className="sf-row-actions">
                                   <button type="button" onClick={() => abrirCuentaProveedor(prov)} className="p-2 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="Cuenta corriente"><Wallet size={14} /></button>
                                   <button type="button" onClick={() => editarProveedor(prov)} className="p-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100" title="Editar"><Edit2 size={14} /></button>
                                   <button type="button" onClick={() => eliminarProveedor(prov)} className="p-2 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100" title="Eliminar"><Trash2 size={14} /></button>
@@ -34613,7 +34623,7 @@ function obtenerCategoriaProducto(producto) {
                                           <td className="px-3 py-2 text-right font-black text-amber-700">{esPago ? '-' : formatearDinero(mov.pendiente || 0)}</td>
                                           <td className="px-3 py-2 text-right">
                                             {esPago ? (
-                                              <div className="inline-flex items-center gap-1">
+                                              <div className="sf-row-actions">
                                                 <button type="button" onClick={() => previsualizarPdfPagoProveedor(mov)} className="p-1.5 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="Previsualizar recibo PDF">
                                                   <Eye size={12} />
                                                 </button>
@@ -34628,7 +34638,7 @@ function obtenerCategoriaProducto(producto) {
                                                 </button>
                                               </div>
                                             ) : (
-                                              <div className="inline-flex items-center gap-1">
+                                              <div className="sf-row-actions">
                                                 <button
                                                   type="button"
                                                   onClick={async () => {
@@ -34740,7 +34750,7 @@ function obtenerCategoriaProducto(producto) {
                                 <p className="font-black text-gray-900">{marca.nombre || 'Sin nombre'}</p>
                               </td>
                               <td className="px-4 py-3 text-right">
-                                <div className="flex justify-end gap-1.5">
+                                <div className="sf-row-actions">
                                   <button type="button" onClick={() => editarMarcaRegistro(marca)} className="p-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100" title="Editar"><Edit2 size={14} /></button>
                                   <button type="button" onClick={() => eliminarMarcaRegistro(marca)} className="p-2 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100" title="Eliminar"><Trash2 size={14} /></button>
                                 </div>
@@ -35334,6 +35344,7 @@ function obtenerCategoriaProducto(producto) {
                               </div>
                             </td>
                             <td className="sf-r sf-bud-actions">
+<div className="sf-row-actions">
                               <button type="button" className="sf-icon-btn" onClick={() => setPendienteEntregaPreview({ presupuesto, entrega })} title="Ver faltante"><Eye size={15} /></button>
                               <button type="button" className="sf-icon-btn" onClick={() => descargarPdfEntregaParcialPresupuesto(presupuesto, entrega)} title="Descargar PDF de entrega parcial"><Download size={15} /></button>
                               <button
@@ -35357,7 +35368,8 @@ function obtenerCategoriaProducto(producto) {
                                 }}
                               ><Users size={15} /></button>
                               <button type="button" className="sf-bud-primary-sm" onClick={() => abrirRemitoRDesdePresupuesto(presupuesto, true)}>Terminar entrega</button>
-                            </td>
+                            </div>
+</td>
                           </tr>
                         ))}
                       </tbody>
@@ -35423,6 +35435,7 @@ function obtenerCategoriaProducto(producto) {
                                 <td className="sf-r sf-trk-amount">{formatearDinero(p.total)}</td>
                                 {esAdminActual && (
                                   <td className="sf-r sf-nowrap">
+<div className="sf-row-actions">
                                     <span className={`sf-bud-profit ${resumenGanancia.ganancia < 0 ? 'is-neg' : ''}`}>
                                       {visible ? `${formatearDinero(resumenGanancia.ganancia)} (${resumenGanancia.margen.toFixed(1)}%)` : '••••'}
                                     </span>
@@ -35434,13 +35447,16 @@ function obtenerCategoriaProducto(producto) {
                                     >
                                       {visible ? <EyeOff size={15} /> : <Eye size={15} />}
                                     </button>
-                                  </td>
+                                  </div>
+</td>
                                 )}
                                 <td className="sf-r sf-bud-actions" onClick={(e) => e.stopPropagation()}>
+<div className="sf-row-actions">
                                   <button type="button" className="sf-icon-btn" onClick={() => abrirEdicionPresupuesto(p)} title="Editar presupuesto"><Edit2 size={15} /></button>
                                   <button type="button" className="sf-icon-btn" onClick={() => abrirPdfPresupuesto(p)} title="Ver PDF"><Printer size={15} /></button>
                                   <button type="button" className="sf-icon-btn sf-icon-btn-danger" onClick={() => eliminarPresupuesto(p.id)} title="Eliminar presupuesto"><Trash2 size={15} /></button>
-                                </td>
+                                </div>
+</td>
                               </tr>
                             );
                           })}
@@ -35584,17 +35600,21 @@ function obtenerCategoriaProducto(producto) {
                               <td className="sf-r sf-trk-amount">{formatearDinero(Number(combo.total || 0) || (Array.isArray(combo.items) ? combo.items.reduce((acc, item) => acc + ((parseNumeroPresupuesto(item?.precio) || 0) * (parseNumeroPresupuesto(item?.cantidad) || 1)), 0) : 0))}</td>
                               {esAdminActual && (
                                 <td className="sf-r sf-nowrap" onClick={(e) => e.stopPropagation()}>
+<div className="sf-row-actions">
                                   <span className={`sf-bud-profit ${resumenGanancia.ganancia < 0 ? 'is-neg' : ''}`}>{visible ? `${formatearDinero(resumenGanancia.ganancia)} (${resumenGanancia.margen.toFixed(1)}%)` : '••••'}</span>
                                   <button type="button" className="sf-icon-btn" onClick={() => setCombosGananciaVisible((prev) => ({ ...prev, [combo.id]: !prev[combo.id] }))} title={visible ? 'Ocultar ganancia' : 'Mostrar ganancia'}>{visible ? <EyeOff size={15} /> : <Eye size={15} />}</button>
                                   <button type="button" className="sf-icon-btn" onClick={() => mostrarDetalleGananciaCombo(combo)} title="Ver detalle de la ganancia"><AlertCircle size={15} /></button>
-                                </td>
+                                </div>
+</td>
                               )}
                               <td className="sf-r sf-bud-actions" onClick={(e) => e.stopPropagation()}>
+<div className="sf-row-actions">
                                 <button type="button" className="sf-icon-btn" onClick={() => abrirComboGuardadoEnEditor(combo)} title="Editar combo"><Edit2 size={15} /></button>
                                 <button type="button" className="sf-icon-btn" onClick={() => duplicarCombo(combo)} title="Duplicar combo"><Copy size={15} /></button>
                                 <button type="button" className="sf-icon-btn" onClick={() => abrirComboGuardadoParaPdf(combo)} title="Ver PDF"><Printer size={15} /></button>
                                 <button type="button" className="sf-icon-btn sf-icon-btn-danger" onClick={() => eliminarCombo(combo.id)} title="Eliminar combo"><Trash2 size={15} /></button>
-                              </td>
+                              </div>
+</td>
                             </tr>
                           );
                         })}
@@ -35719,9 +35739,11 @@ function obtenerCategoriaProducto(producto) {
                             <td className="sf-r"><strong>{formatearDinero(total)}</strong></td>
                             <td className="sf-nowrap sf-muted">{ultima ? formatearFecha(ultima) : '—'}</td>
                             <td className="sf-r sf-nowrap" onClick={(e) => e.stopPropagation()}>
+<div className="sf-row-actions">
                               <button type="button" className="sf-bud-btn sf-nt-go" onClick={() => abrirCliente(cliente)}>Ver cuenta <ChevronRight size={14} /></button>
                               <button type="button" className="sf-icon-btn" onClick={() => setBuscadorAbierto((prev) => (prev === cliente.id ? '' : cliente.id))} aria-label="Ver remitos"><ChevronDown size={15} /></button>
-                            </td>
+                            </div>
+</td>
                           </tr>
                           {buscadorAbierto === cliente.id && (
                             <tr className="sf-bs-sub"><td colSpan={6}>
@@ -37079,9 +37101,11 @@ function obtenerCategoriaProducto(producto) {
                           <td className="sf-r sf-tp-sim"><strong>{formatearDinero(sim.totalPosnet)}</strong><small>{sim.cuotas} × {formatearDinero(sim.cuota)} · +{formatearCantidad(sim.porcentajeRecuperacion)}%</small></td>
                           <td><label className="sf-tp-switch"><input type="checkbox" disabled={!editandoConfiguracion} checked={plan.activo !== false} onChange={(e) => actualizarPlanTp(index, 'activo', e.target.checked)} /><span>{plan.activo !== false ? 'Sí' : 'No'}</span></label></td>
                           <td className="sf-tp-acts">
+<div className="sf-row-actions">
                             <button type="button" disabled={!editandoConfiguracion} onClick={() => duplicarPlanTp(index)} className="sf-icon-btn" title="Duplicar plan" aria-label="Duplicar plan"><Copy size={14} /></button>
                             <button type="button" disabled={!editandoConfiguracion} onClick={() => eliminarPlanTp(index, etiquetaPlan)} className="sf-icon-btn sf-icon-btn-danger" title="Eliminar plan" aria-label="Eliminar plan"><Trash2 size={14} /></button>
-                          </td>
+                          </div>
+</td>
                         </tr>
                       );
                     })}
@@ -37426,10 +37450,10 @@ function obtenerCategoriaProducto(producto) {
 	                            <span className={`w-max px-2.5 py-1 rounded-md text-[10px] font-bold tracking-wider uppercase ${u.rol === 'admin' ? 'bg-orange-100 text-orange-800' : (u.rol === 'vendedor' ? 'bg-purple-100 text-purple-800' : 'bg-gray-100 text-gray-600')}`}>{u.rol === 'admin' ? 'ADMINISTRADOR' : (u.rol === 'vendedor' ? 'VENDEDOR' : 'CAJERO')}</span>
 	                          </div>
                         </td>
-                        <td className="px-5 py-3 text-right flex justify-end gap-2">
+                        <td className="px-5 py-3 text-right"><div className="sf-row-actions">
                           <button type="button" onClick={() => abrirFormularioUsuario(u)} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-all" title="Editar"><Edit2 size={16} /></button>
                           <button onClick={() => eliminarUsuario(u.id)} disabled={u.id === usuarioActual.id && ((u.rol || '').toLowerCase() !== 'admin' || cantidadAdministradores <= 1)} className="p-1.5 text-red-600 hover:bg-red-50 rounded-md transition-all disabled:opacity-30 disabled:bg-transparent" title="Eliminar"><Trash2 size={16} /></button>
-                        </td>
+                        </div></td>
                       </tr>
                     ))}
                   </tbody>

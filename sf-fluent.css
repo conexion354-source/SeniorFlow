@@ -4578,3 +4578,32 @@ html body .sf-app-shell .sf-inv-data-table td.sf-inv-brand-cell > span { display
 html body .sf-app-shell .sf-inv-data-table td.sf-inv-provider-cell > span { max-width: 160px; }
 html body .sf-app-shell .sf-inv-data-table td.sf-inv-code > span { max-width: 130px; }
 html body .sf-app-shell .sf-inv-data-table td.sf-inv-brand-cell > span { max-width: 110px; }
+
+/* ===== Acciones de fila unificadas (v226) =====
+   Todos los botones de acción de las tablas van dentro de .sf-row-actions:
+   misma altura, mismo tamaño de ícono, centrados en la fila y sin saltar de línea. */
+html body .sf-app-shell .sf-row-actions {
+  display: inline-flex; align-items: center; justify-content: flex-end;
+  gap: 2px; flex-wrap: nowrap; white-space: nowrap; vertical-align: middle;
+  min-height: 28px; max-width: 100%;
+}
+html body .sf-app-shell td:has(> .sf-row-actions) { text-align: right; white-space: nowrap; }
+html body .sf-app-shell .sf-row-actions > button:not(.sf-bud-btn),
+html body .sf-app-shell .sf-row-actions > a,
+html body .sf-app-shell .sf-row-actions > details > summary {
+  display: inline-flex !important; align-items: center; justify-content: center; flex: none;
+  width: 28px !important; height: 28px !important; min-width: 28px; padding: 0 !important;
+  margin: 0 !important; border-radius: 6px !important; line-height: 1; cursor: pointer;
+}
+html body .sf-app-shell .sf-row-actions > button:disabled { opacity: .4; cursor: not-allowed; }
+html body .sf-app-shell .sf-row-actions svg { width: 16px; height: 16px; flex: none; }
+html body .sf-app-shell .sf-row-actions > details,
+html body .sf-app-shell .sf-row-actions > .sf-nt-menu { display: inline-flex; align-items: center; position: relative; }
+html body .sf-app-shell .sf-row-actions > .sf-bud-btn { margin-right: 4px; }
+html body .sf-app-shell .sf-row-actions > .sf-bud-profit { margin-right: 6px; }
+html body .sf-app-shell .sf-row-actions > button.sf-icon-btn-danger:not(:hover) { color: #8a8a8a; }
+
+/* Pedidos: filtros alineados por la base y atajos en una fila completa */
+html body .sf-app-shell .sf-orders-filters { align-items: end !important; }
+html body .sf-app-shell .sf-orders-filters > div:last-child { grid-column: 1 / -1; }
+html body .sf-app-shell .sf-orders-filters label { display: block; }
