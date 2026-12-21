@@ -23,7 +23,7 @@ import { COMPANY_RUNTIME_CONFIG } from './company-runtime-config.js';
 // --- INTEGRACIÓN FIREBASE ---
 import { auth, db, storage } from './firebase-config.js?v=seniorflow-online-firestore-20260825-33';
 import { signInWithCustomToken, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
-import { collection as firestoreCollection, doc as firestoreDoc, setDoc as setDocFirestore, onSnapshot, deleteDoc as deleteDocFirestore, updateDoc as updateDocFirestore, addDoc as addDocFirestore, increment, getDoc, getDocs, arrayUnion, arrayRemove } from 'firebase/firestore';
+import { collection as firestoreCollection, doc as firestoreDoc, setDoc as setDocFirestore, onSnapshot, deleteDoc as deleteDocFirestore, updateDoc as updateDocFirestore, addDoc as addDocFirestore, increment, getDoc, getDocs as getDocsFirestore, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { ref as storageRef, uploadString as uploadStringStorage, getDownloadURL } from 'firebase/storage';
 
 // ---------- Indicador de carga global ----------
@@ -64,22 +64,52 @@ const updateDoc = (...args) => seguirOperacionUsuario(updateDocFirestore(...args
 const addDoc = (...args) => seguirOperacionUsuario(addDocFirestore(...args));
 const deleteDoc = (...args) => seguirOperacionUsuario(deleteDocFirestore(...args));
 const uploadString = (...args) => seguirOperacionUsuario(uploadStringStorage(...args), 'Subiendo imagen…');
+const getDocs = (...args) => seguirOperacionUsuario(getDocsFirestore(...args), 'Buscando datos…');
+// Para trabajo pesado que NO es una promesa de red (armar un PDF, un Excel).
+// Espera dos cuadros antes de empezar para que el cartel alcance a dibujarse:
+// generar un PDF bloquea la pantalla y, sin esta espera, no se vería nada.
+const ejecutarConCarga = async (mensaje = '', tarea = null) => {
+  if (typeof tarea !== 'function') return undefined;
+  estadoCargaGlobal.pendientes += 1;
+  if (mensaje) estadoCargaGlobal.mensaje = mensaje;
+  avisarCargaGlobal();
+  try {
+    await new Promise((resolver) => {
+      if (typeof requestAnimationFrame !== 'function') { setTimeout(resolver, 0); return; }
+      requestAnimationFrame(() => requestAnimationFrame(() => resolver()));
+    });
+    return await tarea();
+  } finally {
+    estadoCargaGlobal.pendientes = Math.max(0, estadoCargaGlobal.pendientes - 1);
+    estadoCargaGlobal.ultimoFin = Date.now();
+    if (!estadoCargaGlobal.pendientes) estadoCargaGlobal.mensaje = '';
+    avisarCargaGlobal();
+  }
+};
 
 const CartelCargaGlobal = () => {
   const [, forzar] = useState(0);
   const [visible, setVisible] = useState(false);
+  const [bloqueando, setBloqueando] = useState(false);
   useEffect(() => {
     const oyente = () => forzar((n) => n + 1);
     estadoCargaGlobal.oyentes.add(oyente);
     return () => { estadoCargaGlobal.oyentes.delete(oyente); };
   }, []);
   const activo = estadoCargaGlobal.pendientes > 0;
+  // Un proceso largo hace muchas operaciones seguidas y entre una y otra el
+  // contador toca cero por unos milisegundos. Sin esta espera el cartel
+  // aparecía y desaparecía todo el tiempo.
   useEffect(() => {
-    if (!activo) { setVisible(false); return undefined; }
-    const temporizador = setTimeout(() => setVisible(true), 250);
+    if (activo) {
+      setBloqueando(true);
+      const temporizador = setTimeout(() => setVisible(true), 250);
+      return () => clearTimeout(temporizador);
+    }
+    const temporizador = setTimeout(() => { setBloqueando(false); setVisible(false); }, 600);
     return () => clearTimeout(temporizador);
   }, [activo]);
-  if (!activo) return null;
+  if (!bloqueando) return null;
   const texto = estadoCargaGlobal.mensaje || estadoCargaGlobal.contexto || 'Guardando…';
   return (
     <div className="fixed inset-0 z-[400] print:hidden" style={{ cursor: 'wait', background: visible ? 'rgba(15,23,42,.18)' : 'transparent' }} role="status" aria-live="polite">
@@ -828,6 +858,12 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.21-232',
+    fecha: '2026-12-21',
+    titulo: 'Cartel de carga en más lugares del sistema',
+    cambios: ['Generar un PDF, un recibo o una impresión ahora muestra el cartel de carga y bloquea la pantalla mientras se arma, en vez de dejar la sensación de que no pasó nada. Son 19 botones: resúmenes de cuenta, remitos, facturas, recibos, cheques, caja, reportes y presupuestos.', 'Corregido: en los procesos largos (restaurar un backup, guardar muchos registros) el cartel aparecía y desaparecía todo el tiempo, porque entre una operación y la siguiente el contador tocaba cero.', 'Las lecturas grandes de la base (backup, respaldos de precios, restauración) también muestran el cartel; antes solo lo hacían las escrituras.', 'La consulta del padrón de ARCA ahora dice qué está haciendo en vez de «Guardando…».']
+  },
   {
     version: '2026.12.21-231',
     fecha: '2026-12-21',
@@ -31898,7 +31934,7 @@ function obtenerCategoriaProducto(producto) {
                     <td className="sf-r">{formatearDinero(cierre.efectivoEsperado || 0)}</td>
                     <td className="sf-r">{formatearDinero(cierre.efectivoCierre || 0)}</td>
                     <td className={`sf-r ${Number(cierre.diferencia || 0) === 0 ? 'sf-ok' : 'sf-bad'}`}>{formatearDinero(cierre.diferencia || 0)}</td>
-                    <td className="sf-r"><button type="button" onClick={() => descargarPdfHistorialCaja(cierre)} className="inline-flex items-center justify-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1.5 text-[10px] font-black uppercase text-blue-700 hover:bg-blue-100"><Download size={13} /> PDF detalle</button></td>
+                    <td className="sf-r"><button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfHistorialCaja(cierre))} className="inline-flex items-center justify-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1.5 text-[10px] font-black uppercase text-blue-700 hover:bg-blue-100"><Download size={13} /> PDF detalle</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -34229,7 +34265,7 @@ function obtenerCategoriaProducto(producto) {
                             title="Doble clic para ver el PDF"
                             onDoubleClick={async (e) => {
                               if (e.target?.closest?.('button, a, input, select')) return;
-                              await descargarPdfPedidoCompraGuardado(pedido);
+                              await ejecutarConCarga('Generando PDF…', () => descargarPdfPedidoCompraGuardado(pedido));
                             }}
                             onContextMenu={(e) => {
                               e.preventDefault();
@@ -34718,7 +34754,7 @@ function obtenerCategoriaProducto(producto) {
                               <div className="flex items-center gap-2">
                                 <button type="button" onClick={() => { abrirModalCompraDirecta(); if (proveedorActivo?.nombre) setProveedorCompraSeleccionado(proveedorActivo.nombre); }} className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5"><Plus size={14} /> Cargar compra</button>
                                 <button type="button" disabled={!proveedorActivo} onClick={() => abrirPagoProveedor(proveedorActivo)} className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5"><Plus size={14} /> Cargar pago</button>
-                                <button type="button" disabled={!proveedorActivo} onClick={() => imprimirCuentaProveedor(proveedorActivo).catch(async (error) => { console.error('No se pudo descargar la cuenta del proveedor.', error); const detalleErrorPdf = textoSeguroTrim(error?.message, 'Error desconocido'); await notificarSistema(`No se pudo generar el PDF de la cuenta del proveedor. Detalle: ${detalleErrorPdf}`, { tipo: 'error', titulo: 'Error al descargar PDF' }); })} className="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 text-slate-700 text-xs font-black uppercase tracking-wider flex items-center gap-1.5"><Printer size={14} /> Imprimir</button>
+                                <button type="button" disabled={!proveedorActivo} onClick={() => ejecutarConCarga('Preparando la impresión…', () => imprimirCuentaProveedor(proveedorActivo)).catch(async (error) => { console.error('No se pudo descargar la cuenta del proveedor.', error); const detalleErrorPdf = textoSeguroTrim(error?.message, 'Error desconocido'); await notificarSistema(`No se pudo generar el PDF de la cuenta del proveedor. Detalle: ${detalleErrorPdf}`, { tipo: 'error', titulo: 'Error al descargar PDF' }); })} className="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 text-slate-700 text-xs font-black uppercase tracking-wider flex items-center gap-1.5"><Printer size={14} /> Imprimir</button>
                                 <span className="px-2 py-1 rounded-md bg-slate-100 text-slate-700 text-xs font-black">{movimientosProveedorFiltrados.length}</span>
                               </div>
                             </div>
@@ -34793,10 +34829,10 @@ function obtenerCategoriaProducto(producto) {
                                           <td className="px-3 py-2 text-right">
                                             {esPago ? (
                                               <div className="sf-row-actions">
-                                                <button type="button" onClick={() => previsualizarPdfPagoProveedor(mov)} className="p-1.5 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="Previsualizar recibo PDF">
+                                                <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => previsualizarPdfPagoProveedor(mov))} className="p-1.5 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="Previsualizar recibo PDF">
                                                   <Eye size={12} />
                                                 </button>
-                                                <button type="button" onClick={() => construirPdfPagoProveedor(mov)} className="p-1.5 rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100" title="Descargar recibo PDF">
+                                                <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => construirPdfPagoProveedor(mov))} className="p-1.5 rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100" title="Descargar recibo PDF">
                                                   <Download size={12} />
                                                 </button>
                                                 <button type="button" onClick={() => abrirEdicionPagoProveedor(mov)} className="p-1.5 rounded-md border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100" title="Editar pago">
@@ -35515,7 +35551,7 @@ function obtenerCategoriaProducto(producto) {
                             <td className="sf-r sf-bud-actions">
 <div className="sf-row-actions">
                               <button type="button" className="sf-icon-btn" onClick={() => setPendienteEntregaPreview({ presupuesto, entrega })} title="Ver faltante"><Eye size={15} /></button>
-                              <button type="button" className="sf-icon-btn" onClick={() => descargarPdfEntregaParcialPresupuesto(presupuesto, entrega)} title="Descargar PDF de entrega parcial"><Download size={15} /></button>
+                              <button type="button" className="sf-icon-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfEntregaParcialPresupuesto(presupuesto, entrega))} title="Descargar PDF de entrega parcial"><Download size={15} /></button>
                               <button
                                 type="button"
                                 className="sf-icon-btn"
@@ -35622,7 +35658,7 @@ function obtenerCategoriaProducto(producto) {
                                 <td className="sf-r sf-bud-actions" onClick={(e) => e.stopPropagation()}>
 <div className="sf-row-actions">
                                   <button type="button" className="sf-icon-btn" onClick={() => abrirEdicionPresupuesto(p)} title="Editar presupuesto"><Edit2 size={15} /></button>
-                                  <button type="button" className="sf-icon-btn" onClick={() => abrirPdfPresupuesto(p)} title="Ver PDF"><Printer size={15} /></button>
+                                  <button type="button" className="sf-icon-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => abrirPdfPresupuesto(p))} title="Ver PDF"><Printer size={15} /></button>
                                   <button type="button" className="sf-icon-btn sf-icon-btn-danger" onClick={() => eliminarPresupuesto(p.id)} title="Eliminar presupuesto"><Trash2 size={15} /></button>
                                 </div>
 </td>
@@ -35780,7 +35816,7 @@ function obtenerCategoriaProducto(producto) {
 <div className="sf-row-actions">
                                 <button type="button" className="sf-icon-btn" onClick={() => abrirComboGuardadoEnEditor(combo)} title="Editar combo"><Edit2 size={15} /></button>
                                 <button type="button" className="sf-icon-btn" onClick={() => duplicarCombo(combo)} title="Duplicar combo"><Copy size={15} /></button>
-                                <button type="button" className="sf-icon-btn" onClick={() => abrirComboGuardadoParaPdf(combo)} title="Ver PDF"><Printer size={15} /></button>
+                                <button type="button" className="sf-icon-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => abrirComboGuardadoParaPdf(combo))} title="Ver PDF"><Printer size={15} /></button>
                                 <button type="button" className="sf-icon-btn sf-icon-btn-danger" onClick={() => eliminarCombo(combo.id)} title="Eliminar combo"><Trash2 size={15} /></button>
                               </div>
 </td>
@@ -36102,7 +36138,7 @@ function obtenerCategoriaProducto(producto) {
                               <td><span className={`sf-trk-state is-${claseEstado}${urgente ? ' is-urgent' : ''}`}>{claseEstado === 'entregado' ? 'Entregado a proveedor' : textoEstado}</span>{claseEstado === 'vigente' && registro.estadoCheque === 'Entregado a proveedor' && null}</td>
                               <td className="sf-r sf-trk-amount">{formatearDinero(registro.monto)}</td>
                               <td className="sf-r" onClick={(e) => e.stopPropagation()}>
-                                <button type="button" onClick={() => generarPdfRastreoCheque(registro)} className="sf-trk-pdf" title="Descargar PDF del cheque"><FileText size={14} /> PDF</button>
+                                <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => generarPdfRastreoCheque(registro))} className="sf-trk-pdf" title="Descargar PDF del cheque"><FileText size={14} /> PDF</button>
                               </td>
                             </tr>
                             {abierto && (
@@ -37766,7 +37802,7 @@ function obtenerCategoriaProducto(producto) {
           footer={(
             <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2">
               <button type="button" onClick={() => setDetalleReporteActivo(null)} className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-black uppercase tracking-wider text-slate-700 hover:bg-slate-50">Cerrar</button>
-              <button type="button" onClick={() => descargarPdfDetalleReporte()} className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-xs font-black uppercase tracking-wider text-white hover:bg-slate-700"><Download size={16} /> Descargar detalle en PDF</button>
+              <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfDetalleReporte())} className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-xs font-black uppercase tracking-wider text-white hover:bg-slate-700"><Download size={16} /> Descargar detalle en PDF</button>
             </div>
           )}
         >
@@ -37997,7 +38033,7 @@ function obtenerCategoriaProducto(producto) {
                 onClick={async () => {
                   const pedido = menuContextualPedidoCompra?.pedido;
                   setMenuContextualPedidoCompra(null);
-                  if (pedido) await descargarPdfPedidoCompraGuardado(pedido);
+                  if (pedido) await ejecutarConCarga('Generando PDF…', () => descargarPdfPedidoCompraGuardado(pedido));
                 }}
               >
                 <Download size={14} /> Ver PDF
@@ -41450,7 +41486,7 @@ function obtenerCategoriaProducto(producto) {
                   <span className="font-black text-[11px] uppercase tracking-wider text-slate-700">Generar remito R</span>
                 </button>
                 <button
-                  onClick={() => descargarPedidosProveedorPresupuesto(presupuestoSeleccionado)}
+                  onClick={() => ejecutarConCarga('Preparando la descarga…', () => descargarPedidosProveedorPresupuesto(presupuestoSeleccionado))}
                   className="w-full flex items-center gap-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2.5 transition-colors text-left"
                 >
                   <span className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-50 text-indigo-600"><Download size={16}/></span>
@@ -42493,7 +42529,7 @@ function obtenerCategoriaProducto(producto) {
                         <summary className="sf-ca-btn sf-ca-btn-icon" title="Más acciones" aria-label="Más acciones">⋯{puedeActualizarPrecios && actualizacionesPrecio.length > 0 && <span className="sf-ca-dot" aria-hidden="true" />}</summary>
                         <div className="sf-client-more-menu">
                           <button type="button" onClick={() => abrirFormularioCliente(clienteSeleccionado)}><Edit2 size={14} /> Editar cliente</button>
-                          <button type="button" onClick={() => descargarResumenCuentaClientePdf(clienteSeleccionado)}><Download size={14} /> PDF resumen</button>
+                          <button type="button" onClick={() => ejecutarConCarga('Generando el resumen de cuenta…', () => descargarResumenCuentaClientePdf(clienteSeleccionado))}><Download size={14} /> PDF resumen</button>
                           {esAdminCuenta && <button type="button" onClick={() => abrirRecargosCliente(clienteSeleccionado)}><AlertCircle size={14} /> Recargos</button>}
                           <button type="button" disabled={!puedeActualizarPrecios || actualizacionesPrecio.length === 0} onClick={() => aplicarActualizacionPreciosCuentaCliente()} aria-label={actualizacionesPrecio.length ? 'Aplicar los aumentos pendientes de los productos vinculados por código' : 'No hay productos pendientes con aumento de precio'}><RefreshCw size={14} /> Actualizar precios ({actualizacionesPrecio.length})</button>
                         </div>
@@ -43045,7 +43081,7 @@ function obtenerCategoriaProducto(producto) {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => descargarImagenReciboCobro(mov)}
+                                  onClick={() => ejecutarConCarga('Generando la imagen…', () => descargarImagenReciboCobro(mov))}
                                   className="sf-ca-ic"
                                   title="Descargar imagen del recibo"
                                   aria-label="Descargar imagen del recibo"
@@ -43082,7 +43118,7 @@ function obtenerCategoriaProducto(producto) {
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => descargarPdfVentaDocumentoDesdePreview(mov)}
+                                    onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfVentaDocumentoDesdePreview(mov))}
                                     disabled={descargandoPdfMovimientoId === mov.id}
                                     className="sf-ca-ic"
                                     title="Descargar comprobante PDF"
@@ -43121,7 +43157,7 @@ function obtenerCategoriaProducto(producto) {
                                       <button type="button" className="sf-ca-item" onClick={() => abrirDevolucionDesdeComprobanteVenta(mov)}><Undo2 size={14} /> Registrar devolución</button>
                                     )}
                                     {esComprobanteVentaCuenta && esRemitoRCuenta && (
-                                      <button type="button" className="sf-ca-item" disabled={descargandoPdfMovimientoId === mov.id} onClick={() => descargarPdfVentaDocumentoDesdePreview(mov)}><FileText size={14} /> Descargar Remito R en PDF</button>
+                                      <button type="button" className="sf-ca-item" disabled={descargandoPdfMovimientoId === mov.id} onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfVentaDocumentoDesdePreview(mov))}><FileText size={14} /> Descargar Remito R en PDF</button>
                                     )}
                                     {esComprobanteVentaCuenta && puedeVerVendedores && !esNotaCredito && (
                                       <button type="button" className="sf-ca-item" onClick={() => abrirAsignacionVendedorVenta(mov)}><UserCog size={14} /> {mov?.detallesPago?.vendedorId ? 'Editar vendedor y comisión' : 'Asignar vendedor y comisión'}</button>
@@ -43190,7 +43226,7 @@ function obtenerCategoriaProducto(producto) {
                   <button
                     key={`orientacion-pdf-${valor}`}
                     type="button"
-                    onClick={() => descargarResumenCuentaClientePdf(selectorOrientacionPdfCuenta, valor)}
+                    onClick={() => ejecutarConCarga('Generando el resumen de cuenta…', () => descargarResumenCuentaClientePdf(selectorOrientacionPdfCuenta, valor))}
                     className={`rounded-2xl border-2 p-4 text-left hover:bg-blue-50 transition-colors ${ultimaOrientacion === valor ? 'border-blue-600 bg-blue-50' : 'border-gray-200 bg-white'}`}
                   >
                     <div className="h-12 flex items-center"><span className={`${icono} rounded-md border-2 border-slate-500 bg-white`} /></div>
@@ -44053,7 +44089,7 @@ function obtenerCategoriaProducto(producto) {
                 <div className="sf-receipt-preview-actions flex flex-wrap justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => descargarReciboCobro(movimientoRecibo)}
+                    onClick={() => ejecutarConCarga('Generando el recibo…', () => descargarReciboCobro(movimientoRecibo))}
                     disabled={descargandoPdfVistaImpresion}
                     className="sf-receipt-preview-pdf-button h-10 px-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all hover:-translate-y-0.5 text-[11px] font-black uppercase tracking-wide"
                     title={descargandoPdfVistaImpresion ? 'Generando PDF' : 'Descargar PDF'}
@@ -45590,7 +45626,7 @@ function obtenerCategoriaProducto(producto) {
               </button>
               <button
                 type="button"
-                onClick={() => descargarPdfRemitoRDesdePreview(remitoRPreviewMovimiento)}
+                onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfRemitoRDesdePreview(remitoRPreviewMovimiento))}
                 disabled={descargandoPdfVistaImpresion}
                 className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5"
               >
@@ -45759,7 +45795,7 @@ function obtenerCategoriaProducto(producto) {
               </label>
               <button
                 type="button"
-                onClick={() => descargarPdfVentaDocumentoDesdePreview(ventaDocumentoSeleccionado)}
+                onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfVentaDocumentoDesdePreview(ventaDocumentoSeleccionado))}
                 disabled={descargandoPdfMovimientoId === ventaDocumentoSeleccionado?.id}
                 className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5"
               >
