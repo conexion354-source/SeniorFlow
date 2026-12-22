@@ -854,6 +854,15 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-241',
+    fecha: '2026-12-22',
+    titulo: 'Recordatorios: la regla ahora se explica sola',
+    cambios: [
+      'Debajo de la regla aparece una línea que explica en palabras qué va a pasar con la opción elegida, y cambia según sea «cada tantos días» o «una vez por mes».',
+      'Se aclara que el contador es el mismo que el del botón «Recordatorio» de la cuenta corriente: se avise desde donde se avise, queda registrado una sola vez y el cliente sale de la lista del día.'
+    ]
+  },
+  {
     version: '2026.12.22-240',
     fecha: '2026-12-22',
     titulo: 'Recordatorios de pago: el sistema arma la lista del día',
@@ -33608,8 +33617,15 @@ function obtenerCategoriaProducto(producto) {
                       />
                     </label>
                   </div>
-                  <p className="mt-3 text-[11px] font-semibold text-gray-400">
-                    {guardandoReglaRecordatorios ? 'Guardando…' : 'Los cambios se guardan solos y valen para todas las computadoras.'}
+                  <p className="sf-rem-ayuda">
+                    {configRecordatorios.modo === 'mes'
+                      ? `Todos juntos: desde el día ${configRecordatorios.diaMes} de cada mes aparecen los clientes que todavía no recibieron aviso ese mes. El que ya lo recibió no vuelve hasta el mes siguiente.`
+                      : `Cada cliente tiene su propio reloj: vuelve a aparecer ${formatearTextoDias(configRecordatorios.cadaDias)} después de su último aviso. Si a uno le avisaste el lunes y a otro el jueves, no te caen el mismo día.`}
+                  </p>
+                  <p className="mt-2 text-[11px] font-semibold text-gray-400">
+                    {guardandoReglaRecordatorios
+                      ? 'Guardando…'
+                      : 'Los cambios se guardan solos y valen para todas las computadoras. El contador es el mismo que el del botón «Recordatorio» de la cuenta corriente: avises desde donde avises, el cliente sale de la lista de hoy.'}
                   </p>
                 </div>
 

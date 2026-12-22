@@ -4838,3 +4838,8 @@ html body .sf-app-shell .sf-ca-btn.is-silenciado {
 }
 html body .sf-app-shell .sf-rem-acciones { flex: none; white-space: nowrap; }
 html body .sf-app-shell .sf-rem-acciones > button { flex: none; }
+html body .sf-app-shell .sf-rem-ayuda {
+  margin-top: 12px; padding: 10px 12px;
+  border: 1px solid #99f6e4; border-radius: 10px; background: #f0fdfa;
+  font-size: 12px; font-weight: 600; color: #115e59; line-height: 1.5;
+}
