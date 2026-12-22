@@ -854,6 +854,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-242',
+    fecha: '2026-12-22',
+    titulo: 'Recordatorios: el último de la lista ya no queda cortado',
+    cambios: ['El último cliente de la lista de recordatorios quedaba pegado al borde de abajo y el Dock lo tapaba. Ahora la lista deja espacio al final y se ve entero.']
+  },
+  {
     version: '2026.12.22-241',
     fecha: '2026-12-22',
     titulo: 'Recordatorios: la regla ahora se explica sola',

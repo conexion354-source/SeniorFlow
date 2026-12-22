@@ -4843,3 +4843,7 @@ html body .sf-app-shell .sf-rem-ayuda {
   border: 1px solid #99f6e4; border-radius: 10px; background: #f0fdfa;
   font-size: 12px; font-weight: 600; color: #115e59; line-height: 1.5;
 }
+/* El último cliente de la lista quedaba pegado al borde de abajo (y tapado
+   por el Dock del Mac). Con este espacio, al llegar al final se ve entero. */
+html body .sf-app-shell .sf-rem-wrap { padding-bottom: 28px; }
+html body .sf-app-shell .sf-rem-lista > .sf-rem-fila:last-child { padding-bottom: 16px; }
