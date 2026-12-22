@@ -854,6 +854,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-238',
+    fecha: '2026-12-22',
+    titulo: 'Archivo: ya no queda un recibo abierto al final',
+    cambios: ['Al terminar de armar el archivo quedaba abierta la vista del último recibo. Es la ventana que el sistema necesita montar para generar ese PDF; ahora se cierra sola cuando termina, también si cancelás o si algo falla.']
+  },
+  {
     version: '2026.12.22-237',
     fecha: '2026-12-22',
     titulo: 'Se saca el backup viejo en JSON',
@@ -15718,6 +15724,14 @@ const abrirPuntoVenta = () => {
     }
   };
 
+  // Deja la pantalla como estaba: cierra la vista del recibo que se monta para
+  // generar los PDF y devuelve las ventanas a su lugar.
+  const cerrarVistasDeExportacion = () => {
+    if (typeof document !== 'undefined') document.body.classList.remove('sf-exportando-archivo');
+    setModalActivo((actual) => (actual === 'recibo_cobro' ? null : actual));
+    setReciboCobroSeleccionado(null);
+  };
+
   const exportarArchivoClientesInventario = async () => {
     if (exportacionArchivo?.activo) return;
     const deudores = (clientesVisiblesSegunAcceso || [])
@@ -15857,8 +15871,9 @@ const abrirPuntoVenta = () => {
 
       // El aviso espera a que lo cierres, así que antes hay que devolver las
       // ventanas a su lugar y sacar el cartel de avance: si no, el aviso queda
-      // fuera de la pantalla y la barra se queda clavada en 100%.
-      if (typeof document !== 'undefined') document.body.classList.remove('sf-exportando-archivo');
+      // fuera de la pantalla y la barra se queda clavada en 100%. También hay
+      // que cerrar la vista del último recibo, que se montó para generar su PDF.
+      cerrarVistasDeExportacion();
       setExportacionArchivo(null);
 
       const cancelado = cancelarExportacionRef.current;
@@ -15869,11 +15884,11 @@ const abrirPuntoVenta = () => {
       );
     } catch (error) {
       console.error('No se pudo completar el archivo', error);
-      if (typeof document !== 'undefined') document.body.classList.remove('sf-exportando-archivo');
+      cerrarVistasDeExportacion();
       setExportacionArchivo(null);
       await notificarSistema('No se pudo completar el archivo. Revisá la conexión y volvé a intentar.', { tipo: 'error', titulo: 'Archivo' });
     } finally {
-      if (typeof document !== 'undefined') document.body.classList.remove('sf-exportando-archivo');
+      cerrarVistasDeExportacion();
       cancelarExportacionRef.current = false;
       setExportacionArchivo(null);
     }
@@ -38428,7 +38443,7 @@ function obtenerCategoriaProducto(producto) {
                 // solo avisaba al recorrido y, si no quedaba nada por recorrer,
                 // el botón no hacía nada.
                 cancelarExportacionRef.current = true;
-                if (typeof document !== 'undefined') document.body.classList.remove('sf-exportando-archivo');
+                cerrarVistasDeExportacion();
                 setExportacionArchivo(null);
               }}
               className="mt-4 w-full rounded-xl border border-slate-300 bg-white px-4 py-2 text-[11px] font-black uppercase tracking-wider text-slate-600 hover:bg-slate-50"
