@@ -854,6 +854,20 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-240',
+    fecha: '2026-12-22',
+    titulo: 'Recordatorios de pago: el sistema arma la lista del día',
+    cambios: [
+      'Nueva solapa «Recordatorios» dentro de Clientes, al lado de Directorio y Ranking, con un número que muestra a cuántos clientes les toca hoy.',
+      'La regla se configura una sola vez: cada cuántos días desde el último aviso, o una vez por mes desde un día fijo. También la deuda mínima para avisar, los días de atraso antes del primer aviso y el tope de avisos por cliente (0 = sin tope). Se guarda en la nube, así que vale para todas las computadoras.',
+      'La lista muestra cuánto debe cada uno, hace cuántos días, cuándo fue el último aviso y cuántos lleva. Se puede ordenar por deuda, por atraso o por nombre. A los que hoy no les toca los deja abajo y aclara por qué.',
+      'El botón «Empezar» abre el WhatsApp del primero con el mensaje escrito. Al volver, ese cliente ya queda marcado y el sistema deja al siguiente arriba. El envío lo sigue haciendo la persona: WhatsApp no permite que una página mande mensajes sola.',
+      'Cada fila tiene «Saltear», que lo saca solo por hoy, y «No molestar», que lo saca hasta que lo vuelvan a activar. «No molestar» también está en la cuenta corriente del cliente y vale para todas las computadoras.',
+      'Si está activado el aviso diario, a la hora elegida aparece un cartel abajo a la derecha con cuántos clientes hay para recordar, con «Ver la lista» y «Hoy no».',
+      'Corregido: en Backup, Diagnóstico y Actualizaciones aparecían los botones «Editar» y «Guardar cambios» de Configuración, pero no hacían nada: los controles de esas secciones se guardan solos. Ahora esos botones no se muestran ahí.'
+    ]
+  },
+  {
     version: '2026.12.22-239',
     fecha: '2026-12-22',
     titulo: 'Copia diaria: aviso a la hora que elijas y solo lo que cambió',
@@ -3195,7 +3209,42 @@ const CONFIG_DEFAULT = {
   mostrarHistorialCajaAUsuarios: false,
   recorteIaApiKey: '',
   ofertaIaEndpoint: '',
-  ofertaIaToken: ''
+  ofertaIaToken: '',
+  // Recordatorios de WhatsApp a clientes con saldo pendiente. El envío lo
+  // sigue haciendo la persona: el sistema arma la lista del día y abre el
+  // WhatsApp con el mensaje escrito.
+  recordatoriosWhatsapp: {
+    habilitado: false,
+    modo: 'dias',
+    cadaDias: 7,
+    diaMes: 10,
+    deudaMinima: 5000,
+    diasAtrasoMinimo: 3,
+    maxAvisos: 4,
+    horaAviso: '10:00'
+  }
+};
+const RECORDATORIOS_WSP_DEFAULT = CONFIG_DEFAULT.recordatoriosWhatsapp;
+const enteroEnRango = (valor, minimo, maximo, porDefecto) => {
+  const numero = Math.round(Number(valor));
+  if (!Number.isFinite(numero)) return porDefecto;
+  return Math.min(maximo, Math.max(minimo, numero));
+};
+const normalizarConfigRecordatorios = (config = {}) => {
+  const base = config?.recordatoriosWhatsapp && typeof config.recordatoriosWhatsapp === 'object'
+    ? config.recordatoriosWhatsapp
+    : {};
+  return {
+    habilitado: Boolean(base.habilitado),
+    modo: base.modo === 'mes' ? 'mes' : 'dias',
+    cadaDias: enteroEnRango(base.cadaDias, 1, 180, RECORDATORIOS_WSP_DEFAULT.cadaDias),
+    diaMes: enteroEnRango(base.diaMes, 1, 28, RECORDATORIOS_WSP_DEFAULT.diaMes),
+    deudaMinima: Math.max(0, Number(base.deudaMinima) || 0),
+    diasAtrasoMinimo: enteroEnRango(base.diasAtrasoMinimo, 0, 365, RECORDATORIOS_WSP_DEFAULT.diasAtrasoMinimo),
+    // 0 = sin tope: el cliente sigue apareciendo hasta que pague.
+    maxAvisos: enteroEnRango(base.maxAvisos, 0, 50, RECORDATORIOS_WSP_DEFAULT.maxAvisos),
+    horaAviso: /^\d{2}:\d{2}$/.test(base.horaAviso || '') ? base.horaAviso : RECORDATORIOS_WSP_DEFAULT.horaAviso
+  };
 };
 const normalizarPlanTarjeta = (plan = {}, index = 0) => ({
   id: textoSeguroTrim(plan?.id, `plan-${index + 1}`),
@@ -5127,6 +5176,23 @@ function AppInterna() {
   });
   const [avisoArchivoVisible, setAvisoArchivoVisible] = useState(false);
   const cancelarExportacionRef = useRef(false);
+  // Lo que es de esta máquina y no vale la pena compartir: a quién salteé hoy
+  // y si ya dije "hoy no" al aviso. La regla sí es compartida (configuración).
+  const [localRecordatorios, setLocalRecordatorios] = useState(() => {
+    try {
+      const guardado = JSON.parse(localStorage.getItem('sf_recordatorios_local') || '{}');
+      return {
+        avisoPospuesto: guardado?.avisoPospuesto || '',
+        dia: guardado?.dia || '',
+        salteados: Array.isArray(guardado?.salteados) ? guardado.salteados : []
+      };
+    } catch (error) {
+      return { avisoPospuesto: '', dia: '', salteados: [] };
+    }
+  });
+  const [avisoRecordatoriosVisible, setAvisoRecordatoriosVisible] = useState(false);
+  const [guardandoReglaRecordatorios, setGuardandoReglaRecordatorios] = useState(false);
+  const [ordenRecordatorios, setOrdenRecordatorios] = useState('deuda');
   const tarjetasPlanesConfiguracion = useMemo(
     () => (Array.isArray(configuracion?.tarjetasPlanes) ? configuracion.tarjetasPlanes : []),
     [configuracion?.tarjetasPlanes]
@@ -8440,6 +8506,102 @@ function AppInterna() {
     });
     return { total, clientesConDeuda };
   }, [clientesVisiblesSegunAcceso, estadoCuentaClientes]);
+
+  const configRecordatorios = useMemo(
+    () => normalizarConfigRecordatorios(configuracion),
+    [configuracion]
+  );
+
+  // Clientes con deuda que entran en la regla, con el motivo por el que hoy
+  // les toca o no. Se calcula siempre: el contador de la pestaña lo necesita.
+  const recordatoriosCandidatos = useMemo(() => {
+    const hoy = new Date();
+    const inicioHoy = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()).getTime();
+    const regla = configRecordatorios;
+    const filas = [];
+    (clientesVisiblesSegunAcceso || []).forEach((cliente) => {
+      const estado = estadoCuentaClientes[cliente.id] || {};
+      const saldo = Math.max(0, Number(estado?.saldoPendiente ?? cliente?.saldo ?? 0));
+      if (saldo <= 0.009) return;
+      const dias = Number.isFinite(estado?.diasDeuda) ? estado.diasDeuda : 0;
+      const avisos = Number(cliente?.recordatoriosWhatsappEnviados || 0);
+      const ultimoTexto = cliente?.ultimoRecordatorioWhatsapp || '';
+      const ultimo = ultimoTexto ? new Date(ultimoTexto) : null;
+      const ultimoValido = ultimo && !Number.isNaN(ultimo.getTime()) ? ultimo : null;
+      const diasDesdeUltimo = ultimoValido
+        ? Math.floor((inicioHoy - new Date(ultimoValido.getFullYear(), ultimoValido.getMonth(), ultimoValido.getDate()).getTime()) / 86400000)
+        : null;
+      // Chequeo liviano: el número se valida en serio al enviar. Acá sólo
+      // hace falta saber si hay algo parecido a un teléfono cargado.
+      const sinWhatsapp = textoSeguroTrim(cliente?.whatsapp, '').replace(/\D/g, '').length < 8;
+      const noMolestar = Boolean(cliente?.noMolestarWhatsapp);
+      const topeAlcanzado = regla.maxAvisos > 0 && avisos >= regla.maxAvisos;
+
+      let tocaHoy = false;
+      if (regla.modo === 'mes') {
+        const corte = new Date(hoy.getFullYear(), hoy.getMonth(), regla.diaMes).getTime();
+        tocaHoy = inicioHoy >= corte && (!ultimoValido || ultimoValido.getTime() < corte);
+      } else {
+        tocaHoy = diasDesdeUltimo === null || diasDesdeUltimo >= regla.cadaDias;
+      }
+
+      let motivo = '';
+      if (noMolestar) motivo = 'No molestar';
+      else if (sinWhatsapp) motivo = 'Sin WhatsApp';
+      else if (saldo < regla.deudaMinima) motivo = `Debe menos de ${formatearDinero(regla.deudaMinima)}`;
+      else if (dias < regla.diasAtrasoMinimo) motivo = `Lleva menos de ${formatearTextoDias(regla.diasAtrasoMinimo)} de atraso`;
+      else if (topeAlcanzado) motivo = `Ya se le avisó ${avisos} ${avisos === 1 ? 'vez' : 'veces'}`;
+      else if (!tocaHoy) {
+        motivo = regla.modo === 'mes'
+          ? 'Ya se le avisó este mes'
+          : `Se le avisó hace ${formatearTextoDias(Math.max(0, diasDesdeUltimo || 0))}`;
+      }
+
+      filas.push({
+        cliente,
+        estado,
+        saldo,
+        dias,
+        avisos,
+        ultimo: ultimoValido,
+        diasDesdeUltimo,
+        sinWhatsapp,
+        noMolestar,
+        topeAlcanzado,
+        pendiente: !motivo,
+        motivo
+      });
+    });
+    return filas;
+  }, [clientesVisiblesSegunAcceso, estadoCuentaClientes, configRecordatorios]);
+
+  const salteadosRecordatoriosHoy = useMemo(() => {
+    const hoy = obtenerFechaInputLocal();
+    if (localRecordatorios.dia !== hoy) return [];
+    return localRecordatorios.salteados || [];
+  }, [localRecordatorios]);
+
+  const recordatoriosOrdenados = useMemo(() => {
+    const salteados = new Set(salteadosRecordatoriosHoy);
+    const filas = recordatoriosCandidatos.map((fila) => ({
+      ...fila,
+      salteado: salteados.has(fila.cliente.id)
+    }));
+    const peso = (fila) => (fila.pendiente && !fila.salteado ? 0 : (fila.salteado ? 1 : 2));
+    return filas.sort((a, b) => {
+      if (peso(a) !== peso(b)) return peso(a) - peso(b);
+      if (ordenRecordatorios === 'atraso') return (b.dias || 0) - (a.dias || 0);
+      if (ordenRecordatorios === 'nombre') {
+        return textoSeguroTrim(a.cliente?.nombre, '').localeCompare(textoSeguroTrim(b.cliente?.nombre, ''), 'es');
+      }
+      return b.saldo - a.saldo;
+    });
+  }, [recordatoriosCandidatos, salteadosRecordatoriosHoy, ordenRecordatorios]);
+
+  const recordatoriosPendientesHoy = useMemo(
+    () => recordatoriosOrdenados.filter((fila) => fila.pendiente && !fila.salteado),
+    [recordatoriosOrdenados]
+  );
 
   useEffect(() => {
     if (!firebaseUser || !clientes.length) return;
@@ -15818,6 +15980,22 @@ const abrirPuntoVenta = () => {
     return () => window.clearInterval(intervalo);
   }, [configuracionArchivo.habilitado, configuracionArchivo.hora, configuracionArchivo.ultimo, configuracionArchivo.avisoPospuesto]);
 
+  useEffect(() => {
+    if (!configRecordatorios.habilitado || !recordatoriosPendientesHoy.length) {
+      setAvisoRecordatoriosVisible(false);
+      return undefined;
+    }
+    const revisar = () => {
+      const ahora = new Date();
+      const horaActual = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
+      if (localRecordatorios.avisoPospuesto === obtenerFechaInputLocal(ahora)) return;
+      if (horaActual >= configRecordatorios.horaAviso) setAvisoRecordatoriosVisible(true);
+    };
+    revisar();
+    const intervalo = window.setInterval(revisar, 60000);
+    return () => window.clearInterval(intervalo);
+  }, [configRecordatorios.habilitado, configRecordatorios.horaAviso, recordatoriosPendientesHoy.length, localRecordatorios.avisoPospuesto]);
+
   const cerrarVistasDeExportacion = () => {
     if (typeof document !== 'undefined') document.body.classList.remove('sf-exportando-archivo');
     setModalActivo((actual) => (actual === 'recibo_cobro' ? null : actual));
@@ -15840,6 +16018,73 @@ const abrirPuntoVenta = () => {
       try { localStorage.setItem('sf_archivo_config', JSON.stringify(siguiente)); } catch (error) { /* sin efecto */ }
       return siguiente;
     });
+  };
+
+  const guardarLocalRecordatorios = (cambios = {}) => {
+    setLocalRecordatorios((previo) => {
+      const siguiente = { ...previo, ...cambios };
+      try { localStorage.setItem('sf_recordatorios_local', JSON.stringify(siguiente)); } catch (error) { /* sin efecto */ }
+      return siguiente;
+    });
+  };
+
+  const saltearRecordatorioHoy = (clienteId) => {
+    const hoy = obtenerFechaInputLocal();
+    const base = localRecordatorios.dia === hoy ? (localRecordatorios.salteados || []) : [];
+    if (base.includes(clienteId)) return;
+    guardarLocalRecordatorios({ dia: hoy, salteados: [...base, clienteId] });
+  };
+
+  const devolverRecordatorioALaLista = (clienteId) => {
+    const hoy = obtenerFechaInputLocal();
+    if (localRecordatorios.dia !== hoy) return;
+    guardarLocalRecordatorios({
+      dia: hoy,
+      salteados: (localRecordatorios.salteados || []).filter((id) => id !== clienteId)
+    });
+  };
+
+  // "No molestar" queda guardado en el cliente: lo saca de la lista en todas
+  // las máquinas y se mantiene hasta que lo saquen a mano.
+  const alternarNoMolestarCliente = async (cliente) => {
+    if (!cliente?.id) return;
+    const valor = !cliente?.noMolestarWhatsapp;
+    try {
+      await updateDoc(doc(db, 'clientes', cliente.id), { noMolestarWhatsapp: valor });
+      setClientes((previo) => previo.map((item) => (item.id === cliente.id
+        ? { ...item, noMolestarWhatsapp: valor }
+        : item)));
+      setClienteSeleccionado((previo) => (previo?.id === cliente.id
+        ? { ...previo, noMolestarWhatsapp: valor }
+        : previo));
+    } catch (error) {
+      console.error('No se pudo cambiar No molestar', error);
+      await notificarSistema('No se pudo guardar el cambio. Revisá la conexión.', {
+        tipo: 'error',
+        titulo: 'Cambio no guardado'
+      });
+    }
+  };
+
+  const guardarReglaRecordatorios = async (cambios = {}) => {
+    const siguiente = normalizarConfigRecordatorios({
+      recordatoriosWhatsapp: { ...configRecordatorios, ...cambios }
+    });
+    setConfiguracion((previo) => ({ ...previo, recordatoriosWhatsapp: siguiente }));
+    if (!firebaseUser) return;
+    setGuardandoReglaRecordatorios(true);
+    try {
+      await setDoc(doc(db, 'sistema', 'configuracion'), { recordatoriosWhatsapp: siguiente }, { merge: true });
+      setConfiguracionPersistida((previo) => ({ ...previo, recordatoriosWhatsapp: siguiente }));
+    } catch (error) {
+      console.error('No se pudo guardar la regla de recordatorios', error);
+      await notificarSistema('No se pudo guardar la regla. Revisá la conexión.', {
+        tipo: 'error',
+        titulo: 'Regla no guardada'
+      });
+    } finally {
+      setGuardandoReglaRecordatorios(false);
+    }
   };
 
   const obtenerDeudoresParaArchivo = () => (clientesVisiblesSegunAcceso || [])
@@ -33012,6 +33257,14 @@ function obtenerCategoriaProducto(producto) {
                 <div className="inline-flex items-center bg-gray-100 border border-gray-200 rounded-xl p-1">
                   <button type="button" onClick={() => setSeccionClientesDirectorio('directorio')} className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${seccionClientesDirectorio === 'directorio' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-800'}`}>Directorio</button>
                   <button type="button" onClick={() => setSeccionClientesDirectorio('ranking')} className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${seccionClientesDirectorio === 'ranking' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-800'}`}>Ranking</button>
+                  {puedeVerCuentasCorrientes && (
+                    <button type="button" onClick={() => setSeccionClientesDirectorio('recordatorios')} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${seccionClientesDirectorio === 'recordatorios' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-800'}`}>
+                      Recordatorios
+                      {recordatoriosPendientesHoy.length > 0 && (
+                        <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-amber-500 px-1.5 text-[10px] font-black text-white">{recordatoriosPendientesHoy.length}</span>
+                      )}
+                    </button>
+                  )}
                 </div>
                 {seccionClientesDirectorio === 'directorio' && (
                   <button type="button" onClick={() => { setClienteAEditar(null); setFormCliente(formularioClienteVacio); setModalActivo('cliente_form'); }} className="sf-clients-new inline-flex h-10 items-center gap-2 rounded-lg bg-teal-600 px-4 text-xs font-black uppercase tracking-wider text-white shrink-0"><Plus size={16} /> Nuevo cliente</button>
@@ -33143,7 +33396,7 @@ function obtenerCategoriaProducto(producto) {
                   />}
                 </div>
               </>
-            ) : (
+            ) : seccionClientesDirectorio === 'ranking' ? (
               <div className="flex-1 min-h-0 overflow-y-auto space-y-4">
                 <div className="sf-rep-intro is-cyan">
                   <h2 className="text-lg font-black text-cyan-900">Ranking de clientes</h2>
@@ -33259,6 +33512,213 @@ function obtenerCategoriaProducto(producto) {
                     })()}
                   </>
                 )}
+              </div>
+            ) : (
+              <div className="sf-rem-wrap flex-1 min-h-0 overflow-y-auto space-y-4">
+                <div className="sf-rem-regla rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="rounded-xl bg-teal-600 p-2 shadow-sm"><Bell size={18} className="text-white" /></div>
+                      <div>
+                        <p className="text-sm font-black text-gray-900">Recordatorios de pago por WhatsApp</p>
+                        <p className="text-xs font-bold uppercase tracking-wider text-gray-500">El mensaje se abre escrito y lo enviás vos</p>
+                      </div>
+                    </div>
+                    <label className="inline-flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-teal-600"
+                        checked={configRecordatorios.habilitado}
+                        onChange={(e) => guardarReglaRecordatorios({ habilitado: e.target.checked })}
+                      />
+                      <span className="text-xs font-black uppercase tracking-wider text-gray-700">Avisarme todos los días</span>
+                    </label>
+                  </div>
+
+                  <div className="sf-rem-campos mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    <label className="sf-rem-campo">
+                      <span>Cuándo le toca a cada cliente</span>
+                      <select
+                        value={configRecordatorios.modo}
+                        onChange={(e) => guardarReglaRecordatorios({ modo: e.target.value })}
+                      >
+                        <option value="dias">Cada tantos días desde el último aviso</option>
+                        <option value="mes">Una vez por mes, desde un día fijo</option>
+                      </select>
+                    </label>
+                    {configRecordatorios.modo === 'dias' ? (
+                      <label className="sf-rem-campo">
+                        <span>Cada cuántos días</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max="180"
+                          value={configRecordatorios.cadaDias}
+                          onChange={(e) => guardarReglaRecordatorios({ cadaDias: e.target.value })}
+                        />
+                      </label>
+                    ) : (
+                      <label className="sf-rem-campo">
+                        <span>Día del mes</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max="28"
+                          value={configRecordatorios.diaMes}
+                          onChange={(e) => guardarReglaRecordatorios({ diaMes: e.target.value })}
+                        />
+                      </label>
+                    )}
+                    <label className="sf-rem-campo">
+                      <span>Hora del aviso</span>
+                      <input
+                        type="time"
+                        value={configRecordatorios.horaAviso}
+                        onChange={(e) => guardarReglaRecordatorios({ horaAviso: e.target.value })}
+                      />
+                    </label>
+                    <label className="sf-rem-campo">
+                      <span>Deuda mínima para avisar</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="100"
+                        value={configRecordatorios.deudaMinima}
+                        onChange={(e) => guardarReglaRecordatorios({ deudaMinima: e.target.value })}
+                      />
+                    </label>
+                    <label className="sf-rem-campo">
+                      <span>Días de atraso antes del primer aviso</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="365"
+                        value={configRecordatorios.diasAtrasoMinimo}
+                        onChange={(e) => guardarReglaRecordatorios({ diasAtrasoMinimo: e.target.value })}
+                      />
+                    </label>
+                    <label className="sf-rem-campo">
+                      <span>Tope de avisos por cliente (0 = sin tope)</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="50"
+                        value={configRecordatorios.maxAvisos}
+                        onChange={(e) => guardarReglaRecordatorios({ maxAvisos: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                  <p className="mt-3 text-[11px] font-semibold text-gray-400">
+                    {guardandoReglaRecordatorios ? 'Guardando…' : 'Los cambios se guardan solos y valen para todas las computadoras.'}
+                  </p>
+                </div>
+
+                <div className="sf-rem-panel flex flex-col rounded-2xl border border-gray-100 bg-white shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4">
+                    <div>
+                      <p className="text-sm font-black text-gray-900">
+                        {recordatoriosPendientesHoy.length > 0
+                          ? `Hoy le toca a ${recordatoriosPendientesHoy.length} ${recordatoriosPendientesHoy.length === 1 ? 'cliente' : 'clientes'}`
+                          : 'Hoy no hay recordatorios pendientes'}
+                      </p>
+                      <p className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                        {recordatoriosCandidatos.length} {recordatoriosCandidatos.length === 1 ? 'cliente con deuda' : 'clientes con deuda'} en total
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={ordenRecordatorios}
+                        onChange={(e) => setOrdenRecordatorios(e.target.value)}
+                        className="sf-rem-orden h-10 rounded-xl border border-gray-200 bg-white px-3 text-xs font-bold text-gray-700"
+                      >
+                        <option value="deuda">Ordenar por deuda</option>
+                        <option value="atraso">Ordenar por atraso</option>
+                        <option value="nombre">Ordenar por nombre</option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!recordatoriosPendientesHoy.length}
+                        onClick={() => {
+                          const primero = recordatoriosPendientesHoy[0];
+                          if (primero) enviarRecordatorioCliente(primero.cliente, primero.estado);
+                        }}
+                        className="sf-rem-empezar"
+                      >
+                        <Send size={15} /> {recordatoriosPendientesHoy.length > 1 ? 'Empezar' : 'Enviar'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {!recordatoriosCandidatos.length ? (
+                    <div className="p-10 text-center">
+                      <CheckCircle size={30} className="mx-auto text-emerald-500" />
+                      <p className="mt-2 text-sm font-black text-gray-700">No hay clientes con saldo pendiente.</p>
+                    </div>
+                  ) : (
+                    <div className="sf-rem-lista divide-y divide-gray-100">
+                      {recordatoriosOrdenados.map((fila) => {
+                        const activo = fila.pendiente && !fila.salteado;
+                        const esSiguiente = activo && recordatoriosPendientesHoy[0]?.cliente?.id === fila.cliente.id;
+                        return (
+                          <div
+                            key={fila.cliente.id}
+                            className={`sf-rem-fila ${activo ? '' : 'is-off'} ${esSiguiente ? 'is-next' : ''}`}
+                          >
+                            <span className={`sf-rem-punto ${activo ? 'is-on' : ''}`} aria-hidden="true" />
+                            <div className="sf-rem-datos">
+                              <p className="sf-rem-nombre">{textoSeguroTrim(fila.cliente?.nombre, 'Cliente')}</p>
+                              <p className="sf-rem-detalle">
+                                {fila.dias > 0 ? `${formatearTextoDias(fila.dias)} de atraso` : 'Sin atraso'}
+                                {fila.ultimo ? ` · Último aviso ${formatearFecha(fila.ultimo)}` : ' · Nunca se le avisó'}
+                                {fila.avisos > 0 ? ` · ${fila.avisos} ${fila.avisos === 1 ? 'aviso' : 'avisos'}` : ''}
+                              </p>
+                            </div>
+                            <div className="sf-rem-monto">
+                              <p className="sf-rem-saldo">{formatearDinero(fila.saldo)}</p>
+                              {!activo && <p className="sf-rem-motivo">{fila.salteado ? 'Salteado por hoy' : fila.motivo}</p>}
+                            </div>
+                            <div className="sf-rem-acciones">
+                              <button
+                                type="button"
+                                title={fila.cliente?.noMolestarWhatsapp ? 'Volver a avisarle' : 'No molestar a este cliente'}
+                                onClick={() => alternarNoMolestarCliente(fila.cliente)}
+                                className={`sf-rem-silencio ${fila.cliente?.noMolestarWhatsapp ? 'is-on' : ''}`}
+                              >
+                                <Bell size={14} />
+                              </button>
+                              {fila.salteado ? (
+                                <button
+                                  type="button"
+                                  onClick={() => devolverRecordatorioALaLista(fila.cliente.id)}
+                                  className="sf-rem-saltear"
+                                >
+                                  Devolver
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={!activo}
+                                  onClick={() => saltearRecordatorioHoy(fila.cliente.id)}
+                                  className="sf-rem-saltear"
+                                >
+                                  Saltear
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={fila.sinWhatsapp}
+                                onClick={() => enviarRecordatorioCliente(fila.cliente, fila.estado)}
+                                className="sf-rem-enviar"
+                              >
+                                <Send size={14} /> WhatsApp
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -37553,10 +38013,15 @@ function obtenerCategoriaProducto(producto) {
               <form onSubmit={guardarConfiguracion} className="space-y-4">
                 <div className="sf-settings-section-header flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
                   <div><p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Configuración</p><p className="text-sm font-black text-slate-800">{({ negocio: 'Datos del negocio', cobro: 'Medios de cobro', tarjetas: 'Tarjetas y planes', recargos: 'Recargos', inventario: 'Inventario', historialCaja: 'Caja', diagnostico: 'Diagnóstico', backup: 'Backup', actualizaciones: 'Actualizaciones' })[seccionConfiguracionActiva] || 'Ajustes'}</p></div>
-                  <div className="flex items-center gap-2">
-                    <button type="button" onClick={alternarEdicionConfiguracion} className="px-3 py-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-[11px] font-black uppercase tracking-wider">{editandoConfiguracion ? 'Cancelar edición' : 'Editar'}</button>
-                    <button type="submit" disabled={!editandoConfiguracion || !configuracionEditada} className="px-3 py-2 rounded-lg border border-slate-900 bg-slate-900 text-white disabled:opacity-50 disabled:cursor-not-allowed text-[11px] font-black uppercase tracking-wider">Guardar cambios</button>
-                  </div>
+                  {/* Backup, Diagnóstico y Actualizaciones no tienen campos de
+                      esta configuración: sus controles se guardan solos, así que
+                      mostrar «Editar» ahí confundía. */}
+                  {!['backup', 'diagnostico', 'actualizaciones'].includes(seccionConfiguracionActiva) && (
+                    <div className="flex items-center gap-2">
+                      <button type="button" onClick={alternarEdicionConfiguracion} className="px-3 py-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-[11px] font-black uppercase tracking-wider">{editandoConfiguracion ? 'Cancelar edición' : 'Editar'}</button>
+                      <button type="submit" disabled={!editandoConfiguracion || !configuracionEditada} className="px-3 py-2 rounded-lg border border-slate-900 bg-slate-900 text-white disabled:opacity-50 disabled:cursor-not-allowed text-[11px] font-black uppercase tracking-wider">Guardar cambios</button>
+                    </div>
+                  )}
                 </div>
                 <div className={`space-y-4 ${!editandoConfiguracion ? 'opacity-95' : ''}`}>
 <div className={`border border-gray-200 rounded-xl overflow-hidden ${seccionConfiguracionActiva === 'negocio' ? '' : 'hidden'}`}>
@@ -38610,6 +39075,38 @@ function obtenerCategoriaProducto(producto) {
               onClick={() => {
                 guardarConfiguracionArchivo({ avisoPospuesto: obtenerFechaInputLocal() });
                 setAvisoArchivoVisible(false);
+              }}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-[11px] font-black uppercase tracking-wider text-slate-600 hover:bg-slate-50"
+            >
+              Hoy no
+            </button>
+          </div>
+        </div>
+      )}
+
+      {avisoRecordatoriosVisible && !avisoArchivoVisible && !exportacionArchivo?.activo && (
+        <div className="fixed bottom-4 right-4 z-[409] w-[min(92vw,340px)] rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl print:hidden">
+          <p className="text-sm font-black text-slate-800">Recordatorios de pago</p>
+          <p className="mt-1 text-xs font-bold text-slate-500">
+            {`Hoy le toca a ${recordatoriosPendientesHoy.length} ${recordatoriosPendientesHoy.length === 1 ? 'cliente' : 'clientes'} con saldo pendiente.`}
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setAvisoRecordatoriosVisible(false);
+                setVista('clientes_directorio');
+                setSeccionClientesDirectorio('recordatorios');
+              }}
+              className="flex-1 rounded-xl bg-slate-800 px-3 py-2 text-[11px] font-black uppercase tracking-wider text-white hover:bg-slate-900"
+            >
+              Ver la lista
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                guardarLocalRecordatorios({ avisoPospuesto: obtenerFechaInputLocal() });
+                setAvisoRecordatoriosVisible(false);
               }}
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-[11px] font-black uppercase tracking-wider text-slate-600 hover:bg-slate-50"
             >
@@ -43187,6 +43684,16 @@ function obtenerCategoriaProducto(producto) {
                   <button type="button" disabled={remitosFacturablesClienteSeleccionado.length === 0} onClick={() => abrirFacturacionVariosCliente(clienteSeleccionado)} className="sf-ca-btn"><FilePlus2 size={15} /> Facturar varios</button>
                   <button type="button" onClick={() => setModalActivo('facturas_cliente')} className="sf-ca-btn"><FileText size={15} /> Facturas ({facturasClienteSeleccionado.length})</button>
                   <button type="button" onClick={() => enviarRecordatorioCliente(clienteSeleccionado, estado)} disabled={!estado.tieneDeuda} className="sf-ca-btn"><Send size={15} /> Recordatorio ({recordatorios})</button>
+                  <button
+                    type="button"
+                    onClick={() => alternarNoMolestarCliente(clienteSeleccionado)}
+                    className={`sf-ca-btn ${clienteSeleccionado?.noMolestarWhatsapp ? 'is-silenciado' : ''}`}
+                    title={clienteSeleccionado?.noMolestarWhatsapp
+                      ? 'Hoy no aparece en la lista de recordatorios. Tocá para volver a incluirlo.'
+                      : 'Sacarlo de la lista de recordatorios automáticos'}
+                  >
+                    <Bell size={15} /> {clienteSeleccionado?.noMolestarWhatsapp ? 'No molestar activo' : 'No molestar'}
+                  </button>
                   <button type="button" onClick={() => setMostrarSeguimientoCuenta((actual) => !actual)} aria-pressed={mostrarSeguimientoCuenta} className={`sf-ca-btn ${mostrarSeguimientoCuenta ? 'is-on' : ''}`}><Bell size={15} /> Seguimiento ({seguimientosCuentaCorriente.filter((item) => item.clienteId === clienteSeleccionado.id).length})</button>
                   <button type="button" onClick={() => abrirWidgetCuentaCorrienteDisplay(clienteSeleccionado, estado)} disabled={!puedeAbonar} className="sf-ca-btn"><Monitor size={15} /> Display deuda</button>
                   {(() => {

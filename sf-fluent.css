@@ -4740,3 +4740,101 @@ html body .sf-app-shell .sf-pvw-suggest > button.sf-pvw-accion {
   font-size: 12px; font-weight: 700; text-align: left; text-transform: none !important; letter-spacing: 0 !important;
 }
 html body .sf-app-shell .sf-pvw-suggest > button.sf-pvw-accion:hover { background: var(--sfw-accent-hover) !important; }
+
+/* ----------------------------------------------------------------------
+   Recordatorios de pago por WhatsApp (pestaña dentro de Clientes).
+   Los botones llevan !important porque las reglas generales del módulo
+   pintan de gris o blanco cualquier botón que caiga dentro del panel.
+   ---------------------------------------------------------------------- */
+html body .sf-app-shell .sf-rem-campo {
+  display: flex !important; flex-direction: column; gap: 6px;
+  background: var(--sfw-surface); border: 1px solid var(--sfw-border);
+  border-radius: 10px; padding: 10px 12px;
+}
+html body .sf-app-shell .sf-rem-campo > span {
+  font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em;
+  color: #6b7280;
+}
+html body .sf-app-shell .sf-rem-campo > input,
+html body .sf-app-shell .sf-rem-campo > select,
+html body .sf-app-shell .sf-rem-orden {
+  height: 34px !important; width: 100%;
+  border: 1px solid var(--sfw-border-strong) !important; border-radius: 8px !important;
+  background: #fff !important; color: var(--sfw-text) !important;
+  padding: 0 10px !important; font-size: 13px; font-weight: 600;
+}
+html body .sf-app-shell .sf-rem-orden { width: auto !important; height: 40px !important; }
+html body .sf-app-shell .sf-rem-campo > input:focus,
+html body .sf-app-shell .sf-rem-campo > select:focus {
+  outline: 2px solid var(--sfw-accent-soft) !important; border-color: var(--sfw-accent) !important;
+}
+
+html body .sf-app-shell .sf-rem-fila {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px;
+  transition: background .15s ease;
+}
+html body .sf-app-shell .sf-rem-fila:hover { background: #f8fafc; }
+html body .sf-app-shell .sf-rem-fila.is-off { opacity: .6; }
+html body .sf-app-shell .sf-rem-fila.is-next { background: #f0fdfa; box-shadow: inset 3px 0 0 #0d9488; }
+html body .sf-app-shell .sf-rem-punto {
+  width: 8px; height: 8px; border-radius: 999px; background: #d1d5db; flex: none;
+}
+html body .sf-app-shell .sf-rem-punto.is-on { background: #f59e0b; }
+html body .sf-app-shell .sf-rem-datos { flex: 1 1 200px; min-width: 180px; }
+html body .sf-app-shell .sf-rem-nombre {
+  font-size: 14px; font-weight: 800; color: #111827;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+html body .sf-app-shell .sf-rem-detalle { font-size: 11px; font-weight: 700; color: #6b7280; }
+html body .sf-app-shell .sf-rem-monto { text-align: right; min-width: 110px; }
+html body .sf-app-shell .sf-rem-saldo { font-size: 14px; font-weight: 800; color: #dc2626; }
+html body .sf-app-shell .sf-rem-motivo { font-size: 11px; font-weight: 700; color: #9ca3af; }
+html body .sf-app-shell .sf-rem-acciones { display: flex; align-items: center; gap: 6px; }
+
+html body .sf-app-shell .sf-rem-empezar,
+html body .sf-app-shell .sf-rem-enviar,
+html body .sf-app-shell .sf-rem-saltear,
+html body .sf-app-shell .sf-rem-silencio {
+  display: inline-flex !important; align-items: center; justify-content: center; gap: 6px;
+  border-radius: 10px !important; font-weight: 800 !important;
+  text-transform: none !important; letter-spacing: 0 !important;
+  cursor: pointer; transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+html body .sf-app-shell .sf-rem-empezar {
+  height: 40px !important; padding: 0 16px !important; font-size: 12px !important;
+  background: #0d9488 !important; color: #fff !important; border: 0 !important;
+  text-transform: uppercase !important; letter-spacing: .06em !important;
+}
+html body .sf-app-shell .sf-rem-empezar:hover:not(:disabled) { background: #0f766e !important; }
+html body .sf-app-shell .sf-rem-enviar {
+  height: 32px !important; padding: 0 12px !important; font-size: 12px !important;
+  background: #16a34a !important; color: #fff !important; border: 0 !important;
+}
+html body .sf-app-shell .sf-rem-enviar:hover:not(:disabled) { background: #15803d !important; }
+html body .sf-app-shell .sf-rem-saltear {
+  height: 32px !important; padding: 0 12px !important; font-size: 12px !important;
+  background: #fff !important; color: #475569 !important;
+  border: 1px solid var(--sfw-border-strong) !important;
+}
+html body .sf-app-shell .sf-rem-saltear:hover:not(:disabled) { background: #f1f5f9 !important; }
+html body .sf-app-shell .sf-rem-silencio {
+  width: 32px !important; height: 32px !important; padding: 0 !important;
+  background: #fff !important; color: #64748b !important;
+  border: 1px solid var(--sfw-border-strong) !important;
+}
+html body .sf-app-shell .sf-rem-silencio.is-on {
+  background: #fef3c7 !important; color: #b45309 !important; border-color: #fcd34d !important;
+}
+html body .sf-app-shell .sf-rem-empezar:disabled,
+html body .sf-app-shell .sf-rem-enviar:disabled,
+html body .sf-app-shell .sf-rem-saltear:disabled { opacity: .4 !important; cursor: not-allowed; }
+html body .sf-app-shell .sf-ca-btn.is-silenciado {
+  background: #fef3c7 !important; color: #b45309 !important; border-color: #fcd34d !important;
+}
+
+@media (max-width: 640px) {
+  html body .sf-app-shell .sf-rem-monto { text-align: left; }
+  html body .sf-app-shell .sf-rem-acciones { width: 100%; justify-content: flex-end; }
+}
+html body .sf-app-shell .sf-rem-acciones { flex: none; white-space: nowrap; }
+html body .sf-app-shell .sf-rem-acciones > button { flex: none; }
