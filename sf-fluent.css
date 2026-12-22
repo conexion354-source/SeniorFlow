@@ -4975,3 +4975,9 @@ html body .sf-app-shell .sf-mmc2-cambio .sf-fac-seg > button { flex: 1; padding:
 html body .sf-app-shell .sf-fac-grid select, html body .sf-app-shell .sf-mmc2 select { width: 100% !important; height: 34px !important; padding: 0 8px !important; border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background-color: #fff !important; font-size: 13px !important; color: var(--sfw-text); }
 html body .sf-app-shell .sf-mmc2 input:not([type="checkbox"]) { height: 34px !important; padding: 0 10px !important; font-size: 13px !important; }
 html body .sf-app-shell .sf-mmc2 .sf-fac-seg > button { white-space: nowrap; }
+
+/* Avisos flotantes y progreso de la copia. Van acá porque el archivo de
+   Tailwind está compilado y no incluye clases nuevas. */
+.sf-aviso-flotante { position: fixed !important; right: 24px; bottom: 24px; z-index: 10050; width: min(calc(100vw - 32px), 340px); }
+.sf-archivo-progreso { z-index: 10060; background: rgba(15, 23, 42, .4); }
+@media (max-width: 640px) { .sf-aviso-flotante { right: 16px; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); } }

@@ -1037,6 +1037,15 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-246',
+    fecha: '2026-12-22',
+    titulo: 'Los avisos de copia y de recordatorios ahora se ven',
+    cambios: [
+      'El aviso de la copia diaria y el de recordatorios se activaban a la hora elegida, pero quedaban dibujados debajo del borde de la pantalla. Ahora aparecen abajo a la derecha.',
+      'Si se cambia la hora de la copia, el aviso vuelve a quedar activo aunque ese día se haya tocado «Hoy no». Una copia hecha antes de la hora elegida ya no cancela el aviso.'
+    ]
+  },
+  {
     version: '2026.12.22-245',
     fecha: '2026-12-22',
     titulo: 'Facturar por monto y Modificación masiva renovada',
@@ -16169,16 +16178,21 @@ const abrirPuntoVenta = () => {
     }
   };
 
-  // Deja la pantalla como estaba: cierra la vista del recibo que se monta para
-  // generar los PDF y devuelve las ventanas a su lugar.
+  // Una copia hecha a la mañana no cancela el aviso de la tarde: solo cuenta
+  // la que se hizo hoy a la hora elegida o después.
+  const copiaHechaDespuesDeLaHora = (ahora = new Date()) => {
+    if (!configuracionArchivo.ultimo) return false;
+    const [horas, minutos] = configuracionArchivo.hora.split(':').map(Number);
+    return new Date(configuracionArchivo.ultimo) >= new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate(), horas, minutos);
+  };
+
   useEffect(() => {
     if (!configuracionArchivo.habilitado) { setAvisoArchivoVisible(false); return undefined; }
     const revisar = () => {
       const ahora = new Date();
       const horaActual = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
       const hoy = obtenerFechaInputLocal(ahora);
-      const ultimoDia = configuracionArchivo.ultimo ? obtenerFechaInputLocal(new Date(configuracionArchivo.ultimo)) : '';
-      if (ultimoDia === hoy) return;
+      if (copiaHechaDespuesDeLaHora(ahora)) return;
       if (configuracionArchivo.avisoPospuesto === hoy) return;
       if (horaActual >= configuracionArchivo.hora) setAvisoArchivoVisible(true);
     };
@@ -16314,8 +16328,7 @@ const abrirPuntoVenta = () => {
     const ahora = new Date();
     const hoy = obtenerFechaInputLocal(ahora);
     const horaActual = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
-    const ultimoDia = configuracionArchivo.ultimo ? obtenerFechaInputLocal(new Date(configuracionArchivo.ultimo)) : '';
-    if (ultimoDia === hoy) return { texto: `Ya hiciste la copia hoy, así que el aviso no va a aparecer. Vuelve mañana a las ${configuracionArchivo.hora}.`, tono: 'ok' };
+    if (copiaHechaDespuesDeLaHora(ahora)) return { texto: `Ya hiciste la copia hoy, así que el aviso no va a aparecer. Vuelve mañana a las ${configuracionArchivo.hora}.`, tono: 'ok' };
     if (configuracionArchivo.avisoPospuesto === hoy) return { texto: `Hoy tocaste «Hoy no», así que no vuelve a aparecer. Vuelve mañana a las ${configuracionArchivo.hora}.`, tono: 'ok' };
     if (horaActual >= configuracionArchivo.hora) return { texto: 'El aviso tendría que estar en pantalla ahora, abajo a la derecha.', tono: 'activo' };
     return { texto: `El aviso está activado. Hoy aparece a las ${configuracionArchivo.hora}.`, tono: 'ok' };
@@ -38183,7 +38196,7 @@ function obtenerCategoriaProducto(producto) {
                           <input
                             type="time"
                             value={configuracionArchivo.hora}
-                            onChange={(e) => guardarConfiguracionArchivo({ hora: e.target.value || '19:00' })}
+                            onChange={(e) => guardarConfiguracionArchivo({ hora: e.target.value || '19:00', avisoPospuesto: '' })}
                             className="mt-1 w-full bg-transparent text-sm font-bold text-slate-800 outline-none"
                           />
                         </label>
@@ -38551,7 +38564,7 @@ function obtenerCategoriaProducto(producto) {
       )}
 
       {avisoArchivoVisible && !exportacionArchivo?.activo && (
-        <div className="fixed bottom-4 right-4 z-[410] w-[min(92vw,340px)] rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl print:hidden">
+        <div role="status" className="sf-aviso-flotante rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl print:hidden">
           <p className="text-sm font-black text-slate-800">Copia de cuentas corrientes</p>
           <p className="mt-1 text-xs font-bold text-slate-500">
             {(() => {
@@ -38583,7 +38596,7 @@ function obtenerCategoriaProducto(producto) {
       )}
 
       {avisoRecordatoriosVisible && !avisoArchivoVisible && !exportacionArchivo?.activo && (
-        <div className="fixed bottom-4 right-4 z-[409] w-[min(92vw,340px)] rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl print:hidden">
+        <div role="status" className="sf-aviso-flotante rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl print:hidden">
           <p className="text-sm font-black text-slate-800">Recordatorios de pago</p>
           <p className="mt-1 text-xs font-bold text-slate-500">
             {`Hoy le toca a ${recordatoriosPendientesHoy.length} ${recordatoriosPendientesHoy.length === 1 ? 'cliente' : 'clientes'} con saldo pendiente.`}
@@ -38615,7 +38628,7 @@ function obtenerCategoriaProducto(producto) {
       )}
 
       {exportacionArchivo?.activo && (
-        <div className="fixed inset-0 z-[420] flex items-center justify-center bg-slate-900/40 p-4 print:hidden">
+        <div className="sf-archivo-progreso fixed inset-0 flex items-center justify-center p-4 print:hidden">
           <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
             <p className="text-sm font-black text-slate-800">Armando el archivo</p>
             <p className="mt-1 text-xs font-bold text-slate-500 truncate">{exportacionArchivo.etapa}</p>
