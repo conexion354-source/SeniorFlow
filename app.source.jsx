@@ -1094,6 +1094,14 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-248',
+    fecha: '2026-12-22',
+    titulo: 'Corrección: Nuevo pedido y Cargar compra',
+    cambios: [
+      'Se corrigió un error que impedía abrir Nuevo pedido, Cargar compra, un pedido ya guardado, la recepción de un pedido y el pedido armado desde un presupuesto o desde las sugerencias.'
+    ]
+  },
+  {
     version: '2026.12.22-247',
     fecha: '2026-12-22',
     titulo: 'Cuentas corrientes con diseño nuevo',
@@ -26823,7 +26831,6 @@ function obtenerCategoriaProducto(producto) {
     setCompraDirectaNumeroComprobante('');
     setCompraDirectaComprobante('');
     setItemsPedidoCompra([]);
-    setBusquedaProductosPedidoCompra('');
     setProveedorCompraSeleccionado('');
     setIncluirImagenPedidoCompraPdf(false);
     setMostrarPrecioUnitarioPedidoCompraPdf(true);
@@ -26861,7 +26868,6 @@ function obtenerCategoriaProducto(producto) {
     setCompraDirectaNumeroComprobante('');
     setCompraDirectaComprobante('');
     setItemsPedidoCompra([]);
-    setBusquedaProductosPedidoCompra('');
     setProveedorCompraSeleccionado('');
     setIncluirImagenPedidoCompraPdf(false);
     setMostrarPrecioUnitarioPedidoCompraPdf(true);
@@ -26930,7 +26936,6 @@ function obtenerCategoriaProducto(producto) {
     setPedidoCompraIva105(pedido?.ivaManual105 ? formatearIvaGuardado(pedido?.iva105) : '');
     setPedidoCompraIngresosBrutos(pedido?.ingresosBrutos ?? '');
     setPedidoCompraFlete(pedido?.flete ?? '');
-    setBusquedaProductosPedidoCompra('');
     setIncluirImagenPedidoCompraPdf(Boolean(pedido?.incluirImagenes));
     setMostrarPrecioUnitarioPedidoCompraPdf(pedido?.mostrarPrecioUnitario !== false);
     setMostrarSubtotalPedidoCompraPdf(pedido?.mostrarSubtotal !== false);
@@ -26985,7 +26990,6 @@ function obtenerCategoriaProducto(producto) {
       }, index);
     });
     setItemsPedidoCompra(itemsBase);
-    setBusquedaProductosPedidoCompra('');
     setProveedorCompraSeleccionado(obtenerProveedorPrincipalPedidoCompra(pedido));
     setIncluirImagenPedidoCompraPdf(false);
     setMostrarPrecioUnitarioPedidoCompraPdf(true);
@@ -27211,7 +27215,6 @@ function obtenerCategoriaProducto(producto) {
     });
 
     setItemsPedidoCompra(items);
-    setBusquedaProductosPedidoCompra('');
     setIncluirImagenPedidoCompraPdf(false);
     setMostrarPrecioUnitarioPedidoCompraPdf(true);
     setMostrarSubtotalPedidoCompraPdf(true);
@@ -27323,7 +27326,6 @@ function obtenerCategoriaProducto(producto) {
       }, index);
     }).filter((item) => textoSeguroTrim(item.descripcion, ''));
     setItemsPedidoCompra(items);
-    setBusquedaProductosPedidoCompra('');
     setIncluirImagenPedidoCompraPdf(false);
     setMostrarPrecioUnitarioPedidoCompraPdf(true);
     setMostrarSubtotalPedidoCompraPdf(true);
