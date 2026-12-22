@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useDeferredValue, startTransition } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { 
   Wallet, TrendingUp, TrendingDown, Store, Plus, Minus, X, Info, Lock, Unlock,
@@ -8,7 +9,8 @@ import {
   Search, Loader2, ClipboardList, Send, FilePlus2, Check, CheckCircle, XCircle, Package, Truck,
   Eye, EyeOff, Copy, Monitor, ShoppingCart, Layers, BookOpen,
   Camera, Pencil, FileDown, Receipt, Banknote, ChevronsUpDown, ScanBarcode, ArrowDownCircle, Mail, MapPin, Globe, History, Download, Upload, Paperclip, ChevronDown, ChevronRight, Bell, Landmark, Undo2, RefreshCw,
-  Percent, Boxes, PiggyBank, CalendarClock, ArrowUp, ArrowDown, ArrowUpDown, MessageSquare
+  Percent, Boxes, PiggyBank, CalendarClock, ArrowUp, ArrowDown, ArrowUpDown, MessageSquare,
+  MoreVertical
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTableBase from 'jspdf-autotable';
@@ -187,6 +189,61 @@ const parseNumeroBasico = (valor) => {
   }
   return parseFloat(texto) || 0;
 };
+// ---------- Piezas comunes de pantalla ----------
+// Un solo encabezado, pestañas, totales y menú de fila para todos los módulos.
+const PestanasSF = ({ opciones = [], valor, onChange, etiqueta = 'Secciones' }) => (
+  <div className="sf-w-tabs" role="tablist" aria-label={etiqueta}>
+    {opciones.map((op) => (
+      <button key={op.valor} type="button" role="tab" aria-selected={valor === op.valor} className={valor === op.valor ? 'is-on' : ''} onClick={() => onChange(op.valor)}>
+        <span>{op.texto}</span>{op.cantidad > 0 && <em>{op.cantidad}</em>}
+      </button>
+    ))}
+  </div>
+);
+const EncabezadoSF = ({ titulo, pestanas = null, children }) => (
+  <header className="sf-w-head">
+    <h2>{titulo}</h2>
+    <div className="sf-w-head-acciones">{children}</div>
+    {pestanas}
+  </header>
+);
+const TotalesSF = ({ items = [] }) => (
+  <div className="sf-w-totales">
+    {items.map((it) => <div key={it.etiqueta}><span>{it.etiqueta}</span><strong className={it.tono ? `is-${it.tono}` : ''}>{it.valor}</strong>{it.nota && <small>{it.nota}</small>}</div>)}
+  </div>
+);
+const MenuFilaSF = ({ children, texto = '', icono: Icono = null }) => {
+  const [lugar, setLugar] = useState(null);
+  const caja = useRef(null);
+  const menu = useRef(null);
+  useEffect(() => {
+    if (!lugar) return undefined;
+    const cerrar = (e) => {
+      if (e.type === 'keydown' ? e.key !== 'Escape' : (caja.current?.contains(e.target) || menu.current?.contains(e.target))) return;
+      if (e.type === 'keydown') e.stopPropagation();
+      setLugar(null);
+    };
+    const eventos = ['pointerdown', 'keydown', 'wheel'];
+    eventos.forEach((ev) => document.addEventListener(ev, cerrar, true));
+    return () => eventos.forEach((ev) => document.removeEventListener(ev, cerrar, true));
+  }, [lugar]);
+  const alternar = (e) => {
+    const b = e.currentTarget.getBoundingClientRect();
+    const abajo = window.innerHeight - b.bottom;
+    const arriba = abajo < 320 && b.top > abajo;
+    setLugar(lugar ? null : { right: Math.max(8, window.innerWidth - b.right), maxHeight: (arriba ? b.top : abajo) - 16, ...(arriba ? { bottom: window.innerHeight - b.top + 4 } : { top: b.bottom + 4 }) });
+  };
+  return (
+    <span ref={caja} className="sf-w-menu">
+      <button type="button" className={texto ? 'sf-w-btn' : 'sf-w-icono'} aria-haspopup="menu" aria-expanded={Boolean(lugar)} title={texto ? undefined : 'Más acciones'} aria-label={texto ? undefined : 'Más acciones'} onClick={alternar}>
+        {texto ? <>{Icono && <Icono size={16} />} {texto} <ChevronDown size={14} /></> : <MoreVertical size={16} />}
+      </button>
+      {/* Va fuera de la ventana: adentro, el fondo difuminado le cambia la posición. */}
+      {lugar && createPortal(<div ref={menu} role="menu" className="sf-w-menu-lista" style={lugar} onClick={() => setLugar(null)}>{children}</div>, document.querySelector('.sf-app-shell') || document.body)}
+    </span>
+  );
+};
+
 // ---------- Facturación parcial de remitos de cuenta corriente ----------
 // Qué queda por facturar de cada renglón se deduce de las facturas ya
 // guardadas: no hay un contador aparte que pueda quedar desfasado.
@@ -1036,6 +1093,18 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-247',
+    fecha: '2026-12-22',
+    titulo: 'Cuentas corrientes con diseño nuevo',
+    cambios: [
+      'La lista de cuentas, Recordatorios y la ventana de cada cliente usan el mismo diseño: un encabezado con el botón principal a la derecha, pestañas iguales, totales iguales y letra más legible.',
+      'En la lista, cada cliente tiene el botón «Cobrar» y el resto de las acciones en el menú de tres puntos.',
+      'En la cuenta del cliente, cada remito muestra por separado el importe y lo que resta pagar. Al tocar la fila se ven los productos, los aumentos de precio y los pagos aplicados.',
+      'Seguimiento, No molestar, Mostrar deuda en pantalla, Editar cliente y Recargos pasaron al botón «Más». El resumen en PDF está en «Descargar».',
+      'En Recordatorios, la regla se resume en un renglón y se cambia con «Cambiar regla».'
+    ]
+  },
   {
     version: '2026.12.22-246',
     fecha: '2026-12-22',
@@ -4382,7 +4451,7 @@ const SFPagination = ({ pagina, porPagina, total, entidad = 'registros', onPagin
       <div className="flex items-center justify-between gap-2 sm:justify-end">
         <div className="hidden items-center gap-1 sm:flex">
           <button type="button" onClick={() => onPaginaChange(paginaSegura - 1)} disabled={paginaSegura === 1} aria-label="Página anterior">‹</button>
-          {visibles.map((numero, index) => <React.Fragment key={numero}>{index > 0 && numero - visibles[index - 1] > 1 && <span className="px-0.5 text-slate-400">…</span>}<button type="button" onClick={() => onPaginaChange(numero)} className={numero === paginaSegura ? 'sf-pagination-active' : ''}>{numero}</button></React.Fragment>)}
+          {visibles.map((numero, index) => <React.Fragment key={numero}>{index > 0 && numero - visibles[index - 1] > 1 && <span className="px-0.5 text-slate-400">…</span>}<button type="button" aria-current={numero === paginaSegura ? 'page' : undefined} onClick={() => onPaginaChange(numero)} className={numero === paginaSegura ? 'sf-pagination-active' : ''}>{numero}</button></React.Fragment>)}
           <button type="button" onClick={() => onPaginaChange(paginaSegura + 1)} disabled={paginaSegura === totalPaginas} aria-label="Página siguiente">›</button>
         </div>
         <div className="flex items-center gap-1 sm:hidden">
@@ -4501,7 +4570,7 @@ const usarPerfilPantalla = () => {
     let pendiente = 0;
     const etiquetar = () => {
       pendiente = 0;
-      document.querySelectorAll('.sf-app-shell table').forEach((tabla) => {
+      document.querySelectorAll('.sf-app-shell table:not(.sf-w-tabla)').forEach((tabla) => {
         const cabeceras = Array.from(tabla.querySelectorAll('thead th')).map((th) => (th.textContent || '').trim());
         if (!cabeceras.length) return;
         tabla.querySelectorAll('tbody tr').forEach((fila) => {
@@ -32973,7 +33042,7 @@ function obtenerCategoriaProducto(producto) {
           </div>
         )}
 
-        {cajaSegura.estado === 'cerrada' && vista !== 'caja' && usuarioActualSeguro.rol === 'admin' && vista !== 'ajustes' && (
+        {cajaSegura.estado === 'cerrada' && vista !== 'caja' && usuarioActualSeguro.rol === 'admin' && !['ajustes', 'clientes'].includes(vista) && (
            <div className="sf-status-bar print:hidden">
              <span className="sf-status-chip">Caja cerrada</span>
              <span className="sf-status-text">Podés consultar y editar, pero no se registran movimientos hasta abrirla.</span>
@@ -33333,142 +33402,82 @@ function obtenerCategoriaProducto(producto) {
 
         {/* --- VISTA: CLIENTES --- */}
         {puedeVerClientes && vista === 'clientes' && (
-          <div className="sf-module-page sf-module-clients h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
-            <div className="sf-screen-header sf-clients-hero shrink-0 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 rounded-2xl border p-4 shadow-sm">
-              <div className="flex items-center gap-3"><div className="rounded-lg bg-teal-600 p-2.5 text-white shadow-sm"><CreditCard size={19} /></div><h2 className="text-xl font-black text-slate-900">Cuentas corrientes</h2></div>
-              <div className="flex items-center gap-2">
-                <div className="inline-flex items-center rounded-xl border border-gray-200 bg-gray-100 p-1">
-                  <button type="button" onClick={() => setSeccionCuentasCorrientes('cuentas')} className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${seccionCuentasCorrientes === 'cuentas' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-800'}`}>Cuentas</button>
-                  <button type="button" onClick={() => setSeccionCuentasCorrientes('recordatorios')} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${seccionCuentasCorrientes === 'recordatorios' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-800'}`}>
-                    Recordatorios
-                    {recordatoriosPendientesHoy.length > 0 && (
-                      <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-amber-500 px-1.5 text-[10px] font-black text-white">{recordatoriosPendientesHoy.length}</span>
-                    )}
-                  </button>
-                </div>
-                <button type="button" onClick={() => { setVista('clientes_directorio'); setSeccionClientesDirectorio('ranking'); }} className="sf-clients-ranking-link inline-flex h-10 items-center gap-2 rounded-lg border border-teal-200 bg-teal-50 px-4 text-xs font-black uppercase tracking-wider text-teal-700" title="Ver quién es tu mejor cliente, más rentable, más frecuente o más moroso"><TrendingUp size={16} /> Ver ranking de clientes</button>
-                <button type="button" onClick={() => { setClienteAEditar(null); setFormCliente(formularioClienteVacio); setModalActivo('cliente_form'); }} className="sf-clients-new inline-flex h-10 items-center gap-2 rounded-lg bg-teal-600 px-4 text-xs font-black uppercase tracking-wider text-white"><Plus size={16} /> Nuevo cliente</button>
-              </div>
-            </div>
+          <div className="sf-w print:hidden">
+            <EncabezadoSF
+              titulo="Cuentas corrientes"
+              pestanas={(
+                <PestanasSF
+                  valor={seccionCuentasCorrientes}
+                  onChange={setSeccionCuentasCorrientes}
+                  opciones={[{ valor: 'cuentas', texto: 'Cuentas' }, { valor: 'recordatorios', texto: 'Recordatorios', cantidad: recordatoriosPendientesHoy.length }]}
+                />
+              )}
+            >
+              <button type="button" className="sf-w-btn" onClick={() => { setVista('clientes_directorio'); setSeccionClientesDirectorio('ranking'); }} title="Ver quién es tu mejor cliente, más rentable, más frecuente o más moroso">Ver ranking</button>
+              <button type="button" className="sf-w-btn is-primary" onClick={() => { setClienteAEditar(null); setFormCliente(formularioClienteVacio); setModalActivo('cliente_form'); }}><Plus size={16} /> Nuevo cliente</button>
+            </EncabezadoSF>
             {seccionCuentasCorrientes === 'cuentas' ? (
               <>
-            {usuarioPuedeVerResumenes() && <div className="sf-clients-kpis shrink-0 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-              <WidgetCard titulo="Saldo pendiente total" monto={resumenDeudaGeneralClientes.total} icono={CreditCard} colorClase="text-red-600" subtitulo="Total de cuentas corrientes" />
-              <WidgetCard titulo="Clientes con deuda" monto={resumenDeudaGeneralClientes.clientesConDeuda} icono={Users} colorClase="text-amber-600" formato="numero" />
-              <WidgetCard titulo="Clientes registrados" monto={clientes.length} icono={Users} colorClase="text-blue-600" formato="numero" />
-              <WidgetCard titulo="Al día" monto={Math.max(0, clientes.length - (resumenDeudaGeneralClientes.clientesConDeuda || 0))} icono={CheckCircle} colorClase="text-emerald-600" formato="numero" />
-            </div>}
-            <div className="sf-clients-table-panel flex flex-1 min-h-0 flex-col bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-              <div className="sf-clients-toolbar shrink-0 p-3 border-b border-gray-100 flex flex-col lg:flex-row lg:items-center gap-2">
-                <div className="w-full lg:max-w-xl h-10 flex items-center gap-2 px-3 bg-white border border-gray-200 rounded-lg">
-                    <Search size={16} className="text-gray-400 shrink-0" />
-                    <input 
-                      type="text" placeholder="Buscar por nombre, teléfono, documento o email..." value={busquedaDirectorio} onChange={(e) => setBusquedaDirectorio(e.target.value)}
-                      className="w-full bg-transparent text-sm font-bold text-gray-700 placeholder:text-gray-400 outline-none"
-                    />
-                </div>
-                <div className="sf-clients-toolbar-actions flex flex-wrap items-center gap-2 lg:ml-auto">
-                  <span className="h-10 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-bold text-teal-700 bg-teal-50 border border-teal-100 whitespace-nowrap" title="Esta pantalla muestra sólo clientes con saldo pendiente. Para ver el listado completo, andá a 'Clientes'.">
-                    <CreditCard size={14} /> Sólo con saldo pendiente
-                  </span>
-                  <button
-                    type="button"
-                    onClick={descargarPdfPendientesClientes}
-                    className="sf-clients-export-button"
-                    aria-label="Descargar PDF de clientes con saldo pendiente" title="Descargar PDF de clientes con saldo pendiente"
-                  >
-                    <Download size={18} />
-                  </button>
-                </div>
-              </div>
-              <div className="sf-clients-list flex-1 min-h-0 overflow-y-auto">
-                {clientesVisiblesSegunAcceso.length === 0 ? (
-                   <div className="p-16 text-center text-gray-400 flex flex-col items-center bg-gray-50/30">
-                    <Users size={48} className="mb-4 opacity-30 text-gray-500" />
-                    <p className="font-bold text-lg text-gray-500">
-                      {clientes.length === 0
-                        ? 'No hay clientes cargados todavía.'
-                        : 'No tienes permisos para ver clientes especiales.'}
-                    </p>
-                   </div>
-                ) : clientesVisualizadosCuentaCorriente.length === 0 ? (
-                   <div className="p-10 text-center text-gray-400 flex flex-col items-center bg-gray-50/30">
-                    <Search size={32} className="mb-3 opacity-30 text-gray-500" />
-                    <p className="font-bold text-base text-gray-500">
-                      {busquedaDirectorio
-                        ? `No se encontraron clientes con "${busquedaDirectorio}".`
-                        : 'No hay clientes con saldo pendiente para mostrar.'}
-                    </p>
-                   </div>
-                ) : (
-                  <table className="sf-clients-table w-full border-collapse text-sm">
-                    <thead className="sticky top-0 z-10">
-                      <tr>
-                        <th className="text-left">Cliente</th>
-                        <th className="text-left">Estado</th>
-                        <th className="text-right">Saldo pendiente</th>
-                        <th className="text-right">Vencimiento más antiguo</th>
-                        <th className="w-[110px] text-right">Acciones</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                    {clientesPaginadosCuentaCorriente.items.map((cliente) => (
-                      (() => {
-                        const estado = estadoCuentaClientes[cliente.id] || {};
-                        const semaforo = obtenerSemaforoEstadoCuenta(estado);
-                        const saldoClass = semaforo.saldoClass;
-                        const estadoTexto = semaforo.estadoTexto;
-                        const estadoClass = semaforo.badgeClass;
-                        const saldoPendiente = Math.max(0, Number(estado.saldoPendiente ?? cliente.saldo ?? 0));
-                        const mostrarIndicadoresDeudaCliente = Boolean(estado.tieneDeuda && saldoPendiente > 0.009);
-                        const recordatorios = Number(cliente.recordatoriosWhatsappEnviados || 0);
-                        const recargosAplicados = mostrarIndicadoresDeudaCliente ? Math.max(0, Number(estado.recargosAplicados || 0)) : 0;
-                        const diasDeudaCliente = Number.isFinite(Number(estado?.diasDeuda)) ? Number(estado.diasDeuda) : null;
-                        const ultimaFechaRecargoCliente = estado?.ultimaFechaRecargo ? new Date(estado.ultimaFechaRecargo) : null;
-                        const ultimaFechaRecargoValida = ultimaFechaRecargoCliente && !Number.isNaN(ultimaFechaRecargoCliente.getTime());
-                        const esAdmin = (usuarioActual?.rol || '').toLowerCase() === 'admin';
-                        return (
-                          <tr key={cliente.id} onClick={() => abrirDetalleCliente(cliente)} className="cursor-pointer">
-                            <td>
-                              <div className="flex items-center gap-3 min-w-0">
-                                <span className="sf-client-avatar">{(cliente.nombre || '?').trim().slice(0, 2).toUpperCase()}</span>
-                                <div className="min-w-0">
-                                  <p className="font-bold text-slate-900 truncate">{cliente.nombre}</p>
-                                  <p className="mt-0.5 text-[11px] font-medium text-slate-500 truncate">{obtenerNumeroClienteTexto(cliente)}{cliente.whatsapp ? ` · ${cliente.whatsapp}` : ''}</p>
-                                </div>
-                              </div>
-                            </td>
-                            <td>
-                              <div className="flex items-center gap-2">
-                                <span className={`sf-client-status ${estado.tieneDeuda ? estadoClass : 'sf-client-status-ok'}`}>{estado.tieneDeuda ? estadoTexto : 'Al día'}</span>
-                                {recargosAplicados > 0 && <span className="sf-client-recargo" title={ultimaFechaRecargoValida ? `Último recargo: ${formatearFecha(ultimaFechaRecargoCliente)}` : 'Recargos aplicados'}>R{recargosAplicados}</span>}
-                                {recordatorios > 0 && <span className="text-[10px] font-bold text-slate-400">{recordatorios} REC.</span>}
-                              </div>
-                            </td>
-                            <td className={`text-right font-black tabular-nums ${estado.tieneDeuda ? saldoClass : 'text-slate-400'}`}>{estado.tieneDeuda ? formatearDinero(saldoPendiente) : '—'}</td>
-                            <td className={`text-right text-xs font-bold ${diasDeudaCliente !== null && diasDeudaCliente > 30 ? 'text-amber-700' : 'text-slate-500'}`}>{estado.tieneDeuda && diasDeudaCliente !== null ? `${diasDeudaCliente} días` : '—'}</td>
-                            <td onClick={(e) => e.stopPropagation()}>
-                              <div className="flex items-center justify-end gap-1">
-                                <button type="button" onClick={() => abrirDetalleCliente(cliente)} className="sf-client-icon-action" title="Ver cuenta corriente" aria-label="Ver cuenta corriente"><ArrowRight size={16} /></button>
-                                <details className="sf-client-more">
-                                  <summary className="sf-client-icon-action" title="Más acciones" aria-label="Más acciones">⋮</summary>
-                                  <div className="sf-client-more-menu">
-                                    <button type="button" onClick={() => abrirCobroCliente(cliente)}><ArrowRight size={14} /> Registrar cobro</button>
-                                    <button type="button" disabled={!estado.tieneDeuda} onClick={() => enviarRecordatorioCliente(cliente, estado)}><Send size={14} /> Enviar recordatorio</button>
-                                    <button type="button" onClick={() => abrirFormularioCliente(cliente)}><Edit2 size={14} /> Editar cliente</button>
-                                    {esAdmin && <><button type="button" onClick={() => limpiarCuentaCliente(cliente)}><XCircle size={14} /> Limpiar cuenta</button><button type="button" className="sf-client-more-danger" onClick={() => eliminarClienteDirectorio(cliente)}><Trash2 size={14} /> Eliminar cliente</button></>}
-                                  </div>
-                                </details>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })()
-                    ))}
-                    </tbody>
-                  </table>
+                {usuarioPuedeVerResumenes() && (
+                  <TotalesSF items={[
+                    { etiqueta: 'Saldo pendiente', valor: formatearDinero(resumenDeudaGeneralClientes.total) },
+                    { etiqueta: 'Clientes con deuda', valor: resumenDeudaGeneralClientes.clientesConDeuda },
+                    { etiqueta: 'Clientes al día', valor: Math.max(0, clientes.length - (resumenDeudaGeneralClientes.clientesConDeuda || 0)) },
+                    { etiqueta: 'Clientes registrados', valor: clientes.length }
+                  ]} />
                 )}
-              </div>
+                <section className="sf-w-panel is-lista">
+                  <div className="sf-w-barra">
+                    <label className="sf-w-buscar">
+                      <Search size={16} />
+                      <input type="text" placeholder="Buscar por nombre, teléfono, documento o email" aria-label="Buscar cliente" value={busquedaDirectorio} onChange={(e) => setBusquedaDirectorio(e.target.value)} />
+                    </label>
+                    <span className="sf-w-nota">Solo clientes con saldo pendiente</span>
+                    <button type="button" className="sf-w-btn" onClick={descargarPdfPendientesClientes}><Download size={16} /> Descargar PDF</button>
+                  </div>
+                  <div className="sf-w-scroll">
+                    {clientesVisualizadosCuentaCorriente.length === 0 ? (
+                      <p className="sf-w-vacio">
+                        {clientes.length === 0 ? 'No hay clientes cargados todavía.'
+                          : clientesVisiblesSegunAcceso.length === 0 ? 'No tenés permiso para ver estos clientes.'
+                          : busquedaDirectorio ? `No hay clientes con «${busquedaDirectorio}».` : 'Ningún cliente debe.'}
+                      </p>
+                    ) : (
+                      <table key="cuentas" className="sf-w-tabla">
+                        <thead><tr><th>Cliente</th><th>Atraso</th><th>Avisos y recargos</th><th className="is-num">Saldo pendiente</th><th aria-label="Acciones" /></tr></thead>
+                        <tbody>
+                          {clientesPaginadosCuentaCorriente.items.map((cliente) => {
+                            const estado = estadoCuentaClientes[cliente.id] || {};
+                            const saldo = Math.max(0, Number(estado.saldoPendiente ?? cliente.saldo ?? 0));
+                            const debe = Boolean(estado.tieneDeuda && saldo > 0.009);
+                            const recargos = debe ? Math.max(0, Number(estado.recargosAplicados || 0)) : 0;
+                            const avisos = Number(cliente.recordatoriosWhatsappEnviados || 0);
+                            const dias = debe && Number.isFinite(estado?.diasDeuda) ? estado.diasDeuda : null;
+                            const extras = [avisos > 0 ? `${avisos} ${avisos === 1 ? 'aviso' : 'avisos'}` : '', recargos > 0 ? `${recargos} ${recargos === 1 ? 'recargo' : 'recargos'}` : ''].filter(Boolean).join(' · ');
+                            const esAdmin = (usuarioActual?.rol || '').toLowerCase() === 'admin';
+                            return (
+                              <tr key={cliente.id} onClick={() => abrirDetalleCliente(cliente)}>
+                                <td><button type="button" className="sf-w-nombre" onClick={(e) => { e.stopPropagation(); abrirDetalleCliente(cliente); }}>{cliente.nombre}</button><small>{obtenerNumeroClienteTexto(cliente)}{cliente.whatsapp ? ` · ${cliente.whatsapp}` : ''}</small></td>
+                                <td>{dias === null ? <span className="sf-w-nota">Sin atraso</span> : <span className={`sf-w-tag ${dias > 60 ? 'is-rojo' : dias > 30 ? 'is-ambar' : ''}`}>{formatearTextoDias(dias)}</span>}</td>
+                                <td className="sf-w-nota" title={recargos > 0 && estado?.ultimaFechaRecargo ? `Último recargo: ${formatearFecha(estado.ultimaFechaRecargo)}` : undefined}>{extras || '—'}</td>
+                                <td className="is-num"><b>{formatearDinero(saldo)}</b></td>
+                                <td className="is-acc" onClick={(e) => e.stopPropagation()}>
+                                  <button type="button" className="sf-w-btn is-fila" onClick={() => abrirCobroCliente(cliente)}>Cobrar</button>
+                                  <MenuFilaSF>
+                                    <button type="button" role="menuitem" onClick={() => abrirDetalleCliente(cliente)}><ArrowRight size={16} /> Ver cuenta</button>
+                                    <button type="button" role="menuitem" disabled={!estado.tieneDeuda} onClick={() => enviarRecordatorioCliente(cliente, estado)}><Send size={16} /> Enviar recordatorio</button>
+                                    <button type="button" role="menuitem" onClick={() => abrirFormularioCliente(cliente)}><Edit2 size={16} /> Editar cliente</button>
+                                    {esAdmin && <button type="button" role="menuitem" onClick={() => limpiarCuentaCliente(cliente)}><XCircle size={16} /> Limpiar cuenta</button>}
+                                    {esAdmin && <button type="button" role="menuitem" className="is-peligro" onClick={() => eliminarClienteDirectorio(cliente)}><Trash2 size={16} /> Eliminar cliente</button>}
+                                  </MenuFilaSF>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
               {clientesVisualizadosCuentaCorriente.length > 0 && <SFPagination
                 pagina={clientesPaginadosCuentaCorriente.pagina}
                 porPagina={paginacionListados.clientes.porPagina}
@@ -33477,32 +33486,20 @@ function obtenerCategoriaProducto(producto) {
                 onPaginaChange={(pagina) => setPaginacionListados((prev) => ({ ...prev, clientes: { ...prev.clientes, pagina } }))}
                 onPorPaginaChange={(porPagina) => setPaginacionListados((prev) => ({ ...prev, clientes: { pagina: 1, porPagina } }))}
               />}
-            </div>
+                </section>
               </>
             ) : (
-              <div className="sf-rem-wrap flex-1 min-h-0 overflow-y-auto space-y-4">
-                <div className="sf-rem-regla rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="rounded-xl bg-teal-600 p-2 shadow-sm"><Bell size={18} className="text-white" /></div>
-                      <div>
-                        <p className="text-sm font-black text-gray-900">Recordatorios de pago por WhatsApp</p>
-                        <p className="text-xs font-bold uppercase tracking-wider text-gray-500">El mensaje se abre escrito y lo enviás vos</p>
-                      </div>
-                    </div>
-                    <label className="inline-flex cursor-pointer items-center gap-2">
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 accent-teal-600"
-                        checked={configRecordatorios.habilitado}
-                        onChange={(e) => guardarReglaRecordatorios({ habilitado: e.target.checked })}
-                      />
-                      <span className="text-xs font-black uppercase tracking-wider text-gray-700">Avisarme todos los días</span>
-                    </label>
-                  </div>
-
-                  <div className="sf-rem-campos mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                    <label className="sf-rem-campo">
+              <>
+                <details className="sf-w-panel sf-w-regla">
+                  <summary>
+                    <span>
+                      <b>{configRecordatorios.modo === 'mes' ? `Una vez por mes, desde el día ${configRecordatorios.diaMes}` : `Cada ${formatearTextoDias(configRecordatorios.cadaDias)} por cliente`}</b>
+                      <small>{[`Deuda desde ${formatearDinero(configRecordatorios.deudaMinima)}`, `${formatearTextoDias(configRecordatorios.diasAtrasoMinimo)} de atraso o más`, configRecordatorios.maxAvisos > 0 ? `hasta ${configRecordatorios.maxAvisos} avisos` : 'sin tope de avisos', configRecordatorios.habilitado ? `aviso a las ${configRecordatorios.horaAviso}` : 'aviso diario apagado'].join(' · ')}</small>
+                    </span>
+                    <span className="sf-w-btn">Cambiar regla</span>
+                  </summary>
+                  <div className="sf-w-campos">
+                    <label className="sf-w-campo">
                       <span>Cuándo le toca a cada cliente</span>
                       <select
                         value={configRecordatorios.modo}
@@ -33513,7 +33510,7 @@ function obtenerCategoriaProducto(producto) {
                       </select>
                     </label>
                     {configRecordatorios.modo === 'dias' ? (
-                      <label className="sf-rem-campo">
+                      <label className="sf-w-campo">
                         <span>Cada cuántos días</span>
                         <input
                           type="number"
@@ -33526,7 +33523,7 @@ function obtenerCategoriaProducto(producto) {
                         />
                       </label>
                     ) : (
-                      <label className="sf-rem-campo">
+                      <label className="sf-w-campo">
                         <span>Día del mes</span>
                         <input
                           type="number"
@@ -33539,7 +33536,7 @@ function obtenerCategoriaProducto(producto) {
                         />
                       </label>
                     )}
-                    <label className="sf-rem-campo">
+                    <label className="sf-w-campo">
                       <span>Hora del aviso</span>
                       <input
                         type="time"
@@ -33547,7 +33544,7 @@ function obtenerCategoriaProducto(producto) {
                         onChange={(e) => guardarReglaRecordatorios({ horaAviso: e.target.value })}
                       />
                     </label>
-                    <label className="sf-rem-campo">
+                    <label className="sf-w-campo">
                       <span>Deuda mínima para avisar</span>
                       <input
                         type="number"
@@ -33559,7 +33556,7 @@ function obtenerCategoriaProducto(producto) {
                         onBlur={(e) => { if (e.target.value === '') e.target.value = configRecordatorios.deudaMinima; else if (Number(e.target.value) !== configRecordatorios.deudaMinima) guardarReglaRecordatorios({ deudaMinima: e.target.value }); }}
                       />
                     </label>
-                    <label className="sf-rem-campo">
+                    <label className="sf-w-campo">
                       <span>Días de atraso antes del primer aviso</span>
                       <input
                         type="number"
@@ -33571,7 +33568,7 @@ function obtenerCategoriaProducto(producto) {
                         onBlur={(e) => { if (e.target.value === '') e.target.value = configRecordatorios.diasAtrasoMinimo; else if (Number(e.target.value) !== configRecordatorios.diasAtrasoMinimo) guardarReglaRecordatorios({ diasAtrasoMinimo: e.target.value }); }}
                       />
                     </label>
-                    <label className="sf-rem-campo">
+                    <label className="sf-w-campo">
                       <span>Tope de avisos por cliente (0 = sin tope)</span>
                       <input
                         type="number"
@@ -33584,140 +33581,54 @@ function obtenerCategoriaProducto(producto) {
                       />
                     </label>
                   </div>
-                  <p className="sf-rem-ayuda">
-                    {configRecordatorios.modo === 'mes'
-                      ? `Todos juntos: desde el día ${configRecordatorios.diaMes} de cada mes aparecen los clientes que todavía no recibieron aviso ese mes. El que ya lo recibió no vuelve hasta el mes siguiente.`
-                      : `Cada cliente tiene su propio reloj: vuelve a aparecer ${formatearTextoDias(configRecordatorios.cadaDias)} después de su último aviso. Si a uno le avisaste el lunes y a otro el jueves, no te caen el mismo día.`}
-                  </p>
-                  {(() => {
-                    const estado = estadoAvisoRecordatorios();
-                    return (
-                      <div className={`sf-aviso-estado is-${estado.tono}`}>
-                        <span>{estado.texto}</span>
-                        <button
-                          type="button"
-                          onClick={() => setAvisoRecordatoriosVisible(true)}
-                          disabled={avisoRecordatoriosVisible || !recordatoriosPendientesHoy.length}
-                        >
-                          {avisoRecordatoriosVisible ? 'Aviso en pantalla' : 'Probar aviso ahora'}
-                        </button>
-                      </div>
-                    );
-                  })()}
-                  <p className="mt-2 text-[11px] font-semibold text-gray-400">
-                    {guardandoReglaRecordatorios
-                      ? 'Guardando…'
-                      : 'Los cambios se guardan solos y valen para todas las computadoras. El contador es el mismo que el del botón «Recordatorio» de la cuenta corriente: avises desde donde avises, el cliente sale de la lista de hoy.'}
-                  </p>
-                </div>
-
-                <div className="sf-rem-panel flex flex-col rounded-2xl border border-gray-100 bg-white shadow-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4">
-                    <div>
-                      <p className="text-sm font-black text-gray-900">
-                        {recordatoriosPendientesHoy.length > 0
-                          ? `Hoy le toca a ${recordatoriosPendientesHoy.length} ${recordatoriosPendientesHoy.length === 1 ? 'cliente' : 'clientes'}`
-                          : 'Hoy no hay recordatorios pendientes'}
-                      </p>
-                      <p className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                        {recordatoriosCandidatos.length} {recordatoriosCandidatos.length === 1 ? 'cliente con deuda' : 'clientes con deuda'} en total
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <select
-                        value={ordenRecordatorios}
-                        onChange={(e) => setOrdenRecordatorios(e.target.value)}
-                        className="sf-rem-orden h-10 rounded-xl border border-gray-200 bg-white px-3 text-xs font-bold text-gray-700"
-                      >
-                        <option value="deuda">Ordenar por deuda</option>
-                        <option value="atraso">Ordenar por atraso</option>
-                        <option value="nombre">Ordenar por nombre</option>
-                      </select>
-                      <button
-                        type="button"
-                        disabled={!recordatoriosPendientesHoy.length}
-                        onClick={() => {
-                          const primero = recordatoriosPendientesHoy[0];
-                          if (primero) enviarRecordatorioCliente(primero.cliente, primero.estado);
-                        }}
-                        className="sf-rem-empezar"
-                      >
-                        <Send size={15} /> {recordatoriosPendientesHoy.length > 1 ? 'Empezar' : 'Enviar'}
-                      </button>
-                    </div>
+                  <div className="sf-w-regla-pie">
+                    <label className="sf-w-tilde"><input type="checkbox" checked={configRecordatorios.habilitado} onChange={(e) => guardarReglaRecordatorios({ habilitado: e.target.checked })} /> Avisarme todos los días</label>
+                    <span className="sf-w-nota">{guardandoReglaRecordatorios ? 'Guardando…' : `${estadoAvisoRecordatorios().texto} Los cambios se guardan solos.`}</span>
+                    <button type="button" className="sf-w-btn" onClick={() => setAvisoRecordatoriosVisible(true)} disabled={avisoRecordatoriosVisible || !recordatoriosPendientesHoy.length}>Probar aviso</button>
                   </div>
-
-                  {!recordatoriosCandidatos.length ? (
-                    <div className="p-10 text-center">
-                      <CheckCircle size={30} className="mx-auto text-emerald-500" />
-                      <p className="mt-2 text-sm font-black text-gray-700">No hay clientes con saldo pendiente.</p>
-                    </div>
-                  ) : (
-                    <div className="sf-rem-lista divide-y divide-gray-100">
-                      {recordatoriosOrdenados.map((fila) => {
-                        const activo = fila.pendiente && !fila.salteado;
-                        const esSiguiente = activo && recordatoriosPendientesHoy[0]?.cliente?.id === fila.cliente.id;
-                        return (
-                          <div
-                            key={fila.cliente.id}
-                            className={`sf-rem-fila ${activo ? '' : 'is-off'} ${esSiguiente ? 'is-next' : ''}`}
-                          >
-                            <span className={`sf-rem-punto ${activo ? 'is-on' : ''}`} aria-hidden="true" />
-                            <div className="sf-rem-datos">
-                              <p className="sf-rem-nombre">{textoSeguroTrim(fila.cliente?.nombre, 'Cliente')}</p>
-                              <p className="sf-rem-detalle">
-                                {fila.dias > 0 ? `${formatearTextoDias(fila.dias)} de atraso` : 'Sin atraso'}
-                                {fila.ultimo ? ` · Último aviso ${formatearFecha(fila.ultimo)}` : ' · Nunca se le avisó'}
-                                {fila.avisos > 0 ? ` · ${fila.avisos} ${fila.avisos === 1 ? 'aviso' : 'avisos'}` : ''}
-                              </p>
-                            </div>
-                            <div className="sf-rem-monto">
-                              <p className="sf-rem-saldo">{formatearDinero(fila.saldo)}</p>
-                              {!activo && <p className="sf-rem-motivo">{fila.salteado ? 'Salteado por hoy' : fila.motivo}</p>}
-                            </div>
-                            <div className="sf-rem-acciones">
-                              <button
-                                type="button"
-                                title={fila.cliente?.noMolestarWhatsapp ? 'Volver a avisarle' : 'No molestar a este cliente'}
-                                onClick={() => alternarNoMolestarCliente(fila.cliente)}
-                                className={`sf-rem-silencio ${fila.cliente?.noMolestarWhatsapp ? 'is-on' : ''}`}
-                              >
-                                <Bell size={14} />
-                              </button>
-                              {fila.salteado ? (
-                                <button
-                                  type="button"
-                                  onClick={() => devolverRecordatorioALaLista(fila.cliente.id)}
-                                  className="sf-rem-saltear"
-                                >
-                                  Devolver
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={!activo}
-                                  onClick={() => saltearRecordatorioHoy(fila.cliente.id)}
-                                  className="sf-rem-saltear"
-                                >
-                                  Saltear
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                disabled={fila.sinWhatsapp}
-                                onClick={() => enviarRecordatorioCliente(fila.cliente, fila.estado)}
-                                className="sf-rem-enviar"
-                              >
-                                <Send size={14} /> WhatsApp
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
+                </details>
+                <section className="sf-w-panel is-lista">
+                  <div className="sf-w-barra">
+                    <h3>{recordatoriosPendientesHoy.length > 0 ? `Hoy le toca a ${recordatoriosPendientesHoy.length} de ${recordatoriosCandidatos.length} clientes con deuda` : 'Hoy no hay recordatorios pendientes'}</h3>
+                    <select aria-label="Ordenar" value={ordenRecordatorios} onChange={(e) => setOrdenRecordatorios(e.target.value)}>
+                      <option value="deuda">Ordenar por deuda</option>
+                      <option value="atraso">Ordenar por atraso</option>
+                      <option value="nombre">Ordenar por nombre</option>
+                    </select>
+                    <button type="button" className="sf-w-btn is-primary" disabled={!recordatoriosPendientesHoy.length} onClick={() => { const primero = recordatoriosPendientesHoy[0]; if (primero) enviarRecordatorioCliente(primero.cliente, primero.estado); }}><Send size={16} /> Enviar el siguiente</button>
+                  </div>
+                  <div className="sf-w-scroll">
+                    {!recordatoriosCandidatos.length ? <p className="sf-w-vacio">Ningún cliente debe.</p> : (
+                      <table key="recordatorios" className="sf-w-tabla">
+                        <thead><tr><th>Cliente</th><th>Atraso</th><th>Último aviso</th><th>Hoy</th><th className="is-num">Saldo pendiente</th><th aria-label="Acciones" /></tr></thead>
+                        <tbody>
+                          {recordatoriosOrdenados.map((fila) => {
+                            const activo = fila.pendiente && !fila.salteado;
+                            return (
+                              <tr key={fila.cliente.id} className={activo && recordatoriosPendientesHoy[0]?.cliente?.id === fila.cliente.id ? 'is-sig' : ''} onClick={() => abrirDetalleCliente(fila.cliente)}>
+                                <td><button type="button" className="sf-w-nombre" onClick={(e) => { e.stopPropagation(); abrirDetalleCliente(fila.cliente); }}>{textoSeguroTrim(fila.cliente?.nombre, 'Cliente')}</button><small>{obtenerNumeroClienteTexto(fila.cliente)}</small></td>
+                                <td className="is-corta">{fila.dias > 0 ? formatearTextoDias(fila.dias) : 'Sin atraso'}</td>
+                                <td className="is-corta">{[fila.ultimo ? formatearFecha(fila.ultimo) : '', fila.avisos > 0 ? `${fila.avisos} ${fila.avisos === 1 ? 'aviso' : 'avisos'}` : ''].filter(Boolean).join(' · ') || 'Sin avisos'}</td>
+                                <td>{activo ? <span className="sf-w-tag is-ambar">Le toca</span> : <span className="sf-w-nota">{fila.salteado ? 'Salteado por hoy' : fila.motivo}</span>}</td>
+                                <td className="is-num"><b>{formatearDinero(fila.saldo)}</b></td>
+                                <td className="is-acc" onClick={(e) => e.stopPropagation()}>
+                                  <button type="button" className="sf-w-btn is-fila" disabled={fila.sinWhatsapp} onClick={() => enviarRecordatorioCliente(fila.cliente, fila.estado)}>WhatsApp</button>
+                                  <MenuFilaSF>
+                                    {fila.salteado
+                                      ? <button type="button" role="menuitem" onClick={() => devolverRecordatorioALaLista(fila.cliente.id)}><ArrowRight size={16} /> Devolver a la lista</button>
+                                      : <button type="button" role="menuitem" disabled={!activo} onClick={() => saltearRecordatorioHoy(fila.cliente.id)}><Clock size={16} /> Saltear por hoy</button>}
+                                    <button type="button" role="menuitem" onClick={() => alternarNoMolestarCliente(fila.cliente)}><Bell size={16} /> {fila.cliente?.noMolestarWhatsapp ? 'Volver a avisarle' : 'No molestar'}</button>
+                                  </MenuFilaSF>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                </section>
+              </>
             )}
           </div>
         )}
@@ -43166,91 +43077,50 @@ function obtenerCategoriaProducto(producto) {
 
       {modalActivo === 'cliente_detalle' && clienteSeleccionado && puedeVerClienteEnCuentas(clienteSeleccionado) && (
         <Modal
-          titulo="Cuenta Corriente del Cliente"
+          titulo={clienteSeleccionado.nombre || 'Cuenta corriente'}
           onClose={() => { setReciboCobroSeleccionado(null); setFacturacionCuentaCorriente(null); setFormFacturaCuentaCorriente(crearFormularioFacturaCuentaCorrienteVacio()); setMostrarSeguimientoCuenta(false); setModalActivo(null); setClienteSeleccionado(null); }}
           fullScreen
-          extraClases="sf-client-account-modal"
+          extraClases="sf-w-modal"
         >
-          <div className="sf-client-account-layout space-y-3">
+          <div className="sf-w is-ventana">
             {(() => {
               const estado = estadoCuentaClientes[clienteSeleccionado.id] || {};
-              const semaforo = obtenerSemaforoEstadoCuenta(estado);
-              const saldoClass = semaforo.saldoClass;
-              const estadoTexto = semaforo.estadoTexto;
-              const estadoBadgeClass = semaforo.badgeClass;
-              const puedeAbonar = Boolean(estado.tieneDeuda || Number(estado.saldoPendiente ?? 0) > 0.009 || Number(estado.saldoFavor ?? 0) > 0.009);
               const saldoPendiente = Math.max(0, Number(estado.saldoPendiente ?? saldoPendienteClienteSeleccionado ?? 0));
-              const recordatorios = Number(clienteSeleccionado.recordatoriosWhatsappEnviados || 0);
+              const saldoFavor = Number(estado.saldoFavor || 0);
+              const puedeAbonar = Boolean(estado.tieneDeuda || saldoPendiente > 0.009 || saldoFavor > 0.009);
+              const avisos = Number(clienteSeleccionado.recordatoriosWhatsappEnviados || 0);
+              const limite = Number(clienteSeleccionado.limiteCuentaCorriente || 0);
+              const vencidos = Number(estado.cantidadRemitosVencidos || 0);
+              const plazo = Number(clienteSeleccionado.plazoCuentaCorrienteDias || 0);
+              const aumentos = usuarioTieneRolAdministrador(usuarioActual) ? actualizacionesPrecioPendientesCliente.length : 0;
+              const seguimientos = seguimientosCuentaCorriente.filter((item) => item.clienteId === clienteSeleccionado.id).length;
               return (
-              <>
-            <div className="sf-ca-head">
-              <div className="sf-ca-top">
-                <span className="sf-ca-avatar">{(clienteSeleccionado.nombre || '?').trim().slice(0, 2).toUpperCase()}</span>
-                <div className="sf-ca-ident">
-                  <h3>{clienteSeleccionado.nombre}</h3>
-                  <p>{obtenerNumeroClienteTexto(clienteSeleccionado)} · {clienteSeleccionado.whatsapp || 'Sin WhatsApp registrado'} · Condición fiscal: {textoCondicionFiscalCliente(clienteSeleccionado)}</p>
-                </div>
-                <div className="sf-ca-actions">
-                  <button type="button" onClick={() => abrirCobroCliente(clienteSeleccionado)} className="sf-ca-btn sf-ca-btn-primary"><ArrowRight size={15} /> Registrar cobro</button>
-                  <button type="button" disabled={remitosFacturablesClienteSeleccionado.length === 0} onClick={() => abrirFacturacionVariosCliente(clienteSeleccionado)} className="sf-ca-btn"><FilePlus2 size={15} /> Facturar varios</button>
-                  <button type="button" onClick={() => setModalActivo('facturas_cliente')} className="sf-ca-btn"><FileText size={15} /> Facturas ({facturasClienteSeleccionado.length})</button>
-                  <button type="button" onClick={() => enviarRecordatorioCliente(clienteSeleccionado, estado)} disabled={!estado.tieneDeuda} className="sf-ca-btn"><Send size={15} /> Recordatorio ({recordatorios})</button>
-                  <button
-                    type="button"
-                    onClick={() => alternarNoMolestarCliente(clienteSeleccionado)}
-                    className={`sf-ca-btn ${clienteSeleccionado?.noMolestarWhatsapp ? 'is-silenciado' : ''}`}
-                    title={clienteSeleccionado?.noMolestarWhatsapp
-                      ? 'Hoy no aparece en la lista de recordatorios. Tocá para volver a incluirlo.'
-                      : 'Sacarlo de la lista de recordatorios automáticos'}
-                  >
-                    <Bell size={15} /> {clienteSeleccionado?.noMolestarWhatsapp ? 'No molestar activo' : 'No molestar'}
-                  </button>
-                  <button type="button" onClick={() => setMostrarSeguimientoCuenta((actual) => !actual)} aria-pressed={mostrarSeguimientoCuenta} className={`sf-ca-btn ${mostrarSeguimientoCuenta ? 'is-on' : ''}`}><Bell size={15} /> Seguimiento ({seguimientosCuentaCorriente.filter((item) => item.clienteId === clienteSeleccionado.id).length})</button>
-                  <button type="button" onClick={() => abrirWidgetCuentaCorrienteDisplay(clienteSeleccionado, estado)} disabled={!puedeAbonar} className="sf-ca-btn"><Monitor size={15} /> Display deuda</button>
-                  {(() => {
-                    const actualizacionesPrecio = actualizacionesPrecioPendientesCliente;
-                    const puedeActualizarPrecios = usuarioTieneRolAdministrador(usuarioActual);
-                    const esAdminCuenta = (usuarioActual?.rol || '').toLowerCase() === 'admin';
-                    return (
-                      <details className="sf-client-more sf-ca-more">
-                        <summary className="sf-ca-btn sf-ca-btn-icon" title="Más acciones" aria-label="Más acciones">⋯{puedeActualizarPrecios && actualizacionesPrecio.length > 0 && <span className="sf-ca-dot" aria-hidden="true" />}</summary>
-                        <div className="sf-client-more-menu">
-                          <button type="button" onClick={() => abrirFormularioCliente(clienteSeleccionado)}><Edit2 size={14} /> Editar cliente</button>
-                          <button type="button" onClick={() => ejecutarConCarga('Generando el resumen de cuenta…', () => descargarResumenCuentaClientePdf(clienteSeleccionado))}><Download size={14} /> PDF resumen</button>
-                          {esAdminCuenta && <button type="button" onClick={() => abrirRecargosCliente(clienteSeleccionado)}><AlertCircle size={14} /> Recargos</button>}
-                          <button type="button" disabled={!puedeActualizarPrecios || actualizacionesPrecio.length === 0} onClick={() => aplicarActualizacionPreciosCuentaCliente()} aria-label={actualizacionesPrecio.length ? 'Aplicar los aumentos pendientes de los productos vinculados por código' : 'No hay productos pendientes con aumento de precio'}><RefreshCw size={14} /> Actualizar precios ({actualizacionesPrecio.length})</button>
-                        </div>
-                      </details>
-                    );
-                  })()}
-                </div>
-              </div>
-              <div className="sf-ca-kpis">
-                <div className="sf-ca-kpi sf-ca-kpi-main">
-                  <span>{estado.tieneDeuda ? 'Saldo pendiente' : (Number(estado.saldoFavor || 0) > 0.009 ? 'Saldo a favor' : 'Estado de cuenta')}</span>
-                  {!estado.tieneDeuda && Number(estado.saldoFavor || 0) <= 0.009 ? (
-                    <strong className="sf-ca-ok">Al día sin saldo</strong>
-                  ) : !estado.tieneDeuda ? (
-                    <strong className="sf-ca-ok">{formatearDinero(estado.saldoFavor)}</strong>
-                  ) : (
-                    <strong className={saldoClass}>{formatearDinero(saldoPendiente)} <em className={`sf-ca-chip ${estadoBadgeClass}`}>{estadoTexto}</em></strong>
-                  )}
-                </div>
-                <div className="sf-ca-kpi">
-                  <span>Límite asignado</span>
-                  <strong>{Number(clienteSeleccionado.limiteCuentaCorriente || 0) > 0 ? formatearDinero(clienteSeleccionado.limiteCuentaCorriente) : 'Sin límite'}</strong>
-                </div>
-                <div className="sf-ca-kpi">
-                  <span>Disponible</span>
-                  <strong>{Number(clienteSeleccionado.limiteCuentaCorriente || 0) > 0 ? formatearDinero(Math.max(0, Number(clienteSeleccionado.limiteCuentaCorriente) - saldoPendiente)) : 'Sin límite'}</strong>
-                </div>
-                <div className={`sf-ca-kpi ${Number(estado.cantidadRemitosVencidos || 0) > 0 ? 'is-alert' : ''}`}>
-                  <span>Remitos vencidos</span>
-                  <strong>{Number(estado.cantidadRemitosVencidos || 0)}{Number(clienteSeleccionado.plazoCuentaCorrienteDias || 0) > 0 && <small> · plazo {clienteSeleccionado.plazoCuentaCorrienteDias} días</small>}</strong>
-                </div>
-              </div>
-            </div>
-              </>
+                <>
+                  <div className="sf-w-ident">
+                    <p>{obtenerNumeroClienteTexto(clienteSeleccionado)} · {clienteSeleccionado.whatsapp || 'Sin WhatsApp'} · {textoCondicionFiscalCliente(clienteSeleccionado)}</p>
+                    <div className="sf-w-head-acciones">
+                      <MenuFilaSF texto="Más">
+                        <button type="button" role="menuitem" onClick={() => setMostrarSeguimientoCuenta((actual) => !actual)}><MessageSquare size={16} /> Seguimiento ({seguimientos})</button>
+                        <button type="button" role="menuitem" onClick={() => alternarNoMolestarCliente(clienteSeleccionado)}><Bell size={16} /> {clienteSeleccionado?.noMolestarWhatsapp ? 'Volver a avisarle' : 'No molestar'}</button>
+                        <button type="button" role="menuitem" disabled={!puedeAbonar} onClick={() => abrirWidgetCuentaCorrienteDisplay(clienteSeleccionado, estado)}><Monitor size={16} /> Mostrar deuda en pantalla</button>
+                        <button type="button" role="menuitem" onClick={() => abrirFormularioCliente(clienteSeleccionado)}><Edit2 size={16} /> Editar cliente</button>
+                        {(usuarioActual?.rol || '').toLowerCase() === 'admin' && <button type="button" role="menuitem" onClick={() => abrirRecargosCliente(clienteSeleccionado)}><AlertCircle size={16} /> Recargos</button>}
+                      </MenuFilaSF>
+                      {aumentos > 0 && <button type="button" className="sf-w-btn" onClick={() => aplicarActualizacionPreciosCuentaCliente()} title="Aplicar los aumentos pendientes de los productos de esta cuenta"><RefreshCw size={16} /> Actualizar precios ({aumentos})</button>}
+                      <button type="button" className="sf-w-btn" disabled={!estado.tieneDeuda} onClick={() => enviarRecordatorioCliente(clienteSeleccionado, estado)}><Send size={16} /> Recordatorio{avisos > 0 ? ` (${avisos})` : ''}</button>
+                      <button type="button" className="sf-w-btn" onClick={() => setModalActivo('facturas_cliente')}><FileText size={16} /> Facturas ({facturasClienteSeleccionado.length})</button>
+                      <button type="button" className="sf-w-btn" disabled={remitosFacturablesClienteSeleccionado.length === 0} onClick={() => abrirFacturacionVariosCliente(clienteSeleccionado)}><FilePlus2 size={16} /> Facturar varios</button>
+                      <button type="button" className="sf-w-btn is-primary" onClick={() => abrirCobroCliente(clienteSeleccionado)}>Registrar cobro</button>
+                    </div>
+                  </div>
+                  <TotalesSF items={[
+                    estado.tieneDeuda
+                      ? { etiqueta: 'Saldo pendiente', valor: formatearDinero(saldoPendiente), nota: Number(estado.diasDeuda) > 0 ? `${formatearTextoDias(estado.diasDeuda)} de atraso` : 'Sin atraso' }
+                      : (saldoFavor > 0.009 ? { etiqueta: 'Saldo a favor', valor: formatearDinero(saldoFavor), tono: 'ok' } : { etiqueta: 'Saldo pendiente', valor: formatearDinero(0), nota: 'Al día' }),
+                    { etiqueta: 'Remitos vencidos', valor: vencidos, tono: vencidos > 0 ? 'rojo' : '', nota: plazo > 0 ? `Plazo de ${formatearTextoDias(plazo)}` : 'Sin plazo asignado' },
+                    { etiqueta: 'Límite de cuenta', valor: limite > 0 ? formatearDinero(limite) : 'Sin límite', nota: limite > 0 ? `Disponible ${formatearDinero(Math.max(0, limite - saldoPendiente))}` : '' }
+                  ]} />
+                </>
               );
             })()}
 
@@ -43258,167 +43128,83 @@ function obtenerCategoriaProducto(producto) {
               const seguimientosCliente = seguimientosCuentaCorriente.filter((item) => item.clienteId === clienteSeleccionado.id);
               const estadoLabel = (valor = '') => ({ promesa_pago: 'Prometió pagar', requiere_seguimiento: 'Volver a contactar', sin_respuesta: 'Sin respuesta', desacuerdo: 'Reclamo o desacuerdo', pago_informado: 'Informó un pago', enviado: 'Recordatorio enviado' }[valor] || 'Seguimiento');
               return (
-                <div className="rounded-2xl border border-indigo-200 bg-indigo-50/40 overflow-hidden">
-                  <div className="px-4 py-3 border-b border-indigo-200 bg-indigo-100/70 flex flex-col md:flex-row md:items-center justify-between gap-2">
-                    <div><h4 className="text-sm font-black uppercase tracking-wider text-indigo-950">Notificaciones y seguimiento</h4><p className="text-[11px] font-bold text-indigo-700">Registro de recordatorios, respuestas, promesas de pago y próximos contactos.</p></div>
-                    <span className="self-start md:self-auto rounded-full bg-white border border-indigo-200 px-2.5 py-1 text-[10px] font-black uppercase text-indigo-700">{seguimientosCliente.length} registro(s)</span>
-                  </div>
-                  <div className="grid grid-cols-1 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)] gap-0">
-                    <form onSubmit={guardarRespuestaSeguimientoCuenta} className="p-4 space-y-3 bg-white border-b xl:border-b-0 xl:border-r border-indigo-100">
-                      <div><p className="text-xs font-black uppercase tracking-wider text-slate-800">Registrar respuesta del cliente</p><p className="text-[10px] font-bold text-slate-500 mt-0.5">También sirve para llamadas, visitas o acuerdos presenciales.</p></div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <div><label className="block text-[9px] font-black uppercase tracking-wider text-slate-500 mb-1">Canal</label><SelectSF value={formSeguimientoCuenta.canal} onChange={(e) => setFormSeguimientoCuenta((prev) => ({ ...prev, canal: e.target.value }))} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-500"><option value="whatsapp">WhatsApp</option><option value="telefono">Teléfono</option><option value="presencial">Presencial</option><option value="email">Correo electrónico</option></SelectSF></div>
-                        <div><label className="block text-[9px] font-black uppercase tracking-wider text-slate-500 mb-1">Resultado</label><SelectSF value={formSeguimientoCuenta.estado} onChange={(e) => setFormSeguimientoCuenta((prev) => ({ ...prev, estado: e.target.value }))} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-500"><option value="promesa_pago">Prometió pagar</option><option value="requiere_seguimiento">Volver a contactar</option><option value="sin_respuesta">Sin respuesta</option><option value="pago_informado">Informó un pago</option><option value="desacuerdo">Reclamo o desacuerdo</option><option value="otro">Otro</option></SelectSF></div>
+                <section className="sf-w-panel sf-w-seg">
+                  <div className="sf-w-barra"><h3>Seguimiento</h3><span className="sf-w-nota">{seguimientosCliente.length} {seguimientosCliente.length === 1 ? 'registro' : 'registros'}</span><button type="button" className="sf-w-btn" onClick={() => setMostrarSeguimientoCuenta(false)}>Cerrar</button></div>
+                  <div className="sf-w-seg-cols">
+                    <form onSubmit={guardarRespuestaSeguimientoCuenta}>
+                      <div className="sf-w-dos">
+                        <div className="sf-w-campo"><span>Canal</span><SelectSF value={formSeguimientoCuenta.canal} onChange={(e) => setFormSeguimientoCuenta((prev) => ({ ...prev, canal: e.target.value }))} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-500"><option value="whatsapp">WhatsApp</option><option value="telefono">Teléfono</option><option value="presencial">Presencial</option><option value="email">Correo electrónico</option></SelectSF></div>
+                        <div className="sf-w-campo"><span>Resultado</span><SelectSF value={formSeguimientoCuenta.estado} onChange={(e) => setFormSeguimientoCuenta((prev) => ({ ...prev, estado: e.target.value }))} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-500"><option value="promesa_pago">Prometió pagar</option><option value="requiere_seguimiento">Volver a contactar</option><option value="sin_respuesta">Sin respuesta</option><option value="pago_informado">Informó un pago</option><option value="desacuerdo">Reclamo o desacuerdo</option><option value="otro">Otro</option></SelectSF></div>
                       </div>
-                      <div><label className="block text-[9px] font-black uppercase tracking-wider text-slate-500 mb-1">¿Qué respondió o qué acordaron?</label><textarea value={formSeguimientoCuenta.respuesta} onChange={(e) => setFormSeguimientoCuenta((prev) => ({ ...prev, respuesta: e.target.value }))} rows={3} placeholder="Ej.: La semana que viene paso a cancelar el saldo." className="w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium outline-none focus:ring-2 focus:ring-indigo-500" /></div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <div><label className="block text-[9px] font-black uppercase tracking-wider text-slate-500 mb-1">Compromiso de pago</label><input type="date" value={formSeguimientoCuenta.compromisoFecha} onChange={(e) => setFormSeguimientoCuenta((prev) => ({ ...prev, compromisoFecha: e.target.value }))} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-500" /></div>
-                        <div><label className="block text-[9px] font-black uppercase tracking-wider text-slate-500 mb-1">Próximo seguimiento</label><input type="date" value={formSeguimientoCuenta.proximoSeguimiento} onChange={(e) => setFormSeguimientoCuenta((prev) => ({ ...prev, proximoSeguimiento: e.target.value }))} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-500" /></div>
+                      <div className="sf-w-campo"><span>¿Qué respondió o qué acordaron?</span><textarea value={formSeguimientoCuenta.respuesta} onChange={(e) => setFormSeguimientoCuenta((prev) => ({ ...prev, respuesta: e.target.value }))} rows={3} placeholder="Ej.: La semana que viene paso a cancelar el saldo." /></div>
+                      <div className="sf-w-dos">
+                        <div className="sf-w-campo"><span>Compromiso de pago</span><input type="date" value={formSeguimientoCuenta.compromisoFecha} onChange={(e) => setFormSeguimientoCuenta((prev) => ({ ...prev, compromisoFecha: e.target.value }))} /></div>
+                        <div className="sf-w-campo"><span>Próximo seguimiento</span><input type="date" value={formSeguimientoCuenta.proximoSeguimiento} onChange={(e) => setFormSeguimientoCuenta((prev) => ({ ...prev, proximoSeguimiento: e.target.value }))} /></div>
                       </div>
-                      <div><label className="block text-[9px] font-black uppercase tracking-wider text-slate-500 mb-1">Observaciones internas</label><input value={formSeguimientoCuenta.observaciones} onChange={(e) => setFormSeguimientoCuenta((prev) => ({ ...prev, observaciones: e.target.value }))} placeholder="Dato interno opcional" className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-500" /></div>
-                      <button type="submit" disabled={guardandoSeguimientoCuenta || !textoSeguroTrim(formSeguimientoCuenta.respuesta, '')} className="w-full rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 px-4 py-3 text-xs font-black uppercase tracking-wider text-white">{guardandoSeguimientoCuenta ? 'Guardando...' : 'Guardar respuesta y compromiso'}</button>
+                      <div className="sf-w-campo"><span>Observaciones internas</span><input value={formSeguimientoCuenta.observaciones} onChange={(e) => setFormSeguimientoCuenta((prev) => ({ ...prev, observaciones: e.target.value }))} placeholder="Dato interno opcional" /></div>
+                      <button type="submit" disabled={guardandoSeguimientoCuenta || !textoSeguroTrim(formSeguimientoCuenta.respuesta, '')} className="sf-w-btn is-primary">{guardandoSeguimientoCuenta ? 'Guardando...' : 'Guardar respuesta y compromiso'}</button>
                     </form>
-                    <div className="max-h-[430px] overflow-y-auto custom-scrollbar divide-y divide-indigo-100">
+                    <ul>
                       {seguimientosCliente.length ? seguimientosCliente.map((item) => {
                         const esEnvio = item.tipo === 'recordatorio_enviado';
-                        const fechaSeguimiento = item.fecha ? new Date(item.fecha) : null;
-                        const fechaValida = fechaSeguimiento && !Number.isNaN(fechaSeguimiento.getTime());
-                        return <div key={item.id} className="p-4 bg-white hover:bg-indigo-50/30">
-                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2"><div className="flex items-center gap-2 flex-wrap"><span className={`rounded-full px-2 py-1 text-[9px] font-black uppercase ${esEnvio ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-100 text-indigo-800'}`}>{esEnvio ? 'Mensaje enviado' : 'Respuesta registrada'}</span><span className="text-[10px] font-black uppercase text-slate-500">{estadoLabel(item.estado)} · {item.canal || 'WhatsApp'}</span></div><span className="text-[10px] font-bold text-slate-500 whitespace-nowrap">{fechaValida ? `${fechaSeguimiento.toLocaleDateString('es-AR')} ${fechaSeguimiento.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}` : '-'}</span></div>
-                          {esEnvio ? <p className="mt-2 whitespace-pre-line rounded-xl bg-slate-50 border border-slate-100 p-3 text-[11px] font-medium text-slate-700 max-h-32 overflow-y-auto">{item.mensaje || 'Recordatorio de saldo enviado.'}</p> : <p className="mt-2 text-sm font-bold text-slate-900">“{item.respuesta}”</p>}
-                          <div className="mt-2 flex flex-wrap gap-2 text-[10px] font-bold"><span className="rounded-lg bg-slate-100 px-2 py-1 text-slate-600">Saldo: {formatearDinero(item.saldoAlMomento || 0)}</span>{item.compromisoFecha && <span className="rounded-lg bg-emerald-100 px-2 py-1 text-emerald-800">Pagaría: {formatearFecha(`${item.compromisoFecha}T12:00:00`)}</span>}{item.proximoSeguimiento && <span className="rounded-lg bg-amber-100 px-2 py-1 text-amber-800">Contactar: {formatearFecha(`${item.proximoSeguimiento}T12:00:00`)}</span>}</div>
-                          {(item.observaciones || item.usuarioNombre) && <p className="mt-2 text-[10px] font-bold text-slate-500">{item.observaciones ? `${item.observaciones} · ` : ''}Registrado por {item.usuarioNombre || 'Sistema'}</p>}
-                        </div>;
-                      }) : <div className="p-10 text-center text-slate-400"><Bell size={30} className="mx-auto mb-2 opacity-40"/><p className="text-sm font-black text-slate-600">Todavía no hay seguimientos.</p><p className="mt-1 text-[11px] font-bold">Al enviar el próximo recordatorio quedará guardado acá.</p></div>}
-                    </div>
+                        const datos = [estadoLabel(item.estado), item.canal || 'WhatsApp', `Saldo ${formatearDinero(item.saldoAlMomento || 0)}`, item.compromisoFecha ? `Pagaría el ${formatearFecha(`${item.compromisoFecha}T12:00:00`)}` : '', item.proximoSeguimiento ? `Contactar el ${formatearFecha(`${item.proximoSeguimiento}T12:00:00`)}` : '', item.observaciones, `Registró ${item.usuarioNombre || 'Sistema'}`].filter(Boolean).join(' · ');
+                        return (
+                          <li key={item.id}>
+                            <b>{esEnvio ? 'Mensaje enviado' : 'Respuesta del cliente'}</b> <span className="sf-w-nota">{item.fecha ? `${formatearFecha(item.fecha)} · ${formatearHora(item.fecha)}` : ''}</span>
+                            <p>{esEnvio ? (item.mensaje || 'Recordatorio de saldo enviado.') : `«${item.respuesta}»`}</p>
+                            <span className="sf-w-nota">{datos}</span>
+                          </li>
+                        );
+                      }) : <li className="sf-w-vacio">Todavía no hay seguimientos.</li>}
+                    </ul>
                   </div>
-                </div>
+                </section>
               );
             })()}
 
-            {false && (() => {
-              const estado = estadoCuentaClientes[clienteSeleccionado.id] || {};
-              const remitosCuenta = (estado.cargosProcesados || []).filter((cargo) => cargo?.tipo !== 'actualizacion_precio_cc' && !esRecargoMoraMovimiento(cargo));
-              const pagosCuenta = (movimientosClienteSeleccionadoVisibles || []).filter((mov) => mov.tipo === 'cobro');
-              return (
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-                  <div className="rounded-2xl border border-amber-200 bg-amber-50/40 overflow-hidden">
-                    <div className="px-4 py-3 border-b border-amber-200"><h4 className="text-sm font-black uppercase tracking-wider text-amber-900">Remitos y facturas</h4><p className="text-[11px] font-bold text-amber-700">Cada comprobante, su saldo y la factura B relacionada.</p></div>
-                    <div className="max-h-72 overflow-y-auto divide-y divide-amber-100">{remitosCuenta.length ? remitosCuenta.map((cargo) => { const factura = facturasClienteSeleccionado.find((item) => item.id === cargo?.detallesPago?.facturaId || (Array.isArray(item?.remitoIds) && item.remitoIds.includes(cargo.id))); const aplicaciones = Array.isArray(cargo.pagosAplicados) ? cargo.pagosAplicados : []; return <div key={`cc-remito-resumen-${cargo.id}`} className="px-4 py-3 bg-white"><div className="flex items-start justify-between gap-2"><div><p className="text-xs font-black text-slate-900">{cargo.detallesPago?.tipoComprobante === 'factura_b' ? 'Factura B' : (cargo.detallesPago?.tipoComprobante === 'remito_r' ? 'Remito R' : 'Remito X')} · {cargo.detallesPago?.numeroComprobante || cargo.descripcion || '-'}</p><p className="text-[10px] font-bold text-slate-500">{cargo.fecha ? formatearFecha(cargo.fecha) : '-'} · Total {formatearDinero(cargo.monto || 0)}</p></div><span className={`rounded-full px-2 py-1 text-[9px] font-black uppercase ${Number(cargo.pendiente || 0) > 0.009 ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}>{Number(cargo.pendiente || 0) > 0.009 ? `Debe ${formatearDinero(cargo.pendiente)}` : 'Saldado'}</span></div>{factura && <p className="mt-1 text-[10px] font-black text-blue-700">Factura B relacionada: {factura.numeroFactura || factura.numero || factura.id}</p>}{aplicaciones.length ? <p className="mt-1 text-[10px] font-bold text-emerald-700">Pagos aplicados: {aplicaciones.map((aplicacion) => `${formatearDinero(aplicacion.monto || 0)} · ${formatearFecha(aplicacion.fecha)}`).join(' | ')}</p> : <p className="mt-1 text-[10px] font-bold text-slate-400">Sin pagos aplicados</p>}</div>; }) : <p className="p-6 text-center text-xs font-bold text-slate-400">No hay remitos o facturas en cuenta corriente.</p>}</div>
+            {presupuestosPendientesClienteSeleccionado.length > 0 && (
+              <section className="sf-w-panel sf-w-entregas">
+                <div className="sf-w-barra"><h3>Entregas pendientes ({presupuestosPendientesClienteSeleccionado.length})</h3></div>
+                {presupuestosPendientesClienteSeleccionado.map(({ presupuesto, entrega }) => (
+                  <div key={`cc-pend-${presupuesto.id}`} className="sf-w-entrega">
+                    <p>{obtenerNumeroPresupuestoTexto(presupuesto)} · {formatearFecha(presupuesto?.fecha)} · Faltan {formatearCantidad(entrega?.totalPendiente || 0)} unidades
+                      <small>{(entrega?.pendientes || []).slice(0, 5).map((item) => `${textoSeguroTrim(item?.descripcion, 'Ítem')}: ${formatearCantidad(item?.pendienteEntrega || 0)} ${textoSeguroTrim(item?.unidad, 'unid')}`).join(' · ')}{(entrega?.pendientes || []).length > 5 ? ` · y ${entrega.pendientes.length - 5} más` : ''}</small>
+                    </p>
+                    <button type="button" className="sf-w-btn" onClick={() => setPendienteEntregaPreview({ presupuesto, entrega })}>Ver faltante</button>
+                    <button type="button" className="sf-w-btn" onClick={() => abrirRemitoRDesdePresupuesto(presupuesto, true)}>Terminar entrega</button>
                   </div>
-                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 overflow-hidden">
-                    <div className="px-4 py-3 border-b border-emerald-200"><h4 className="text-sm font-black uppercase tracking-wider text-emerald-900">Pagos recibidos</h4><p className="text-[11px] font-bold text-emerald-700">Cada cobro y a qué remito o factura se aplicó.</p></div>
-                    <div className="max-h-72 overflow-y-auto divide-y divide-emerald-100">{pagosCuenta.length ? pagosCuenta.map((pago) => { const recibo = pago.detallesPago?.recibo || {}; const itemsAplicados = Array.isArray(recibo.itemsAplicados) ? recibo.itemsAplicados : []; const facturaExterna = recibo.facturaExternaNumero || pago.detallesPago?.facturaExternaNumero || ''; return <div key={`cc-pago-resumen-${pago.id}`} className="px-4 py-3 bg-white"><div className="flex items-start justify-between gap-2"><div><p className="text-xs font-black text-slate-900">{recibo.numero || 'Recibo'} · {formatearFecha(pago.fecha)}</p><p className="text-[10px] font-bold text-slate-500">{obtenerEtiquetaMetodoPago(pago.metodoPago)}</p></div><span className="text-sm font-black text-emerald-700">{formatearDinero(pago.monto || 0)}</span></div>{itemsAplicados.length ? <p className="mt-1 text-[10px] font-bold text-emerald-700">Aplicado a: {itemsAplicados.map((item) => `${item.numeroRemito || item.descripcion || 'Remito'} (${formatearDinero(item.aplicado || 0)})`).join(' · ')}</p> : <p className="mt-1 text-[10px] font-bold text-amber-700">Pago sin imputación detallada</p>}{facturaExterna && <p className="mt-1 text-[10px] font-black text-blue-700">Factura B informada: {facturaExterna}</p>}</div>; }) : <p className="p-6 text-center text-xs font-bold text-slate-400">No hay pagos recibidos registrados.</p>}</div>
-                  </div>
-                </div>
-              );
-            })()}
+                ))}
+              </section>
+            )}
 
-            <div className="sf-client-account-history-card bg-white border border-gray-200 rounded-2xl overflow-hidden">
-              {presupuestosPendientesClienteSeleccionado.length > 0 && (
-                <div className="border-b border-amber-100 bg-amber-50/50">
-                  <div className="px-4 py-3 border-b border-amber-100 flex items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-sm font-black text-amber-900 uppercase tracking-wider">Entregas pendientes</h4>
-                      <p className="text-[11px] font-bold text-amber-700">Lo pendiente de este cliente también queda visible acá, dentro de su cuenta.</p>
-                    </div>
-                    <span className="px-2 py-1 rounded-md bg-white border border-amber-200 text-amber-700 text-[10px] font-black uppercase tracking-wider">
-                      {presupuestosPendientesClienteSeleccionado.length}
-                    </span>
-                  </div>
-                  <div className="divide-y divide-amber-100">
-                    {presupuestosPendientesClienteSeleccionado.map(({ presupuesto, entrega }) => (
-                      <div key={`cc-pend-${presupuesto.id}`} className="px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md border bg-amber-100 text-amber-800 border-amber-200">
-                              Pendiente de entrega
-                            </span>
-                            <span className="text-[10px] font-bold text-gray-500">
-                              {obtenerNumeroPresupuestoTexto(presupuesto)} · {formatearFecha(presupuesto?.fecha)}
-                            </span>
-                          </div>
-                          <p className="text-sm font-black text-gray-900 mt-1">
-                            Faltan {formatearCantidad(entrega?.totalPendiente || 0)} unidad(es)
-                          </p>
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {(entrega?.pendientes || []).slice(0, 5).map((item) => (
-                              <span
-                                key={`cc-pend-chip-${presupuesto.id}-${item.id}`}
-                                className="px-2 py-0.5 rounded-md bg-white border border-amber-200 text-amber-800 text-[10px] font-black uppercase tracking-wider"
-                              >
-                                {textoSeguroTrim(item?.descripcion, 'Ítem')}: {formatearCantidad(item?.pendienteEntrega || 0)} {textoSeguroTrim(item?.unidad, 'unid')}
-                              </span>
-                            ))}
-                            {(entrega?.pendientes || []).length > 5 && (
-                              <span className="text-[10px] font-black text-gray-500">+{entrega.pendientes.length - 5}</span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-start sm:justify-end gap-1.5 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => setPendienteEntregaPreview({ presupuesto, entrega })}
-                            className="px-2 py-1 rounded-md border border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-100 transition-colors text-[10px] font-black uppercase tracking-wider"
-                          >
-                            Ver faltante
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => abrirRemitoRDesdePresupuesto(presupuesto, true)}
-                            className="px-2 py-1 rounded-md border border-amber-200 text-amber-800 bg-amber-100 hover:bg-amber-200 transition-colors text-[10px] font-black uppercase tracking-wider"
-                          >
-                            Terminar entrega
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <div className="sf-ca-hist-head">
-                <div className="sf-ca-hist-title">
-                  <h4>Historial de la cuenta</h4>
-                  <span className="sf-ca-hist-count">{movimientosClienteSeleccionadoFiltrados.length} de {filtroMovCuenta === 'ajustes' ? resumenMovCuenta.ajustes : movimientosClienteSeleccionadoVisibles.length - resumenMovCuenta.ajustesOcultos}</span>
-                </div>
-                <div className="sf-ca-sumbar">
-                  <span>Remitos <strong>{formatearDinero(resumenMovCuenta.cargado)}</strong></span>
-                  <span>Cobrado <strong className="sf-ca-pos">{formatearDinero(resumenMovCuenta.cobrado)}</strong></span>
-                  <span>Impagos <strong className={resumenMovCuenta.pendientes ? 'sf-ca-neg' : ''}>{resumenMovCuenta.pendientes}</strong></span>
-                </div>
+            <section className="sf-w-panel is-lista">
+              <PestanasSF
+                etiqueta="Filtrar movimientos"
+                valor={filtroMovCuenta}
+                onChange={setFiltroMovCuenta}
+                opciones={[['todos', 'Todos'], ['pendientes', 'Impagos'], ['remitos', 'Remitos'], ['cobros', 'Cobros'], ...(resumenMovCuenta.ajustes > 0 ? [['ajustes', 'Ajustes de precio']] : []), ...((usuarioActual?.rol || '').toLowerCase() === 'admin' ? [['recargos', 'Recargos']] : [])].map(([valor, texto]) => ({ valor, texto: resumenMovCuenta[valor] ? `${texto} (${resumenMovCuenta[valor]})` : texto }))}
+              />
+              <div className="sf-w-barra">
+                <label className="sf-w-buscar"><Search size={16} /><input type="text" value={busquedaMovCuenta} onChange={(e) => setBusquedaMovCuenta(e.target.value)} placeholder="Buscar remito, producto, importe o fecha" aria-label="Buscar movimiento" /></label>
+                <SelectSF aria-label="Período" value={periodoMovCuenta} onChange={(e) => setPeriodoMovCuenta(e.target.value)}>
+                  <option value="todo">Todo el período</option>
+                  <option value="30">Últimos 30 días</option>
+                  <option value="90">Últimos 90 días</option>
+                  <option value="365">Último año</option>
+                </SelectSF>
+                <span className="sf-w-nota">Remitos {formatearDinero(resumenMovCuenta.cargado)} · Cobrado {formatearDinero(resumenMovCuenta.cobrado)}</span>
+                <MenuFilaSF texto="Descargar" icono={Download}>
+                  <button type="button" role="menuitem" onClick={() => descargarResumenCuentaClientePdf(clienteSeleccionado)}><FileText size={16} /> Resumen en PDF</button>
+                  <button type="button" role="menuitem" disabled={!movimientosClienteSeleccionadoFiltrados.length} onClick={() => descargarCsvSimple(`cuenta_corriente_${(clienteSeleccionado?.nombre || 'cliente').replace(/\s+/g, '_')}.csv`, [['Fecha', 'Tipo', 'Descripción', 'Importe'], ...movimientosClienteSeleccionadoFiltrados.map((m) => [`${formatearFecha(m.fecha)} ${formatearHora(m.fecha)}`, m.tipo === 'cobro' ? 'Cobro' : (esRecargoMoraMovimiento(m) ? 'Recargo' : 'Cargo'), m.descripcion || '', (m.tipo === 'cobro' ? -1 : 1) * Math.abs(Number(m.monto || 0))])])}><Download size={16} /> Planilla para Excel (CSV)</button>
+                </MenuFilaSF>
               </div>
-              <div className="sf-ca-toolbar">
-                <div className="sf-trk-search sf-ca-search">
-                  <Search size={15} />
-                  <input type="text" value={busquedaMovCuenta} onChange={(e) => setBusquedaMovCuenta(e.target.value)} placeholder="Buscar por N° de remito, producto, importe o fecha" />
-                  {busquedaMovCuenta.trim() && <button type="button" className="sf-trk-clear" onClick={() => setBusquedaMovCuenta('')} aria-label="Limpiar búsqueda"><X size={14} /></button>}
-                </div>
-                <div className="sf-rep-tabs">
-                  {[['todos', 'Todos'], ['pendientes', 'Impagos'], ['remitos', 'Remitos'], ['cobros', 'Cobros'], ...(resumenMovCuenta.ajustes > 0 ? [['ajustes', 'Ajustes de precio']] : []), ...((usuarioActual?.rol || '').toLowerCase() === 'admin' ? [['recargos', 'Recargos']] : [])].map(([valor, etiqueta]) => (
-                    <button key={valor} type="button" onClick={() => setFiltroMovCuenta(valor)} className={filtroMovCuenta === valor ? 'bg-white' : ''}>{etiqueta}{resumenMovCuenta[valor] ? ` (${resumenMovCuenta[valor]})` : ''}</button>
-                  ))}
-                </div>
-                <label className="sf-bs-field"><span>Período</span>
-                  <SelectSF value={periodoMovCuenta} onChange={(e) => setPeriodoMovCuenta(e.target.value)}>
-                    <option value="todo">Todo</option>
-                    <option value="30">Últimos 30 días</option>
-                    <option value="90">Últimos 90 días</option>
-                    <option value="365">Último año</option>
-                  </SelectSF>
-                </label>
-                <button type="button" className="sf-ca-btn" onClick={() => setDetallesCuentaCorrienteAbiertos(movimientosClienteSeleccionadoPaginados.items.every((m) => detallesCuentaCorrienteAbiertos[m.id]) ? {} : Object.fromEntries(movimientosClienteSeleccionadoPaginados.items.map((m) => [m.id, true])))} title="Expandir o contraer el detalle de los movimientos de esta página"><ChevronsUpDown size={15} /> Detalle</button>
-                <details className="sf-client-more sf-ca-more sf-ca-export"><summary className="sf-ca-btn"><Download size={15} /> Descargar</summary><div className="sf-client-more-menu"><button type="button" onClick={(e) => { e.currentTarget.closest("details")?.removeAttribute("open"); descargarResumenCuentaClientePdf(clienteSeleccionado); }}><FileText size={14} /> Resumen en PDF</button><button type="button" onClick={(e) => { e.currentTarget.closest("details")?.removeAttribute("open"); (() => descargarCsvSimple(`cuenta_corriente_${(clienteSeleccionado?.nombre || 'cliente').replace(/\s+/g, '_')}.csv`, [['Fecha', 'Tipo', 'Descripción', 'Importe'], ...movimientosClienteSeleccionadoFiltrados.map((m) => [`${formatearFecha(m.fecha)} ${formatearHora(m.fecha)}`, m.tipo === 'cobro' ? 'Cobro' : (esRecargoMoraMovimiento(m) ? 'Recargo' : 'Cargo'), m.descripcion || '', (m.tipo === 'cobro' ? -1 : 1) * Math.abs(Number(m.monto || 0))])]))(); }} disabled={!movimientosClienteSeleccionadoFiltrados.length}><Download size={14} /> Planilla CSV (Excel)</button></div></details>
-              </div>
-              {movimientosClienteSeleccionadoVisibles.length === 0 ? (
-                <div className="p-8 text-center text-gray-400">
-                  <Clock size={30} className="mx-auto mb-2 opacity-40" />
-                  <p className="font-bold text-sm text-gray-500">Este cliente todavía no tiene movimientos en cuenta corriente.</p>
-                </div>
-              ) : (
-                <>
-                <div className="sf-ca-cols" aria-hidden="true"><span /><span>Tipo</span><span>Detalle</span><span>Fecha</span><span>Cargo</span><span>Pago</span><span>Estado</span><span /></div>
-                <div className="sf-client-account-history max-h-[calc(46*var(--sf-1vh,1vh))] overflow-y-auto divide-y divide-gray-100">
-                  {movimientosClienteSeleccionadoFiltrados.length === 0 && <div className="sf-trk-empty"><Search size={28} /><p>No hay movimientos con ese filtro.</p></div>}
+              <div className="sf-w-scroll">
+                {movimientosClienteSeleccionadoFiltrados.length === 0 ? (
+                  <p className="sf-w-vacio">{movimientosClienteSeleccionadoVisibles.length === 0 ? 'Este cliente todavía no tiene movimientos.' : 'No hay movimientos con ese filtro.'}</p>
+                ) : (
+                  <table className="sf-w-tabla">
+                    <thead><tr><th aria-label="Detalle" /><th>Movimiento</th><th>Fecha</th><th>Estado</th><th className="is-num">Importe</th><th className="is-num">Resta</th><th aria-label="Acciones" /></tr></thead>
+                    <tbody>
                   {movimientosClienteSeleccionadoPaginados.items.map((mov) => {
                     const esCobro = mov.tipo === 'cobro';
                     const esCargo = esMovimientoCargoCuentaCorriente(mov);
@@ -43470,8 +43256,6 @@ function obtenerCategoriaProducto(producto) {
                     const diasDesdeMovimiento = Number.isNaN(fechaMovimiento.getTime())
                       ? null
                       : Math.max(0, Math.floor((Date.now() - fechaMovimiento.getTime()) / MS_POR_DIA));
-                    const semaforoTicket = obtenerSemaforoDiasTicket(diasDesdeMovimiento);
-                    const pendienteClase = pendienteTicket > 0 ? semaforoTicket.textoClass : 'text-green-600';
                     const resumenReciboCobro = esCobro ? construirResumenReciboCobro(mov) : null;
                     const esAdminHistorial = (usuarioActual?.rol || '').toLowerCase() === 'admin';
                     const etiquetaEdicionCargo = esRecargo ? 'Editar recargo' : 'Editar remito';
@@ -43481,408 +43265,111 @@ function obtenerCategoriaProducto(producto) {
                       : null;
                     const yaFacturadoMovimiento = Boolean(mov?.detalleFacturaId || remitosFacturadosIdsClienteSeleccionado.has(mov.id) || facturaRelacionadaMovimiento);
                     const facturaParcialMovimiento = Boolean(mov?.detalleFacturaParcial && !mov?.detalleFacturaId && Number(mov?.facturaParcialMonto || 0) > 0);
-                    const totalItemsComprobanteCuenta = itemsComprobanteCuenta.reduce((acc, item) => {
-                      const cantidad = Math.max(0, parseNumeroBasico(item?.cantidad) || 0);
-                      const precio = Math.max(0, parseNumeroBasico(item?.precio) || 0);
-                      const descuento = Math.min(100, Math.max(0, parseNumeroBasico(item?.descuento) || 0));
-                      const bruto = cantidad * precio;
-                      return acc + Math.max(0, bruto - (bruto * descuento / 100));
-                    }, 0);
                     const detallesCuentaAbiertos = Boolean(detallesCuentaCorrienteAbiertos[mov.id]);
+                    const esCargoComun = esCargo && !esActualizacionPrecio;
+                    const titulo = esComprobanteVentaCuenta ? `${tipoComprobanteCuenta}${numeroComprobanteCuenta ? ` ${numeroComprobanteCuenta}` : ''}`
+                      : esCobro ? `Cobro${resumenReciboCobro?.numeroRecibo ? ` · Recibo ${resumenReciboCobro.numeroRecibo}` : ''}`
+                      : esNotaCredito ? 'Nota de crédito' : esActualizacionPrecio ? 'Ajuste de precio' : esRecargo ? 'Recargo por mora' : esCargaHistorica ? 'Carga histórica' : (mov.descripcion || 'Cargo en cuenta');
+                    const notas = [
+                      yaFacturadoMovimiento && esComprobanteVentaCuenta ? `Facturado${facturaRelacionadaMovimiento?.numeroFactura ? ` · N° ${facturaRelacionadaMovimiento.numeroFactura}` : ''}` : '',
+                      facturaParcialMovimiento && !yaFacturadoMovimiento ? `Facturado en parte: ${formatearDinero(Number(mov.facturaParcialMonto || 0))}` : '',
+                      Number(cargoProcesado?.actualizacionesPrecioMonto || 0) > 0.009 ? `Incluye aumento de ${formatearDinero(cargoProcesado.actualizacionesPrecioMonto)}` : '',
+                      esCobro ? textoSeguroTrim((mov.metodoPago || '').replace(/_/g, ' '), '') : '',
+                      resumenReciboCobro?.facturaExternaLabel ? `Corresponde a ${resumenReciboCobro.facturaExternaLabel}` : '',
+                      esActualizacionPrecio ? textoSeguroTrim(mov?.detallesPago?.cargoOrigenDescripcion, '') : '',
+                      esRecargo ? `${Number(mov.detallesPago?.porcentaje || 0)}% ${mov.detallesPago?.origenRecargo === 'automatico' ? 'automático' : 'manual'}` : '',
+                      esCargaHistorica || (esNotaCredito && mov.descripcion) ? textoSeguroTrim(mov.descripcion, '') : ''
+                    ].filter(Boolean);
+                    const vencido = cargoProcesado?.fechaVencimiento && cargoProcesado.fechaVencimiento < obtenerFechaInputLocal();
+                    const verComprobante = () => abrirPreviewVentaDocumento(mov, { clienteIdRetorno: clienteSeleccionado?.id || mov?.detallesPago?.clienteId || '' });
                     return (
-                      <div key={mov.id} className={`sf-client-account-row ${detallesCuentaAbiertos ? 'is-expanded' : ''} ${esCobro ? 'is-cobro' : (esRecargo ? 'is-recargo' : (esCargo && !esActualizacionPrecio && pendienteTicket > 0.009 ? 'is-impago' : (esCargo ? 'is-saldado' : '')))} px-4 py-3 flex flex-col lg:flex-row lg:items-start justify-between gap-3`}>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                              <button type="button" onClick={() => toggleDetalleCuentaCorriente(mov.id)} className="sf-account-expand" title={detallesCuentaAbiertos ? 'Contraer movimiento' : 'Expandir movimiento'} aria-label={detallesCuentaAbiertos ? 'Contraer movimiento' : 'Expandir movimiento'}>{detallesCuentaAbiertos ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button>
-                              <span className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md border ${esCobro ? 'bg-purple-50 text-purple-700 border-purple-200' : (esNotaCredito ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : (esActualizacionPrecio ? 'bg-blue-50 text-blue-700 border-blue-200' : (esRecargo ? 'bg-orange-50 text-orange-700 border-orange-200' : 'bg-amber-50 text-amber-700 border-amber-200')))}`}>
-                                {esCobro ? 'Pago recibido' : (esNotaCredito ? 'Nota de crédito' : (esActualizacionPrecio ? 'Ajuste de precios' : (esRecargo ? 'Recargo de mora' : (esCargaHistorica ? 'Carga histórica' : (esComprobanteVentaCuenta ? tipoComprobanteCuenta : (esCargo ? 'Cargo en cuenta corriente' : mov.tipo))))))}
-                              </span>
-                              <span className="text-[10px] font-bold text-gray-500">{formatearFecha(mov.fecha)} · {formatearHora(mov.fecha)}</span>
-                              {esCargo && !esActualizacionPrecio && pendienteTicket > 0.009 && diasDesdeMovimiento !== null && (
-                                <span className={`text-[10px] font-bold border px-2 py-0.5 rounded-md ${semaforoTicket.badgeClass}`}>
-                                  {semaforoTicket.texto}
-                                </span>
-                              )}
-                              {actualizacionPrecioPendiente && (
-                                <span className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-red-800" title={actualizacionPrecioPendiente.items.map((item) => item.descripcion || item.codigo).join(', ')}>
-                                  <span className="h-2 w-2 shrink-0 rounded-full bg-red-600 animate-pulse" aria-hidden="true" />
-                                  <AlertCircle size={12} /> Actualización pendiente
-                                </span>
-                              )}
-                          </div>
-                          <p className="text-sm font-bold text-gray-900 mt-1">
-                            {esComprobanteVentaCuenta
-                              ? `${tipoComprobanteCuenta}${numeroComprobanteCuenta ? ` N° ${numeroComprobanteCuenta}` : ''} - ${textoSeguroTrim(mov?.detallesPago?.cliente, clienteSeleccionado?.nombre || '')}`
-                              : (mov.descripcion || 'Movimiento de cuenta corriente')}
-                          </p>
-                          {esActualizacionPrecio && (
-                            <div className="mt-2 rounded-xl border border-blue-200 bg-blue-50 p-3">
-                              <p className="text-[10px] font-black uppercase tracking-wider text-blue-800">Ajuste vinculado al remito original</p>
-                              <p className="mt-1 text-[11px] font-bold text-blue-700">{textoSeguroTrim(mov?.detallesPago?.cargoOrigenDescripcion, 'Remito original')} · {(mov?.detallesPago?.items || []).length} producto(s). Esta línea no es un remito nuevo.</p>
-                            </div>
-                          )}
-                          {esComprobanteVentaCuenta && yaFacturadoMovimiento && (
-                            <p className="text-[10px] font-black uppercase tracking-wider text-blue-700 mt-0.5">
-                              Facturado{facturaRelacionadaMovimiento?.numeroFactura ? ` · ${obtenerEtiquetaFactura(textoSeguroTrim(facturaRelacionadaMovimiento?.tipoComprobante, 'factura_b'))} N° ${facturaRelacionadaMovimiento.numeroFactura}` : ''}
-                              {facturaRelacionadaMovimiento?.arca?.cae ? ' · ARCA' : ''}
-                              {facturaRelacionadaMovimiento && (
-                                <button type="button" onClick={() => abrirPreviewVentaDocumento(construirMovimientoDesdeFacturaEmitida(facturaRelacionadaMovimiento), { clienteIdRetorno: clienteSeleccionado?.id })} className="ml-2 underline normal-case font-black text-blue-700 hover:text-blue-900">Ver factura</button>
-                              )}
-                            </p>
-                          )}
-                          {esComprobanteVentaCuenta && facturaParcialMovimiento && !yaFacturadoMovimiento && (
-                            <p className="text-[10px] font-black uppercase tracking-wider text-amber-700 mt-0.5">
-                              Factura parcial · {formatearDinero(Number(mov?.facturaParcialMonto || 0))}
-                            </p>
-                          )}
-                          {esComprobanteVentaCuenta && (
-                            <div className="mt-2 rounded-xl border border-indigo-100 bg-indigo-50/40 overflow-hidden">
-                              <div className="px-3 py-2 bg-white/70 border-b border-indigo-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                                <div className="flex items-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleDetalleCuentaCorriente(mov.id)}
-                                    className="w-6 h-6 rounded-md border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100 flex items-center justify-center shrink-0"
-                                    title={detallesCuentaAbiertos ? 'Ocultar detalle del remito' : 'Ver detalle del remito'}
-                                  >
-                                    {detallesCuentaAbiertos ? <Minus size={12} /> : <Plus size={12} />}
-                                  </button>
-                                  <p className="text-[11px] font-black uppercase tracking-wider text-indigo-800">
-                                    Remito de venta {numeroComprobanteCuenta ? `N° ${numeroComprobanteCuenta}` : ''}
-                                  </p>
-                                </div>
-                                <p className="text-[11px] font-black text-indigo-700">
-                                  {itemsComprobanteCuenta.length ? `${itemsComprobanteCuenta.length} ítem(s)` : 'Sin detalle de ítems'} · Total {formatearDinero(totalItemsComprobanteCuenta || Number(mov.monto || 0))}
-                                </p>
-                              </div>
-                              {detallesCuentaAbiertos && itemsComprobanteCuenta.length > 0 && (
-                                <div className="divide-y divide-indigo-100">
-                                  {itemsComprobanteCuenta.map((item, index) => {
-                                    const cantidad = Math.max(0, parseNumeroBasico(item?.cantidad) || 0);
-                                    const precio = Math.max(0, parseNumeroBasico(item?.precio) || 0);
-                                    const descuento = Math.min(100, Math.max(0, parseNumeroBasico(item?.descuento) || 0));
-                                    const bruto = cantidad * precio;
-                                    const subtotal = Math.max(0, bruto - (bruto * descuento / 100));
-                                    const codigoItem = normalizarCodigoParaComparar(item?.codigo || item?.codigoProducto || item?.codigoInterno || item?.sku || '');
-                                    const codigoItemNumerico = normalizarCodigoNumericoParaComparar(item?.codigo || item?.codigoProducto || item?.codigoInterno || item?.sku || '');
-                                    const actualizacionItem = actualizacionPrecioPendiente?.items?.find((actual) => {
-                                      const mismoProducto = actual?.productoId && item?.productoId
-                                        && String(actual.productoId) === String(item.productoId);
-                                      const codigoActual = normalizarCodigoParaComparar(actual?.codigo || '');
-                                      const codigoActualNumerico = normalizarCodigoNumericoParaComparar(actual?.codigo || '');
-                                      return mismoProducto
-                                        || (codigoActual && codigoItem && codigoActual === codigoItem)
-                                        || (codigoActualNumerico && codigoItemNumerico && codigoActualNumerico === codigoItemNumerico);
-                                    }) || null;
-                                    const precioAnteriorAumento = Math.max(0, parseNumeroBasico(actualizacionItem?.precioAnterior ?? precio));
-                                    const precioNuevoAumento = Math.max(0, parseNumeroBasico(actualizacionItem?.precioNuevo ?? precio));
-                                    const porcentajeAumento = precioAnteriorAumento > 0
-                                      ? ((precioNuevoAumento - precioAnteriorAumento) / precioAnteriorAumento) * 100
-                                      : 0;
-                                    return (
-                                      <div key={`${mov.id}-cc-item-${item?.id || index}`} className="px-3 py-2 grid grid-cols-12 gap-2 items-start text-[11px]">
-                                        <div className="col-span-12 sm:col-span-2 font-black text-slate-500 truncate">{textoSeguroTrim(item?.codigo, '-')}</div>
-                                        <div className="col-span-12 sm:col-span-5 font-bold text-slate-900 leading-snug">{textoSeguroTrim(item?.descripcion, 'Producto sin detalle')}</div>
-                                        <div className="col-span-4 sm:col-span-1 font-black text-slate-700 whitespace-nowrap text-right">{cantidad} {textoSeguroTrim(item?.unidad, 'unid')}</div>
-                                        <div className="col-span-4 sm:col-span-2 font-bold text-slate-600 whitespace-nowrap text-right">
-                                          <div>{formatearDinero(precio)}</div>
-                                          {actualizacionItem && (
-                                            <div className="mt-1 text-[10px] font-black leading-tight text-red-700">
-                                              +{formatearPorcentaje(porcentajeAumento)}% · Nuevo {formatearDinero(precioNuevoAumento)}
-                                            </div>
-                                          )}
-                                        </div>
-                                        <div className="col-span-4 sm:col-span-2 font-black text-emerald-700 whitespace-nowrap text-right">{formatearDinero(subtotal)}</div>
-                                        {descuento > 0 && (
-                                          <div className="col-span-12 text-[10px] font-black text-orange-700 text-right">Desc. {descuento}%</div>
-                                        )}
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                              {!detallesCuentaAbiertos && (
-                                <div className="px-3 py-2 text-[10px] font-bold text-indigo-600">
-                                  El detalle del remito queda oculto hasta que lo despliegues.
-                                </div>
-                              )}
-                            </div>
-                          )}
-                          {esCargaHistorica && (
-                            <p className="text-[11px] font-bold text-amber-700 mt-0.5">
-                              {obtenerEtiquetaTipoComprobanteHistorico(mov.detallesPago?.tipoComprobante)}
-                              {mov.detallesPago?.numeroComprobante ? ` Nº ${mov.detallesPago.numeroComprobante}` : ''} • Origen histórico
-                            </p>
-                          )}
-	                          {esCargo && !esActualizacionPrecio && !esRecargo && recargoTicket > 0 && (
-	                            <p className="text-[11px] font-bold text-orange-700 mt-0.5">
-	                              Recargo por mora aplicado: +{formatearDinero(recargoTicket)}
-	                            </p>
-	                          )}
-	                          {esCargo && !esActualizacionPrecio && !esRecargo && (
-	                            <div className={`mt-2 rounded-xl border ${remitoSaldado ? 'border-emerald-100 bg-emerald-50/50' : 'border-amber-100 bg-amber-50/40'} p-3`}>
-	                              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-	                                <div>
-	                                  <p className={`text-[10px] font-black uppercase tracking-wider ${remitoSaldado ? 'text-emerald-700' : 'text-amber-700'}`}>
-	                                    Estado del remito: {remitoSaldado ? 'Saldado' : 'Con saldo pendiente'}
-	                                  </p>
-                                  <p className="text-[11px] font-bold text-slate-600 mt-0.5">
-                                    Importe original: <span className={remitoSaldado ? 'line-through text-slate-400' : 'text-slate-800'}>{formatearDinero(Number(cargoProcesado?.montoOriginalSinActualizaciones ?? cargoProcesado?.montoOriginal ?? mov?.monto ?? 0))}</span>
-                                    {remitoSaldado ? <span className="ml-2 text-emerald-700 font-black">Saldado</span> : <span className="ml-2 text-amber-700 font-black">Resta {formatearDinero(Math.max(0, pendienteTicket))}</span>}
-                                  </p>
-                                  {Number(cargoProcesado?.actualizacionesPrecioMonto || 0) > 0.009 && (
-                                    <details className="sf-ca-ajustes mt-1">
-                                      <summary>
-                                        <span>{cargoProcesado.actualizacionesPrecioAplicadas?.length || 1} ajuste(s) de precio por +{formatearDinero(cargoProcesado.actualizacionesPrecioMonto)} · Total actualizado {formatearDinero(cargoProcesado.montoOriginal)}</span>
-                                        <em>Ver detalle</em>
-                                      </summary>
-                                      <div className="sf-ca-ajustes-list">
-                                        {(cargoProcesado.actualizacionesPrecioAplicadas || []).map((ajuste) => (
-                                          <div key={`ajuste-${ajuste.id}`} className="sf-ca-ajuste">
-                                            <div className="sf-ca-ajuste-head">
-                                              <b>{formatearFecha(ajuste.fecha)}</b>
-                                              <strong>+{formatearDinero(Math.abs(ajuste.monto || 0))}</strong>
-                                              {esAdminHistorial && <button type="button" className="sf-ca-undo" onClick={() => deshacerActualizacionPrecioCuentaCliente(ajuste)}><Undo2 size={12} /> Deshacer</button>}
-                                            </div>
-                                            {(Array.isArray(ajuste?.detallesPago?.items) ? ajuste.detallesPago.items : []).map((it, idx) => (
-                                              <p key={`ajuste-it-${ajuste.id}-${idx}`}>{textoSeguroTrim(it?.descripcion, 'Producto')} · {formatearCantidad(it?.cantidad || 0)} u. · {formatearDinero(it?.precioAnterior || 0)} → {formatearDinero(it?.precioNuevo || 0)}</p>
-                                            ))}
-                                          </div>
-                                        ))}
-                                      </div>
-                                    </details>
-                                  )}
-                                  {cargoProcesado?.fechaVencimiento && (
-                                    <p className={`text-[10px] font-black uppercase tracking-wider mt-1 ${cargoProcesado.fechaVencimiento < obtenerFechaInputLocal() && pendienteTicket > 0.009 ? 'text-red-700' : 'text-slate-500'}`}>
-                                      Vencimiento: {formatearFechaInputLocal(cargoProcesado.fechaVencimiento)}
-                                      {cargoProcesado.fechaVencimiento < obtenerFechaInputLocal() && pendienteTicket > 0.009 ? ' · VENCIDO' : ''}
-                                    </p>
-                                  )}
-                                </div>
-	                                <span className={`inline-flex w-fit px-2 py-1 rounded-md border text-[10px] font-black uppercase tracking-wider ${remitoSaldado ? 'bg-white text-emerald-700 border-emerald-200' : 'bg-white text-amber-700 border-amber-200'}`}>
-	                                  {pagosAsignadosRemito.length ? `${pagosAsignadosRemito.length} pago(s) asignado(s)` : 'Sin pagos asignados'}
-	                                </span>
-	                              </div>
-	                              {pagosAsignadosRemito.length > 0 && (
-	                                <div className="mt-2 space-y-1.5">
-	                                  {pagosAsignadosRemito.map((pago, pagoIndex) => {
-	                                    const pagoCompletaRemito = Number(pago?.pendienteDespues || 0) <= 0.009;
-	                                    const etiquetaPago = pagoCompletaRemito ? 'Pago completo' : 'Pago parcial';
-	                                    const diasTexto = Number.isFinite(Number(pago?.diasDesdeRemito))
-	                                      ? `${Number(pago.diasDesdeRemito)} día(s) después`
-	                                      : 'sin cálculo de días';
-	                                    return (
-	                                      <div key={`${mov.id}-pago-${pago.id || pagoIndex}`} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 rounded-lg bg-white/80 border border-white px-2 py-1.5 text-[11px]">
-	                                        <p className="font-bold text-slate-700">
-	                                          <span className="font-black text-slate-900">{pagoIndex + 1}. {pago.tipo === 'credito' ? 'Crédito aplicado' : etiquetaPago}</span>
-	                                          {' '}· {formatearFecha(pago.fecha)} · {diasTexto}
-	                                        </p>
-	                                        <p className="font-black text-emerald-700 whitespace-nowrap">
-	                                          {formatearDinero(Number(pago?.monto || 0))}
-	                                          <span className="ml-2 text-slate-500 font-bold">saldo {formatearDinero(Number(pago?.pendienteDespues || 0))}</span>
-	                                        </p>
-	                                      </div>
-	                                    );
-	                                  })}
-	                                </div>
-	                              )}
-	                            </div>
-	                          )}
-	                          {esRecargo && (
-	                            <p className="text-[11px] font-bold text-orange-700 mt-0.5">
-	                              {mov.detallesPago?.origenRecargo === 'automatico' ? 'Automático' : 'Manual'} • {Number(mov.detallesPago?.porcentaje || 0)}%
-                            </p>
-                          )}
-                          <p className="text-[11px] font-bold text-gray-500 capitalize mt-0.5">Medio: {(mov.metodoPago || 'sin dato').replace('_', ' ')}</p>
-                          {esCobro && (
-                            <p className="text-[11px] font-bold text-gray-500 mt-0.5">
-                              {tipoAbonoCobro === 'ticket'
-                                ? `Aplicado a ticket: ${ticketRelacionado?.descripcion || formatearFecha(ticketRelacionado?.fecha || mov.fecha)}`
-                                : (tipoAbonoCobro === 'ticket_multi'
-                                  ? `Aplicado a varios remitos seleccionados${Array.isArray(mov.detallesPago?.movimientoRelacionadoIds) && mov.detallesPago.movimientoRelacionadoIds.length ? ` (${mov.detallesPago.movimientoRelacionadoIds.length})` : ''}`
-                                  : 'Aplicado como abono general a la deuda')}
-                            </p>
-                          )}
-                          {esCobro && resumenReciboCobro && (
-                            <div className="mt-2 rounded-xl border border-purple-100 bg-purple-50 p-3">
-                              <p className="text-[11px] font-black text-purple-800">
-                                Ingresó {formatearDinero(resumenReciboCobro.montoCobro)} el {formatearFecha(resumenReciboCobro.fechaPago)} {formatearHora(resumenReciboCobro.fechaPago)} · Recibo {resumenReciboCobro.numeroRecibo}
-                              </p>
-                              {resumenReciboCobro.facturaExternaLabel && (
-                                <p className="mt-1 text-[11px] font-black text-purple-700">
-                                  Corresponde a {resumenReciboCobro.facturaExternaLabel}
-                                </p>
-                              )}
-                              {Array.isArray(resumenReciboCobro.itemsAplicados) && resumenReciboCobro.itemsAplicados.length > 0 && (
-                                <div className="mt-2 space-y-1.5">
-                                  {resumenReciboCobro.itemsAplicados.map((item, index) => (
-                                    <div key={`aplicacion-cobro-${mov.id}-${item.cargoId || index}`} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 rounded-lg bg-white border border-purple-100 px-2 py-1.5">
-                                      <p className="text-[11px] font-bold text-slate-700">
-                                        <span className="font-black text-slate-900">{index + 1}. Remito {item.numeroRemito || '-'}</span>
-                                        {' '}· {item.descripcion || 'Remito pendiente'}
-                                        {Number(item.pendienteDespues || 0) > 0.009 && (
-                                          <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-black uppercase">Pago parcial</span>
-                                        )}
-                                      </p>
-                                      <p className="text-[11px] font-black text-emerald-700 whitespace-nowrap">
-                                        Abonado {formatearDinero(Number(item.aplicado || 0))}
-                                        <span className="ml-2 text-slate-500 font-bold">saldo {formatearDinero(Number(item.pendienteDespues || 0))}</span>
-                                      </p>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-	                        <div className="text-left lg:text-right shrink-0">
-	                          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{esCobro ? 'Monto cobrado' : (esNotaCredito ? 'Crédito aplicado' : (esActualizacionPrecio ? 'Aumento aplicado' : 'Pendiente de este ticket'))}</p>
-	                          <p className={`sf-ca-amt ${esCobro || esNotaCredito ? 'is-pago' : 'is-cargo'} text-base font-black ${esActualizacionPrecio ? 'text-blue-700' : (esCobro || esNotaCredito ? 'text-green-600' : pendienteClase)}`}>
-	                            {esActualizacionPrecio ? `+${formatearDinero(Math.abs(mov.monto || 0))}` : (esCobro || esNotaCredito ? `-${formatearDinero(Math.abs(mov.monto || 0))}` : (
-	                              remitoSaldado
-	                                ? <><span className="line-through text-slate-400">{formatearDinero(Number(cargoProcesado?.montoOriginal ?? mov?.monto ?? 0))}</span><span className="ml-2 text-emerald-700">{formatearDinero(0)}</span></>
-	                                : formatearDinero(Math.max(0, pendienteTicket))
-                            ))}
-	                          </p>
-                          {esCobro && resumenReciboCobro?.facturaExternaLabel && (
-                            <p className="mt-1 max-w-[220px] text-[10px] font-black uppercase tracking-wide text-purple-700 lg:ml-auto">
-                              Corresponde a {resumenReciboCobro.facturaExternaLabel}
-                            </p>
-                          )}
-                          {esCargo && !esActualizacionPrecio && (
-                            <p className={`sf-ca-state ${pendienteTicket > 0 ? 'is-late' : 'is-ok'} text-[10px] font-black uppercase tracking-wider ${pendienteClase}`}>
-                              {pendienteTicket > 0 ? `Impago (${semaforoTicket.texto})` : 'Saldado'}
-                            </p>
-                          )}
-                          <div className="sf-ca-actions">
-                          {esCobro && (
-                            <>
-                              <div className="sf-account-action-icons">
-                                <button
-                                  type="button"
-                                  onClick={() => abrirReciboCobro(mov)}
-                                  className="sf-client-receipt-open-button sf-ca-btn-primary"
-                                  title="Ver recibo"
-                                >
-                                  <FileText size={13} /> Recibo
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => ejecutarConCarga('Generando la imagen…', () => descargarImagenReciboCobro(mov))}
-                                  className="sf-ca-ic"
-                                  title="Descargar imagen del recibo"
-                                  aria-label="Descargar imagen del recibo"
-                                >
-                                  <ImageIcon size={15} />
-                                </button>
-                              </div>
-                              <details className="sf-ca-rowmore" onToggle={posicionarMenuAccionesFila}>
-                                <summary title="Más acciones" aria-label="Más acciones"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="12" cy="19" r="1.8" /></svg></summary>
-                                <div className="sf-ca-rowmenu">
-                                  <button type="button" className="sf-ca-item" onClick={() => capturarPantallaReciboCobro(mov)}><Camera size={14} /> Copiar recibo al portapapeles</button>
-                                  {esAdminHistorial && (
-                                    <>
-                                      <button type="button" className="sf-ca-item" onClick={() => iniciarEdicionMovimiento(mov)}><Pencil size={14} /> Editar cobro</button>
-                                      <button type="button" className="sf-ca-item is-danger" onClick={() => confirmarEliminacion(mov.id)}><Trash2 size={14} /> Eliminar cobro</button>
-                                    </>
-                                  )}
-                                </div>
-                              </details>
-                            </>
-                          )}
-                          {esCargo && !esCobro && !esCargaHistorica && !esActualizacionPrecio && (
-                            <>
-                              {esComprobanteVentaCuenta && (
-                                <div className="sf-account-action-icons">
-                                  <button
-                                    type="button"
-                                    onClick={() => abrirPreviewVentaDocumento(mov, { clienteIdRetorno: clienteSeleccionado?.id || mov?.detallesPago?.clienteId || '' })}
-                                    className="sf-ca-ic"
-                                    title="Ver comprobante"
-                                    aria-label="Ver comprobante"
-                                  >
-                                    <Eye size={15} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfVentaDocumentoDesdePreview(mov))}
-                                    disabled={descargandoPdfMovimientoId === mov.id}
-                                    className="sf-ca-ic"
-                                    title="Descargar comprobante PDF"
-                                    aria-label="Descargar comprobante PDF"
-                                  >
-                                    {descargandoPdfMovimientoId === mov.id ? <Loader2 size={15} className="animate-spin" /> : <FileDown size={15} />}
-                                  </button>
-                                </div>
-                              )}
-                              {!esRecargo && pendienteTicket > 0.009 && (
-                                <button
-                                  type="button"
-                                  onClick={() => abrirCobroClientePorTicket(clienteSeleccionado, mov)}
-                                  className="sf-ca-btn-primary"
-                                >
-                                  <Banknote size={14} /> Cobrar
-                                </button>
-                              )}
-                              {(esAdminHistorial || esComprobanteVentaCuenta || !esRecargo) && (
-                                <details className="sf-ca-rowmore" onToggle={posicionarMenuAccionesFila}>
-                                  <summary title="Más acciones" aria-label="Más acciones"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="12" cy="19" r="1.8" /></svg></summary>
-                                  <div className="sf-ca-rowmenu">
-                                    {esAdminHistorial && actualizacionPrecioPendiente && !esRecargo && (
-                                      <button type="button" className="sf-ca-item is-danger" onClick={() => aplicarActualizacionPreciosCuentaCliente(mov.id)}><AlertCircle size={14} /> Actualizar este remito</button>
-                                    )}
-                                    {!esRecargo && (
-                                      <button type="button" className="sf-ca-item" disabled={pendienteTicket <= 0.009 || yaFacturadoMovimiento} onClick={() => abrirFacturacionRemitoCliente(clienteSeleccionado, mov)}><Receipt size={14} /> {yaFacturadoMovimiento ? 'Facturado' : 'Facturar'}</button>
-                                    )}
-                                    {esAdminHistorial && !esRecargo && (
-                                      <button type="button" className="sf-ca-item" onClick={() => abrirRecargoClientePorTicket(clienteSeleccionado, mov)}><Plus size={14} /> Agregar recargo</button>
-                                    )}
-                                    {esComprobanteVentaCuenta && esRemitoXCuenta && (
-                                      <button type="button" className="sf-ca-item" onClick={() => abrirRemitoRDesdeComprobanteVenta(mov)}><FileText size={14} /> Abrir Remito R</button>
-                                    )}
-                                    {esComprobanteVentaCuenta && esRemitoXCuenta && !esNotaCredito && (
-                                      <button type="button" className="sf-ca-item" onClick={() => abrirDevolucionDesdeComprobanteVenta(mov)}><Undo2 size={14} /> Registrar devolución</button>
-                                    )}
-                                    {esComprobanteVentaCuenta && esRemitoRCuenta && (
-                                      <button type="button" className="sf-ca-item" disabled={descargandoPdfMovimientoId === mov.id} onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfVentaDocumentoDesdePreview(mov))}><FileText size={14} /> Descargar Remito R en PDF</button>
-                                    )}
-                                    {esComprobanteVentaCuenta && puedeVerVendedores && !esNotaCredito && (
-                                      <button type="button" className="sf-ca-item" onClick={() => abrirAsignacionVendedorVenta(mov)}><UserCog size={14} /> {mov?.detallesPago?.vendedorId ? 'Editar vendedor y comisión' : 'Asignar vendedor y comisión'}</button>
-                                    )}
-                                    {esAdminHistorial && (
-                                      <>
-                                        <button type="button" className="sf-ca-item" onClick={() => (esComprobanteVentaCuenta ? editarComprobantePuntoVenta(mov) : iniciarEdicionMovimiento(mov))}><Pencil size={14} /> {etiquetaEdicionCargo}</button>
-                                        <button type="button" className="sf-ca-item is-danger" onClick={() => (esComprobanteVentaCuenta ? eliminarComprobantePuntoVenta(mov) : confirmarEliminacion(mov.id))}><Trash2 size={14} /> {etiquetaEliminacionCargo}</button>
-                                      </>
-                                    )}
-                                  </div>
-                                </details>
-                              )}
-                            </>
-                          )}
-                          {esActualizacionPrecio && esAdminHistorial && (
-                            <button
-                              type="button"
-                              onClick={() => deshacerActualizacionPrecioCuentaCliente(mov)}
-                              className="sf-ca-btn-danger"
-                            >
-                              <Undo2 size={13} /> Deshacer actualización
-                            </button>
-                          )}
-                          {esCargaHistorica && (
-                            <div className="sf-account-action-icons">
-                              <button type="button" onClick={() => iniciarEdicionMovimiento(mov)} className="sf-ca-ic" title="Editar carga histórica" aria-label="Editar carga histórica"><Pencil size={15} /></button>
-                              <button type="button" onClick={() => confirmarEliminacion(mov.id)} className="sf-ca-ic" title="Eliminar carga histórica" aria-label="Eliminar carga histórica"><Trash2 size={15} /></button>
-                            </div>
-                          )}
-                          </div>
-                        </div>
-                      </div>
+                      <React.Fragment key={mov.id}>
+                        <tr className={detallesCuentaAbiertos ? 'is-abierta' : ''} onClick={() => toggleDetalleCuentaCorriente(mov.id)}>
+                          <td className="is-exp"><button type="button" className="sf-w-icono" aria-expanded={detallesCuentaAbiertos} aria-label={detallesCuentaAbiertos ? 'Ocultar detalle' : 'Ver detalle'} onClick={(e) => { e.stopPropagation(); toggleDetalleCuentaCorriente(mov.id); }}>{detallesCuentaAbiertos ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button></td>
+                          <td>{titulo}{notas.length > 0 && <small>{notas.join(' · ')}</small>}{actualizacionPrecioPendiente && <small className="is-aviso">Hay aumento de precio sin aplicar</small>}</td>
+                          <td className="is-corta">{formatearFecha(mov.fecha)}<small>{formatearHora(mov.fecha)}</small></td>
+                          <td className="is-corta">
+                            {!esCargoComun ? '' : pendienteTicket <= 0.009
+                              ? <span className="sf-w-tag is-verde">Pagado</span>
+                              : <span className={`sf-w-tag ${vencido || (diasDesdeMovimiento || 0) > 60 ? 'is-rojo' : (diasDesdeMovimiento || 0) > 30 ? 'is-ambar' : ''}`}>{vencido ? 'Vencido' : 'Impago'}{diasDesdeMovimiento !== null ? ` · ${formatearTextoDias(diasDesdeMovimiento)}` : ''}</span>}
+                          </td>
+                          <td className="is-num">{esCobro || esNotaCredito ? `− ${formatearDinero(Math.abs(mov.monto || 0))}` : formatearDinero(Number(cargoProcesado?.montoOriginal ?? Math.abs(mov.monto || 0)))}</td>
+                          <td className="is-num">{esCargoComun ? (pendienteTicket > 0.009 ? <b>{formatearDinero(pendienteTicket)}</b> : '—') : ''}</td>
+                          <td className="is-acc" onClick={(e) => e.stopPropagation()}>
+                            {esCobro && <button type="button" className="sf-w-btn is-fila" onClick={() => abrirReciboCobro(mov)}>Recibo</button>}
+                            {esCargoComun && !esCargaHistorica && !esRecargo && (pendienteTicket > 0.009
+                              ? <button type="button" className="sf-w-btn is-fila" onClick={() => abrirCobroClientePorTicket(clienteSeleccionado, mov)}>Cobrar</button>
+                              : esComprobanteVentaCuenta && <button type="button" className="sf-w-btn is-fila" onClick={verComprobante}>Ver</button>)}
+                            {(esCobro || esCargaHistorica || (esActualizacionPrecio && esAdminHistorial) || (esCargoComun && (esAdminHistorial || !esRecargo))) && (
+                              <MenuFilaSF>
+                                {esCobro && <button type="button" role="menuitem" onClick={() => ejecutarConCarga('Generando la imagen…', () => descargarImagenReciboCobro(mov))}><ImageIcon size={16} /> Descargar imagen del recibo</button>}
+                                {esCobro && <button type="button" role="menuitem" onClick={() => capturarPantallaReciboCobro(mov)}><Camera size={16} /> Copiar recibo</button>}
+                                {esCobro && esAdminHistorial && <button type="button" role="menuitem" onClick={() => iniciarEdicionMovimiento(mov)}><Pencil size={16} /> Editar cobro</button>}
+                                {esCobro && esAdminHistorial && <button type="button" role="menuitem" className="is-peligro" onClick={() => confirmarEliminacion(mov.id)}><Trash2 size={16} /> Eliminar cobro</button>}
+                                {esComprobanteVentaCuenta && <button type="button" role="menuitem" onClick={verComprobante}><Eye size={16} /> Ver comprobante</button>}
+                                {esComprobanteVentaCuenta && <button type="button" role="menuitem" disabled={descargandoPdfMovimientoId === mov.id} onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfVentaDocumentoDesdePreview(mov))}><FileDown size={16} /> Descargar PDF</button>}
+                                {facturaRelacionadaMovimiento && <button type="button" role="menuitem" onClick={() => abrirPreviewVentaDocumento(construirMovimientoDesdeFacturaEmitida(facturaRelacionadaMovimiento), { clienteIdRetorno: clienteSeleccionado?.id })}><Receipt size={16} /> Ver factura</button>}
+                                {esAdminHistorial && actualizacionPrecioPendiente && !esRecargo && <button type="button" role="menuitem" onClick={() => aplicarActualizacionPreciosCuentaCliente(mov.id)}><RefreshCw size={16} /> Aplicar aumento de precio</button>}
+                                {esCargoComun && !esCargaHistorica && !esRecargo && <button type="button" role="menuitem" disabled={(pendienteTicket <= 0.009 && !facturaParcialMovimiento) || yaFacturadoMovimiento} onClick={() => abrirFacturacionRemitoCliente(clienteSeleccionado, mov)}><Receipt size={16} /> {yaFacturadoMovimiento ? 'Ya facturado' : 'Facturar'}</button>}
+                                {esCargoComun && !esCargaHistorica && esAdminHistorial && !esRecargo && <button type="button" role="menuitem" onClick={() => abrirRecargoClientePorTicket(clienteSeleccionado, mov)}><Plus size={16} /> Agregar recargo</button>}
+                                {esRemitoXCuenta && <button type="button" role="menuitem" onClick={() => abrirRemitoRDesdeComprobanteVenta(mov)}><FileText size={16} /> Abrir Remito R</button>}
+                                {esRemitoXCuenta && !esNotaCredito && <button type="button" role="menuitem" onClick={() => abrirDevolucionDesdeComprobanteVenta(mov)}><Undo2 size={16} /> Registrar devolución</button>}
+                                {esComprobanteVentaCuenta && puedeVerVendedores && !esNotaCredito && <button type="button" role="menuitem" onClick={() => abrirAsignacionVendedorVenta(mov)}><UserCog size={16} /> {mov?.detallesPago?.vendedorId ? 'Editar vendedor' : 'Asignar vendedor'}</button>}
+                                {esCargoComun && !esCargaHistorica && esAdminHistorial && <button type="button" role="menuitem" onClick={() => (esComprobanteVentaCuenta ? editarComprobantePuntoVenta(mov) : iniciarEdicionMovimiento(mov))}><Pencil size={16} /> {etiquetaEdicionCargo}</button>}
+                                {esCargoComun && !esCargaHistorica && esAdminHistorial && <button type="button" role="menuitem" className="is-peligro" onClick={() => (esComprobanteVentaCuenta ? eliminarComprobantePuntoVenta(mov) : confirmarEliminacion(mov.id))}><Trash2 size={16} /> {etiquetaEliminacionCargo}</button>}
+                                {esActualizacionPrecio && esAdminHistorial && <button type="button" role="menuitem" onClick={() => deshacerActualizacionPrecioCuentaCliente(mov)}><Undo2 size={16} /> Deshacer ajuste</button>}
+                                {esCargaHistorica && <button type="button" role="menuitem" onClick={() => iniciarEdicionMovimiento(mov)}><Pencil size={16} /> Editar carga histórica</button>}
+                                {esCargaHistorica && <button type="button" role="menuitem" className="is-peligro" onClick={() => confirmarEliminacion(mov.id)}><Trash2 size={16} /> Eliminar carga histórica</button>}
+                              </MenuFilaSF>
+                            )}
+                          </td>
+                        </tr>
+                        {detallesCuentaAbiertos && (
+                          <tr className="is-detalle"><td colSpan={7}>
+                            {itemsComprobanteCuenta.length > 0 && (
+                              <table><thead><tr><th>Código</th><th>Producto</th><th className="is-num">Cantidad</th><th className="is-num">Precio</th><th className="is-num">Subtotal</th></tr></thead><tbody>
+                                {itemsComprobanteCuenta.map((item, index) => {
+                                  const cantidad = Math.max(0, parseNumeroBasico(item?.cantidad) || 0);
+                                  const precio = Math.max(0, parseNumeroBasico(item?.precio) || 0);
+                                  const descuento = Math.min(100, Math.max(0, parseNumeroBasico(item?.descuento) || 0));
+                                  const codigoItem = normalizarCodigoNumericoParaComparar(item?.codigo || '') || normalizarCodigoParaComparar(item?.codigo || '');
+                                  const aumento = actualizacionPrecioPendiente?.items?.find((actual) => (actual?.productoId && item?.productoId && String(actual.productoId) === String(item.productoId))
+                                    || (codigoItem && codigoItem === (normalizarCodigoNumericoParaComparar(actual?.codigo || '') || normalizarCodigoParaComparar(actual?.codigo || ''))));
+                                  return (
+                                    <tr key={`${mov.id}-cc-item-${item?.id || index}-${index}`}>
+                                      <td>{textoSeguroTrim(item?.codigo, '-')}</td>
+                                      <td>{textoSeguroTrim(item?.descripcion, 'Producto sin detalle')}</td>
+                                      <td className="is-num">{formatearCantidad(cantidad)} {textoSeguroTrim(item?.unidad, 'unid')}</td>
+                                      <td className="is-num">{formatearDinero(precio)}{descuento > 0 && <small>Desc. {descuento}%</small>}{aumento && <small className="is-aviso">Nuevo {formatearDinero(parseNumeroBasico(aumento.precioNuevo) || 0)}</small>}</td>
+                                      <td className="is-num">{formatearDinero(cantidad * precio * (1 - descuento / 100))}</td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody></table>
+                            )}
+                            <dl>
+                              {!esComprobanteVentaCuenta && mov.descripcion && <><dt>Detalle</dt><dd>{mov.descripcion}</dd></>}
+                              {esCargoComun && Number(cargoProcesado?.actualizacionesPrecioMonto || 0) > 0.009 && <><dt>Importe original</dt><dd>{formatearDinero(Number(cargoProcesado?.montoOriginalSinActualizaciones ?? mov.monto ?? 0))}</dd></>}
+                              {(cargoProcesado?.actualizacionesPrecioAplicadas || []).map((ajuste) => (
+                                <React.Fragment key={`ajuste-${ajuste.id}`}><dt>Aumento del {formatearFecha(ajuste.fecha)}</dt><dd>+ {formatearDinero(Math.abs(ajuste.monto || 0))}{esAdminHistorial && <button type="button" className="sf-w-enlace" onClick={() => deshacerActualizacionPrecioCuentaCliente(ajuste)}>Deshacer</button>}
+                                  {(Array.isArray(ajuste?.detallesPago?.items) ? ajuste.detallesPago.items : []).map((it, idx) => <small key={`aj-${idx}`}>{textoSeguroTrim(it?.descripcion, 'Producto')}: de {formatearDinero(it?.precioAnterior || 0)} a {formatearDinero(it?.precioNuevo || 0)}</small>)}</dd></React.Fragment>
+                              ))}
+                              {esActualizacionPrecio && (mov?.detallesPago?.items || []).map((it, idx) => <React.Fragment key={`act-${idx}`}><dt>{textoSeguroTrim(it?.descripcion, it?.codigo || 'Producto')}</dt><dd>De {formatearDinero(it?.precioAnterior || 0)} a {formatearDinero(it?.precioNuevo || 0)}</dd></React.Fragment>)}
+                              {esCargoComun && !esRecargo && recargoTicket > 0 && <><dt>Recargo por mora</dt><dd>+ {formatearDinero(recargoTicket)}</dd></>}
+                              {pagosAsignadosRemito.map((pago, i) => <React.Fragment key={`${mov.id}-pago-${pago.id || i}-${i}`}><dt>{pago.tipo === 'credito' ? 'Crédito' : 'Pago'} del {formatearFecha(pago.fecha)}</dt><dd>− {formatearDinero(Number(pago?.monto || 0))}<small>Restaban {formatearDinero(Number(pago?.pendienteDespues || 0))}{Number.isFinite(Number(pago?.diasDesdeRemito)) ? ` · a los ${formatearTextoDias(Number(pago.diasDesdeRemito))}` : ''}</small></dd></React.Fragment>)}
+                              {esCargoComun && <><dt>Resta</dt><dd><b>{formatearDinero(Math.max(0, pendienteTicket))}</b></dd></>}
+                              {cargoProcesado?.fechaVencimiento && <><dt>Vencimiento</dt><dd>{formatearFechaInputLocal(cargoProcesado.fechaVencimiento)}</dd></>}
+                              {esCobro && <><dt>Aplicado a</dt><dd>{(resumenReciboCobro?.itemsAplicados || []).length ? resumenReciboCobro.itemsAplicados.map((item, i) => <small key={`ap-${i}`}>Remito {item.numeroRemito || '-'}: {formatearDinero(Number(item.aplicado || 0))}{Number(item.pendienteDespues || 0) > 0.009 ? ` (pago parcial, restan ${formatearDinero(Number(item.pendienteDespues))})` : ''}</small>) : (tipoAbonoCobro === 'ticket' ? (ticketRelacionado?.descripcion || 'Un remito') : tipoAbonoCobro === 'ticket_multi' ? 'Varios remitos' : 'Pago general a la deuda')}</dd></>}
+                            </dl>
+                          </td></tr>
+                        )}
+                      </React.Fragment>
                     );
                   })}
-                </div>
-                </>
-              )}
+                    </tbody>
+                  </table>
+                )}
+              </div>
               {movimientosClienteSeleccionadoFiltrados.length > 0 && <SFPagination
                 pagina={movimientosClienteSeleccionadoPaginados.pagina}
                 porPagina={paginacionCuentaCliente.porPagina}
@@ -43891,7 +43378,7 @@ function obtenerCategoriaProducto(producto) {
                 onPaginaChange={(pagina) => setPaginacionCuentaCliente((prev) => ({ ...prev, pagina }))}
                 onPorPaginaChange={(porPagina) => setPaginacionCuentaCliente({ pagina: 1, porPagina })}
               />}
-            </div>
+            </section>
           </div>
         </Modal>
       )}
