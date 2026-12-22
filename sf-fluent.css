@@ -4847,3 +4847,22 @@ html body .sf-app-shell .sf-rem-ayuda {
    por el Dock del Mac). Con este espacio, al llegar al final se ve entero. */
 html body .sf-app-shell .sf-rem-wrap { padding-bottom: 28px; }
 html body .sf-app-shell .sf-rem-lista > .sf-rem-fila:last-child { padding-bottom: 16px; }
+/* Estado del aviso diario: dice si está armado, cuándo toca y por qué no
+   aparece, para no tener que adivinar. */
+html body .sf-app-shell .sf-aviso-estado {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid #bfdbfe; background: #eff6ff;
+  font-size: 12px; font-weight: 700; color: #1e40af; line-height: 1.45;
+}
+html body .sf-app-shell .sf-aviso-estado.is-off { border-color: #e2e8f0; background: #f8fafc; color: #64748b; }
+html body .sf-app-shell .sf-aviso-estado.is-activo { border-color: #fcd34d; background: #fffbeb; color: #92400e; }
+html body .sf-app-shell .sf-aviso-estado > span { flex: 1 1 200px; }
+html body .sf-app-shell .sf-aviso-estado > button {
+  flex: none; height: 32px; padding: 0 12px;
+  border: 1px solid var(--sfw-border-strong) !important; border-radius: 8px !important;
+  background: #fff !important; color: #475569 !important;
+  font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; cursor: pointer;
+}
+html body .sf-app-shell .sf-aviso-estado > button:hover:not(:disabled) { background: #f1f5f9 !important; }
+html body .sf-app-shell .sf-aviso-estado > button:disabled { opacity: .45; cursor: not-allowed; }

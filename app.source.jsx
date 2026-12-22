@@ -854,6 +854,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-244',
+    fecha: '2026-12-22',
+    titulo: 'Los avisos diarios ahora dicen si están armados',
+    cambios: [
+      'En Backup y en Recordatorios aparece una línea que dice si el aviso está activado, a qué hora aparece hoy y, si no va a aparecer, por qué: porque ya se hizo la copia, porque se tocó «Hoy no» o porque todavía no es la hora.',
+      'Se agregó un botón «Probar aviso ahora» para verlo en pantalla sin esperar a la hora.',
+      'Aclaración: el tilde y la hora de esos avisos siempre se guardaron solos, nunca dependieron de los botones «Editar» y «Guardar cambios» de Configuración.'
+    ]
+  },
+  {
     version: '2026.12.22-243',
     fecha: '2026-12-22',
     titulo: 'Recordatorios pasa a Cuentas corrientes',
@@ -16107,6 +16117,33 @@ const abrirPuntoVenta = () => {
     } finally {
       setGuardandoReglaRecordatorios(false);
     }
+  };
+
+  // Para que se pueda saber de un vistazo si el aviso está armado y cuándo
+  // toca. Antes no había forma de distinguir "apagado" de "todavía no es la
+  // hora" o de "ya dije que hoy no".
+  const estadoAvisoRecordatorios = () => {
+    if (!configRecordatorios.habilitado) return { texto: 'El aviso diario está apagado. La lista igual se arma sola cada día.', tono: 'off' };
+    if (!recordatoriosPendientesHoy.length) return { texto: 'El aviso está activado, pero hoy no hay nadie para recordar.', tono: 'ok' };
+    const ahora = new Date();
+    const horaActual = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
+    if (localRecordatorios.avisoPospuesto === obtenerFechaInputLocal(ahora)) {
+      return { texto: `Hoy tocaste «Hoy no», así que no vuelve a aparecer. Vuelve mañana a las ${configRecordatorios.horaAviso}.`, tono: 'ok' };
+    }
+    if (horaActual >= configRecordatorios.horaAviso) return { texto: 'El aviso tendría que estar en pantalla ahora, abajo a la derecha.', tono: 'activo' };
+    return { texto: `El aviso está activado. Hoy aparece a las ${configRecordatorios.horaAviso}.`, tono: 'ok' };
+  };
+
+  const estadoAvisoArchivo = () => {
+    if (!configuracionArchivo.habilitado) return { texto: 'El aviso está apagado. Tildá «Recordarme todos los días» para activarlo.', tono: 'off' };
+    const ahora = new Date();
+    const hoy = obtenerFechaInputLocal(ahora);
+    const horaActual = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
+    const ultimoDia = configuracionArchivo.ultimo ? obtenerFechaInputLocal(new Date(configuracionArchivo.ultimo)) : '';
+    if (ultimoDia === hoy) return { texto: `Ya hiciste la copia hoy, así que el aviso no va a aparecer. Vuelve mañana a las ${configuracionArchivo.hora}.`, tono: 'ok' };
+    if (configuracionArchivo.avisoPospuesto === hoy) return { texto: `Hoy tocaste «Hoy no», así que no vuelve a aparecer. Vuelve mañana a las ${configuracionArchivo.hora}.`, tono: 'ok' };
+    if (horaActual >= configuracionArchivo.hora) return { texto: 'El aviso tendría que estar en pantalla ahora, abajo a la derecha.', tono: 'activo' };
+    return { texto: `El aviso está activado. Hoy aparece a las ${configuracionArchivo.hora}.`, tono: 'ok' };
   };
 
   const obtenerDeudoresParaArchivo = () => (clientesVisiblesSegunAcceso || [])
@@ -33373,6 +33410,21 @@ function obtenerCategoriaProducto(producto) {
                       ? `Todos juntos: desde el día ${configRecordatorios.diaMes} de cada mes aparecen los clientes que todavía no recibieron aviso ese mes. El que ya lo recibió no vuelve hasta el mes siguiente.`
                       : `Cada cliente tiene su propio reloj: vuelve a aparecer ${formatearTextoDias(configRecordatorios.cadaDias)} después de su último aviso. Si a uno le avisaste el lunes y a otro el jueves, no te caen el mismo día.`}
                   </p>
+                  {(() => {
+                    const estado = estadoAvisoRecordatorios();
+                    return (
+                      <div className={`sf-aviso-estado is-${estado.tono}`}>
+                        <span>{estado.texto}</span>
+                        <button
+                          type="button"
+                          onClick={() => setAvisoRecordatoriosVisible(true)}
+                          disabled={avisoRecordatoriosVisible || !recordatoriosPendientesHoy.length}
+                        >
+                          {avisoRecordatoriosVisible ? 'Aviso en pantalla' : 'Probar aviso ahora'}
+                        </button>
+                      </div>
+                    );
+                  })()}
                   <p className="mt-2 text-[11px] font-semibold text-gray-400">
                     {guardandoReglaRecordatorios
                       ? 'Guardando…'
@@ -38739,6 +38791,21 @@ function obtenerCategoriaProducto(producto) {
                           />
                         </label>
                       </div>
+                      {(() => {
+                        const estado = estadoAvisoArchivo();
+                        return (
+                          <div className={`sf-aviso-estado is-${estado.tono}`}>
+                            <span>{estado.texto}</span>
+                            <button
+                              type="button"
+                              onClick={() => setAvisoArchivoVisible(true)}
+                              disabled={avisoArchivoVisible}
+                            >
+                              {avisoArchivoVisible ? 'Aviso en pantalla' : 'Probar aviso ahora'}
+                            </button>
+                          </div>
+                        );
+                      })()}
                       <p className="mt-2 text-[10px] font-bold text-slate-400">
                         Última copia: {configuracionArchivo.ultimo ? new Date(configuracionArchivo.ultimo).toLocaleString('es-AR') : 'todavía no se hizo'}.
                       </p>
