@@ -4720,3 +4720,11 @@ html body .sf-app-shell button.sf-status-action {
   background: #fff !important; color: #3b3b3b !important; font-size: 11px; font-weight: 700; cursor: pointer;
 }
 html body .sf-app-shell button.sf-status-action:hover { background: #f3f3f3 !important; }
+
+/* Mientras se arma el archivo, las ventanas del sistema se dibujan fuera de la
+   pantalla: algunos PDF necesitan su vista montada para salir iguales a los que
+   descarga el usuario, pero no tienen que verse. */
+html body.sf-exportando-archivo .sf-modal-overlay {
+  transform: translateX(-30000px) !important;
+  pointer-events: none !important;
+}

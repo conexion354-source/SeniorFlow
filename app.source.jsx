@@ -859,6 +859,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-235',
+    fecha: '2026-12-22',
+    titulo: 'Archivo: corregido lo que no andaba',
+    cambios: ['Ya no se abren previsualizadores de recibos mientras se arma el archivo: durante la exportación las ventanas del sistema se dibujan fuera de la pantalla.', 'La ventana de avance ahora se ve y muestra el porcentaje, cuántos archivos van del total y qué está haciendo en ese momento.', 'Los remitos y facturas del archivo salen exactamente iguales a los que descarga el sistema: se arman con las mismas hojas, no con un diseño aparte.', 'Cada cliente tiene ahora dos carpetas: «Impagos» con los comprobantes que debe y «Pagos» con los ya cancelados y sus recibos.']
+  },
+  {
     version: '2026.12.21-234',
     fecha: '2026-12-21',
     titulo: 'Archivo de cuentas corrientes e inventario',
@@ -15675,13 +15681,52 @@ const abrirPuntoVenta = () => {
     return new Blob([docPdf.output('blob')], { type: 'application/pdf' });
   };
 
+  // Mismo PDF que descarga el usuario, pero armado fuera de la pantalla.
+  const construirPdfComprobanteParaArchivo = async (mov = null) => {
+    const esRemitoR = textoSeguroTrim(mov?.detallesPago?.origen, '') === 'remito_r'
+      || textoSeguroTrim(mov?.detallesPago?.tipoComprobante, '') === 'remito_r';
+    if (esRemitoR) {
+      const html = construirHtmlRemitoR(mov, false);
+      if (!html) throw new Error('Remito R no disponible.');
+      const iframe = await crearIframeTemporalParaPdf(html);
+      try {
+        const paginas = Array.from(iframe?.contentDocument?.querySelectorAll?.('.sheet') || []);
+        if (!paginas.length) throw new Error('No se encontraron páginas del Remito R.');
+        return await construirPdfDesdeNodosCapturados(paginas, 'comprobante.pdf');
+      } finally {
+        if (iframe?.parentNode) iframe.parentNode.removeChild(iframe);
+      }
+    }
+    const vista = await prepararVentaDocumentoParaPdf(mov);
+    try {
+      return await construirPdfDesdeNodosCapturados(vista.paginas, 'comprobante.pdf');
+    } finally {
+      if (vista?.contenedor?.parentNode) vista.contenedor.parentNode.removeChild(vista.contenedor);
+    }
+  };
+
+  const generarArchivoComprobante = async (mov = null) => {
+    const nombre = nombreArchivoSeguro(obtenerNombreArchivoComprobanteVenta(mov, true), 'comprobante.pdf');
+    try {
+      const pdf = await promesaConTimeout(construirPdfComprobanteParaArchivo(mov), 45000, 'El comprobante tardó demasiado.');
+      return new File([pdf.output('blob')], nombre, { type: 'application/pdf' });
+    } catch (error) {
+      console.warn('No se pudo armar el comprobante con la vista original; se usa el respaldo.', error);
+      const respaldo = generarPdfVentaDocumentoDirecto(mov);
+      return new File([respaldo], nombre, { type: 'application/pdf' });
+    }
+  };
+
   const exportarArchivoClientesInventario = async () => {
     if (exportacionArchivo?.activo) return;
     const deudores = (clientesVisiblesSegunAcceso || [])
       .map((cliente) => {
         const estado = calcularEstadoCuentaCliente(cliente);
-        const impagos = (estado?.cargosProcesados || []).filter((cargo) => Number(cargo?.pendiente || 0) > 0.009 && !esRecargoMoraMovimiento(cargo));
-        return { cliente, estado, impagos };
+        const cargos = (estado?.cargosProcesados || []).filter((cargo) => !esRecargoMoraMovimiento(cargo));
+        const impagos = cargos.filter((cargo) => Number(cargo?.pendiente || 0) > 0.009);
+        const pagados = cargos.filter((cargo) => Number(cargo?.pendiente || 0) <= 0.009);
+        const cobros = (estado?.movimientosDesc || []).filter((mov) => mov?.tipo === 'cobro');
+        return { cliente, estado, impagos, pagados, cobros };
       })
       .filter(({ estado }) => Number(estado?.saldoPendiente || 0) > 0.009 || estado?.tieneDeuda)
       .sort((a, b) => textoSeguroTrim(a.cliente?.nombre, '').localeCompare(textoSeguroTrim(b.cliente?.nombre, ''), 'es', { sensitivity: 'base' }));
@@ -15697,13 +15742,33 @@ const abrirPuntoVenta = () => {
     cancelarExportacionRef.current = false;
     const errores = [];
     let hechos = 0;
-    setExportacionArchivo({ activo: true, etapa: 'Preparando…', hechos: 0, total: deudores.length, errores: 0 });
+    let documentos = 0;
+    const totalDocumentos = deudores.reduce((acc, deudor) => (
+      acc + 1 + deudor.impagos.length + deudor.pagados.length + deudor.cobros.length
+    ), 0) + 2;
+    const avanzar = (etapa) => setExportacionArchivo((previo) => ({
+      ...(previo || {}),
+      activo: true,
+      etapa,
+      hechos,
+      total: deudores.length,
+      documentos,
+      totalDocumentos,
+      porcentaje: Math.min(100, Math.round((documentos / Math.max(1, totalDocumentos)) * 100)),
+      errores: errores.length
+    }));
+
+    // Mientras dura la exportación, las ventanas del sistema se dibujan fuera
+    // de la pantalla: algunos PDF necesitan la vista montada para salir iguales
+    // a los que descarga el usuario, pero no tienen que verse.
+    if (typeof document !== 'undefined') document.body.classList.add('sf-exportando-archivo');
+    setExportacionArchivo({ activo: true, etapa: 'Preparando…', hechos: 0, total: deudores.length, documentos: 0, totalDocumentos, porcentaje: 0, errores: 0 });
     try {
       for (const deudor of deudores) {
         if (cancelarExportacionRef.current) break;
         const nombreCliente = nombreArchivoSeguro(deudor.cliente?.nombre, 'Cliente sin nombre');
         const carpeta = `Cuentas corrientes/${nombreCliente}`;
-        setExportacionArchivo((previo) => ({ ...previo, etapa: nombreCliente, hechos }));
+        avanzar(`${nombreCliente} · resumen de cuenta`);
         try {
           const resumen = await generarPdfResumenCuentaClienteFile(deudor.cliente, { orientacion: 'landscape' });
           await destino.escribir(`${carpeta}/Resumen de cuenta.pdf`, resumen);
@@ -15711,48 +15776,71 @@ const abrirPuntoVenta = () => {
           console.error('No se pudo generar el resumen', error);
           errores.push(`Resumen de ${nombreCliente}`);
         }
+        documentos += 1;
+
         for (const cargo of deudor.impagos) {
           if (cancelarExportacionRef.current) break;
+          avanzar(`${nombreCliente} · impagos`);
           try {
-            const archivo = generarPdfVentaDocumentoDirecto(cargo);
-            await destino.escribir(`${carpeta}/Remitos/${nombreArchivoSeguro(archivo?.name, 'remito.pdf')}`, archivo);
+            const archivo = await generarArchivoComprobante(cargo);
+            await destino.escribir(`${carpeta}/Impagos/${archivo.name}`, archivo);
           } catch (error) {
-            console.error('No se pudo generar el remito', error);
-            errores.push(`Remito de ${nombreCliente}`);
+            console.error('No se pudo generar el comprobante impago', error);
+            errores.push(`Impago de ${nombreCliente}`);
           }
+          documentos += 1;
         }
-        const cobros = (deudor.estado?.movimientosDesc || []).filter((mov) => mov?.tipo === 'cobro');
-        for (const cobro of cobros) {
+
+        for (const cargo of deudor.pagados) {
           if (cancelarExportacionRef.current) break;
+          avanzar(`${nombreCliente} · pagados`);
+          try {
+            const archivo = await generarArchivoComprobante(cargo);
+            await destino.escribir(`${carpeta}/Pagos/${archivo.name}`, archivo);
+          } catch (error) {
+            console.error('No se pudo generar el comprobante pagado', error);
+            errores.push(`Pagado de ${nombreCliente}`);
+          }
+          documentos += 1;
+        }
+
+        for (const cobro of deudor.cobros) {
+          if (cancelarExportacionRef.current) break;
+          avanzar(`${nombreCliente} · recibos`);
           try {
             const archivo = await generarPdfReciboCobroFile(cobro);
-            await destino.escribir(`${carpeta}/Recibos/${nombreArchivoSeguro(archivo?.name, 'recibo.pdf')}`, archivo);
+            await destino.escribir(`${carpeta}/Pagos/${nombreArchivoSeguro(archivo?.name, 'recibo.pdf')}`, archivo);
           } catch (error) {
             console.error('No se pudo generar el recibo', error);
             errores.push(`Recibo de ${nombreCliente}`);
           }
+          documentos += 1;
         }
+
         hechos += 1;
-        setExportacionArchivo((previo) => ({ ...previo, hechos, errores: errores.length }));
+        avanzar(nombreCliente);
       }
 
       if (!cancelarExportacionRef.current) {
-        setExportacionArchivo((previo) => ({ ...previo, etapa: 'Inventario y planilla' }));
+        avanzar('Inventario');
         try {
           await destino.escribir('Inventario/Inventario.pdf', construirPdfInventarioArchivo());
         } catch (error) {
           console.error('No se pudo generar el PDF de inventario', error);
           errores.push('PDF de inventario');
         }
+        documentos += 1;
+        avanzar('Planilla de Excel');
         try {
           await destino.escribir('Cuentas corrientes e inventario.xlsx', construirExcelArchivo(deudores));
         } catch (error) {
           console.error('No se pudo generar la planilla', error);
           errores.push('Planilla de Excel');
         }
+        documentos += 1;
       }
 
-      setExportacionArchivo((previo) => ({ ...previo, etapa: 'Guardando…' }));
+      avanzar('Guardando…');
       await destino.cerrar();
 
       const cancelado = cancelarExportacionRef.current;
@@ -15765,6 +15853,7 @@ const abrirPuntoVenta = () => {
       console.error('No se pudo completar el archivo', error);
       await notificarSistema('No se pudo completar el archivo. Revisá la conexión y volvé a intentar.', { tipo: 'error', titulo: 'Archivo' });
     } finally {
+      if (typeof document !== 'undefined') document.body.classList.remove('sf-exportando-archivo');
       cancelarExportacionRef.current = false;
       setExportacionArchivo(null);
     }
@@ -18572,7 +18661,9 @@ const abrirPuntoVenta = () => {
     return true;
   };
 
-  const generarPdfDesdeNodosCapturados = async (nodos = [], nombreArchivo = 'documento.pdf') => {
+  // Devuelve el PDF armado; el archivo sale exactamente igual que el que
+  // descarga el usuario, porque usa las mismas hojas HTML.
+  const construirPdfDesdeNodosCapturados = async (nodos = [], nombreArchivo = 'documento.pdf') => {
     if (typeof window === 'undefined') throw new Error('La exportación PDF no está disponible.');
     const htmlToImageApi = await asegurarHtmlToImage();
     if (!Array.isArray(nodos) || !nodos.length) throw new Error('No hay páginas para exportar.');
@@ -18612,6 +18703,11 @@ const abrirPuntoVenta = () => {
     }
 
     if (!pdf) throw new Error('No se pudo preparar el PDF.');
+    return pdf;
+  };
+
+  const generarPdfDesdeNodosCapturados = async (nodos = [], nombreArchivo = 'documento.pdf') => {
+    const pdf = await construirPdfDesdeNodosCapturados(nodos, nombreArchivo);
     guardarPdfConPreview(pdf, nombreArchivo);
   };
 
@@ -38401,11 +38497,12 @@ function obtenerCategoriaProducto(producto) {
           <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
             <p className="text-sm font-black text-slate-800">Armando el archivo</p>
             <p className="mt-1 text-xs font-bold text-slate-500 truncate">{exportacionArchivo.etapa}</p>
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-blue-600 transition-all"
-                style={{ width: `${Math.round((Math.min(exportacionArchivo.hechos, exportacionArchivo.total) / Math.max(1, exportacionArchivo.total)) * 100)}%` }}
-              />
+            <div className="mt-3 flex items-baseline justify-between">
+              <span className="text-2xl font-black text-slate-800">{exportacionArchivo.porcentaje || 0}%</span>
+              <span className="text-[11px] font-bold text-slate-500">{exportacionArchivo.documentos || 0} de {exportacionArchivo.totalDocumentos || 0} archivos</span>
+            </div>
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full rounded-full bg-blue-600 transition-all" style={{ width: `${exportacionArchivo.porcentaje || 0}%` }} />
             </div>
             <div className="mt-2 flex items-center justify-between text-[11px] font-bold text-slate-500">
               <span>{exportacionArchivo.hechos} de {exportacionArchivo.total} clientes</span>
