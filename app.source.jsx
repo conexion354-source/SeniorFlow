@@ -854,6 +854,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-239',
+    fecha: '2026-12-22',
+    titulo: 'Copia diaria: aviso a la hora que elijas y solo lo que cambió',
+    cambios: ['Corregido: el botón «Nuevo cliente» se veía blanco sobre blanco. Una regla pensada para el grupo de pestañas «Directorio / Ranking» también agarraba al botón, porque comparten dos clases.', 'Corregido: en Ventas, al escribir un CUIT, el botón para buscarlo en ARCA aparecía en blanco. Una regla pinta de blanco todos los botones del panel de sugerencias y ese tiene la letra blanca.', 'Nuevo aviso flotante a la hora que configures, con cuántas cuentas corrientes se movieron desde la última copia y dos botones: «Guardar ahora» y «Hoy no». Si ya hiciste la copia ese día, no aparece.', 'Nuevo botón «Guardar cambios»: rehace solo las carpetas de los clientes cuya cuenta cambió desde la última copia, no las 85. El inventario y la planilla de Excel se rehacen siempre y con todos los clientes.', 'Queda el botón «Rehacer todo» para cuando quieras el archivo completo de nuevo.', 'En Chrome el sistema recuerda la carpeta que elegiste, así la copia incremental siempre va al mismo lugar y no hay que buscarla cada vez.']
+  },
+  {
     version: '2026.12.22-238',
     fecha: '2026-12-22',
     titulo: 'Archivo: ya no queda un recibo abierto al final',
@@ -3062,6 +3068,59 @@ const construirZipSinComprimir = (entradas = []) => {
   fin.setUint32(16, desplazamiento, true);
   return new Blob([...partes, ...central, new Uint8Array(fin.buffer)], { type: 'application/zip' });
 };
+// Firma corta de los datos de un cliente: si cambia, hay que rehacer su carpeta.
+const firmaTextoCorta = (texto = '') => {
+  let valor = 5381;
+  const cadena = String(texto);
+  for (let i = 0; i < cadena.length; i += 1) valor = ((valor * 33) ^ cadena.charCodeAt(i)) >>> 0;
+  return valor.toString(36);
+};
+// La carpeta elegida se recuerda entre sesiones para que la copia incremental
+// vaya siempre al mismo lugar. Chrome permite guardar el permiso; igual se
+// vuelve a pedir confirmación cuando el navegador lo exige.
+const ARCHIVO_IDB = 'seniorflow-archivo';
+const abrirBaseCarpetaArchivo = () => new Promise((resolver, rechazar) => {
+  if (typeof indexedDB === 'undefined') { rechazar(new Error('Sin IndexedDB')); return; }
+  const solicitud = indexedDB.open(ARCHIVO_IDB, 1);
+  solicitud.onupgradeneeded = () => { solicitud.result.createObjectStore('carpetas'); };
+  solicitud.onsuccess = () => resolver(solicitud.result);
+  solicitud.onerror = () => rechazar(solicitud.error);
+});
+const guardarCarpetaArchivo = async (manejador) => {
+  try {
+    const base = await abrirBaseCarpetaArchivo();
+    await new Promise((resolver, rechazar) => {
+      const tx = base.transaction('carpetas', 'readwrite');
+      tx.objectStore('carpetas').put(manejador, 'destino');
+      tx.oncomplete = resolver;
+      tx.onerror = () => rechazar(tx.error);
+    });
+    base.close();
+  } catch (error) {
+    console.warn('No se pudo recordar la carpeta del archivo.', error);
+  }
+};
+const recuperarCarpetaArchivo = async () => {
+  try {
+    const base = await abrirBaseCarpetaArchivo();
+    const manejador = await new Promise((resolver, rechazar) => {
+      const tx = base.transaction('carpetas', 'readonly');
+      const pedido = tx.objectStore('carpetas').get('destino');
+      pedido.onsuccess = () => resolver(pedido.result || null);
+      pedido.onerror = () => rechazar(pedido.error);
+    });
+    base.close();
+    if (!manejador) return null;
+    const permiso = await manejador.queryPermission?.({ mode: 'readwrite' });
+    if (permiso === 'granted') return manejador;
+    const nuevoPermiso = await manejador.requestPermission?.({ mode: 'readwrite' });
+    return nuevoPermiso === 'granted' ? manejador : null;
+  } catch (error) {
+    console.warn('No se pudo recuperar la carpeta del archivo.', error);
+    return null;
+  }
+};
+
 // Nombres de carpeta y archivo legibles, sin los caracteres que rompen en Mac o Windows.
 const nombreArchivoSeguro = (texto = '', respaldo = 'Sin nombre') => {
   const limpio = (texto ?? '').toString()
@@ -5052,6 +5111,21 @@ function AppInterna() {
   const [busquedaPlanesTarjetaConfiguracion, setBusquedaPlanesTarjetaConfiguracion] = useState('');
   const [filtroPlanesTarjetaConfiguracion, setFiltroPlanesTarjetaConfiguracion] = useState('todos');
   const [exportacionArchivo, setExportacionArchivo] = useState(null);
+  const [configuracionArchivo, setConfiguracionArchivo] = useState(() => {
+    try {
+      const guardado = JSON.parse(localStorage.getItem('sf_archivo_config') || '{}');
+      return {
+        habilitado: Boolean(guardado?.habilitado),
+        hora: /^\d{2}:\d{2}$/.test(guardado?.hora || '') ? guardado.hora : '19:00',
+        ultimo: guardado?.ultimo || null,
+        firmas: guardado?.firmas && typeof guardado.firmas === 'object' ? guardado.firmas : {},
+        avisoPospuesto: guardado?.avisoPospuesto || ''
+      };
+    } catch (error) {
+      return { habilitado: false, hora: '19:00', ultimo: null, firmas: {}, avisoPospuesto: '' };
+    }
+  });
+  const [avisoArchivoVisible, setAvisoArchivoVisible] = useState(false);
   const cancelarExportacionRef = useRef(false);
   const tarjetasPlanesConfiguracion = useMemo(
     () => (Array.isArray(configuracion?.tarjetasPlanes) ? configuracion.tarjetasPlanes : []),
@@ -15557,10 +15631,12 @@ const abrirPuntoVenta = () => {
   // Archivo de carpetas con los PDF de cada cliente que debe, más el
   // inventario. Todo se arma en el navegador con los datos ya cargados: no se
   // sube nada a Firebase ni se vuelve a consultar la base.
-  const crearDestinoExportacion = async (nombreZip = 'archivo.zip') => {
+  const crearDestinoExportacion = async (nombreZip = 'archivo.zip', { reutilizarCarpeta = true } = {}) => {
     if (typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function') {
       try {
-        const raiz = await window.showDirectoryPicker({ id: 'seniorflow-archivo', mode: 'readwrite' });
+        const recordada = reutilizarCarpeta ? await recuperarCarpetaArchivo() : null;
+        const raiz = recordada || await window.showDirectoryPicker({ id: 'seniorflow-archivo', mode: 'readwrite' });
+        if (!recordada) await guardarCarpetaArchivo(raiz);
         const carpetas = new Map();
         const obtenerCarpeta = async (ruta) => {
           if (!ruta) return raiz;
@@ -15726,29 +15802,77 @@ const abrirPuntoVenta = () => {
 
   // Deja la pantalla como estaba: cierra la vista del recibo que se monta para
   // generar los PDF y devuelve las ventanas a su lugar.
+  useEffect(() => {
+    if (!configuracionArchivo.habilitado) { setAvisoArchivoVisible(false); return undefined; }
+    const revisar = () => {
+      const ahora = new Date();
+      const horaActual = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
+      const hoy = obtenerFechaInputLocal(ahora);
+      const ultimoDia = configuracionArchivo.ultimo ? obtenerFechaInputLocal(new Date(configuracionArchivo.ultimo)) : '';
+      if (ultimoDia === hoy) return;
+      if (configuracionArchivo.avisoPospuesto === hoy) return;
+      if (horaActual >= configuracionArchivo.hora) setAvisoArchivoVisible(true);
+    };
+    revisar();
+    const intervalo = window.setInterval(revisar, 60000);
+    return () => window.clearInterval(intervalo);
+  }, [configuracionArchivo.habilitado, configuracionArchivo.hora, configuracionArchivo.ultimo, configuracionArchivo.avisoPospuesto]);
+
   const cerrarVistasDeExportacion = () => {
     if (typeof document !== 'undefined') document.body.classList.remove('sf-exportando-archivo');
     setModalActivo((actual) => (actual === 'recibo_cobro' ? null : actual));
     setReciboCobroSeleccionado(null);
   };
 
-  const exportarArchivoClientesInventario = async () => {
-    if (exportacionArchivo?.activo) return;
-    const deudores = (clientesVisiblesSegunAcceso || [])
-      .map((cliente) => {
-        const estado = calcularEstadoCuentaCliente(cliente);
-        const cargos = (estado?.cargosProcesados || []).filter((cargo) => !esRecargoMoraMovimiento(cargo));
-        const impagos = cargos.filter((cargo) => Number(cargo?.pendiente || 0) > 0.009);
-        const pagados = cargos.filter((cargo) => Number(cargo?.pendiente || 0) <= 0.009);
-        const cobros = (estado?.movimientosDesc || []).filter((mov) => mov?.tipo === 'cobro');
-        return { cliente, estado, impagos, pagados, cobros };
-      })
-      .filter(({ estado }) => Number(estado?.saldoPendiente || 0) > 0.009 || estado?.tieneDeuda)
-      .sort((a, b) => textoSeguroTrim(a.cliente?.nombre, '').localeCompare(textoSeguroTrim(b.cliente?.nombre, ''), 'es', { sensitivity: 'base' }));
+  // Lo que define si hay que rehacer la carpeta de un cliente: su saldo, sus
+  // comprobantes impagos y sus pagos. Si nada de eso cambió, se saltea.
+  const firmaCuentaDeudor = (deudor) => firmaTextoCorta([
+    textoSeguroTrim(deudor?.cliente?.nombre, ''),
+    Math.round(Number(deudor?.estado?.saldoPendiente || 0) * 100),
+    ...(deudor?.impagos || []).map((cargo) => `${cargo?.id}:${Math.round(Number(cargo?.pendiente || 0) * 100)}`),
+    ...(deudor?.pagados || []).map((cargo) => `${cargo?.id}`),
+    ...(deudor?.cobros || []).map((cobro) => `${cobro?.id}:${Math.round(Number(cobro?.monto || 0) * 100)}`)
+  ].join('|'));
 
-    if (!deudores.length) {
+  const guardarConfiguracionArchivo = (cambios = {}) => {
+    setConfiguracionArchivo((previo) => {
+      const siguiente = { ...previo, ...cambios };
+      try { localStorage.setItem('sf_archivo_config', JSON.stringify(siguiente)); } catch (error) { /* sin efecto */ }
+      return siguiente;
+    });
+  };
+
+  const obtenerDeudoresParaArchivo = () => (clientesVisiblesSegunAcceso || [])
+    .map((cliente) => {
+      const estado = calcularEstadoCuentaCliente(cliente);
+      const cargos = (estado?.cargosProcesados || []).filter((cargo) => !esRecargoMoraMovimiento(cargo));
+      const impagos = cargos.filter((cargo) => Number(cargo?.pendiente || 0) > 0.009);
+      const pagados = cargos.filter((cargo) => Number(cargo?.pendiente || 0) <= 0.009);
+      const cobros = (estado?.movimientosDesc || []).filter((mov) => mov?.tipo === 'cobro');
+      return { cliente, estado, impagos, pagados, cobros };
+    })
+    .filter(({ estado }) => Number(estado?.saldoPendiente || 0) > 0.009 || estado?.tieneDeuda)
+    .sort((a, b) => textoSeguroTrim(a.cliente?.nombre, '').localeCompare(textoSeguroTrim(b.cliente?.nombre, ''), 'es', { sensitivity: 'base' }));
+
+  const contarClientesConCambios = () => {
+    const firmas = configuracionArchivo.firmas || {};
+    return obtenerDeudoresParaArchivo().filter((deudor) => firmas[deudor.cliente?.id] !== firmaCuentaDeudor(deudor)).length;
+  };
+
+  const exportarArchivoClientesInventario = async ({ soloCambios = false } = {}) => {
+    if (exportacionArchivo?.activo) return;
+    const todosLosDeudores = obtenerDeudoresParaArchivo();
+    const firmasPrevias = configuracionArchivo.firmas || {};
+    const deudores = soloCambios
+      ? todosLosDeudores.filter((deudor) => firmasPrevias[deudor.cliente?.id] !== firmaCuentaDeudor(deudor))
+      : todosLosDeudores;
+
+    if (!todosLosDeudores.length) {
       await notificarSistema('No hay clientes con saldo pendiente para archivar.', { tipo: 'info', titulo: 'Archivo' });
       return;
+    }
+    if (!deudores.length) {
+      await notificarSistema('Ninguna cuenta corriente cambió desde la última copia. El inventario sí se vuelve a guardar.', { tipo: 'info', titulo: 'Archivo' });
     }
 
     // Todo cuelga de una sola carpeta, así no se mezcla con lo que ya haya en
@@ -15858,7 +15982,7 @@ const abrirPuntoVenta = () => {
         documentos += 1;
         avanzar('Planilla de Excel');
         try {
-          await destino.escribir('Cuentas corrientes e inventario.xlsx', construirExcelArchivo(deudores));
+          await destino.escribir('Cuentas corrientes e inventario.xlsx', construirExcelArchivo(todosLosDeudores));
         } catch (error) {
           console.error('No se pudo generar la planilla', error);
           errores.push('Planilla de Excel');
@@ -15875,6 +15999,16 @@ const abrirPuntoVenta = () => {
       // que cerrar la vista del último recibo, que se montó para generar su PDF.
       cerrarVistasDeExportacion();
       setExportacionArchivo(null);
+
+      // Se recuerda la firma de cada cliente que se alcanzó a escribir, así la
+      // próxima copia solo rehace lo que cambió.
+      if (!cancelarExportacionRef.current) {
+        const firmasNuevas = { ...(configuracionArchivo.firmas || {}) };
+        deudores.forEach((deudor) => {
+          if (deudor?.cliente?.id) firmasNuevas[deudor.cliente.id] = firmaCuentaDeudor(deudor);
+        });
+        guardarConfiguracionArchivo({ firmas: firmasNuevas, ultimo: new Date().toISOString(), avisoPospuesto: '' });
+      }
 
       const cancelado = cancelarExportacionRef.current;
       const detalleErrores = errores.length ? ` ${errores.length} archivo(s) no se pudieron generar.` : '';
@@ -38064,16 +38198,50 @@ function obtenerCategoriaProducto(producto) {
                         Arma una carpeta por cada cliente que debe, con su resumen de cuenta, sus remitos impagos y los recibos de los pagos que hizo.
                         Suma el inventario en PDF y una planilla de Excel con todo. Se lee sin el sistema y no ocupa nada en la base.
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => exportarArchivoClientesInventario()}
-                        disabled={Boolean(exportacionArchivo?.activo)}
-                        className="mt-3 inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-                      >
-                        <FileDown size={15} /> Generar archivo
-                      </button>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => exportarArchivoClientesInventario({ soloCambios: true })}
+                          disabled={Boolean(exportacionArchivo?.activo)}
+                          className="inline-flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-white hover:bg-slate-900 disabled:opacity-60"
+                        >
+                          <FileDown size={15} /> Guardar cambios
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => exportarArchivoClientesInventario({ soloCambios: false })}
+                          disabled={Boolean(exportacionArchivo?.activo)}
+                          className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                        >
+                          Rehacer todo
+                        </button>
+                      </div>
                       <p className="mt-2 text-[10px] font-bold text-slate-400">
-                        En Chrome elegís una carpeta de tu computadora y se escribe ahí. En Safari se descarga como un zip.
+                        «Guardar cambios» rehace solo las cuentas que se movieron desde la última copia; el inventario y la planilla se rehacen siempre.
+                        En Chrome recuerda la carpeta que elegiste; en Safari se descarga como un zip.
+                      </p>
+                      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_140px]">
+                        <label className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(configuracionArchivo.habilitado)}
+                            onChange={(e) => guardarConfiguracionArchivo({ habilitado: e.target.checked, avisoPospuesto: '' })}
+                            className="h-4 w-4"
+                          />
+                          <span className="text-[11px] font-black uppercase tracking-wider text-slate-600">Recordarme todos los días</span>
+                        </label>
+                        <label className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                          <span className="block text-[10px] font-black uppercase tracking-wider text-slate-500">Hora</span>
+                          <input
+                            type="time"
+                            value={configuracionArchivo.hora}
+                            onChange={(e) => guardarConfiguracionArchivo({ hora: e.target.value || '19:00' })}
+                            className="mt-1 w-full bg-transparent text-sm font-bold text-slate-800 outline-none"
+                          />
+                        </label>
+                      </div>
+                      <p className="mt-2 text-[10px] font-bold text-slate-400">
+                        Última copia: {configuracionArchivo.ultimo ? new Date(configuracionArchivo.ultimo).toLocaleString('es-AR') : 'todavía no se hizo'}.
                       </p>
                     </div>
                   </div>
@@ -38416,6 +38584,38 @@ function obtenerCategoriaProducto(producto) {
           >
             Generar Remito R
           </button>
+        </div>
+      )}
+
+      {avisoArchivoVisible && !exportacionArchivo?.activo && (
+        <div className="fixed bottom-4 right-4 z-[410] w-[min(92vw,340px)] rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl print:hidden">
+          <p className="text-sm font-black text-slate-800">Copia de cuentas corrientes</p>
+          <p className="mt-1 text-xs font-bold text-slate-500">
+            {(() => {
+              const cambios = contarClientesConCambios();
+              if (!cambios) return 'No hubo movimientos en las cuentas desde la última copia.';
+              return `${cambios} cuenta(s) cambiaron desde la última copia.`;
+            })()}
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              onClick={() => { setAvisoArchivoVisible(false); exportarArchivoClientesInventario({ soloCambios: true }); }}
+              className="flex-1 rounded-xl bg-slate-800 px-3 py-2 text-[11px] font-black uppercase tracking-wider text-white hover:bg-slate-900"
+            >
+              Guardar ahora
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                guardarConfiguracionArchivo({ avisoPospuesto: obtenerFechaInputLocal() });
+                setAvisoArchivoVisible(false);
+              }}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-[11px] font-black uppercase tracking-wider text-slate-600 hover:bg-slate-50"
+            >
+              Hoy no
+            </button>
+          </div>
         </div>
       )}
 
@@ -45025,7 +45225,7 @@ function obtenerCategoriaProducto(producto) {
                       return (
                         <div className="sf-pvw-suggest" style={{ padding: 6, overflow: 'visible', maxHeight: 'none', boxShadow: '0 8px 24px rgba(0,0,0,.16)' }}>
                           {pareceDocumento && !padronVenta.mensaje && (
-                            <button type="button" onClick={buscarClienteVentaEnArca} className="w-full px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-black text-left">
+                            <button type="button" onClick={buscarClienteVentaEnArca} className="sf-pvw-accion w-full px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-black text-left">
                               Buscar {digitos.length === 11 ? `CUIT ${formatearCuitTexto(digitos)}` : `DNI ${digitos}`} en ARCA y cargar el cliente
                             </button>
                           )}
