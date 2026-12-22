@@ -859,6 +859,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.21-234',
+    fecha: '2026-12-21',
+    titulo: 'Archivo de cuentas corrientes e inventario',
+    cambios: ['Nuevo en Ajustes > Backup: «Generar archivo». Arma una carpeta por cada cliente que debe, con su resumen de cuenta, sus remitos impagos y los recibos de los pagos que hizo, más el inventario en PDF y una planilla de Excel con cuentas corrientes, remitos impagos e inventario.', 'En Chrome elegís una carpeta de tu computadora y el sistema escribe las subcarpetas ahí; en Safari se descarga como un zip. Todo se arma en el navegador con los datos ya cargados: no se sube nada a Firebase ni se vuelve a consultar la base.', 'Muestra el avance cliente por cliente y se puede cancelar. Si un PDF falla, sigue con el resto y al final avisa cuántos quedaron afuera.', 'El cartel de «modo administrador» con la caja cerrada pasó a ser una barra de estado discreta con un acceso a Caja, en vez de un aviso grande.']
+  },
+  {
     version: '2026.12.21-233',
     fecha: '2026-12-21',
     titulo: 'Pantalla de carga al iniciar y saldo de caja correcto',
@@ -2973,6 +2979,80 @@ const obtenerImagenesProducto = (producto = {}) => {
     .filter(Boolean);
   return Array.from(new Set(candidatas));
 };
+// ---------- Exportar un archivo de carpetas con PDFs ----------
+// Un zip sin comprimir: los PDF ya vienen comprimidos, así que no hace falta
+// una librería aparte para armarlo.
+const CRC32_TABLA = (() => {
+  const tabla = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let valor = i;
+    for (let bit = 0; bit < 8; bit += 1) valor = valor & 1 ? 0xEDB88320 ^ (valor >>> 1) : valor >>> 1;
+    tabla[i] = valor >>> 0;
+  }
+  return tabla;
+})();
+const calcularCrc32 = (datos) => {
+  let valor = 0xFFFFFFFF;
+  for (let i = 0; i < datos.length; i += 1) valor = CRC32_TABLA[(valor ^ datos[i]) & 0xFF] ^ (valor >>> 8);
+  return (valor ^ 0xFFFFFFFF) >>> 0;
+};
+const construirZipSinComprimir = (entradas = []) => {
+  const codificador = new TextEncoder();
+  const partes = [];
+  const central = [];
+  let desplazamiento = 0;
+  entradas.forEach((entrada) => {
+    const nombre = codificador.encode(entrada.ruta);
+    const datos = entrada.datos;
+    const crc = calcularCrc32(datos);
+    const cabecera = new DataView(new ArrayBuffer(30));
+    cabecera.setUint32(0, 0x04034b50, true);
+    cabecera.setUint16(4, 20, true);
+    cabecera.setUint16(6, 0x0800, true);
+    cabecera.setUint16(8, 0, true);
+    cabecera.setUint16(10, 0, true);
+    cabecera.setUint16(12, 0, true);
+    cabecera.setUint32(14, crc, true);
+    cabecera.setUint32(18, datos.length, true);
+    cabecera.setUint32(22, datos.length, true);
+    cabecera.setUint16(26, nombre.length, true);
+    cabecera.setUint16(28, 0, true);
+    partes.push(new Uint8Array(cabecera.buffer), nombre, datos);
+    const entradaCentral = new DataView(new ArrayBuffer(46));
+    entradaCentral.setUint32(0, 0x02014b50, true);
+    entradaCentral.setUint16(4, 20, true);
+    entradaCentral.setUint16(6, 20, true);
+    entradaCentral.setUint16(8, 0x0800, true);
+    entradaCentral.setUint16(10, 0, true);
+    entradaCentral.setUint16(12, 0, true);
+    entradaCentral.setUint16(14, 0, true);
+    entradaCentral.setUint32(16, crc, true);
+    entradaCentral.setUint32(20, datos.length, true);
+    entradaCentral.setUint32(24, datos.length, true);
+    entradaCentral.setUint16(28, nombre.length, true);
+    entradaCentral.setUint32(42, desplazamiento, true);
+    central.push(new Uint8Array(entradaCentral.buffer), nombre);
+    desplazamiento += 30 + nombre.length + datos.length;
+  });
+  const tamanoCentral = central.reduce((acc, parte) => acc + parte.length, 0);
+  const fin = new DataView(new ArrayBuffer(22));
+  fin.setUint32(0, 0x06054b50, true);
+  fin.setUint16(8, entradas.length, true);
+  fin.setUint16(10, entradas.length, true);
+  fin.setUint32(12, tamanoCentral, true);
+  fin.setUint32(16, desplazamiento, true);
+  return new Blob([...partes, ...central, new Uint8Array(fin.buffer)], { type: 'application/zip' });
+};
+// Nombres de carpeta y archivo legibles, sin los caracteres que rompen en Mac o Windows.
+const nombreArchivoSeguro = (texto = '', respaldo = 'Sin nombre') => {
+  const limpio = (texto ?? '').toString()
+    .replace(/[\\/:*?"<>|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^\.+/, '')
+    .trim();
+  return limpio.slice(0, 80) || respaldo;
+};
+
 const limpiarDatoFirestore = (valor) => {
   if (valor === undefined) return null;
   if (Array.isArray(valor)) return valor.map((item) => limpiarDatoFirestore(item)).filter((item) => item !== undefined);
@@ -4957,6 +5037,8 @@ function AppInterna() {
     catch (error) { return { habilitado: false, hora: '23:00', ultimoBackup: '' }; }
   });
   const [backupEnCurso, setBackupEnCurso] = useState(false);
+  const [exportacionArchivo, setExportacionArchivo] = useState(null);
+  const cancelarExportacionRef = useRef(false);
   const [restauracionEnCurso, setRestauracionEnCurso] = useState(false);
   const tarjetasPlanesConfiguracion = useMemo(
     () => (Array.isArray(configuracion?.tarjetasPlanes) ? configuracion.tarjetasPlanes : []),
@@ -15457,6 +15539,235 @@ const abrirPuntoVenta = () => {
 
   const alternarSeccionConfiguracion = (clave) => {
     setSeccionesConfiguracionAbiertas((prev) => ({ ...prev, [clave]: !prev[clave] }));
+  };
+
+  // Archivo de carpetas con los PDF de cada cliente que debe, más el
+  // inventario. Todo se arma en el navegador con los datos ya cargados: no se
+  // sube nada a Firebase ni se vuelve a consultar la base.
+  const crearDestinoExportacion = async (nombreZip = 'archivo.zip') => {
+    if (typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function') {
+      try {
+        const raiz = await window.showDirectoryPicker({ id: 'seniorflow-archivo', mode: 'readwrite' });
+        const carpetas = new Map();
+        const obtenerCarpeta = async (ruta) => {
+          if (!ruta) return raiz;
+          if (carpetas.has(ruta)) return carpetas.get(ruta);
+          let actual = raiz;
+          for (const parte of ruta.split('/').filter(Boolean)) {
+            actual = await actual.getDirectoryHandle(parte, { create: true });
+          }
+          carpetas.set(ruta, actual);
+          return actual;
+        };
+        return {
+          tipo: 'carpeta',
+          escribir: async (ruta, contenido) => {
+            const partes = ruta.split('/');
+            const archivo = partes.pop();
+            const carpeta = await obtenerCarpeta(partes.join('/'));
+            const manejador = await carpeta.getFileHandle(archivo, { create: true });
+            const escritor = await manejador.createWritable();
+            await escritor.write(contenido);
+            await escritor.close();
+          },
+          cerrar: async () => {}
+        };
+      } catch (error) {
+        if (error?.name === 'AbortError') return null;
+        console.warn('No se pudo escribir en la carpeta elegida; se arma un zip.', error);
+      }
+    }
+    const entradas = [];
+    return {
+      tipo: 'zip',
+      escribir: async (ruta, contenido) => {
+        entradas.push({ ruta, datos: new Uint8Array(await contenido.arrayBuffer()) });
+      },
+      cerrar: async () => {
+        if (!entradas.length) return;
+        descargarArchivoTemporal(new File([construirZipSinComprimir(entradas)], nombreZip, { type: 'application/zip' }));
+      }
+    };
+  };
+
+  const construirExcelArchivo = (deudores = []) => {
+    const libro = XLSX.utils.book_new();
+    const filasCuentas = [['Cliente', 'Teléfono', 'Documento', 'Saldo pendiente', 'Días de deuda', 'Remitos impagos']];
+    deudores.forEach(({ cliente, estado, impagos }) => {
+      filasCuentas.push([
+        textoSeguroTrim(cliente?.nombre, 'Sin nombre'),
+        textoSeguroTrim(cliente?.whatsapp, ''),
+        textoSeguroTrim(cliente?.documento, ''),
+        Math.round((Number(estado?.saldoPendiente || 0)) * 100) / 100,
+        Number.isFinite(Number(estado?.diasDeuda)) ? Number(estado.diasDeuda) : '',
+        impagos.length
+      ]);
+    });
+    const hojaCuentas = XLSX.utils.aoa_to_sheet(filasCuentas);
+    hojaCuentas['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 14 }, { wch: 16 }, { wch: 14 }, { wch: 16 }];
+    XLSX.utils.book_append_sheet(libro, hojaCuentas, 'Cuentas corrientes');
+
+    const filasRemitos = [['Cliente', 'Comprobante', 'Fecha', 'Total', 'Pendiente', 'Vencimiento']];
+    deudores.forEach(({ cliente, impagos }) => {
+      impagos.forEach((cargo) => {
+        filasRemitos.push([
+          textoSeguroTrim(cliente?.nombre, 'Sin nombre'),
+          textoSeguroTrim(cargo?.detallesPago?.numeroComprobante, textoSeguroTrim(cargo?.descripcion, 'Sin número')),
+          formatearFecha(cargo?.fecha),
+          Math.round((Number(cargo?.montoOriginal || 0)) * 100) / 100,
+          Math.round((Number(cargo?.pendiente || 0)) * 100) / 100,
+          cargo?.fechaVencimiento ? formatearFecha(`${cargo.fechaVencimiento}T12:00:00`) : ''
+        ]);
+      });
+    });
+    const hojaRemitos = XLSX.utils.aoa_to_sheet(filasRemitos);
+    hojaRemitos['!cols'] = [{ wch: 34 }, { wch: 22 }, { wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 14 }];
+    XLSX.utils.book_append_sheet(libro, hojaRemitos, 'Remitos impagos');
+
+    const filasInventario = [['Código', 'Código interno', 'Descripción', 'Marca', 'Categoría', 'Stock', 'Unidad', 'Costo', 'Precio', 'Proveedores']];
+    (productos || []).forEach((producto) => {
+      filasInventario.push([
+        textoSeguroTrim(producto?.codigo, ''),
+        textoSeguroTrim(producto?.codigoInterno, ''),
+        textoSeguroTrim(producto?.descripcion, ''),
+        textoSeguroTrim(producto?.marca, ''),
+        textoSeguroTrim(producto?.categoria, ''),
+        parseNumeroBasico(producto?.cantidad ?? producto?.stock ?? 0),
+        textoSeguroTrim(producto?.unidad, 'unid'),
+        Math.round((parseNumeroBasico(producto?.costo || 0)) * 100) / 100,
+        Math.round((parseNumeroBasico(producto?.precio || 0)) * 100) / 100,
+        (obtenerCostosProveedorProducto(producto) || []).map((costo) => textoSeguroTrim(costo?.proveedor, '')).filter(Boolean).join(' · ')
+      ]);
+    });
+    const hojaInventario = XLSX.utils.aoa_to_sheet(filasInventario);
+    hojaInventario['!cols'] = [{ wch: 16 }, { wch: 16 }, { wch: 40 }, { wch: 18 }, { wch: 18 }, { wch: 10 }, { wch: 8 }, { wch: 12 }, { wch: 12 }, { wch: 30 }];
+    XLSX.utils.book_append_sheet(libro, hojaInventario, 'Inventario');
+
+    return new Blob([XLSX.write(libro, { bookType: 'xlsx', type: 'array' })], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    });
+  };
+
+  const construirPdfInventarioArchivo = () => {
+    const docPdf = crearPdfA4('landscape', { titulo: 'Inventario' });
+    dibujarEncabezadoDocumentoApp(docPdf, {
+      tipo: 'Inventario',
+      numero: '',
+      lineasDoc: [`Generado: ${formatearFecha(new Date())} ${formatearHora(new Date())}`]
+    });
+    const filas = (productos || []).map((producto) => [
+      textoSeguroTrim(producto?.codigo, textoSeguroTrim(producto?.codigoInterno, '-')),
+      textoSeguroTrim(producto?.descripcion, ''),
+      textoSeguroTrim(producto?.marca, ''),
+      formatearCantidad(producto?.cantidad ?? producto?.stock ?? 0),
+      textoSeguroTrim(producto?.unidad, 'unid'),
+      formatearDinero(parseNumeroBasico(producto?.precio || 0))
+    ]);
+    autoTable(docPdf, {
+      startY: 46,
+      head: [['Código', 'Descripción', 'Marca', 'Stock', 'Unidad', 'Precio']],
+      body: filas.length ? filas : [['-', 'Sin productos cargados', '', '', '', '']],
+      styles: { fontSize: 7.5, cellPadding: 1.8, overflow: 'linebreak' },
+      headStyles: { fillColor: [15, 23, 42], textColor: 255, fontStyle: 'bold' },
+      columnStyles: { 0: { cellWidth: 32 }, 2: { cellWidth: 34 }, 3: { cellWidth: 20, halign: 'right' }, 4: { cellWidth: 16 }, 5: { cellWidth: 28, halign: 'right' } },
+      margin: { left: 12, right: 12 }
+    });
+    return new Blob([docPdf.output('blob')], { type: 'application/pdf' });
+  };
+
+  const exportarArchivoClientesInventario = async () => {
+    if (exportacionArchivo?.activo) return;
+    const deudores = (clientesVisiblesSegunAcceso || [])
+      .map((cliente) => {
+        const estado = calcularEstadoCuentaCliente(cliente);
+        const impagos = (estado?.cargosProcesados || []).filter((cargo) => Number(cargo?.pendiente || 0) > 0.009 && !esRecargoMoraMovimiento(cargo));
+        return { cliente, estado, impagos };
+      })
+      .filter(({ estado }) => Number(estado?.saldoPendiente || 0) > 0.009 || estado?.tieneDeuda)
+      .sort((a, b) => textoSeguroTrim(a.cliente?.nombre, '').localeCompare(textoSeguroTrim(b.cliente?.nombre, ''), 'es', { sensitivity: 'base' }));
+
+    if (!deudores.length) {
+      await notificarSistema('No hay clientes con saldo pendiente para archivar.', { tipo: 'info', titulo: 'Archivo' });
+      return;
+    }
+
+    const destino = await crearDestinoExportacion(`seniorflow-archivo-${obtenerFechaInputLocal()}.zip`);
+    if (!destino) return;
+
+    cancelarExportacionRef.current = false;
+    const errores = [];
+    let hechos = 0;
+    setExportacionArchivo({ activo: true, etapa: 'Preparando…', hechos: 0, total: deudores.length, errores: 0 });
+    try {
+      for (const deudor of deudores) {
+        if (cancelarExportacionRef.current) break;
+        const nombreCliente = nombreArchivoSeguro(deudor.cliente?.nombre, 'Cliente sin nombre');
+        const carpeta = `Cuentas corrientes/${nombreCliente}`;
+        setExportacionArchivo((previo) => ({ ...previo, etapa: nombreCliente, hechos }));
+        try {
+          const resumen = await generarPdfResumenCuentaClienteFile(deudor.cliente, { orientacion: 'landscape' });
+          await destino.escribir(`${carpeta}/Resumen de cuenta.pdf`, resumen);
+        } catch (error) {
+          console.error('No se pudo generar el resumen', error);
+          errores.push(`Resumen de ${nombreCliente}`);
+        }
+        for (const cargo of deudor.impagos) {
+          if (cancelarExportacionRef.current) break;
+          try {
+            const archivo = generarPdfVentaDocumentoDirecto(cargo);
+            await destino.escribir(`${carpeta}/Remitos/${nombreArchivoSeguro(archivo?.name, 'remito.pdf')}`, archivo);
+          } catch (error) {
+            console.error('No se pudo generar el remito', error);
+            errores.push(`Remito de ${nombreCliente}`);
+          }
+        }
+        const cobros = (deudor.estado?.movimientosDesc || []).filter((mov) => mov?.tipo === 'cobro');
+        for (const cobro of cobros) {
+          if (cancelarExportacionRef.current) break;
+          try {
+            const archivo = await generarPdfReciboCobroFile(cobro);
+            await destino.escribir(`${carpeta}/Recibos/${nombreArchivoSeguro(archivo?.name, 'recibo.pdf')}`, archivo);
+          } catch (error) {
+            console.error('No se pudo generar el recibo', error);
+            errores.push(`Recibo de ${nombreCliente}`);
+          }
+        }
+        hechos += 1;
+        setExportacionArchivo((previo) => ({ ...previo, hechos, errores: errores.length }));
+      }
+
+      if (!cancelarExportacionRef.current) {
+        setExportacionArchivo((previo) => ({ ...previo, etapa: 'Inventario y planilla' }));
+        try {
+          await destino.escribir('Inventario/Inventario.pdf', construirPdfInventarioArchivo());
+        } catch (error) {
+          console.error('No se pudo generar el PDF de inventario', error);
+          errores.push('PDF de inventario');
+        }
+        try {
+          await destino.escribir('Cuentas corrientes e inventario.xlsx', construirExcelArchivo(deudores));
+        } catch (error) {
+          console.error('No se pudo generar la planilla', error);
+          errores.push('Planilla de Excel');
+        }
+      }
+
+      setExportacionArchivo((previo) => ({ ...previo, etapa: 'Guardando…' }));
+      await destino.cerrar();
+
+      const cancelado = cancelarExportacionRef.current;
+      const detalleErrores = errores.length ? ` ${errores.length} archivo(s) no se pudieron generar.` : '';
+      await notificarSistema(
+        `${cancelado ? 'Archivo interrumpido' : 'Archivo listo'}: ${hechos} de ${deudores.length} cliente(s).${detalleErrores}${destino.tipo === 'zip' ? ' Se descargó como zip.' : ''}`,
+        { tipo: cancelado || errores.length ? 'warning' : 'success', titulo: 'Archivo de cuentas corrientes' }
+      );
+    } catch (error) {
+      console.error('No se pudo completar el archivo', error);
+      await notificarSistema('No se pudo completar el archivo. Revisá la conexión y volvé a intentar.', { tipo: 'error', titulo: 'Archivo' });
+    } finally {
+      cancelarExportacionRef.current = false;
+      setExportacionArchivo(null);
+    }
   };
 
   const generarBackup = async ({ automatico = false } = {}) => {
@@ -32020,8 +32331,12 @@ function obtenerCategoriaProducto(producto) {
         )}
 
         {cajaSegura.estado === 'cerrada' && vista !== 'caja' && usuarioActualSeguro.rol === 'admin' && vista !== 'ajustes' && (
-           <div className="bg-amber-50 text-amber-800 p-4 rounded-2xl text-sm font-bold flex items-center gap-3 border border-amber-200 print:hidden shadow-sm animate-in fade-in">
-             <AlertCircle size={24} className="shrink-0" /> Has ingresado al modo de gestión de Administrador. Tienes acceso libre al historial, pero la caja se encuentra CERRADA.
+           <div className="sf-status-bar print:hidden">
+             <span className="sf-status-chip">Caja cerrada</span>
+             <span className="sf-status-text">Podés consultar y editar, pero no se registran movimientos hasta abrirla.</span>
+             {puedeVerCaja && (
+               <button type="button" onClick={() => setVista('caja')} className="sf-status-action">Ir a Caja</button>
+             )}
            </div>
         )}
 
@@ -37719,6 +38034,25 @@ function obtenerCategoriaProducto(producto) {
                       <label className="rounded-xl border border-slate-200 bg-white p-3"><span className="block text-[10px] font-black uppercase tracking-wider text-slate-500">Horario</span><input type="time" value={configuracionBackup.hora || '23:00'} onChange={(e) => setConfiguracionBackup((prev) => ({ ...prev, hora: e.target.value }))} className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm font-black text-slate-800" /></label>
                     </div>
                     <p className="text-[10px] font-bold text-slate-500">Último backup: {configuracionBackup.ultimoBackup ? new Date(configuracionBackup.ultimoBackup).toLocaleString('es-AR') : 'Todavía no se generó'}. El navegador guardará el archivo en la carpeta de descargas configurada; para elegir otra ruta, usá “Guardar como”.</p>
+
+                    <div className="rounded-xl border border-slate-200 bg-white p-4">
+                      <p className="text-xs font-black uppercase tracking-wider text-slate-700">Archivo de cuentas corrientes e inventario</p>
+                      <p className="mt-1 text-[11px] font-bold leading-relaxed text-slate-500">
+                        Arma una carpeta por cada cliente que debe, con su resumen de cuenta, sus remitos impagos y los recibos de los pagos que hizo.
+                        Suma el inventario en PDF y una planilla de Excel con todo. Se lee sin el sistema y no ocupa nada en la base.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => exportarArchivoClientesInventario()}
+                        disabled={Boolean(exportacionArchivo?.activo) || backupEnCurso || restauracionEnCurso}
+                        className="mt-3 inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                      >
+                        <FileDown size={15} /> Generar archivo
+                      </button>
+                      <p className="mt-2 text-[10px] font-bold text-slate-400">
+                        En Chrome elegís una carpeta de tu computadora y se escribe ahí. En Safari se descarga como un zip.
+                      </p>
+                    </div>
                   </div>
                 </div>
                 </div>
@@ -38059,6 +38393,33 @@ function obtenerCategoriaProducto(producto) {
           >
             Generar Remito R
           </button>
+        </div>
+      )}
+
+      {exportacionArchivo?.activo && (
+        <div className="fixed inset-0 z-[420] flex items-center justify-center bg-slate-900/40 p-4 print:hidden">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+            <p className="text-sm font-black text-slate-800">Armando el archivo</p>
+            <p className="mt-1 text-xs font-bold text-slate-500 truncate">{exportacionArchivo.etapa}</p>
+            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-blue-600 transition-all"
+                style={{ width: `${Math.round((Math.min(exportacionArchivo.hechos, exportacionArchivo.total) / Math.max(1, exportacionArchivo.total)) * 100)}%` }}
+              />
+            </div>
+            <div className="mt-2 flex items-center justify-between text-[11px] font-bold text-slate-500">
+              <span>{exportacionArchivo.hechos} de {exportacionArchivo.total} clientes</span>
+              {exportacionArchivo.errores > 0 && <span className="text-amber-700">{exportacionArchivo.errores} con error</span>}
+            </div>
+            <p className="mt-3 text-[11px] font-semibold text-slate-400">No cierres esta ventana ni el navegador hasta que termine.</p>
+            <button
+              type="button"
+              onClick={() => { cancelarExportacionRef.current = true; }}
+              className="mt-4 w-full rounded-xl border border-slate-300 bg-white px-4 py-2 text-[11px] font-black uppercase tracking-wider text-slate-600 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+          </div>
         </div>
       )}
 
