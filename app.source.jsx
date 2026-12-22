@@ -607,11 +607,11 @@ const conciliarFacturaConCuenta = ({ saldo = 0, cargos = [], remitos = [], esRec
     // Un aumento aplicado después de facturar el remito no está en ninguna
     // factura y tampoco se puede agregar a la que ya salió.
     const aumento = Math.min(pendiente - facturable, Math.max(0, Number(x.aumentoPosterior || 0)));
-    suma.aumentoPosterior += aumento;
+    suma.aumentoPosterior += aumento - Number(x.aumentoElegido || 0);
     suma.yaFacturado += pendiente - facturable - aumento;
-    suma.noElegido += Math.max(0, facturable - x.elegido);
+    suma[x.grupo || 'noElegido'] += Math.max(0, facturable - x.elegido);
     suma.yaCobrado += Math.max(0, x.elegido - facturable);
-    total += x.elegido;
+    total += x.elegido + Number(x.aumentoElegido || 0);
   };
   cargos.forEach((cargo) => {
     const pendiente = Math.max(0, Number(cargo?.pendiente || 0));
@@ -1334,6 +1334,16 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-254',
+    fecha: '2026-12-22',
+    titulo: 'Recargos por mora en Facturar varios',
+    cambios: [
+      'Facturar varios tiene tildes para sumar los recargos por mora, los aumentos aplicados después de facturar y las cargas históricas. Con todo tildado, el total es igual al saldo de la cuenta.',
+      'Cada recargo sale como un renglón en la factura y no se vuelve a ofrecer. Si anulás la factura, vuelve a quedar disponible.',
+      'La portada de ingreso se ve siempre clara, aunque uses el tema oscuro.'
+    ]
+  },
   {
     version: '2026.12.22-253',
     fecha: '2026-12-22',
@@ -4531,6 +4541,7 @@ const crearFormularioFacturaCuentaCorrienteVacio = () => ({
   modoFactura: 'unica',
   modoSeleccion: 'remitos',
   baseMonto: 'saldo',
+  conceptos: {},
   montoObjetivo: '',
   incluirCobrados: false,
   seleccion: {},
@@ -18362,15 +18373,35 @@ const abrirPuntoVenta = () => {
     esMovimientoCargoCuentaCorriente(mov) && !esRecargoMoraMovimiento(mov) && !['actualizacion_precio_cc', 'saldo_inicial_cc'].includes(mov?.tipo)
   )), [movimientosClienteSeleccionadoVisibles]);
 
+  // Lo que suma en la cuenta y no es un remito: se factura como un renglón de
+  // importe si se tilda. «grupo» es el tilde al que pertenece.
+  const conceptosCuentaClienteSeleccionado = useMemo(() => {
+    const vigentes = (facturasEmitidas || []).filter((f) => f && !f.anulada && !f.esNotaCredito && Array.isArray(f.remitoIds));
+    return movimientosClienteSeleccionadoVisibles.map((mov) => {
+      const origen = textoSeguroTrim(mov?.detallesPago?.cargoOrigenId, '');
+      if (mov?.tipo === 'saldo_inicial_cc') return { mov, grupo: 'historicos', origen: '', etiqueta: textoSeguroTrim(mov?.descripcion, 'Saldo anterior') };
+      if (!esMovimientoCargoCuentaCorriente(mov)) return null;
+      const remito = origen ? remitosCuentaClienteSeleccionado.find((x) => x.id === origen) : null;
+      const deRemito = textoSeguroTrim(remito?.detallesPago?.numeroComprobante, '') ? ` del remito ${remito.detallesPago.numeroComprobante}` : '';
+      if (esRecargoMoraMovimiento(mov)) return { mov, grupo: 'recargos', origen, etiqueta: `Recargo por mora${deRemito}` };
+      if (mov?.tipo !== 'actualizacion_precio_cc' || !remito) return null;
+      // Un aumento va aparte solo si el remito ya se había facturado entero.
+      const fechas = vigentes.filter((f) => f.remitoIds.includes(origen)).map((f) => new Date(f.fechaCreacion || f.fechaFactura || 0).getTime() || 0);
+      if (!fechas.length || new Date(mov.fecha).getTime() <= Math.max(...fechas)) return null;
+      return { mov, grupo: 'aumentos', origen, etiqueta: `Aumento de precio${deRemito}` };
+    }).filter(Boolean);
+  }, [movimientosClienteSeleccionadoVisibles, remitosCuentaClienteSeleccionado, facturasEmitidas]);
+
   // Lo que falta facturar de cada remito, renglón por renglón.
   const lineasFacturablesPorRemito = useMemo(() => {
     const ids = new Set((facturasEmitidas || []).map((f) => f?.id));
-    return Object.fromEntries(remitosCuentaClienteSeleccionado.map((mov) => {
+    const aumentosFacturadosAparte = new Set((facturasEmitidas || []).filter((f) => f && !f.anulada && !f.esNotaCredito).flatMap((f) => (Array.isArray(f.remitoIds) ? f.remitoIds : [])));
+    return Object.fromEntries([...remitosCuentaClienteSeleccionado, ...conceptosCuentaClienteSeleccionado.map((c) => c.mov)].map((mov) => {
       const lineas = construirLineasFacturables({
         mov,
-        items: obtenerItemsCuentaParaFacturacion(mov),
+        items: mov?.tipo === 'actualizacion_precio_cc' ? [] : obtenerItemsCuentaParaFacturacion(mov),
         facturas: facturasEmitidas || [],
-        ajustes: (movimientos || []).filter((m) => m?.tipo === 'actualizacion_precio_cc' && String(m?.detallesPago?.cargoOrigenId || '') === String(mov.id)),
+        ajustes: (movimientos || []).filter((m) => m?.tipo === 'actualizacion_precio_cc' && !aumentosFacturadosAparte.has(m.id) && String(m?.detallesPago?.cargoOrigenId || '') === String(mov.id)),
         devoluciones: (movimientos || []).filter((m) => m?.detallesPago?.tipoComprobante === 'nota_credito' && m?.detallesPago?.devolucionOrigenId === mov.id)
       });
       // Si el remito nombra una factura que todavía no se descargó, o ya salió
@@ -18379,7 +18410,7 @@ const abrirPuntoVenta = () => {
       const bloqueado = Boolean(mov?.detallesPago?.facturaId || mov?.detallesPago?.arca?.cae) || nombradas.some((id) => !ids.has(id));
       return [mov.id, bloqueado ? lineas.map((l) => ({ ...l, cantidad: 0, monto: 0 })) : lineas];
     }));
-  }, [remitosCuentaClienteSeleccionado, facturasEmitidas, movimientos]);
+  }, [remitosCuentaClienteSeleccionado, conceptosCuentaClienteSeleccionado, facturasEmitidas, movimientos]);
 
   const remitosFacturadosIdsClienteSeleccionado = useMemo(() => new Set(remitosCuentaClienteSeleccionado
     .filter((mov) => !(lineasFacturablesPorRemito[mov.id] || []).some((l) => l.cantidad > 0 && l.monto > 0))
@@ -18403,15 +18434,28 @@ const abrirPuntoVenta = () => {
     return objetivoSaldoRemito(lineas, Math.min(pendiente, montoLineas(lineas) - pagadoAntes));
   };
 
-  const aumentoSinFacturar = (mov = null) => {
-    if ((lineasFacturablesPorRemito[mov?.id] || []).some((l) => l.cantidad > 0)) return 0;
-    const ultima = Math.max(0, ...(facturasEmitidas || []).filter((f) => f && !f.anulada && !f.esNotaCredito && Array.isArray(f.remitoIds) && f.remitoIds.includes(mov?.id))
-      .map((f) => new Date(f.fechaCreacion || f.fechaFactura || 0).getTime() || 0));
-    if (!ultima) return 0;
-    const cargo = (estadoCuentaClienteSeleccionado?.cargosProcesados || []).find((c) => c.id === mov?.id);
-    return (cargo?.actualizacionesPrecioAplicadas || []).filter((a) => new Date(a.fecha).getTime() > ultima)
-      .reduce((acc, a) => acc + Math.max(0, Number(a.monto || 0)), 0);
+  // Conceptos que se pueden sumar a la factura, con lo que resta de cada uno.
+  const conceptosFacturables = useMemo(() => {
+    const restaAumento = new Map();
+    return conceptosCuentaClienteSeleccionado.map((c) => {
+      const lineas = lineasFacturablesPorRemito[c.mov.id] || [];
+      let pendiente = Number(pendientePorCargoIdSeleccionado[c.mov.id] ?? 0);
+      if (c.grupo === 'aumentos') {
+        // El aumento comparte el saldo con su remito.
+        if ((lineasFacturablesPorRemito[c.origen] || []).some((l) => l.cantidad > 0)) return null;
+        pendiente = restaAumento.has(c.origen) ? restaAumento.get(c.origen) : Number(pendientePorCargoIdSeleccionado[c.origen] ?? 0);
+      }
+      const monto = objetivoSaldoRemito(lineas, pendiente);
+      if (c.grupo === 'aumentos') restaAumento.set(c.origen, Math.max(0, pendiente - monto));
+      return monto > 0.009 ? { ...c, id: c.mov.id, monto, seleccion: seleccionSaldoRemito(lineas, pendiente) } : null;
+    }).filter(Boolean);
+  }, [conceptosCuentaClienteSeleccionado, lineasFacturablesPorRemito, pendientePorCargoIdSeleccionado]);
+  const conceptosDeLaFactura = (form = formFacturaCuentaCorriente) => {
+    const unico = facturacionCuentaCorriente?.remitoUnicoId;
+    if (form.modoSeleccion === 'monto') return [];
+    return conceptosFacturables.filter((c) => form.conceptos?.[c.grupo] && (!unico || c.origen === unico));
   };
+  const seleccionConConceptos = (form = formFacturaCuentaCorriente) => ({ ...(form.seleccion || {}), ...Object.fromEntries(conceptosDeLaFactura(form).map((c) => [c.id, c.seleccion])) });
 
   // Los que se ofrecen: con saldo impago, o ya empezados a facturar aunque el
   // cliente haya terminado de pagarlos.
@@ -18455,6 +18499,7 @@ const abrirPuntoVenta = () => {
       tipoComprobante: tipoFactura,
       numeroFactura: obtenerSiguienteNumeroFacturaEmitida(tipoFactura),
       baseMonto: remitoUnicoId ? 'completo' : 'saldo',
+      conceptos: (() => { try { return { recargos: !remitoUnicoId && window.localStorage.getItem('sf_facturar_mora') === '1' }; } catch (error) { return {}; } })(),
       seleccion: Object.fromEntries(remitos.map((mov) => [mov.id, seleccionInicialRemito(mov.id, remitoUnicoId ? 'completo' : 'saldo')]))
     });
     setModalActivo('facturar_cuenta_corriente');
@@ -18638,8 +18683,15 @@ const abrirPuntoVenta = () => {
   // Los renglones elegidos con la cantidad y el precio con que se facturan.
   const armarItemsElegidosFactura = (movId = '', seleccionRemito = {}) => (lineasFacturablesPorRemito[movId] || [])
     .map((linea) => ({ linea, sel: seleccionRemito?.[linea.clave], monto: montoSeleccionLinea(linea, seleccionRemito?.[linea.clave]) }))
-    .filter(({ linea, sel, monto }) => !linea.esImporte && sel?.cantidad > 0 && monto > 0)
+    .filter(({ sel, monto }) => sel?.cantidad > 0 && monto > 0)
     .map(({ linea, sel, monto }) => {
+      // Lo que no tiene productos va como un renglón con su importe, para que
+      // los renglones de la factura sumen el total.
+      if (linea.esImporte) {
+        const concepto = conceptosCuentaClienteSeleccionado.find((c) => c.mov.id === movId);
+        const mov = concepto ? null : remitosCuentaClienteSeleccionado.find((m) => m.id === movId);
+        return { id: linea.clave, codigo: '', descripcion: concepto?.etiqueta || textoSeguroTrim(mov?.descripcion, 'Venta en cuenta corriente'), cantidad: 1, unidad: 'unid', precio: monto, descuento: 0, iva: '21' };
+      }
       const cantidad = Math.min(linea.cantidad, sel.cantidad);
       const descuento = linea.descuento < 100 ? linea.descuento : 0;
       return { ...linea.item, id: linea.clave, cantidad, descuento, precio: Math.round((monto / cantidad / (1 - descuento / 100)) * 1e6) / 1e6 };
@@ -18648,6 +18700,10 @@ const abrirPuntoVenta = () => {
   // Lleva los remitos tildados al Punto de venta como una factura sobre remitos.
   const cargarRemitosFacturaEnPuntoVenta = async () => {
     if (!clienteSeleccionado || !facturacionCuentaCorriente) return;
+    if (conceptosDeLaFactura().length) {
+      await notificarSistema('Los recargos, aumentos y cargas históricas se facturan desde esta ventana, con «Guardar factura».', { tipo: 'warning', titulo: 'Conceptos sin productos' });
+      return;
+    }
     const seleccion = formFacturaCuentaCorriente.seleccion || {};
     const remitos = remitosFacturablesClienteSeleccionado.filter((mov) => (lineasFacturablesPorRemito[mov.id] || [])
       .some((l) => montoSeleccionLinea(l, seleccion[mov.id]?.[l.clave]) > 0));
@@ -18731,17 +18787,25 @@ const abrirPuntoVenta = () => {
     try {
       const formFac = { ...formFacturaCuentaCorriente, ...(sobrescribir || {}) };
       // Una factura por remito: se emite una factura independiente (con su CAE) por cada remito tildado.
-      const seleccion = formFac.seleccion || {};
-      const remitosElegidos = remitosFacturablesClienteSeleccionado.filter((mov) => (lineasFacturablesPorRemito[mov.id] || [])
+      const seleccion = formFac._conceptos ? formFac.seleccion : seleccionConConceptos(formFac);
+      const conceptoPorId = Object.fromEntries(conceptosFacturables.map((c) => [c.id, c]));
+      const remitosElegidos = [...remitosFacturablesClienteSeleccionado, ...(formFac._conceptos ? conceptosFacturables.filter((c) => formFac._conceptos.includes(c.id)) : conceptosDeLaFactura(formFac)).map((c) => c.mov)].filter((mov) => (lineasFacturablesPorRemito[mov.id] || [])
         .some((l) => montoSeleccionLinea(l, seleccion[mov.id]?.[l.clave]) > 0));
       if (formFac.modoFactura === 'por_remito' && remitosElegidos.length > 1) {
-        const idsRemitos = remitosElegidos.map((mov) => mov.id);
+        // Cada recargo va con su remito; los que quedan sueltos, juntos.
+        const soloRemitos = remitosElegidos.filter((mov) => !conceptoPorId[mov.id]).map((mov) => mov.id);
+        const conceptosPorRemito = remitosElegidos.filter((mov) => conceptoPorId[mov.id]).reduce((acc, mov) => {
+          const destino = soloRemitos.includes(conceptoPorId[mov.id].origen) ? conceptoPorId[mov.id].origen : '';
+          return { ...acc, [destino]: [...(acc[destino] || []), mov.id] };
+        }, {});
+        const idsRemitos = [...soloRemitos.map((id) => [id, ...(conceptosPorRemito[id] || [])]), ...(conceptosPorRemito[''] ? [conceptosPorRemito['']] : [])];
         let emitidas = 0;
         for (const idRemito of idsRemitos) {
           const okUna = await emitirFacturaCuentaCorriente({
             ...(sobrescribir || {}),
             modoFactura: 'unica',
-            seleccion: { [idRemito]: seleccion[idRemito] },
+            seleccion: Object.fromEntries(idRemito.map((id) => [id, seleccion[id]])),
+            _conceptos: idRemito.filter((id) => conceptoPorId[id]),
             numeroFactura: '',
             montoCobro: '',
             _silencioso: true
@@ -18754,7 +18818,7 @@ const abrirPuntoVenta = () => {
         setFormFacturaCuentaCorriente(crearFormularioFacturaCuentaCorrienteVacio());
         await notificarSistema(
           emitidas === idsRemitos.length
-            ? `Se emitieron ${emitidas} facturas, una por cada remito. Las ves en el botón «Facturas».`
+            ? `Se emitieron ${emitidas} facturas, una por remito. Las ves en el botón «Facturas».`
             : `Se emitieron ${emitidas} de ${idsRemitos.length} facturas. Las restantes no se generaron: revisá el aviso anterior y volvé a intentar con los remitos que sigan pendientes.`,
           { tipo: emitidas === idsRemitos.length ? 'success' : 'warning', titulo: 'Facturas generadas' }
         );
@@ -18913,7 +18977,8 @@ const abrirPuntoVenta = () => {
         remitoIds,
         remitos: remitosConDetalle.map(({ mov, itemsSeleccionados, totalRemito, totalSeleccionado, esParcial }) => ({
           movimientoId: mov.id,
-          numero: textoSeguroTrim(mov?.detallesPago?.numeroComprobante, ''),
+          numero: conceptoPorId[mov.id]?.etiqueta || textoSeguroTrim(mov?.detallesPago?.numeroComprobante, textoSeguroTrim(mov?.descripcion, '')),
+          ...(conceptoPorId[mov.id] ? { concepto: conceptoPorId[mov.id].grupo } : {}),
           tipoComprobante: textoSeguroTrim(mov?.detallesPago?.tipoComprobante, ''),
           descripcion: textoSeguroTrim(mov?.descripcion, ''),
           monto: totalSeleccionado,
@@ -18939,7 +19004,11 @@ const abrirPuntoVenta = () => {
         total: totalFactura,
         metodoPago: textoSeguroTrim(formFac.metodoPago, 'pendiente'),
         cobroProgramadoMonto: montoCobro,
-        notas: textoSeguroTrim(formFac.notas, '') || `Esta factura comprende ${remitosConDetalle.length === 1 ? 'el remito' : 'los remitos'}: ${remitosConDetalle.map(({ mov }) => textoSeguroTrim(mov?.detallesPago?.numeroComprobante, '') || 'S/N').join(', ')}.`,
+        notas: textoSeguroTrim(formFac.notas, '') || (() => {
+          const deRemitos = remitosConDetalle.filter(({ mov }) => !conceptoPorId[mov.id]).map(({ mov }) => textoSeguroTrim(mov?.detallesPago?.numeroComprobante, '') || textoSeguroTrim(mov?.descripcion, 'S/N'));
+          const deConceptos = remitosConDetalle.filter(({ mov }) => conceptoPorId[mov.id]).map(({ mov }) => conceptoPorId[mov.id].etiqueta.toLowerCase());
+          return `Esta factura comprende ${[deRemitos.length ? `${deRemitos.length === 1 ? 'el remito' : 'los remitos'}: ${deRemitos.join(', ')}` : '', [...new Set(deConceptos)].join(', ')].filter(Boolean).join('; más ')}.`;
+        })(),
         formaPagoPrevista: textoSeguroTrim(formFac.formaPagoPrevista, ''),
         banco: textoSeguroTrim(formFac.banco, ''),
         emisor: textoSeguroTrim(formFac.emisor, ''),
@@ -43496,7 +43565,7 @@ function obtenerCategoriaProducto(producto) {
                       {aumentos > 0 && <button type="button" className="sf-w-btn is-precio" onClick={() => aplicarActualizacionPreciosCuentaCliente()} title="Aplicar los aumentos pendientes de los productos de esta cuenta"><RefreshCw size={16} /> Actualizar precios ({aumentos})</button>}
                       <button type="button" className="sf-w-btn" disabled={!estado.tieneDeuda} onClick={() => enviarRecordatorioCliente(clienteSeleccionado, estado)}><Send size={16} /> Recordatorio{avisos > 0 ? ` (${avisos})` : ''}</button>
                       <button type="button" className="sf-w-btn" onClick={() => setModalActivo('facturas_cliente')}><FileText size={16} /> Facturas ({facturasClienteSeleccionado.length})</button>
-                      <button type="button" className="sf-w-btn" disabled={remitosFacturablesClienteSeleccionado.length === 0} onClick={() => abrirFacturacionVariosCliente(clienteSeleccionado)}><FilePlus2 size={16} /> Facturar varios</button>
+                      <button type="button" className="sf-w-btn" disabled={remitosFacturablesClienteSeleccionado.length === 0 && conceptosFacturables.length === 0} onClick={() => abrirFacturacionVariosCliente(clienteSeleccionado)}><FilePlus2 size={16} /> Facturar varios</button>
                       <button type="button" className="sf-w-btn is-primary" onClick={() => abrirCobroCliente(clienteSeleccionado)}>Registrar cobro</button>
                     </div>
                   </div>
@@ -43858,7 +43927,11 @@ function obtenerCategoriaProducto(producto) {
             const seleccion = form.seleccion || {};
             const totalRemito = (id) => redondearDosDecimales((lineasFacturablesPorRemito[id] || []).reduce((acc, l) => acc + montoSeleccionLinea(l, seleccion[id]?.[l.clave]), 0));
             const elegidos = remitos.filter((mov) => totalRemito(mov.id) > 0.009);
-            const total = redondearDosDecimales(elegidos.reduce((acc, mov) => acc + totalRemito(mov.id), 0));
+            const conceptosElegidos = conceptosDeLaFactura(form);
+            const total = redondearDosDecimales(elegidos.reduce((acc, mov) => acc + totalRemito(mov.id), 0) + conceptosElegidos.reduce((acc, c) => acc + c.monto, 0));
+            const gruposConceptos = [['recargos', 'Incluir recargos por mora'], ['aumentos', 'Incluir aumentos aplicados después de facturar'], ['historicos', 'Incluir cargas históricas']]
+              .map(([grupo, texto]) => ({ grupo, texto, monto: redondearDosDecimales(conceptosFacturables.filter((c) => c.grupo === grupo && (!facturacionCuentaCorriente.remitoUnicoId || c.origen === facturacionCuentaCorriente.remitoUnicoId)).reduce((acc, c) => acc + c.monto, 0)) }))
+              .filter((g) => g.monto > 0.009);
             const todosElegidos = remitos.length > 0 && remitos.every((mov) => (form.modoSeleccion !== 'monto' && form.baseMonto === 'saldo'
               ? totalRemito(mov.id) >= debeSinFacturar(mov.id) - 0.009
               : (lineasFacturablesPorRemito[mov.id] || []).every((l) => !(l.cantidad > 0) || (seleccion[mov.id]?.[l.clave]?.cantidad || 0) >= l.cantidad - 0.0005)));
@@ -43871,13 +43944,20 @@ function obtenerCategoriaProducto(producto) {
             const cuentas = conciliarFacturaConCuenta({
               saldo: saldoPendienteClienteSeleccionado,
               cargos: estadoCuentaClienteSeleccionado?.cargosProcesados || [],
-              remitos: remitosCuentaClienteSeleccionado.map((mov) => ({ id: mov.id, disponible: montoLineas(lineasFacturablesPorRemito[mov.id] || []), facturable: debeSinFacturar(mov.id), aumentoPosterior: aumentoSinFacturar(mov), elegido: totalRemito(mov.id) })),
+              remitos: remitosCuentaClienteSeleccionado.map((mov) => ({ id: mov.id, disponible: montoLineas(lineasFacturablesPorRemito[mov.id] || []), facturable: debeSinFacturar(mov.id), aumentoPosterior: conceptosFacturables.filter((c) => c.grupo === 'aumentos' && c.origen === mov.id).reduce((acc, c) => acc + c.monto, 0), aumentoElegido: conceptosElegidos.filter((c) => c.grupo === 'aumentos' && c.origen === mov.id).reduce((acc, c) => acc + c.monto, 0), elegido: totalRemito(mov.id) }))
+                .concat(conceptosCuentaClienteSeleccionado.filter((c) => c.grupo !== 'aumentos').map((c) => ({
+                  id: c.mov.id,
+                  grupo: c.grupo === 'recargos' ? 'recargos' : 'sinRemito',
+                  disponible: montoLineas(lineasFacturablesPorRemito[c.mov.id] || []),
+                  facturable: conceptosFacturables.find((x) => x.id === c.mov.id)?.monto || 0,
+                  elegido: conceptosElegidos.find((x) => x.id === c.mov.id)?.monto || 0
+                }))),
               esRecargo: esRecargoMoraMovimiento
             });
             const renglonesCuenta = [
-              ['Recargos por mora (no salen de un remito)', -cuentas.recargos],
-              ['Cargas históricas (saldo anterior al sistema)', -cuentas.sinRemito],
-              ['Aumentos de precio aplicados después de facturar', -cuentas.aumentoPosterior],
+              ['Recargos por mora sin incluir', -cuentas.recargos],
+              ['Cargas históricas sin incluir', -cuentas.sinRemito],
+              ['Aumentos aplicados después de facturar, sin incluir', -cuentas.aumentoPosterior],
               ['Ya facturado y todavía sin cobrar', -cuentas.yaFacturado],
               ['Remitos o cantidades sin elegir', -cuentas.noElegido],
               ['Ajustes sin remito asociado', -cuentas.otros],
@@ -43940,6 +44020,16 @@ function obtenerCategoriaProducto(producto) {
                         </div>
                       </div>
                     )}
+                    {!porMonto && gruposConceptos.map((g) => (
+                      <label key={g.grupo} className="sf-fac-cobrados sf-fac-concepto">
+                        <input type="checkbox" checked={Boolean(form.conceptos?.[g.grupo])} onChange={(e) => {
+                          const conceptos = { ...(form.conceptos || {}), [g.grupo]: e.target.checked };
+                          setForm({ conceptos });
+                          try { window.localStorage.setItem('sf_facturar_mora', conceptos.recargos ? '1' : '0'); } catch (error) { /* sin almacenamiento local */ }
+                        }} />
+                        <span>{g.texto}</span><b>{formatearDinero(g.monto)}</b>
+                      </label>
+                    ))}
                     {!facturacionCuentaCorriente.remitoUnicoId && !porSaldo && (
                       <label className="sf-fac-cobrados">
                         <input type="checkbox" checked={Boolean(form.incluirCobrados)} onChange={(e) => {
@@ -44087,8 +44177,8 @@ function obtenerCategoriaProducto(producto) {
                     <strong>{formatearDinero(total)}</strong>
                   </div>
                   <button type="button" className="sf-bud-btn" onClick={cerrarFacturacionCuentaCorriente}>Cancelar</button>
-                  <button type="button" className="sf-bud-btn" onClick={cargarRemitosFacturaEnPuntoVenta} disabled={!elegidos.length}>Cargar en Punto de venta</button>
-                  <button type="submit" className="sf-bud-new" disabled={!elegidos.length}>Guardar factura</button>
+                  <button type="button" className="sf-bud-btn" onClick={cargarRemitosFacturaEnPuntoVenta} disabled={!elegidos.length && !conceptosElegidos.length}>Cargar en Punto de venta</button>
+                  <button type="submit" className="sf-bud-new" disabled={!elegidos.length && !conceptosElegidos.length}>Guardar factura</button>
                 </div>
               </form>
             );

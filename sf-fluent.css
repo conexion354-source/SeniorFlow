@@ -5347,3 +5347,10 @@ html body .sf-app-shell .sf-w-historial { display: grid; grid-template-columns: 
 html body .sf-app-shell .sf-w-historial h3 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; }
 html body .sf-app-shell .sf-w-historial p { margin: 0; }
 html body .sf-app-shell .sf-w-tabla small.is-debe { color: var(--sfw-danger) !important; }
+
+html body .sf-app-shell .sf-fac-concepto > b { margin-left: auto; font-size: 14px; }
+@media screen {
+  /* La portada lleva una foto: queda siempre en claro */
+  html.sf-oscuro:has(.sf-auth-screen) { filter: none; }
+  html.sf-oscuro:not(.sf-capturando):has(.sf-auth-screen) :is(img, video, canvas):not(#_a):not(#_b):not(#_c) { filter: none !important; }
+}
