@@ -4866,3 +4866,112 @@ html body .sf-app-shell .sf-aviso-estado > button {
 }
 html body .sf-app-shell .sf-aviso-estado > button:hover:not(:disabled) { background: #f1f5f9 !important; }
 html body .sf-app-shell .sf-aviso-estado > button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---- Facturar cuenta corriente ---- */
+html body .sf-app-shell .sf-fac { display: flex; flex-direction: column; gap: 12px; }
+html body .sf-app-shell .sf-fac-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+html body .sf-app-shell .sf-fac-head strong { display: block; font-size: 18px; font-weight: 600; color: var(--sfw-text); }
+html body .sf-app-shell .sf-fac-head span { font-size: 13px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-fac-seg { display: inline-flex; border: 1px solid var(--sfw-border-strong); border-radius: 4px; overflow: hidden; background: #fff; }
+html body .sf-app-shell .sf-fac-seg > button { height: 32px !important; min-height: 32px !important; padding: 0 14px !important; border: 0 !important; border-radius: 0 !important; background: #fff !important; color: var(--sfw-text) !important; font-size: 13px !important; font-weight: 500 !important; cursor: pointer; }
+html body .sf-app-shell .sf-fac-seg > button + button { border-left: 1px solid var(--sfw-border-strong) !important; }
+html body .sf-app-shell .sf-fac-seg > button:hover { background: #f5f5f5 !important; }
+html body .sf-app-shell .sf-fac-seg > button.is-on { background: var(--sfw-accent) !important; color: #fff !important; font-weight: 600 !important; }
+html body .sf-app-shell .sf-fac-cols { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 12px; align-items: start; }
+html body .sf-app-shell .sf-fac-panel { border: 1px solid var(--sfw-border); border-radius: 8px; background: #fff; overflow: hidden; }
+html body .sf-app-shell .sf-fac-tools, html body .sf-app-shell .sf-fac-monto { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--sfw-border); }
+html body .sf-app-shell .sf-fac-tools label, html body .sf-app-shell .sf-fac-cobrados { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--sfw-text); cursor: pointer; }
+html body .sf-app-shell .sf-fac-cobrados { display: flex; padding: 8px 16px; border-bottom: 1px solid var(--sfw-border); color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-fac-monto { align-items: flex-end; justify-content: flex-start; }
+html body .sf-app-shell .sf-fac-monto label { flex: 0 0 220px; }
+html body .sf-app-shell .sf-fac-monto span { display: block; margin-bottom: 4px; font-size: 13px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-fac-monto input { width: 100%; height: 40px !important; padding: 0 12px !important; border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background: #fff !important; font-size: 18px !important; font-weight: 600 !important; }
+html body .sf-app-shell .sf-fac-monto p { flex: 1 1 240px; margin: 0; font-size: 13px; line-height: 1.45; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-fac-lista { max-height: calc(48 * var(--sf-1vh, 1vh)); overflow-y: auto; }
+html body .sf-app-shell .sf-fac-vacio { margin: 0; padding: 32px 16px; text-align: center; font-size: 14px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-fac-rem { border-bottom: 1px solid var(--sfw-border); }
+html body .sf-app-shell .sf-fac-rem:last-child { border-bottom: 0; }
+html body .sf-app-shell .sf-fac-rem.is-on { background: #f7fafd; }
+html body .sf-app-shell .sf-fac-fila { display: flex; align-items: center; gap: 12px; padding: 10px 16px; }
+html body .sf-app-shell .sf-fac input[type="checkbox"], html body .sf-app-shell .sf-mmc2 input[type="checkbox"] { width: 16px !important; height: 16px !important; min-height: 16px !important; flex: none; accent-color: var(--sfw-accent); }
+html body .sf-app-shell .sf-fac-rem-dato { flex: 1 1 auto; min-width: 0; }
+html body .sf-app-shell .sf-fac-rem-dato strong { display: block; font-size: 14px; font-weight: 600; color: var(--sfw-text); }
+html body .sf-app-shell .sf-fac-rem-dato span { font-size: 12px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-fac-fila > b { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--sfw-text-2); white-space: nowrap; }
+html body .sf-app-shell .sf-fac-rem.is-on .sf-fac-fila > b { color: var(--sfw-text); }
+html body .sf-app-shell .sf-fac-tag { padding: 2px 8px; border-radius: 10px; background: #fdf0d5; color: #7a4b00; font-size: 12px; font-style: normal; font-weight: 600; }
+html body .sf-app-shell button.sf-fac-ver { width: 72px; height: 28px !important; min-height: 28px !important; padding: 0 !important; border: 0 !important; background: transparent !important; color: var(--sfw-accent) !important; font-size: 13px !important; font-weight: 500 !important; text-align: right; cursor: pointer; }
+html body .sf-app-shell button.sf-fac-ver:hover { text-decoration: underline; }
+html body .sf-app-shell .sf-fac-items { width: calc(100% - 44px); margin: 0 0 10px 44px; font-size: 13px; }
+html body .sf-app-shell .sf-fac-items th { padding: 4px 16px 4px 0 !important; text-align: left; font-size: 12px; font-weight: 500; color: var(--sfw-text-2); background: transparent !important; text-transform: none; letter-spacing: 0; }
+html body .sf-app-shell .sf-fac-items td { padding: 4px 16px 4px 0 !important; color: var(--sfw-text); vertical-align: middle; }
+html body .sf-app-shell .sf-fac-items :is(th, td):nth-child(n+2) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+html body .sf-app-shell .sf-fac-items input[type="number"] { width: 96px !important; height: 30px !important; min-height: 30px !important; padding: 0 8px !important; border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background: #fff !important; text-align: right; font-size: 13px !important; }
+html body .sf-app-shell .sf-fac-datos { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; overflow: visible; }
+html body .sf-app-shell .sf-fac-datos h4 { margin: 0; font-size: 14px !important; font-weight: 600 !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--sfw-text); }
+html body .sf-app-shell .sf-fac-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+html body .sf-app-shell .sf-fac-grid label > span, html body .sf-app-shell .sf-fac-notas > span, html body .sf-app-shell .sf-mmc2-campo > label { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 400; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-fac-grid input, html body .sf-app-shell .sf-fac-notas textarea { width: 100%; height: 34px !important; padding: 0 10px !important; border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background: #fff !important; font-size: 13px !important; color: var(--sfw-text); }
+html body .sf-app-shell .sf-fac-notas textarea { height: auto !important; padding: 8px 10px !important; resize: vertical; }
+html body .sf-app-shell .sf-fac-nota { margin: 0; font-size: 12px; line-height: 1.45; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-fac-adj { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+html body .sf-app-shell .sf-fac-adj button { border: 0; background: transparent; color: #b42318; cursor: pointer; vertical-align: middle; }
+html body .sf-app-shell label.sf-bud-btn { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid var(--sfw-border-strong); border-radius: 4px; background: #fff; font-size: 13px; cursor: pointer; }
+html body .sf-app-shell .sf-fac-pie { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 16px; border: 1px solid var(--sfw-border); border-radius: 8px; background: #fff; }
+html body .sf-app-shell .sf-fac-pie > div { flex: 1 1 auto; }
+html body .sf-app-shell .sf-fac-pie span { display: block; font-size: 12px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-fac-pie strong { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--sfw-text); }
+@media (max-width: 900px) {
+  html body .sf-app-shell .sf-fac-cols { grid-template-columns: minmax(0, 1fr); }
+  html body .sf-app-shell .sf-fac-lista { max-height: none; }
+  html body .sf-app-shell .sf-fac-items { width: 100%; margin-left: 0; display: block; overflow-x: auto; padding-left: 16px; }
+}
+
+/* ---- Modificación masiva: lista a la izquierda, cambio a la derecha ---- */
+html body .sf-app-shell .sf-mmw-body { display: flex; flex-direction: column; overflow: hidden; }
+html body .sf-app-shell .sf-mmw-steps { flex: none; }
+html body .sf-app-shell .sf-mmw-steps li b { background: #e8e8e8; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-mmw-steps li.is-on { color: var(--sfw-text); font-weight: 600; }
+html body .sf-app-shell .sf-mmw-steps li.is-on b { background: var(--sfw-accent); color: #fff; }
+html body .sf-app-shell .sf-mmw-steps li.is-ok b { background: var(--sfw-accent-soft); color: var(--sfw-accent); }
+html body .sf-app-shell .sf-mmc2 { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; }
+html body .sf-app-shell .sf-mmc2-lista, html body .sf-app-shell .sf-mmc2-cambio { min-height: 0; border: 1px solid var(--sfw-border); border-radius: 8px; background: #fff; }
+html body .sf-app-shell .sf-mmc2-lista { display: flex; flex-direction: column; overflow: hidden; }
+html body .sf-app-shell .sf-mmc2-cambio { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; overflow-y: auto; }
+html body .sf-app-shell .sf-mmc2-cambio > * { flex: none; }
+html body .sf-app-shell .sf-mmc2-filtros { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 12px 16px 8px; }
+html body .sf-app-shell .sf-mmc2-buscar { grid-column: 1 / -1; }
+html body .sf-app-shell .sf-mmc2-cuenta { display: flex; align-items: center; justify-content: space-between; padding: 6px 16px 10px; font-size: 13px; border-bottom: 1px solid var(--sfw-border); }
+html body .sf-app-shell .sf-mmc2-cuenta label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+html body .sf-app-shell .sf-mmc2-scroll { flex: 1; min-height: 0; overflow: auto; }
+html body .sf-app-shell .sf-mmc2-scroll table { width: 100%; }
+html body .sf-app-shell .sf-mmc2-scroll th { text-align: left; }
+html body .sf-app-shell .sf-mmc2-scroll tbody tr { cursor: pointer; }
+html body .sf-app-shell .sf-mmc2-scroll tbody tr.is-on { background: var(--sfw-accent-soft) !important; }
+html body .sf-app-shell .sf-mmc2-scroll td strong { display: block; font-weight: 500; color: var(--sfw-text); }
+html body .sf-app-shell .sf-mmc2-scroll td small { color: var(--sfw-text-2); font-size: 12px; }
+html body .sf-app-shell .sf-mmc2-scroll .is-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+html body .sf-app-shell .sf-mmc2-mas { display: block; margin: 12px auto !important; }
+html body .sf-app-shell .sf-mmc2-campo > input { width: 100%; }
+html body .sf-app-shell .sf-mmc2-dos { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+html body .sf-app-shell .sf-mmc2-tilde { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--sfw-text); cursor: pointer; }
+html body .sf-app-shell .sf-mmc2-tilde input { margin-top: 2px; }
+html body .sf-app-shell .sf-mmc2-tilde small, html body .sf-app-shell .sf-mmc2-tabla small { display: block; font-size: 12px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-mmc2-nota { margin: 0; font-size: 13px; line-height: 1.45; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-mmc2-tabla { border: 1px solid var(--sfw-border); border-radius: 4px; }
+html body .sf-app-shell .sf-mmc2-tabla > b { display: block; padding: 8px 10px; font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--sfw-border); }
+html body .sf-app-shell .sf-mmc2-tabla > p { margin: 0; padding: 10px; font-size: 13px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-mmc2-tabla table { width: 100%; }
+html body .sf-app-shell .sf-mmc2-tabla td { padding: 6px 10px !important; font-size: 12px; }
+html body .sf-app-shell .sf-mmc2-tabla td:last-child { width: 108px; }
+html body .sf-app-shell .sf-mmc2-tabla td input { width: 96px; text-align: right; }
+html body .sf-app-shell .sf-mmc2-cambio .sf-fac-seg > button { flex: 1; padding: 0 8px !important; }
+@media (max-width: 900px) {
+  html body .sf-app-shell .sf-mmw-body { overflow-y: auto; }
+  html body .sf-app-shell .sf-mmc2 { flex: none; grid-template-columns: minmax(0, 1fr); }
+  html body .sf-app-shell .sf-mmc2-filtros { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html body .sf-app-shell .sf-mmc2-scroll { max-height: 50vh; }
+}
+html body .sf-app-shell .sf-fac-grid select, html body .sf-app-shell .sf-mmc2 select { width: 100% !important; height: 34px !important; padding: 0 8px !important; border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background-color: #fff !important; font-size: 13px !important; color: var(--sfw-text); }
+html body .sf-app-shell .sf-mmc2 input:not([type="checkbox"]) { height: 34px !important; padding: 0 10px !important; font-size: 13px !important; }
+html body .sf-app-shell .sf-mmc2 .sf-fac-seg > button { white-space: nowrap; }
