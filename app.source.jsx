@@ -10,7 +10,7 @@ import {
   Eye, EyeOff, Copy, Monitor, ShoppingCart, Layers, BookOpen,
   Camera, Pencil, FileDown, Receipt, Banknote, ChevronsUpDown, ScanBarcode, ArrowDownCircle, Mail, MapPin, Globe, History, Download, Upload, Paperclip, ChevronDown, ChevronRight, Bell, Landmark, Undo2, RefreshCw,
   Percent, Boxes, PiggyBank, CalendarClock, ArrowUp, ArrowDown, ArrowUpDown, MessageSquare,
-  MoreVertical, Menu as IconoMenuLateral, Building2, ScanSearch
+  MoreVertical, Menu as IconoMenuLateral, Palette, Building2, ScanSearch
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTableBase from 'jspdf-autotable';
@@ -189,6 +189,114 @@ const parseNumeroBasico = (valor) => {
   }
   return parseFloat(texto) || 0;
 };
+// ---------- Apariencia ----------
+// El color es de la empresa (lo elige el administrador y lo ven todos). El
+// tema, la altura de las filas y el color de selección son de cada equipo.
+const COLORES_EMPRESA = [
+  ['azul', 'Azul', '#0067c0'], ['petroleo', 'Petróleo', '#0b6b73'], ['verde', 'Verde', '#0f7038'], ['violeta', 'Violeta', '#6b46c1'],
+  ['magenta', 'Magenta', '#a82a68'], ['naranja', 'Naranja', '#b0470c'], ['grafito', 'Grafito', '#4a5560']
+];
+const COLORES_SELECCION = [
+  ['empresa', 'Como la empresa', '', ''], ['amarillo', 'Amarillo', '#ffedaa', '#b37a00'], ['verde', 'Verde', '#cfeed4', '#0e700e'],
+  ['celeste', 'Celeste', '#cbe8fa', '#0078b8'], ['naranja', 'Naranja', '#ffdcbd', '#c2570c']
+];
+const APARIENCIA_DEFAULT = { tema: 'claro', filas: 'comodas', seleccion: 'empresa' };
+const leerAparienciaLocal = () => {
+  try { return { ...APARIENCIA_DEFAULT, ...(JSON.parse(window.localStorage.getItem('sf_apariencia') || '{}') || {}) }; } catch (e) { return { ...APARIENCIA_DEFAULT }; }
+};
+const leerColorEmpresaLocal = () => { try { return window.localStorage.getItem('sf_color_empresa') || 'azul'; } catch (e) { return 'azul'; } };
+const mezclarColor = (hex, otro, parte) => {
+  const canal = (h, i) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  return `#${[0, 1, 2].map((i) => Math.round(canal(hex, i) * (1 - parte) + canal(otro, i) * parte).toString(16).padStart(2, '0')).join('')}`;
+};
+const aplicarApariencia = (preferencias = APARIENCIA_DEFAULT, colorEmpresa = 'azul') => {
+  if (typeof document === 'undefined') return;
+  const raiz = document.documentElement;
+  const base = (COLORES_EMPRESA.find(([id]) => id === colorEmpresa) || COLORES_EMPRESA[0])[2];
+  const sel = COLORES_SELECCION.find(([id]) => id === preferencias.seleccion) || COLORES_SELECCION[0];
+  const oscuro = preferencias.tema === 'oscuro' || (preferencias.tema === 'sistema' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+  raiz.classList.toggle('sf-oscuro', Boolean(oscuro));
+  raiz.classList.toggle('sf-filas-compactas', preferencias.filas === 'compactas');
+  Object.entries({
+    '--sfw-accent': base,
+    '--sfw-accent-hover': mezclarColor(base, '#000000', 0.13),
+    '--sfw-accent-press': mezclarColor(base, '#000000', 0.26),
+    '--sfw-accent-soft': mezclarColor(base, '#ffffff', 0.9),
+    '--sfw-accent-rgb': [1, 3, 5].map((i) => parseInt(base.slice(i, i + 2), 16)).join(', '),
+    '--sfw-sel': sel[2] || mezclarColor(base, '#ffffff', 0.8),
+    '--sfw-sel-suave': mezclarColor(sel[2] || mezclarColor(base, '#ffffff', 0.8), '#ffffff', 0.65),
+    '--sfw-sel-barra': sel[3] || base
+  }).forEach(([clave, valor]) => raiz.style.setProperty(clave, valor));
+};
+// Mientras se arma una imagen o un PDF desde la pantalla, el tema oscuro deja
+// de tocar fotos y comprobantes: lo que recibe el cliente sale siempre claro.
+let capturasEnCurso = 0;
+const capturarEnClaro = (libreria) => {
+  if (!libreria || libreria.__sfClaro) return libreria;
+  ['toCanvas', 'toPng', 'toJpeg', 'toBlob', 'toSvg', 'toPixelData'].forEach((nombre) => {
+    const original = libreria[nombre];
+    if (typeof original !== 'function') return;
+    try {
+      libreria[nombre] = async (...args) => {
+        capturasEnCurso += 1;
+        document.documentElement.classList.add('sf-capturando');
+        try { return await original(...args); } finally {
+          capturasEnCurso -= 1;
+          if (!capturasEnCurso) document.documentElement.classList.remove('sf-capturando');
+        }
+      };
+    } catch (e) { /* librería congelada: se usa tal cual */ }
+  });
+  libreria.__sfClaro = true;
+  return libreria;
+};
+if (typeof window !== 'undefined') aplicarApariencia(leerAparienciaLocal(), leerColorEmpresaLocal());
+
+const OpcionesAparienciaSF = ({ titulo, nota, valor, opciones, onChange, disabled = false }) => (
+  <fieldset className="sf-ap-grupo" disabled={disabled}>
+    <legend>{titulo}</legend>
+    {nota && <p>{nota}</p>}
+    <div role="radiogroup" aria-label={titulo}>
+      {opciones.map(([id, texto, color, borde]) => (
+        <button key={id} type="button" role="radio" aria-checked={valor === id} className={valor === id ? 'is-on' : ''} onClick={() => onChange(id)}>
+          {color !== undefined && <i aria-hidden="true" style={{ background: color || 'var(--sfw-accent-soft)', borderColor: borde || color || 'var(--sfw-accent)' }} />}{texto}
+        </button>
+      ))}
+    </div>
+  </fieldset>
+);
+const VentanaAparienciaSF = ({ preferencias, onPreferencias, colorEmpresa, onColorEmpresa, esAdmin, onClose }) => (
+  <Modal titulo="Apariencia" onClose={onClose} customWidth="max-w-xl" modalVariant="sf-sin-aviso">
+    <div className="sf-ap">
+      <OpcionesAparienciaSF titulo="Tema" valor={preferencias.tema} opciones={[['claro', 'Claro'], ['oscuro', 'Oscuro'], ['sistema', 'Como el equipo']]} onChange={(tema) => onPreferencias({ tema })} />
+      <OpcionesAparienciaSF titulo="Altura de las filas" valor={preferencias.filas} opciones={[['comodas', 'Cómodas'], ['compactas', 'Compactas']]} onChange={(filas) => onPreferencias({ filas })} />
+      <OpcionesAparienciaSF titulo="Color de la fila seleccionada" valor={preferencias.seleccion} opciones={COLORES_SELECCION} onChange={(seleccion) => onPreferencias({ seleccion })} />
+      <table className="sf-ap-muestra" aria-hidden="true"><tbody><tr><td>Remito X 000112</td><td>$ 48.200,00</td></tr><tr className="is-activa"><td>Remito X 000113</td><td>$ 95.000,00</td></tr><tr><td>Remito X 000114</td><td>$ 12.750,00</td></tr></tbody></table>
+      <p className="sf-ap-nota">Estas tres opciones se guardan solo en este equipo.</p>
+      <OpcionesAparienciaSF titulo="Color de la empresa" nota={esAdmin ? 'Lo ven todos los usuarios de la empresa.' : 'Lo elige el administrador.'} disabled={!esAdmin} valor={colorEmpresa} opciones={COLORES_EMPRESA} onChange={onColorEmpresa} />
+    </div>
+  </Modal>
+);
+// Deja marcada la última fila que se tocó en cada tabla, para no perderse al
+// volver de una ventana. Se anota en el elemento, sin redibujar la pantalla.
+const MarcaFilaActiva = () => {
+  useEffect(() => {
+    const marcar = (e) => {
+      if (!(e.target instanceof Element)) return;
+      let fila = e.target.closest('.sf-app-shell :is(.sf-main, .sf-modal-panel) tbody tr');
+      if (!fila || fila.closest('.print-a4-sheet, .print-modal-root, .sf-ap-muestra, .sf-w-movs')) return;
+      const externa = fila.parentElement.closest('tr');
+      if (externa) fila = externa;
+      if (fila.cells.length < 2 || fila.querySelector('input:not([type="checkbox"]):not([type="radio"]), textarea, select')) return;
+      fila.closest('table').querySelectorAll('tr[data-sf-activa]').forEach((x) => x.removeAttribute('data-sf-activa'));
+      fila.setAttribute('data-sf-activa', '');
+    };
+    document.addEventListener('pointerdown', marcar, true);
+    return () => document.removeEventListener('pointerdown', marcar, true);
+  }, []);
+  return null;
+};
+
 // ---------- Piezas comunes de pantalla ----------
 // Un solo encabezado, pestañas, totales y menú de fila para todos los módulos.
 const PestanasSF = ({ opciones = [], valor, onChange, etiqueta = 'Secciones' }) => (
@@ -550,13 +658,13 @@ const obtenerStockMinimoProducto = (producto = {}) => {
 };
 const asegurarHtmlToImage = async () => {
   if (typeof window === 'undefined') throw new Error('La captura HTML no está disponible.');
-  if (window.htmlToImage?.toCanvas) return window.htmlToImage;
+  if (window.htmlToImage?.toCanvas) return capturarEnClaro(window.htmlToImage);
   if (!window.__seniorflowHtmlToImagePromise) {
     window.__seniorflowHtmlToImagePromise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
       script.src = 'https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js';
       script.async = true;
-      script.onload = () => window.htmlToImage?.toCanvas ? resolve(window.htmlToImage) : reject(new Error('La librería de captura no expuso htmlToImage.'));
+      script.onload = () => window.htmlToImage?.toCanvas ? resolve(capturarEnClaro(window.htmlToImage)) : reject(new Error('La librería de captura no expuso htmlToImage.'));
       script.onerror = () => reject(new Error('No se pudo cargar la librería de captura HTML.'));
       document.head.appendChild(script);
     });
@@ -1170,6 +1278,17 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-250',
+    fecha: '2026-12-22',
+    titulo: 'Fila seleccionada, precios nuevos y apariencia',
+    cambios: [
+      'La fila en la que estás parado queda pintada, y sigue marcada al volver de una ventana. En la cuenta corriente también se pinta el detalle del remito abierto.',
+      'Los remitos con precios nuevos sin aplicar se ven en rojo y negrita, con el botón Actualizar remito y cuánto sube la deuda. Ahora pide confirmación antes de aplicar.',
+      'Nueva ventana Apariencia (ícono de la paleta, abajo en el menú): tema claro u oscuro, filas cómodas o compactas, color de selección y color de la empresa.',
+      'Los comprobantes, recibos y PDF salen siempre claros, aunque uses el tema oscuro.'
+    ]
+  },
   {
     version: '2026.12.22-249',
     fecha: '2026-12-22',
@@ -4808,7 +4927,7 @@ const Modal = ({ titulo, children, onClose, customWidth = 'max-w-md', extraClase
       }
       if (e.key !== 'Escape' || !onCloseRef.current) return;
       if (Array.from(document.querySelectorAll('.fixed.inset-0:not(.sf-modal-overlay)')).some((x) => x.getClientRects().length)) return;
-      if (tocada && !panel.classList.contains('sf-system-dialog') && Date.now() > avisoHasta) {
+      if (tocada && !panel.matches('.sf-system-dialog, .sf-sin-aviso') && Date.now() > avisoHasta) {
         avisoHasta = Date.now() + 4000;
         setAvisoSalir(true);
         window.clearTimeout(reloj);
@@ -5778,6 +5897,34 @@ function AppInterna() {
     return !prev;
   });
   const [grupoFlotanteMenu, setGrupoFlotanteMenu] = useState(null);
+  const [aparienciaAbierta, setAparienciaAbierta] = useState(false);
+  const [preferenciasApariencia, setPreferenciasApariencia] = useState(leerAparienciaLocal);
+  const colorEmpresaActual = configuracion?.colorEmpresa || leerColorEmpresaLocal();
+  useEffect(() => {
+    aplicarApariencia(preferenciasApariencia, colorEmpresaActual);
+    try {
+      window.localStorage.setItem('sf_apariencia', JSON.stringify(preferenciasApariencia));
+      window.localStorage.setItem('sf_color_empresa', colorEmpresaActual);
+    } catch (e) { /* sin almacenamiento local */ }
+    const consulta = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (preferenciasApariencia.tema !== 'sistema' || !consulta?.addEventListener) return undefined;
+    const alCambiar = () => aplicarApariencia(preferenciasApariencia, colorEmpresaActual);
+    consulta.addEventListener('change', alCambiar);
+    return () => consulta.removeEventListener('change', alCambiar);
+  }, [preferenciasApariencia, colorEmpresaActual]);
+  const guardarColorEmpresa = async (color) => {
+    const anterior = configuracion?.colorEmpresa || 'azul';
+    if (color === anterior) return;
+    setConfiguracion((previo) => ({ ...previo, colorEmpresa: color }));
+    try {
+      await setDoc(doc(db, 'sistema', 'configuracion'), { colorEmpresa: color }, { merge: true });
+      setConfiguracionPersistida((previo) => ({ ...previo, colorEmpresa: color }));
+    } catch (error) {
+      console.error('No se pudo guardar el color de la empresa', error);
+      setConfiguracion((previo) => ({ ...previo, colorEmpresa: anterior }));
+      await notificarSistema('No se pudo guardar el color. Revisá la conexión.', { tipo: 'error', titulo: 'Color no guardado' });
+    }
+  };
   useEffect(() => {
     const grupo = ['ventas', 'vendedores', 'caja', 'clientes', 'presupuestos', 'combos'].includes(vista) ? 'ventas' : (['inventario', 'stock_bajo', 'compras', 'variacion_precios', 'mod_masiva'].includes(vista) ? 'inventario' : '');
     if (grupo) abrirGrupoSidebar(grupo, true);
@@ -5838,6 +5985,7 @@ function AppInterna() {
   const [movimientoAEditar, setMovimientoAEditar] = useState(null); 
   const [movimientoAEliminar, setMovimientoAEliminar] = useState(null); 
   const [reciboCobroSeleccionado, setReciboCobroSeleccionado] = useState(null);
+  const [movCuentaActivo, setMovCuentaActivo] = useState('');
   const [detallesCuentaCorrienteAbiertos, setDetallesCuentaCorrienteAbiertos] = useState({});
   const [busquedaMovCuenta, setBusquedaMovCuenta] = useState('');
   const [filtroMovCuenta, setFiltroMovCuenta] = useState('todos');
@@ -14176,6 +14324,9 @@ const abrirPuntoVenta = () => {
       await notificarSistema('No hay productos pendientes con un precio actualizado para esta cuenta.', { tipo: 'info', titulo: 'Sin actualización' });
       return;
     }
+    const totalPrevisto = cambios.reduce((acc, cambio) => acc + cambio.items.reduce((t, item) => t + item.diferencia, 0), 0);
+    const seguir = await confirmarSistema(`Se van a aplicar los precios nuevos a ${cambios.length === 1 ? (cambios[0].cargoDescripcion || 'este remito') : `${cambios.length} remitos`}. La deuda de ${clienteSeleccionado.nombre || 'este cliente'} sube ${formatearDinero(totalPrevisto)}. Después se puede deshacer.`, { titulo: 'Actualizar precios', textoAceptar: 'Actualizar' });
+    if (!seguir) return;
     try {
       let totalActualizado = 0;
       for (const cambio of cambios) {
@@ -32362,7 +32513,7 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-pv-context .card { padding:10px !important; border-color:#e5e7eb !important; background:#fff !important; }
         .sf-enterprise-shell .sf-pv-payment-methods { display:flex; flex-wrap:wrap; gap:6px; }
         .sf-enterprise-shell .sf-pv-payment-methods button { min-height:30px; padding:0 10px; border:1px solid #d1d5db; border-radius:6px; background:#f8fafc; color:#334155; font-size:11px; font-weight:700; }
-        .sf-enterprise-shell .sf-pv-payment-methods button.is-active { background:#0067c0; border-color:#0067c0; color:#fff; }
+        .sf-enterprise-shell .sf-pv-payment-methods button.is-active { background:var(--sfw-accent); border-color:var(--sfw-accent); color:#fff; }
         .sf-enterprise-shell .sf-pv-document { gap:8px !important; }
         .sf-enterprise-shell .sf-punto-venta-items { border-color:#e5e7eb !important; background:#fff !important; }
         .sf-enterprise-shell .sf-pv-display-toolbar { min-height:42px; padding:5px 8px; }
@@ -32651,7 +32802,7 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .shrink-0 > p:nth-child(2) { font-variant-numeric:tabular-nums; font-size:.82rem; }
         .sf-enterprise-shell .sf-client-account-row.is-expanded { background:#fbfdfd; padding-top:12px; padding-bottom:12px; }
         /* Lenguaje visual Windows 11: una jerarquía tranquila, superficies neutras y un solo acento. */
-        .sf-enterprise-shell { --sf-win-accent:#0067c0; --sf-win-accent-hover:#005da6; --sf-win-surface:#ffffff; --sf-win-canvas:#f5f6f8; --sf-win-border:#d1d5db; font-family:Manrope,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; font-weight:500; }
+        .sf-enterprise-shell { --sf-win-accent:var(--sfw-accent); --sf-win-accent-hover:var(--sfw-accent-hover); --sf-win-surface:#ffffff; --sf-win-canvas:#f5f6f8; --sf-win-border:#d1d5db; font-family:Manrope,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; font-weight:500; }
         .sf-enterprise-shell .font-black { font-weight:600 !important; }
         .sf-enterprise-shell .font-bold { font-weight:500 !important; }
         .sf-enterprise-shell h1, .sf-enterprise-shell h2, .sf-enterprise-shell h3, .sf-enterprise-shell .sf-modal-header h2 { font-weight:600 !important; }
@@ -32668,7 +32819,7 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-modal-panel textarea { border-color:#cfd4dc !important; border-radius:5px !important; background:#fff; box-shadow:inset 0 0 0 1px rgba(15,23,42,.015); }
         .sf-enterprise-shell .sf-modal-panel input:not([type="checkbox"]):not([type="radio"]):focus,
         .sf-enterprise-shell .sf-modal-panel select:focus,
-        .sf-enterprise-shell .sf-modal-panel textarea:focus { border-color:var(--sf-win-accent) !important; box-shadow:0 0 0 2px rgba(0,103,192,.18) !important; }
+        .sf-enterprise-shell .sf-modal-panel textarea:focus { border-color:var(--sf-win-accent) !important; box-shadow:0 0 0 2px rgba(var(--sfw-accent-rgb), .18) !important; }
         .sf-enterprise-shell .sf-modal-panel button.bg-blue-600,
         .sf-enterprise-shell .sf-modal-panel button.bg-indigo-600 { background:var(--sf-win-accent) !important; border-radius:5px !important; box-shadow:none !important; }
         .sf-enterprise-shell .sf-modal-panel button.bg-blue-600:hover,
@@ -32809,17 +32960,17 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-purchase-modal label { color:#605e5c !important; font-size:11px !important; font-weight:600 !important; letter-spacing:.5px !important; }
         .sf-enterprise-shell .sf-purchase-modal input:not([type="checkbox"]), .sf-enterprise-shell .sf-purchase-modal select { min-height:36px !important; height:36px !important; border-color:#d1d1d1 !important; border-radius:6px !important; color:#1f1f1f !important; font-size:13px !important; box-shadow:none !important; }
         .sf-enterprise-shell .sf-purchase-modal input:not([type="checkbox"]):hover, .sf-enterprise-shell .sf-purchase-modal select:hover { border-color:#8a8886 !important; }
-        .sf-enterprise-shell .sf-purchase-modal input:not([type="checkbox"]):focus, .sf-enterprise-shell .sf-purchase-modal select:focus { border-color:#0078d4 !important; box-shadow:0 0 0 1px #0078d4 !important; }
-        .sf-enterprise-shell .sf-purchase-modal input[type="checkbox"] { width:18px !important; height:18px !important; accent-color:#0067c0; }
+        .sf-enterprise-shell .sf-purchase-modal input:not([type="checkbox"]):focus, .sf-enterprise-shell .sf-purchase-modal select:focus { border-color:var(--sfw-accent) !important; box-shadow:0 0 0 1px var(--sfw-accent) !important; }
+        .sf-enterprise-shell .sf-purchase-modal input[type="checkbox"] { width:18px !important; height:18px !important; accent-color:var(--sfw-accent); }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-item-header { min-height:48px !important; padding:10px 16px !important; background:#fff !important; border-bottom:1px solid #edebe9 !important; }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-item-title { color:#1f1f1f !important; font-size:14px !important; font-weight:700 !important; }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action { height:32px !important; min-height:32px !important; border:1px solid #d1d1d1 !important; border-radius:6px !important; background:#f3f3f3 !important; color:#1f1f1f !important; font-size:13px !important; font-weight:600 !important; box-shadow:none !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action-add { background:#0067c0 !important; border-color:#0067c0 !important; color:#fff !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action-add:hover { background:#005a9e !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action-add { background:var(--sfw-accent) !important; border-color:var(--sfw-accent) !important; color:#fff !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action-add:hover { background:var(--sfw-accent-hover) !important; }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-empty { display:grid !important; min-height:220px !important; place-items:center !important; border:1.5px dashed #c8c6c4 !important; border-radius:8px !important; background:#fafafa !important; color:#605e5c !important; font-size:13px !important; font-weight:500 !important; }
         .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid { border:0 !important; border-top:1px solid #edebe9 !important; border-radius:0 !important; background:#fff !important; padding:16px 0 0 !important; }
-        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid button { min-height:36px !important; border-radius:6px !important; background:#0067c0 !important; box-shadow:none !important; font-size:13px !important; font-weight:600 !important; }
-        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid button:hover:not(:disabled) { background:#005a9e !important; }
+        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid button { min-height:36px !important; border-radius:6px !important; background:var(--sfw-accent) !important; box-shadow:none !important; font-size:13px !important; font-weight:600 !important; }
+        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid button:hover:not(:disabled) { background:var(--sfw-accent-hover) !important; }
         /* Ajuste de densidad: la tabla es el área central del modal, nunca una franja comprimida. */
         .sf-enterprise-shell .sf-modal-panel.sf-purchase-modal { width:min(1160px,calc(calc(100*var(--sf-1vw,1vw)) - 32px)) !important; max-width:1160px !important; }
         .sf-enterprise-shell .sf-purchase-modal .sf-modal-header h2 { font-size:32px !important; }
@@ -32941,6 +33092,7 @@ function obtenerCategoriaProducto(producto) {
         <div className="sf-lat-pie">
           <span className="sf-lat-avatar" title={usuarioActualSeguro.nombre || 'Usuario'}>{(usuarioActualSeguro.nombre || 'U').slice(0,1).toUpperCase()}</span>
           <span className="sf-lat-usuario"><b>{usuarioActualSeguro.nombre || 'Usuario'}</b><small>{usuarioActualSeguro.rol || 'Usuario'}</small></span>
+          <button type="button" className="sf-lat-boton" onClick={() => setAparienciaAbierta(true)} title="Apariencia: tema, colores y filas" aria-label="Apariencia"><Palette size={16} /></button>
           <button type="button" className="sf-lat-boton" onClick={cerrarSesion} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={16} /></button>
         </div>
       </aside>
@@ -32992,6 +33144,7 @@ function obtenerCategoriaProducto(producto) {
                         </button>
                       ))}
                     </div>
+                    <button type="button" className="sf-bottom-sheet-logout sf-bottom-sheet-apariencia" onClick={() => { setMenuMovilAbierto(false); setAparienciaAbierta(true); }}><Palette size={16} /> Apariencia</button>
                     <button type="button" className="sf-bottom-sheet-logout" onClick={cerrarSesion}><LogOut size={16} /> Cerrar sesión</button>
                   </div>
                 </div>
@@ -43285,7 +43438,7 @@ function obtenerCategoriaProducto(producto) {
                         <button type="button" role="menuitem" onClick={() => abrirFormularioCliente(clienteSeleccionado)}><Edit2 size={16} /> Editar cliente</button>
                         {(usuarioActual?.rol || '').toLowerCase() === 'admin' && <button type="button" role="menuitem" onClick={() => abrirRecargosCliente(clienteSeleccionado)}><AlertCircle size={16} /> Recargos</button>}
                       </MenuFilaSF>
-                      {aumentos > 0 && <button type="button" className="sf-w-btn" onClick={() => aplicarActualizacionPreciosCuentaCliente()} title="Aplicar los aumentos pendientes de los productos de esta cuenta"><RefreshCw size={16} /> Actualizar precios ({aumentos})</button>}
+                      {aumentos > 0 && <button type="button" className="sf-w-btn is-precio" onClick={() => aplicarActualizacionPreciosCuentaCliente()} title="Aplicar los aumentos pendientes de los productos de esta cuenta"><RefreshCw size={16} /> Actualizar precios ({aumentos})</button>}
                       <button type="button" className="sf-w-btn" disabled={!estado.tieneDeuda} onClick={() => enviarRecordatorioCliente(clienteSeleccionado, estado)}><Send size={16} /> Recordatorio{avisos > 0 ? ` (${avisos})` : ''}</button>
                       <button type="button" className="sf-w-btn" onClick={() => setModalActivo('facturas_cliente')}><FileText size={16} /> Facturas ({facturasClienteSeleccionado.length})</button>
                       <button type="button" className="sf-w-btn" disabled={remitosFacturablesClienteSeleccionado.length === 0} onClick={() => abrirFacturacionVariosCliente(clienteSeleccionado)}><FilePlus2 size={16} /> Facturar varios</button>
@@ -43381,7 +43534,7 @@ function obtenerCategoriaProducto(producto) {
                 {movimientosClienteSeleccionadoFiltrados.length === 0 ? (
                   <p className="sf-w-vacio">{movimientosClienteSeleccionadoVisibles.length === 0 ? 'Este cliente todavía no tiene movimientos.' : 'No hay movimientos con ese filtro.'}</p>
                 ) : (
-                  <table className="sf-w-tabla">
+                  <table className="sf-w-tabla sf-w-movs">
                     <thead><tr><th aria-label="Detalle" /><th>Movimiento</th><th>Fecha</th><th>Estado</th><th className="is-num">Importe</th><th className="is-num">Resta</th><th aria-label="Acciones" /></tr></thead>
                     <tbody>
                   {movimientosClienteSeleccionadoPaginados.items.map((mov) => {
@@ -43423,6 +43576,7 @@ function obtenerCategoriaProducto(producto) {
 	                    const pagosAsignadosRemito = Array.isArray(cargoProcesado?.pagosAplicados) ? cargoProcesado.pagosAplicados : [];
                     const remitoSaldado = esCargo && !esRecargo && pendienteTicket <= 0.009;
                     const actualizacionPrecioPendiente = actualizacionesPrecioPorCargo[mov.id] || null;
+                    const montoAumentoPendiente = (actualizacionPrecioPendiente?.items || []).reduce((acc, item) => acc + (Number(item?.diferencia) || 0), 0);
                     const tipoAbonoCobro = esCobro
                       ? (mov.detallesPago?.tipoAbono === 'ticket_multi'
                         ? 'ticket_multi'
@@ -43463,9 +43617,11 @@ function obtenerCategoriaProducto(producto) {
                     const verComprobante = () => abrirPreviewVentaDocumento(mov, { clienteIdRetorno: clienteSeleccionado?.id || mov?.detallesPago?.clienteId || '' });
                     return (
                       <React.Fragment key={mov.id}>
-                        <tr className={detallesCuentaAbiertos ? 'is-abierta' : ''} onClick={() => toggleDetalleCuentaCorriente(mov.id)}>
+                        <tr className={`${detallesCuentaAbiertos ? 'is-abierta' : ''} ${movCuentaActivo === mov.id ? 'is-activa' : ''}`} aria-selected={movCuentaActivo === mov.id} onClickCapture={() => setMovCuentaActivo(mov.id)} onContextMenuCapture={() => setMovCuentaActivo(mov.id)} onClick={() => toggleDetalleCuentaCorriente(mov.id)}>
                           <td className="is-exp"><button type="button" className="sf-w-icono" aria-expanded={detallesCuentaAbiertos} aria-label={detallesCuentaAbiertos ? 'Ocultar detalle' : 'Ver detalle'} onClick={(e) => { e.stopPropagation(); toggleDetalleCuentaCorriente(mov.id); }}>{detallesCuentaAbiertos ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button></td>
-                          <td>{titulo}{notas.length > 0 && <small>{notas.join(' · ')}</small>}{actualizacionPrecioPendiente && <small className="is-aviso">Hay aumento de precio sin aplicar</small>}</td>
+                          <td>{actualizacionPrecioPendiente ? <b className="is-precio">{titulo}</b> : titulo}{notas.length > 0 && <small>{notas.join(' · ')}</small>}{actualizacionPrecioPendiente && (esAdminHistorial && !esRecargo
+                            ? <button type="button" className="sf-w-precio" title="Aplicar los precios nuevos a este remito" onClick={(e) => { e.stopPropagation(); aplicarActualizacionPreciosCuentaCliente(mov.id); }}><RefreshCw size={14} /> Actualizar remito: hay precios nuevos (+ {formatearDinero(montoAumentoPendiente)})</button>
+                            : <span className="sf-w-precio">Hay precios nuevos sin aplicar</span>)}</td>
                           <td className="is-corta">{formatearFecha(mov.fecha)}<small>{formatearHora(mov.fecha)}</small></td>
                           <td className="is-corta">
                             {!esCargoComun ? '' : pendienteTicket <= 0.009
@@ -43488,7 +43644,7 @@ function obtenerCategoriaProducto(producto) {
                                 {esComprobanteVentaCuenta && <button type="button" role="menuitem" onClick={verComprobante}><Eye size={16} /> Ver comprobante</button>}
                                 {esComprobanteVentaCuenta && <button type="button" role="menuitem" disabled={descargandoPdfMovimientoId === mov.id} onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfVentaDocumentoDesdePreview(mov))}><FileDown size={16} /> Descargar PDF</button>}
                                 {facturaRelacionadaMovimiento && <button type="button" role="menuitem" onClick={() => abrirPreviewVentaDocumento(construirMovimientoDesdeFacturaEmitida(facturaRelacionadaMovimiento), { clienteIdRetorno: clienteSeleccionado?.id })}><Receipt size={16} /> Ver factura</button>}
-                                {esAdminHistorial && actualizacionPrecioPendiente && !esRecargo && <button type="button" role="menuitem" onClick={() => aplicarActualizacionPreciosCuentaCliente(mov.id)}><RefreshCw size={16} /> Aplicar aumento de precio</button>}
+                                {esAdminHistorial && actualizacionPrecioPendiente && !esRecargo && <button type="button" role="menuitem" className="is-precio" onClick={() => aplicarActualizacionPreciosCuentaCliente(mov.id)}><RefreshCw size={16} /> Actualizar a precios nuevos</button>}
                                 {esCargoComun && !esCargaHistorica && !esRecargo && <button type="button" role="menuitem" disabled={(pendienteTicket <= 0.009 && !facturaParcialMovimiento) || yaFacturadoMovimiento} onClick={() => abrirFacturacionRemitoCliente(clienteSeleccionado, mov)}><Receipt size={16} /> {yaFacturadoMovimiento ? 'Ya facturado' : 'Facturar'}</button>}
                                 {esCargoComun && !esCargaHistorica && esAdminHistorial && !esRecargo && <button type="button" role="menuitem" onClick={() => abrirRecargoClientePorTicket(clienteSeleccionado, mov)}><Plus size={16} /> Agregar recargo</button>}
                                 {esRemitoXCuenta && <button type="button" role="menuitem" onClick={() => abrirRemitoRDesdeComprobanteVenta(mov)}><FileText size={16} /> Abrir Remito R</button>}
@@ -43504,7 +43660,7 @@ function obtenerCategoriaProducto(producto) {
                           </td>
                         </tr>
                         {detallesCuentaAbiertos && (
-                          <tr className="is-detalle"><td colSpan={7}>
+                          <tr className={`is-detalle ${movCuentaActivo === mov.id ? 'is-activa' : ''}`} onClickCapture={() => setMovCuentaActivo(mov.id)}><td colSpan={7}>
                             {itemsComprobanteCuenta.length > 0 && (
                               <table><thead><tr><th>Código</th><th>Producto</th><th className="is-num">Cantidad</th><th className="is-num">Precio</th><th className="is-num">Subtotal</th></tr></thead><tbody>
                                 {itemsComprobanteCuenta.map((item, index) => {
@@ -44045,7 +44201,7 @@ function obtenerCategoriaProducto(producto) {
             return (
               <div className="bg-[#eef2f7] -m-4 sm:-m-5 p-3 sm:p-4 rounded-2xl space-y-3">
                 <div className="overflow-auto max-h-[calc(72*var(--sf-1vh,1vh))] rounded-2xl border border-slate-200 bg-slate-200/60 p-3">
-                  <div ref={reciboCobroPreviewRef} className="w-max mx-auto space-y-3">
+                  <div ref={reciboCobroPreviewRef} className="sf-hoja w-max mx-auto space-y-3">
                     {paginasRecibo.map((filasPagina, paginaIndex) => {
                       const esPrimeraPagina = paginaIndex === 0;
                       return (
@@ -46069,6 +46225,8 @@ function obtenerCategoriaProducto(producto) {
 
       <CartelCargaGlobal />
       <MenuClicDerechoTablas />
+      <MarcaFilaActiva />
+      {aparienciaAbierta && <VentanaAparienciaSF preferencias={preferenciasApariencia} onPreferencias={(cambio) => setPreferenciasApariencia((previo) => ({ ...previo, ...cambio }))} colorEmpresa={colorEmpresaActual} onColorEmpresa={guardarColorEmpresa} esAdmin={(usuarioActualSeguro.rol || '').toLowerCase() === 'admin'} onClose={() => setAparienciaAbierta(false)} />}
       {dialogoSistema && (
         <Modal
           titulo={dialogoSistema.titulo || (dialogoSistema.confirmar ? 'Confirmación' : 'Notificación')}
