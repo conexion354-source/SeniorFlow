@@ -200,7 +200,7 @@ const COLORES_SELECCION = [
   ['empresa', 'Como la empresa', '', ''], ['amarillo', 'Amarillo', '#ffedaa', '#b37a00'], ['verde', 'Verde', '#cfeed4', '#0e700e'],
   ['celeste', 'Celeste', '#cbe8fa', '#0078b8'], ['naranja', 'Naranja', '#ffdcbd', '#c2570c']
 ];
-const APARIENCIA_DEFAULT = { tema: 'claro', filas: 'comodas', seleccion: 'empresa' };
+const APARIENCIA_DEFAULT = { tema: 'claro', filas: 'comodas', botones: 'visibles', seleccion: 'empresa' };
 const leerAparienciaLocal = () => {
   try { return { ...APARIENCIA_DEFAULT, ...(JSON.parse(window.localStorage.getItem('sf_apariencia') || '{}') || {}) }; } catch (e) { return { ...APARIENCIA_DEFAULT }; }
 };
@@ -217,6 +217,7 @@ const aplicarApariencia = (preferencias = APARIENCIA_DEFAULT, colorEmpresa = 'az
   const oscuro = preferencias.tema === 'oscuro' || (preferencias.tema === 'sistema' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
   raiz.classList.toggle('sf-oscuro', Boolean(oscuro));
   raiz.classList.toggle('sf-filas-compactas', preferencias.filas === 'compactas');
+  raiz.classList.toggle('sf-sin-botones', preferencias.botones === 'ocultos');
   Object.entries({
     '--sfw-accent': base,
     '--sfw-accent-hover': mezclarColor(base, '#000000', 0.13),
@@ -270,9 +271,10 @@ const VentanaAparienciaSF = ({ preferencias, onPreferencias, colorEmpresa, onCol
     <div className="sf-ap">
       <OpcionesAparienciaSF titulo="Tema" valor={preferencias.tema} opciones={[['claro', 'Claro'], ['oscuro', 'Oscuro'], ['sistema', 'Como el equipo']]} onChange={(tema) => onPreferencias({ tema })} />
       <OpcionesAparienciaSF titulo="Altura de las filas" valor={preferencias.filas} opciones={[['comodas', 'Cómodas'], ['compactas', 'Compactas']]} onChange={(filas) => onPreferencias({ filas })} />
+      <OpcionesAparienciaSF titulo="Botones de cada fila" nota="Ocultos: las acciones aparecen con clic derecho sobre la fila. En el celular siempre se ven." valor={preferencias.botones} opciones={[['visibles', 'Visibles'], ['ocultos', 'Ocultos, uso clic derecho']]} onChange={(botones) => onPreferencias({ botones })} />
       <OpcionesAparienciaSF titulo="Color de la fila seleccionada" valor={preferencias.seleccion} opciones={COLORES_SELECCION} onChange={(seleccion) => onPreferencias({ seleccion })} />
       <table className="sf-ap-muestra" aria-hidden="true"><tbody><tr><td>Remito X 000112</td><td>$ 48.200,00</td></tr><tr className="is-activa"><td>Remito X 000113</td><td>$ 95.000,00</td></tr><tr><td>Remito X 000114</td><td>$ 12.750,00</td></tr></tbody></table>
-      <p className="sf-ap-nota">Estas tres opciones se guardan solo en este equipo.</p>
+      <p className="sf-ap-nota">Estas cuatro opciones se guardan solo en este equipo.</p>
       <OpcionesAparienciaSF titulo="Color de la empresa" nota={esAdmin ? 'Lo ven todos los usuarios de la empresa.' : 'Lo elige el administrador.'} disabled={!esAdmin} valor={colorEmpresa} opciones={COLORES_EMPRESA} onChange={onColorEmpresa} />
     </div>
   </Modal>
@@ -360,6 +362,7 @@ const lugarMenuEnPuntero = (e) => {
 };
 const MenuFilaSF = ({ children, texto = '', icono: Icono = null }) => {
   const [lugar, setLugar] = useState(null);
+  const [sueltas, setSueltas] = useState([]);
   const caja = useRef(null);
   useEffect(() => {
     const fila = texto ? null : caja.current?.closest('tr');
@@ -367,6 +370,8 @@ const MenuFilaSF = ({ children, texto = '', icono: Icono = null }) => {
     const abrir = (e) => {
       if (e.target.closest?.('input, textarea, select')) return;
       e.preventDefault();
+      // Los botones que están al lado del menú (Cobrar, Recibo…) también van.
+      setSueltas(Array.from(caja.current.parentElement.querySelectorAll('button')).filter((b) => !b.disabled && !caja.current.contains(b) && b.dataset.enMenu === undefined).map((boton) => ({ boton, texto: (boton.innerText || boton.textContent || '').trim() || boton.title })).filter((a) => a.texto));
       setLugar(lugarMenuEnPuntero(e));
     };
     fila.addEventListener('contextmenu', abrir);
@@ -376,6 +381,7 @@ const MenuFilaSF = ({ children, texto = '', icono: Icono = null }) => {
     const b = e.currentTarget.getBoundingClientRect();
     const abajo = window.innerHeight - b.bottom;
     const arriba = abajo < 320 && b.top > abajo;
+    setSueltas([]);
     setLugar(lugar ? null : { right: Math.max(8, window.innerWidth - b.right), maxHeight: (arriba ? b.top : abajo) - 16, ...(arriba ? { bottom: window.innerHeight - b.top + 4 } : { top: b.bottom + 4 }) });
   };
   return (
@@ -383,7 +389,7 @@ const MenuFilaSF = ({ children, texto = '', icono: Icono = null }) => {
       <button type="button" className={texto ? 'sf-w-btn' : 'sf-w-icono'} aria-haspopup="menu" aria-expanded={Boolean(lugar)} title={texto ? undefined : 'Más acciones'} aria-label={texto ? undefined : 'Más acciones'} onClick={alternar}>
         {texto ? <>{Icono && <Icono size={16} />} {texto} <ChevronDown size={14} /></> : <MoreVertical size={16} />}
       </button>
-      {lugar && <ListaMenuSF key={`${lugar.left ?? ''}-${lugar.right ?? ''}-${lugar.top ?? ''}`} lugar={lugar} ancla={caja} onCerrar={() => setLugar(null)}>{children}</ListaMenuSF>}
+      {lugar && <ListaMenuSF key={`${lugar.left ?? ''}-${lugar.right ?? ''}-${lugar.top ?? ''}`} lugar={lugar} ancla={caja} onCerrar={() => setLugar(null)}>{sueltas.map((a) => <button key={a.texto} type="button" role="menuitem" onClick={() => { if (a.boton.isConnected) a.boton.click(); }}><ChevronRight size={16} /> {a.texto}</button>)}{children}</ListaMenuSF>}
     </span>
   );
 };
@@ -432,6 +438,8 @@ const PieVentanaSF = ({ onCancelar = null, textoCancelar = 'Cancelar', children 
 // ---------- Facturación parcial de remitos de cuenta corriente ----------
 // Qué queda por facturar de cada renglón se deduce de las facturas ya
 // guardadas: no hay un contador aparte que pueda quedar desfasado.
+const VENTANAS_SOBRE_LA_CUENTA = ['cobro', 'facturas_cliente', 'facturar_cuenta_corriente'];
+const VENTANAS_DESDE_LA_CUENTA = ['recibo_cobro', 'preview_venta_documento', 'recargos_cliente', 'confirmar_eliminacion'];
 const UNIDADES_FRACCIONABLES = new Set(['m', 'mt', 'mts', 'metro', 'metros', 'cm', 'kg', 'kgs', 'kilo', 'kilos', 'g', 'gr', 'l', 'lt', 'lts', 'litro', 'litros', 'm2', 'm3']);
 const esUnidadFraccionable = (unidad = '') => UNIDADES_FRACCIONABLES.has(String(unidad || '').trim().toLowerCase().replace(/\.$/, ''));
 const redondearDosDecimales = (valor) => Math.round((Number(valor) || 0) * 100 + 1e-7) / 100;
@@ -565,6 +573,50 @@ const montoSeleccionLinea = (linea, sel) => {
   return redondearDosDecimales(linea.monto * (sel.cantidad / linea.cantidad));
 };
 const seleccionCompletaLineas = (lineas = []) => Object.fromEntries(lineas.filter((l) => l.cantidad > 0).map((l) => [l.clave, { cantidad: l.cantidad }]));
+
+// «Lo que debe» de un remito: lo que falta facturar, sin pasar de lo que resta
+// pagar en la cuenta. Así la suma de los remitos cierra con el saldo.
+const montoLineas = (lineas = []) => redondearDosDecimales((lineas || []).reduce((acc, l) => acc + (l.cantidad > 0 ? l.monto : 0), 0));
+const objetivoSaldoRemito = (lineas = [], pendiente = 0) => redondearDosDecimales(Math.min(montoLineas(lineas), Math.max(0, Number(pendiente) || 0)));
+const seleccionSaldoRemito = (lineas = [], pendiente = 0) => {
+  const objetivo = objetivoSaldoRemito(lineas, pendiente);
+  if (objetivo <= 0.009) return {};
+  if (objetivo >= montoLineas(lineas) - 0.009) return seleccionCompletaLineas(lineas);
+  // Primero sin partir unidades; si no cierra, se parte la última.
+  const justa = seleccionarRemitosPorMonto([{ id: 'r', lineas }], objetivo).seleccion.r || {};
+  const suma = redondearDosDecimales(lineas.reduce((acc, l) => acc + montoSeleccionLinea(l, justa[l.clave]), 0));
+  const falta = redondearDosDecimales(objetivo - suma);
+  if (falta <= 0.009) return justa;
+  const libre = lineas.filter((l) => l.cantidad > 0 && redondearDosDecimales(l.monto - montoSeleccionLinea(l, justa[l.clave])) >= falta - 0.005)
+    .sort((a, b) => a.monto / a.cantidad - b.monto / b.cantidad)[0];
+  if (!libre) return justa;
+  const monto = redondearDosDecimales(montoSeleccionLinea(libre, justa[libre.clave]) + falta);
+  const cantidad = Math.min(libre.cantidad, Math.max(0.001, redondearCantidadFactura(libre.cantidad * (monto / libre.monto))));
+  return { ...justa, [libre.clave]: { cantidad, monto } };
+};
+// Explica, renglón por renglón, la diferencia entre el saldo de la cuenta y el
+// total que se va a facturar. La suma de los renglones siempre cierra.
+const conciliarFacturaConCuenta = ({ saldo = 0, cargos = [], remitos = [], esRecargo = () => false }) => {
+  const porId = Object.fromEntries(remitos.map((x) => [x.id, x]));
+  const suma = { recargos: 0, sinRemito: 0, yaFacturado: 0, noElegido: 0, yaCobrado: 0 };
+  let pendientes = 0;
+  let total = 0;
+  const vistos = new Set();
+  const sumarRemito = (x, pendiente) => {
+    const facturable = Math.min(pendiente, x.facturable ?? x.disponible);
+    suma.yaFacturado += pendiente - facturable;
+    suma.noElegido += Math.max(0, facturable - x.elegido);
+    suma.yaCobrado += Math.max(0, x.elegido - facturable);
+    total += x.elegido;
+  };
+  cargos.forEach((cargo) => {
+    const pendiente = Math.max(0, Number(cargo?.pendiente || 0));
+    pendientes += pendiente;
+    if (porId[cargo.id]) { vistos.add(cargo.id); sumarRemito(porId[cargo.id], pendiente); } else if (esRecargo(cargo)) suma.recargos += pendiente; else suma.sinRemito += pendiente;
+  });
+  remitos.forEach((x) => { if (!vistos.has(x.id)) sumarRemito(x, 0); });
+  return { ...Object.fromEntries(Object.entries(suma).map(([k, v]) => [k, redondearDosDecimales(v)])), otros: redondearDosDecimales(saldo - pendientes), total: redondearDosDecimales(total) };
+};
 
 // Del remito más viejo al más nuevo: entran enteros mientras alcance la plata y
 // en el que no entra se parte la cantidad. Primero las unidades enteras y al
@@ -1278,6 +1330,18 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-251',
+    fecha: '2026-12-22',
+    titulo: 'Facturar varios cierra con la cuenta y una sola letra en todo el sistema',
+    cambios: [
+      'Facturar varios toma por defecto lo que el cliente debe de cada remito, y muestra de dónde sale cualquier diferencia con el saldo. Si querés facturar también lo ya cobrado, elegí Remito completo.',
+      'Al abrir Facturar varios, Registrar cobro o Facturas, atrás queda la cuenta del cliente y no el listado.',
+      'Todo el sistema usa los mismos tamaños de letra que Cuentas corrientes. La negrita queda para títulos, totales, saldos y precios nuevos.',
+      'En Apariencia se pueden ocultar los botones de cada fila y trabajar con clic derecho.',
+      'El clic derecho en Presupuestos y Combos ahora trae todas las acciones: también editar, ver PDF y eliminar.'
+    ]
+  },
   {
     version: '2026.12.22-250',
     fecha: '2026-12-22',
@@ -4444,6 +4508,7 @@ const crearFormularioFacturaCuentaCorrienteVacio = () => ({
   numeroFactura: '',
   modoFactura: 'unica',
   modoSeleccion: 'remitos',
+  baseMonto: 'saldo',
   montoObjetivo: '',
   incluirCobrados: false,
   seleccion: {},
@@ -6039,7 +6104,6 @@ function AppInterna() {
   const saltarRecalculoPrecioRef = useRef(false);
   const [productoAEditar, setProductoAEditar] = useState(null);
   const [modoFormularioProducto, setModoFormularioProducto] = useState('nuevo');
-  const [menuContextualInventario, setMenuContextualInventario] = useState(null);
   const [menuContextualCheque, setMenuContextualCheque] = useState(null);
   const [productoCompuestoDetalle, setProductoCompuestoDetalle] = useState(null);
   const [productoHistorialVentas, setProductoHistorialVentas] = useState(null);
@@ -6554,7 +6618,6 @@ function AppInterna() {
   const [mostrarTotalPedidoCompraPdf, setMostrarTotalPedidoCompraPdf] = useState(true);
   const [mostrarConfigPdfPedidoCompra, setMostrarConfigPdfPedidoCompra] = useState(false);
   const [comparadorContextoPedidoCompra, setComparadorContextoPedidoCompra] = useState(false);
-  const [menuContextualPresupuesto, setMenuContextualPresupuesto] = useState(null);
   const [menuContextualPedidoCompra, setMenuContextualPedidoCompra] = useState(null);
   const [busquedaStockModal, setBusquedaStockModal] = useState('');
   const [libroImportacionCompra, setLibroImportacionCompra] = useState(null);
@@ -12715,7 +12778,6 @@ const abrirPuntoVenta = () => {
       notas: textoSeguroTrim(presupuesto?.notas, ''),
       items: items.length ? items : [crearItemRemitoRVacio()]
     });
-    setMenuContextualPresupuesto(null);
     setPresupuestoSeleccionado(null);
   };
 
@@ -17692,6 +17754,10 @@ const abrirPuntoVenta = () => {
 
   // Las acciones iniciadas desde una cuenta deben volver a la misma cuenta,
   // nunca al listado general de clientes.
+  // La cuenta del cliente queda detrás de las ventanas que se abren desde ella.
+  const cuentaDeFondoRef = useRef('');
+  if (modalActivo === 'cliente_detalle') cuentaDeFondoRef.current = clienteSeleccionado?.id || '';
+  else if (!modalActivo) cuentaDeFondoRef.current = '';
   const volverACuentaClienteSeleccionado = () => {
     if (clienteSeleccionado?.id && puedeVerClienteEnCuentas(clienteSeleccionado)) {
       setModalActivo('cliente_detalle');
@@ -18288,15 +18354,31 @@ const abrirPuntoVenta = () => {
     .filter((mov) => !remitosFacturadosIdsClienteSeleccionado.has(mov.id))
     .sort((a, b) => new Date(a.fecha) - new Date(b.fecha)), [remitosCuentaClienteSeleccionado, remitosFacturadosIdsClienteSeleccionado]);
 
+  // Lo que el cliente debe de un remito y todavía no se facturó. Lo que había
+  // pagado antes de la última factura quedó afuera de ella: no es deuda.
+  const debeSinFacturar = (movId = '') => {
+    const lineas = lineasFacturablesPorRemito[movId] || [];
+    const pendiente = Math.max(0, Number(pendientePorCargoIdSeleccionado[movId] ?? 0));
+    const fechas = (facturasEmitidas || []).filter((f) => f && !f.anulada && !f.esNotaCredito && Array.isArray(f.remitoIds) && f.remitoIds.includes(movId))
+      .map((f) => new Date(f.fechaCreacion || f.fechaFactura || 0).getTime()).filter((t) => t > 0);
+    if (!fechas.length) return objetivoSaldoRemito(lineas, pendiente);
+    const cargo = (estadoCuentaClienteSeleccionado?.cargosProcesados || []).find((c) => c.id === movId);
+    const pagadoAntes = (cargo?.pagosAplicados || []).filter((x) => x.tipo === 'pago' && new Date(x.fecha).getTime() <= Math.max(...fechas))
+      .reduce((acc, x) => acc + Math.max(0, Number(x.monto || 0)), 0);
+    return objetivoSaldoRemito(lineas, Math.min(pendiente, montoLineas(lineas) - pagadoAntes));
+  };
+
   // Los que se ofrecen: con saldo impago, o ya empezados a facturar aunque el
   // cliente haya terminado de pagarlos.
-  const obtenerRemitosParaFacturar = (incluirCobrados = formFacturaCuentaCorriente.incluirCobrados) => {
+  const obtenerRemitosParaFacturar = (incluirCobrados = formFacturaCuentaCorriente.incluirCobrados, baseMonto = formFacturaCuentaCorriente.modoSeleccion === 'monto' ? 'completo' : formFacturaCuentaCorriente.baseMonto) => {
     const unico = facturacionCuentaCorriente?.remitoUnicoId;
     if (unico) return remitosFacturablesClienteSeleccionado.filter((mov) => mov.id === unico);
-    return remitosFacturablesClienteSeleccionado.filter((mov) => incluirCobrados
-      || Number(pendientePorCargoIdSeleccionado[mov.id] ?? 0) > 0.009
-      || (lineasFacturablesPorRemito[mov.id] || []).some((l) => l.cantidadFacturada > 0));
+    return remitosFacturablesClienteSeleccionado.filter((mov) => (baseMonto === 'saldo' ? debeSinFacturar(mov.id) : Number(pendientePorCargoIdSeleccionado[mov.id] ?? 0)) > 0.009
+      || (baseMonto !== 'saldo' && (incluirCobrados || (lineasFacturablesPorRemito[mov.id] || []).some((l) => l.cantidadFacturada > 0))));
   };
+  const seleccionInicialRemito = (movId, baseMonto = 'saldo') => (baseMonto === 'saldo'
+    ? seleccionSaldoRemito(lineasFacturablesPorRemito[movId] || [], debeSinFacturar(movId))
+    : seleccionCompletaLineas(lineasFacturablesPorRemito[movId] || []));
 
   const cerrarFacturacionCuentaCorriente = () => {
     setModalActivo('cliente_detalle');
@@ -18327,7 +18409,8 @@ const abrirPuntoVenta = () => {
       ...crearFormularioFacturaCuentaCorrienteVacio(),
       tipoComprobante: tipoFactura,
       numeroFactura: obtenerSiguienteNumeroFacturaEmitida(tipoFactura),
-      seleccion: Object.fromEntries(remitos.map((mov) => [mov.id, seleccionCompletaLineas(lineasFacturablesPorRemito[mov.id] || [])]))
+      baseMonto: remitoUnicoId ? 'completo' : 'saldo',
+      seleccion: Object.fromEntries(remitos.map((mov) => [mov.id, seleccionInicialRemito(mov.id, remitoUnicoId ? 'completo' : 'saldo')]))
     });
     setModalActivo('facturar_cuenta_corriente');
   };
@@ -18339,8 +18422,7 @@ const abrirPuntoVenta = () => {
 
   const abrirFacturacionVariosCliente = (cliente = null) => {
     if (!cliente || !puedeVerClienteEnCuentas(cliente)) return;
-    const impagos = remitosFacturablesClienteSeleccionado.filter((mov) => Number(pendientePorCargoIdSeleccionado[mov.id] ?? 0) > 0.009
-      || (lineasFacturablesPorRemito[mov.id] || []).some((l) => l.cantidadFacturada > 0));
+    const impagos = remitosFacturablesClienteSeleccionado.filter((mov) => debeSinFacturar(mov.id) > 0.009);
     abrirFacturacionCuenta(cliente, impagos);
   };
 
@@ -31062,31 +31144,6 @@ function obtenerCategoriaProducto(producto) {
   }, [modalActivo, comboAImprimir]);
 
   useEffect(() => {
-    if (!menuContextualPresupuesto) return;
-    const cerrarMenu = () => setMenuContextualPresupuesto(null);
-    window.addEventListener('click', cerrarMenu);
-    window.addEventListener('resize', cerrarMenu);
-    window.addEventListener('scroll', cerrarMenu, true);
-    return () => {
-      window.removeEventListener('click', cerrarMenu);
-      window.removeEventListener('resize', cerrarMenu);
-      window.removeEventListener('scroll', cerrarMenu, true);
-    };
-  }, [menuContextualPresupuesto]);
-
-  const posicionMenuContextualPresupuesto = useMemo(() => {
-    if (!menuContextualPresupuesto) return null;
-    const margen = 12;
-    const anchoEstimado = 230;
-    const altoEstimado = 120;
-    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-    const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
-    const left = Math.max(margen, Math.min(menuContextualPresupuesto.x, vw - anchoEstimado - margen));
-    const top = Math.max(margen, Math.min(menuContextualPresupuesto.y, vh - altoEstimado - margen));
-    return { left, top };
-  }, [menuContextualPresupuesto]);
-
-  useEffect(() => {
     if (!menuContextualPedidoCompra) return;
     const cerrarMenu = () => setMenuContextualPedidoCompra(null);
     window.addEventListener('click', cerrarMenu);
@@ -31110,32 +31167,6 @@ function obtenerCategoriaProducto(producto) {
     const top = Math.max(margen, Math.min(menuContextualPedidoCompra.y, vh - altoEstimado - margen));
     return { left, top };
   }, [menuContextualPedidoCompra]);
-
-  useEffect(() => {
-    if (!menuContextualInventario) return;
-    const cerrarMenu = () => setMenuContextualInventario(null);
-    window.addEventListener('click', cerrarMenu);
-    window.addEventListener('resize', cerrarMenu);
-    window.addEventListener('scroll', cerrarMenu, true);
-    return () => {
-      window.removeEventListener('click', cerrarMenu);
-      window.removeEventListener('resize', cerrarMenu);
-      window.removeEventListener('scroll', cerrarMenu, true);
-    };
-  }, [menuContextualInventario]);
-
-  const posicionMenuContextualInventario = useMemo(() => {
-    if (!menuContextualInventario) return null;
-    const margen = 12;
-    const anchoEstimado = 190;
-    const altoEstimado = 56;
-    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-    const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
-    return {
-      left: Math.max(margen, Math.min(menuContextualInventario.x, vw - anchoEstimado - margen)),
-      top: Math.max(margen, Math.min(menuContextualInventario.y, vh - altoEstimado - margen))
-    };
-  }, [menuContextualInventario]);
 
   useEffect(() => {
     if (!menuContextualCheque) return;
@@ -31597,7 +31628,7 @@ function obtenerCategoriaProducto(producto) {
           border: 1px solid transparent;
           border-radius: .75rem;
           padding: .65rem 1rem;
-          font-size: .875rem;
+          font-size: 14px;
           line-height: 1.25rem;
           cursor: pointer;
           user-select: none;
@@ -31605,7 +31636,7 @@ function obtenerCategoriaProducto(producto) {
         .sf-app-shell .btn-sm {
           min-height: 36px;
           padding: .5rem .75rem;
-          font-size: .75rem;
+          font-size: 12px;
         }
         .sf-app-shell .btn-primary {
           background: #4f46e5;
@@ -31627,7 +31658,7 @@ function obtenerCategoriaProducto(producto) {
         .sf-app-shell .label {
           display: block;
           color: #475569;
-          font-size: .7rem;
+          font-size: 12px;
           font-weight: 900;
           line-height: 1.1;
           text-transform: uppercase;
@@ -31640,7 +31671,7 @@ function obtenerCategoriaProducto(producto) {
           background: #fff;
           color: #0f172a;
           padding: .65rem .75rem;
-          font-size: .875rem;
+          font-size: 14px;
           font-weight: 700;
           outline: none;
         }
@@ -31660,7 +31691,7 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .card { border-color:var(--sf-border); border-radius:1rem; box-shadow:0 2px 8px rgba(15,34,67,.045); }
         .sf-enterprise-shell .card:hover { box-shadow:0 6px 18px rgba(15,34,67,.08); }
         .sf-enterprise-shell table thead { background:#f7f9fc; }
-        .sf-enterprise-shell table thead th { color:#61708a; font-size:.68rem; letter-spacing:.055em; text-transform:uppercase; border-bottom:1px solid var(--sf-border); }
+        .sf-enterprise-shell table thead th { color:#61708a; font-size:12px; letter-spacing:.055em; text-transform:uppercase; border-bottom:1px solid var(--sf-border); }
         .sf-enterprise-shell table tbody tr { border-color:#edf1f6; }
         .sf-enterprise-shell table tbody tr:hover { background:#f7fbff; }
         .sf-enterprise-shell .btn-primary { background:var(--sf-green); border-color:var(--sf-green); box-shadow:0 4px 10px rgba(7,150,105,.16); }
@@ -31710,11 +31741,11 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-main .shadow-sm { box-shadow:0 2px 8px rgba(15,34,67,.05); }
         .sf-enterprise-shell .sf-main .shadow-md, .sf-enterprise-shell .sf-main .shadow-lg { box-shadow:0 8px 22px rgba(15,34,67,.09); }
         .sf-enterprise-shell .sf-stat-card { min-height:112px; border-color:#e0e8f2; box-shadow:0 3px 12px rgba(15,34,67,.055); }
-        .sf-enterprise-shell .sf-stat-card p:first-child { color:#687991; font-size:.7rem; font-weight:900; text-transform:uppercase; letter-spacing:.055em; }
-        .sf-enterprise-shell .sf-stat-card h3 { color:#142441; font-size:1.55rem; letter-spacing:-.035em; }
+        .sf-enterprise-shell .sf-stat-card p:first-child { color:#687991; font-size:12px; font-weight:900; text-transform:uppercase; letter-spacing:.055em; }
+        .sf-enterprise-shell .sf-stat-card h3 { color:#142441; font-size:28px; letter-spacing:-.035em; }
         .sf-enterprise-shell .sf-module-page > div:first-child { border-color:#dfe7f1; box-shadow:0 3px 12px rgba(15,34,67,.06); }
         .sf-enterprise-shell .sf-module-sales > div:first-child, .sf-enterprise-shell .sf-module-inventory > div:first-child { background:linear-gradient(135deg,#fff 0%,#f7fbff 100%); border-left:4px solid #1769d5; padding-left:16px; }
-        .sf-enterprise-shell .sf-module-sales > div:first-child h2, .sf-enterprise-shell .sf-module-inventory > div:first-child h2 { font-size:1.25rem; font-weight:900; }
+        .sf-enterprise-shell .sf-module-sales > div:first-child h2, .sf-enterprise-shell .sf-module-inventory > div:first-child h2 { font-size:20px; font-weight:900; }
         .sf-enterprise-shell .sf-module-sales > div:nth-child(3), .sf-enterprise-shell .sf-module-inventory > div:nth-child(2) { border-color:#dfe7f1; box-shadow:0 3px 12px rgba(15,34,67,.045); }
         .sf-enterprise-shell .sf-module-sales table tbody td, .sf-enterprise-shell .sf-module-inventory table tbody td { color:#3d4f68; }
         .sf-enterprise-shell .sf-sales-hero { background:linear-gradient(135deg,#ffffff 0%,#f3fbf8 100%); border:1px solid #d8ece5; border-left:4px solid #079669; }
@@ -31771,7 +31802,7 @@ function obtenerCategoriaProducto(producto) {
           .sf-enterprise-shell .sf-sales-data-table td:last-child button { padding:.375rem !important; }
         }
         @media (max-width:1279px) {
-          .sf-enterprise-shell .sf-sales-data-table { font-size:.75rem; }
+          .sf-enterprise-shell .sf-sales-data-table { font-size:12px; }
           .sf-enterprise-shell .sf-sales-data-table th,
           .sf-enterprise-shell .sf-sales-data-table td { padding-left:.55rem !important; padding-right:.55rem !important; }
           .sf-enterprise-shell .sf-sales-data-table td:first-child { white-space:normal !important; line-height:1.25; }
@@ -31884,7 +31915,7 @@ function obtenerCategoriaProducto(producto) {
         }
         .sf-enterprise-shell .sf-sidebar .sf-sidebar-label {
           color:#94a3b8;
-          font-size:.62rem;
+          font-size:12px;
           font-weight:700;
           letter-spacing:.08em;
         }
@@ -31905,7 +31936,7 @@ function obtenerCategoriaProducto(producto) {
         }
         .sf-enterprise-shell .sf-breadcrumb {
           color:var(--sf-text-secondary);
-          font-size:.8125rem;
+          font-size:14px;
           font-weight:500;
         }
         .sf-enterprise-shell .sf-breadcrumb-current {
@@ -31914,7 +31945,7 @@ function obtenerCategoriaProducto(producto) {
         }
         .sf-enterprise-shell .sf-user-menu {
           color:#334155;
-          font-size:.8125rem;
+          font-size:14px;
           font-weight:600;
         }
         .sf-enterprise-shell .sf-user-avatar {
@@ -31937,7 +31968,7 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-main .rounded-xl { border-radius:8px; }
         .sf-enterprise-shell .sf-main .font-black { font-weight:700; }
         .sf-enterprise-shell .sf-main .font-extrabold { font-weight:700; }
-        .sf-enterprise-shell .sf-main h1 { font-size:1.625rem; font-weight:700; letter-spacing:-.025em; }
+        .sf-enterprise-shell .sf-main h1 { font-size:28px; font-weight:700; letter-spacing:-.025em; }
         .sf-enterprise-shell .sf-main h2 { font-weight:700; letter-spacing:-.018em; }
         .sf-enterprise-shell .sf-main h3 { font-weight:650; }
         .sf-enterprise-shell .sf-main .text-gray-500,
@@ -31963,7 +31994,7 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-module-inventory table thead th {
           color:#64748b;
           border-color:var(--sf-border-subtle);
-          font-size:.66rem;
+          font-size:12px;
           font-weight:700;
           letter-spacing:.035em;
         }
@@ -32014,13 +32045,13 @@ function obtenerCategoriaProducto(producto) {
         }
         .sf-enterprise-shell .sf-cash-header .sf-cash-kicker {
           color:#0f766e;
-          font-size:.68rem;
+          font-size:12px;
           font-weight:700;
           letter-spacing:.06em;
           text-transform:uppercase;
         }
-        .sf-enterprise-shell .sf-cash-header h1 { margin-top:2px; font-size:1.5rem; }
-        .sf-enterprise-shell .sf-cash-header p:last-child { color:var(--sf-text-secondary); font-size:.8125rem; }
+        .sf-enterprise-shell .sf-cash-header h1 { margin-top:2px; font-size:20px; }
+        .sf-enterprise-shell .sf-cash-header p:last-child { color:var(--sf-text-secondary); font-size:14px; }
         .sf-enterprise-shell .sf-cash-kpis { gap:12px; }
         .sf-enterprise-shell .sf-cash-kpi,
         .sf-enterprise-shell .sf-cash-kpis .sf-stat-card {
@@ -32046,7 +32077,7 @@ function obtenerCategoriaProducto(producto) {
           padding:0 12px;
           border-radius:6px;
           box-shadow:none;
-          font-size:.75rem;
+          font-size:12px;
           font-weight:600;
           letter-spacing:0;
           text-transform:none;
@@ -32069,7 +32100,7 @@ function obtenerCategoriaProducto(producto) {
           border-bottom-color:var(--sf-border-subtle);
         }
         .sf-enterprise-shell .sf-cash-list-header h3 {
-          font-size:.875rem;
+          font-size:14px;
           font-weight:700;
           letter-spacing:0;
           text-transform:none;
@@ -32080,7 +32111,7 @@ function obtenerCategoriaProducto(producto) {
           gap:12px;
         }
         .sf-enterprise-shell .sf-cash-row:hover { background:#f8fcfc; }
-        .sf-enterprise-shell .sf-cash-row .sf-cash-amount { font-size:1rem; font-weight:700; }
+        .sf-enterprise-shell .sf-cash-row .sf-cash-amount { font-size:16px; font-weight:700; }
         /* Ventas · panel comercial */
         .sf-enterprise-shell .sf-sales-header {
           background:transparent;
@@ -32091,19 +32122,19 @@ function obtenerCategoriaProducto(producto) {
         }
         .sf-enterprise-shell .sf-sales-header .sf-sales-kicker {
           color:#0f766e;
-          font-size:.68rem;
+          font-size:12px;
           font-weight:700;
           letter-spacing:.06em;
           text-transform:uppercase;
         }
-        .sf-enterprise-shell .sf-sales-header h1 { margin-top:2px; font-size:1.5rem; }
-        .sf-enterprise-shell .sf-sales-header p:last-child { color:var(--sf-text-secondary); font-size:.8125rem; }
+        .sf-enterprise-shell .sf-sales-header h1 { margin-top:2px; font-size:20px; }
+        .sf-enterprise-shell .sf-sales-header p:last-child { color:var(--sf-text-secondary); font-size:14px; }
         .sf-enterprise-shell .sf-sales-header .sf-sales-header-actions { display:flex; gap:8px; flex-wrap:wrap; }
         .sf-enterprise-shell .sf-sales-header .sf-sales-header-actions button {
           min-height:38px;
           border-radius:6px;
           padding:0 12px;
-          font-size:.75rem;
+          font-size:12px;
           font-weight:600;
           letter-spacing:0;
           text-transform:none;
@@ -32125,7 +32156,7 @@ function obtenerCategoriaProducto(producto) {
         }
         .sf-enterprise-shell .sf-sales-filter { padding:14px 16px; }
         .sf-enterprise-shell .sf-sales-filter h3 {
-          font-size:.875rem;
+          font-size:14px;
           font-weight:700;
           text-transform:none;
           letter-spacing:0;
@@ -32200,7 +32231,7 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-module-inventory table thead th {
           color:#356461 !important;
           border-color:#d7ece9 !important;
-          font-size:.67rem;
+          font-size:12px;
         }
         .sf-enterprise-shell .sf-module-inventory table thead button { color:#356461; }
         .sf-enterprise-shell .sf-module-inventory table thead button:hover { color:#0f766e; }
@@ -32241,7 +32272,7 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-modal-panel form > .grid > label > span:first-child,
         .sf-enterprise-shell .sf-modal-panel form > label > span:first-child {
           color:#52627a;
-          font-size:.68rem;
+          font-size:12px;
           font-weight:700;
           letter-spacing:.055em;
           text-transform:uppercase;
@@ -32276,7 +32307,7 @@ function obtenerCategoriaProducto(producto) {
           min-height:32px;
           border-radius:6px;
           box-shadow:none;
-          font-size:.69rem;
+          font-size:12px;
           letter-spacing:.025em;
         }
         .sf-enterprise-shell .sf-pv-context,
@@ -32305,14 +32336,14 @@ function obtenerCategoriaProducto(producto) {
           border:1px solid #dbe7e6;
           border-radius:8px;
         }
-        .sf-enterprise-shell .sf-pv-document label { color:#52627a; font-size:.67rem; letter-spacing:.055em; }
+        .sf-enterprise-shell .sf-pv-document label { color:#52627a; font-size:12px; letter-spacing:.055em; }
         .sf-enterprise-shell .sf-punto-venta-items.sf-pv-items {
           height:auto;
           min-height:180px;
           padding:12px;
           border-radius:8px;
         }
-        .sf-enterprise-shell .sf-pv-items h3 { font-size:1rem; font-weight:700; }
+        .sf-enterprise-shell .sf-pv-items h3 { font-size:16px; font-weight:700; }
         .sf-enterprise-shell .sf-pv-items-scroll { border-color:#dfe8e7; border-radius:6px; scrollbar-width:thin; scrollbar-color:#aaccc8 transparent; }
         .sf-enterprise-shell .sf-pv-items-scroll table thead { background:#edf8f7; }
         .sf-enterprise-shell .sf-pv-items-scroll table thead th { color:#48716e; border-color:#d7ece9; }
@@ -32326,7 +32357,7 @@ function obtenerCategoriaProducto(producto) {
           border-left:3px solid #0f8d87;
           background:#f4fbfa;
         }
-        .sf-enterprise-shell .sf-pv-summary > div:last-child p:last-child { color:#087c76; font-size:1.65rem !important; font-weight:800; }
+        .sf-enterprise-shell .sf-pv-summary > div:last-child p:last-child { color:#087c76; font-size:28px !important; font-weight:800; }
         .sf-enterprise-shell .sf-pv-actions {
           margin-top:0;
           padding:12px 0 0;
@@ -32344,10 +32375,10 @@ function obtenerCategoriaProducto(producto) {
         /* Ajustes · centro de configuración unificado */
         .sf-enterprise-shell .sf-settings-page { width:100%; max-width:1400px; margin:0 auto; }
         .sf-enterprise-shell .sf-settings-page-header { padding:2px 0 4px; }
-        .sf-enterprise-shell .sf-settings-breadcrumb { color:#72829a; font-size:.72rem; font-weight:600; }
+        .sf-enterprise-shell .sf-settings-breadcrumb { color:#72829a; font-size:12px; font-weight:600; }
         .sf-enterprise-shell .sf-settings-breadcrumb span { color:#a1afc1; padding:0 .42rem; }
-        .sf-enterprise-shell .sf-settings-page-header h1 { margin-top:6px; font-size:1.55rem; font-weight:700; color:#17233c; }
-        .sf-enterprise-shell .sf-settings-page-header > p:last-child { color:#66778e; font-size:.82rem; margin-top:2px; }
+        .sf-enterprise-shell .sf-settings-page-header h1 { margin-top:6px; font-size:28px; font-weight:700; color:#17233c; }
+        .sf-enterprise-shell .sf-settings-page-header > p:last-child { color:#66778e; font-size:14px; margin-top:2px; }
         .sf-enterprise-shell .sf-settings-nav {
           position:relative;
           top:auto;
@@ -32358,7 +32389,7 @@ function obtenerCategoriaProducto(producto) {
           box-shadow:none;
           padding:14px 16px;
         }
-        .sf-enterprise-shell .sf-settings-nav > p { color:#52627a; padding:0 0 10px; font-size:.68rem; letter-spacing:.06em; }
+        .sf-enterprise-shell .sf-settings-nav > p { color:#52627a; padding:0 0 10px; font-size:12px; letter-spacing:.06em; }
         .sf-enterprise-shell .sf-settings-nav > div { gap:8px; }
         .sf-enterprise-shell .sf-settings-nav button {
           min-height:72px;
@@ -32367,7 +32398,7 @@ function obtenerCategoriaProducto(producto) {
           border:1px solid #e0e8ee !important;
           border-radius:6px !important;
           box-shadow:none !important;
-          font-size:.67rem;
+          font-size:12px;
           letter-spacing:.025em;
         }
         .sf-enterprise-shell .sf-settings-nav button:hover { background:#f5faf9 !important; color:#0f766e !important; border-color:#b9dcd8 !important; }
@@ -32436,8 +32467,8 @@ function obtenerCategoriaProducto(producto) {
           color:#24364e;
         }
         .sf-enterprise-shell .sf-product-workspace > div { margin-top:14px; }
-        .sf-enterprise-shell .sf-product-workspace h3 { color:#253952; font-size:.73rem; font-weight:700; letter-spacing:.06em; margin-bottom:9px; }
-        .sf-enterprise-shell .sf-product-workspace label { color:#5d6e84; font-size:.66rem; letter-spacing:.045em; }
+        .sf-enterprise-shell .sf-product-workspace h3 { color:#253952; font-size:12px; font-weight:700; letter-spacing:.06em; margin-bottom:9px; }
+        .sf-enterprise-shell .sf-product-workspace label { color:#5d6e84; font-size:12px; letter-spacing:.045em; }
         .sf-enterprise-shell .sf-product-workspace input,
         .sf-enterprise-shell .sf-product-workspace select,
         .sf-enterprise-shell .sf-product-workspace textarea { border-color:#d5e1e0; border-radius:6px; box-shadow:none; }
@@ -32488,12 +32519,12 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-product-providers { border-color:#cfe4e1; border-radius:8px; background:#fff; }
         .sf-enterprise-shell .sf-product-providers > div:first-child { padding:10px 14px; border-bottom-color:#dcebe9; background:#f1faf8; }
         .sf-enterprise-shell .sf-product-providers table thead { background:#f5faf9; }
-        .sf-enterprise-shell .sf-product-providers table thead th { color:#58716f; border-color:#dbeae8; font-size:.62rem; }
+        .sf-enterprise-shell .sf-product-providers table thead th { color:#58716f; border-color:#dbeae8; font-size:12px; }
         .sf-enterprise-shell .sf-product-providers table td { padding-top:.35rem; padding-bottom:.35rem; }
         .sf-enterprise-shell .sf-product-providers table input,
         .sf-enterprise-shell .sf-product-providers table select { min-height:30px; }
         .sf-enterprise-shell .sf-product-final-price { background:#fff; border:1px solid #cfe4e1; border-radius:8px; padding:10px 14px; }
-        .sf-enterprise-shell .sf-product-final-price input { min-height:42px; border-color:#b9ded9; background:#f4fbfa; color:#087c76; font-size:1.35rem; border-radius:6px; }
+        .sf-enterprise-shell .sf-product-final-price input { min-height:42px; border-color:#b9ded9; background:#f4fbfa; color:#087c76; font-size:20px; border-radius:6px; }
         .sf-enterprise-shell .sf-product-actions {
           position:sticky;
           bottom:-1px;
@@ -32512,12 +32543,12 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-pv-context { gap:10px !important; }
         .sf-enterprise-shell .sf-pv-context .card { padding:10px !important; border-color:#e5e7eb !important; background:#fff !important; }
         .sf-enterprise-shell .sf-pv-payment-methods { display:flex; flex-wrap:wrap; gap:6px; }
-        .sf-enterprise-shell .sf-pv-payment-methods button { min-height:30px; padding:0 10px; border:1px solid #d1d5db; border-radius:6px; background:#f8fafc; color:#334155; font-size:11px; font-weight:700; }
+        .sf-enterprise-shell .sf-pv-payment-methods button { min-height:30px; padding:0 10px; border:1px solid #d1d5db; border-radius:6px; background:#f8fafc; color:#334155; font-size:12px; font-weight:700; }
         .sf-enterprise-shell .sf-pv-payment-methods button.is-active { background:var(--sfw-accent); border-color:var(--sfw-accent); color:#fff; }
         .sf-enterprise-shell .sf-pv-document { gap:8px !important; }
         .sf-enterprise-shell .sf-punto-venta-items { border-color:#e5e7eb !important; background:#fff !important; }
         .sf-enterprise-shell .sf-pv-display-toolbar { min-height:42px; padding:5px 8px; }
-        .sf-enterprise-shell .sf-pv-display-toolbar button { min-height:28px; padding:.28rem .55rem; font-size:.64rem; }
+        .sf-enterprise-shell .sf-pv-display-toolbar button { min-height:28px; padding:.28rem .55rem; font-size:12px; }
         .sf-enterprise-shell .sf-pv-context { gap:8px; }
         .sf-enterprise-shell .sf-pv-context .card { padding:9px 12px; }
         .sf-enterprise-shell .sf-pv-context .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top:.45rem; }
@@ -32532,7 +32563,7 @@ function obtenerCategoriaProducto(producto) {
           flex:1 1 260px;
           padding:9px 12px;
         }
-        .sf-enterprise-shell .sf-pv-items h3 { margin:0; font-size:.9rem; }
+        .sf-enterprise-shell .sf-pv-items h3 { margin:0; font-size:14px; }
         .sf-enterprise-shell .sf-pv-items-scroll table thead th { padding-top:.42rem; padding-bottom:.42rem; }
         .sf-enterprise-shell .sf-pv-items-scroll table tbody tr { height:36px; }
         .sf-enterprise-shell .sf-pv-items-scroll table td { padding-top:2px; padding-bottom:2px; }
@@ -32543,7 +32574,7 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-pv-items-scroll select:hover,
         .sf-enterprise-shell .sf-pv-items-scroll select:focus { background:#fff; border-color:#b9dcd8; box-shadow:none; }
         .sf-pv-item-actions { display:flex; flex:0 0 auto; align-items:center; justify-content:flex-end; gap:8px; white-space:nowrap; }
-        .sf-modal-panel .sf-pv-item-actions button { display:inline-flex !important; flex:0 0 auto; min-height:34px !important; height:34px !important; padding:0 14px !important; border-radius:6px !important; font-size:.8125rem !important; font-weight:600 !important; letter-spacing:0; text-transform:none; white-space:nowrap; color:#fff !important; box-shadow:0 2px 5px rgba(15,23,42,.14); transition:background-color .15s ease,transform .15s ease,box-shadow .15s ease !important; }
+        .sf-modal-panel .sf-pv-item-actions button { display:inline-flex !important; flex:0 0 auto; min-height:34px !important; height:34px !important; padding:0 14px !important; border-radius:6px !important; font-size:14px !important; font-weight:600 !important; letter-spacing:0; text-transform:none; white-space:nowrap; color:#fff !important; box-shadow:0 2px 5px rgba(15,23,42,.14); transition:background-color .15s ease,transform .15s ease,box-shadow .15s ease !important; }
         .sf-modal-panel .sf-pv-item-actions button:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 5px 12px rgba(15,23,42,.16) !important; }
         .sf-modal-panel .sf-pv-item-actions button:active:not(:disabled) { transform:translateY(0); }
         .sf-modal-panel .sf-pv-item-actions .sf-pv-add-product { width:104px !important; min-width:104px !important; border:1px solid #16a34a !important; background:#16a34a !important; }
@@ -32553,7 +32584,7 @@ function obtenerCategoriaProducto(producto) {
         .sf-purchase-item-header { display:flex !important; flex-wrap:wrap !important; align-items:center !important; justify-content:space-between !important; gap:8px 12px !important; width:100%; min-width:0; min-height:48px !important; height:auto !important; padding:8px 14px !important; box-sizing:border-box !important; overflow:visible !important; }
         .sf-purchase-item-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
         .sf-purchase-actions-grid { display:flex !important; flex-wrap:wrap !important; align-items:center !important; justify-content:flex-end !important; gap:6px !important; width:auto !important; min-width:0 !important; max-width:100% !important; overflow:visible !important; }
-        .sf-purchase-actions-grid > .sf-purchase-action { appearance:none !important; display:inline-flex !important; position:static !important; inset:auto !important; transform:none !important; margin:0 !important; box-sizing:border-box !important; width:auto !important; min-width:78px !important; flex:0 0 auto !important; height:34px !important; min-height:34px !important; padding:0 12px !important; align-items:center !important; justify-content:center !important; gap:6px !important; border-radius:7px !important; font-size:11px !important; line-height:1 !important; font-weight:800 !important; letter-spacing:0 !important; text-transform:none !important; white-space:nowrap !important; overflow:hidden !important; }
+        .sf-purchase-actions-grid > .sf-purchase-action { appearance:none !important; display:inline-flex !important; position:static !important; inset:auto !important; transform:none !important; margin:0 !important; box-sizing:border-box !important; width:auto !important; min-width:78px !important; flex:0 0 auto !important; height:34px !important; min-height:34px !important; padding:0 12px !important; align-items:center !important; justify-content:center !important; gap:6px !important; border-radius:7px !important; font-size:12px !important; line-height:1 !important; font-weight:800 !important; letter-spacing:0 !important; text-transform:none !important; white-space:nowrap !important; overflow:hidden !important; }
         .sf-enterprise-shell .sf-purchase-actions-grid > .sf-purchase-action-add { width:auto !important; min-width:78px !important; height:34px !important; min-height:34px !important; padding:0 12px !important; border:1px solid #16a34a !important; background:#16a34a !important; color:#fff !important; }
         .sf-purchase-actions-grid > .sf-purchase-action-manual { border:1px solid #2563eb !important; background:#2563eb !important; color:#fff !important; }
         .sf-purchase-actions-grid > .sf-purchase-action-clear { border:1px solid #dbe3ee !important; background:#fff !important; color:#475569 !important; }
@@ -32574,7 +32605,7 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-pv-summary > div { padding:8px 10px; }
         .sf-enterprise-shell .sf-pv-summary textarea { min-height:32px; max-height:42px; margin-top:4px; }
         .sf-enterprise-shell .sf-pv-summary > div > p:last-child { margin-top:0; }
-        .sf-enterprise-shell .sf-pv-summary > div:last-child p:last-child { font-size:1.35rem !important; }
+        .sf-enterprise-shell .sf-pv-summary > div:last-child p:last-child { font-size:20px !important; }
         .sf-enterprise-shell .sf-pv-actions { padding-top:8px; gap:8px; }
         .sf-enterprise-shell .sf-pv-actions .btn { min-height:34px; }
         /* Selector de inventario: sólo se desplaza la lista; búsqueda y acciones quedan visibles. */
@@ -32589,8 +32620,8 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-inventory-selector-row input[type="checkbox"] { accent-color:#0f8d87; }
         .sf-enterprise-shell .sf-inventory-selector-row .h-10,
         .sf-enterprise-shell .sf-inventory-selector-row .w-10 { height:36px; width:36px; }
-        .sf-enterprise-shell .sf-inventory-selector-row .text-base { font-size:.82rem; }
-        .sf-enterprise-shell .sf-inventory-selector-row > span:last-child { color:#087c76; font-size:.82rem; }
+        .sf-enterprise-shell .sf-inventory-selector-row .text-base { font-size:14px; }
+        .sf-enterprise-shell .sf-inventory-selector-row > span:last-child { color:#087c76; font-size:14px; }
         .sf-enterprise-shell .sf-inventory-selector-actions { flex:0 0 auto; min-height:48px; padding:8px 0 0; border-top:1px solid #dce8e7; }
         .sf-enterprise-shell .sf-inventory-selector-actions button { min-height:34px; border-radius:6px; box-shadow:none; padding:.45rem .8rem; }
         .sf-enterprise-shell .sf-inventory-selector-actions button.bg-indigo-600 { background:#0f8d87; }
@@ -32598,8 +32629,8 @@ function obtenerCategoriaProducto(producto) {
         /* Cuentas corrientes: grilla financiera compacta, sin acciones ni datos repetidos. */
         .sf-enterprise-shell .sf-clients-hero { background:linear-gradient(135deg,#fff 0%,#f4fbfa 100%); border-color:#d5ebe7; border-left:4px solid #0f8d87; }
         .sf-enterprise-shell .sf-clients-kpis .sf-stat-card { min-height:70px; padding:.65rem .85rem; border-radius:8px; box-shadow:none; }
-        .sf-enterprise-shell .sf-clients-kpis .sf-stat-card h3 { font-size:1.25rem; line-height:1.1; }
-        .sf-enterprise-shell .sf-clients-kpis .sf-stat-card p:first-child { font-size:.62rem; }
+        .sf-enterprise-shell .sf-clients-kpis .sf-stat-card h3 { font-size:20px; line-height:1.1; }
+        .sf-enterprise-shell .sf-clients-kpis .sf-stat-card p:first-child { font-size:12px; }
         .sf-enterprise-shell .sf-clients-kpis .sf-stat-card svg { width:20px; height:20px; }
         .sf-enterprise-shell .sf-clients-table-panel { border-color:#dfe8ee; }
         .sf-enterprise-shell .sf-clients-toolbar { background:#fbfcfd; }
@@ -32609,13 +32640,13 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-clients-export-button:active:not(:disabled) { transform:translateY(0); }
         .sf-enterprise-shell .sf-clients-export-button svg { width:18px !important; height:18px !important; stroke-width:2 !important; }
         .sf-enterprise-shell .sf-clients-table thead { background:#edf8f7 !important; }
-        .sf-enterprise-shell .sf-clients-table th { height:34px; padding:0 .8rem; border-bottom:1px solid #d7ece9; color:#356461; font-size:.65rem; font-weight:900; letter-spacing:.055em; text-transform:uppercase; white-space:nowrap; }
+        .sf-enterprise-shell .sf-clients-table th { height:34px; padding:0 .8rem; border-bottom:1px solid #d7ece9; color:#356461; font-size:12px; font-weight:900; letter-spacing:.055em; text-transform:uppercase; white-space:nowrap; }
         .sf-enterprise-shell .sf-clients-table td { height:52px; padding:.35rem .8rem; border-bottom:1px solid #edf1f4; vertical-align:middle; }
         .sf-enterprise-shell .sf-clients-table tbody tr:hover { background:#f6fbfa; }
-        .sf-enterprise-shell .sf-client-avatar { display:grid; place-items:center; flex:0 0 auto; width:29px; height:29px; border-radius:50%; background:#e4f4f2; color:#087c76; font-size:.64rem; font-weight:900; }
-        .sf-enterprise-shell .sf-client-status { display:inline-flex; align-items:center; min-height:21px; padding:0 .46rem; border-radius:999px; font-size:.63rem; font-weight:900; letter-spacing:.035em; text-transform:uppercase; white-space:nowrap; }
+        .sf-enterprise-shell .sf-client-avatar { display:grid; place-items:center; flex:0 0 auto; width:29px; height:29px; border-radius:50%; background:#e4f4f2; color:#087c76; font-size:12px; font-weight:900; }
+        .sf-enterprise-shell .sf-client-status { display:inline-flex; align-items:center; min-height:21px; padding:0 .46rem; border-radius:999px; font-size:12px; font-weight:900; letter-spacing:.035em; text-transform:uppercase; white-space:nowrap; }
         .sf-enterprise-shell .sf-client-status-ok { color:#13805c; background:#e9f8ef; }
-        .sf-enterprise-shell .sf-client-recargo { display:inline-flex; align-items:center; min-height:20px; padding:0 .4rem; border-radius:999px; color:#a85a10; background:#fff4df; font-size:.62rem; font-weight:900; }
+        .sf-enterprise-shell .sf-client-recargo { display:inline-flex; align-items:center; min-height:20px; padding:0 .4rem; border-radius:999px; color:#a85a10; background:#fff4df; font-size:12px; font-weight:900; }
         .sf-enterprise-shell .sf-client-icon-action { display:grid; place-items:center; width:31px; height:31px; border:1px solid #dce7ec; border-radius:6px; background:#fff; color:#49617a; font-weight:900; line-height:1; }
         .sf-enterprise-shell .sf-client-icon-action:hover { color:#087c76; border-color:#a8d7d0; background:#f1fbfa; box-shadow:none; }
         /* Sistema global de acciones: lineal, semántico y sin cajas permanentes. */
@@ -32688,17 +32719,17 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-icon-action-secondary { color:#7c3aed !important; }
         .sf-enterprise-shell table td:has(button[title]:not(.sf-has-text):has(> svg:only-child)) > div.flex { gap:3px !important; }
         .sf-enterprise-shell .sf-client-more { position:relative; }
-        .sf-enterprise-shell .sf-client-more > summary { list-style:none; cursor:pointer; font-size:18px; }
+        .sf-enterprise-shell .sf-client-more > summary { list-style:none; cursor:pointer; font-size:20px; }
         .sf-enterprise-shell .sf-client-more > summary::-webkit-details-marker { display:none; }
         .sf-enterprise-shell .sf-client-more-menu { position:absolute; z-index:25; right:0; top:36px; display:none; width:190px; padding:5px; border:1px solid #dce7ec; border-radius:8px; background:#fff; box-shadow:0 12px 24px rgba(15,34,67,.14); }
         .sf-enterprise-shell .sf-client-more[open] .sf-client-more-menu { display:block; }
-        .sf-enterprise-shell .sf-client-more-menu button { display:flex; align-items:center; width:100%; gap:.5rem; padding:.48rem .55rem; border-radius:5px; color:#40516b; font-size:.7rem; font-weight:800; text-align:left; }
+        .sf-enterprise-shell .sf-client-more-menu button { display:flex; align-items:center; width:100%; gap:.5rem; padding:.48rem .55rem; border-radius:5px; color:#40516b; font-size:12px; font-weight:800; text-align:left; }
         .sf-enterprise-shell .sf-client-more-menu button:hover { background:#f1f7f7; box-shadow:none; }
         .sf-enterprise-shell .sf-client-more-menu button:disabled { opacity:.45; cursor:not-allowed; }
         .sf-enterprise-shell .sf-client-more-menu .sf-client-more-danger { color:#c53535; }
         /* Paginación administrativa unificada: las listas grandes no usan scroll infinito. */
         .sf-enterprise-shell .sf-pagination { background:#fff; }
-        .sf-enterprise-shell .sf-pagination button { display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:28px; padding:0 .45rem; border:1px solid #e1e8ee; border-radius:5px; background:#fff; color:#52647b; font-size:.7rem; font-weight:800; line-height:1; box-shadow:none; }
+        .sf-enterprise-shell .sf-pagination button { display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:28px; padding:0 .45rem; border:1px solid #e1e8ee; border-radius:5px; background:#fff; color:#52647b; font-size:12px; font-weight:800; line-height:1; box-shadow:none; }
         .sf-enterprise-shell .sf-pagination button:hover:not(:disabled) { border-color:#99d1c9; background:#f1fbfa; color:#087c76; }
         .sf-enterprise-shell .sf-pagination button:disabled { opacity:.4; cursor:not-allowed; }
         .sf-enterprise-shell .sf-pagination .sf-pagination-active { border-color:#0f8d87; background:#0f8d87; color:#fff; }
@@ -32707,25 +32738,25 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-sidebar-nav { scrollbar-width:thin; scrollbar-color:rgba(203,216,235,.45) transparent; }
         .sf-enterprise-shell .sf-sidebar-group { margin-bottom:3px; }
         .sf-enterprise-shell .sf-sidebar-group-trigger,
-        .sf-enterprise-shell .sf-sidebar-entry { display:flex; align-items:center; width:100%; min-height:40px; gap:.7rem; padding:0 .7rem; border-radius:6px; color:#cbd8eb; font-size:.78rem; font-weight:800; text-align:left; }
+        .sf-enterprise-shell .sf-sidebar-entry { display:flex; align-items:center; width:100%; min-height:40px; gap:.7rem; padding:0 .7rem; border-radius:6px; color:#cbd8eb; font-size:12px; font-weight:800; text-align:left; }
         .sf-enterprise-shell .sf-sidebar-group-trigger:hover,
         .sf-enterprise-shell .sf-sidebar-entry:hover { background:rgba(255,255,255,.08); color:#fff; box-shadow:none; }
         .sf-enterprise-shell .sf-sidebar-group-active { color:#fff; background:rgba(35,105,190,.34); }
         .sf-enterprise-shell .sf-sidebar-children { display:grid; gap:1px; margin:.15rem 0 .35rem 1.05rem; padding-left:.7rem; border-left:1px solid rgba(203,216,235,.22); }
-        .sf-enterprise-shell .sf-sidebar-child { position:relative; display:flex; align-items:center; min-height:33px; padding:0 .65rem; border-radius:5px; color:#aebed6; font-size:.72rem; font-weight:700; text-align:left; }
+        .sf-enterprise-shell .sf-sidebar-child { position:relative; display:flex; align-items:center; min-height:33px; padding:0 .65rem; border-radius:5px; color:#aebed6; font-size:12px; font-weight:700; text-align:left; }
         .sf-enterprise-shell .sf-sidebar-child:hover { color:#fff; background:rgba(255,255,255,.07); box-shadow:none; }
         .sf-enterprise-shell .sf-sidebar-child-active { color:#fff; background:rgba(67,198,160,.13); font-weight:900; }
         .sf-enterprise-shell .sf-sidebar-child-active::before { position:absolute; left:-.76rem; width:2px; height:18px; border-radius:2px; background:#43c6a0; content:''; }
         .sf-enterprise-shell .sf-sidebar-section { margin-top:.7rem; padding-top:.65rem; border-top:1px solid rgba(226,232,240,.14); }
-        .sf-enterprise-shell .sf-sidebar-section > p { margin:0 0 .22rem; padding:0 .7rem; color:#8095b5; font-size:.59rem; font-weight:900; letter-spacing:.09em; text-transform:uppercase; }
-        .sf-enterprise-shell .sf-sidebar-count { display:inline-flex; min-width:18px; height:18px; align-items:center; justify-content:center; border-radius:999px; background:#e84b4b; padding:0 .3rem; color:#fff; font-size:.6rem; font-weight:900; }
+        .sf-enterprise-shell .sf-sidebar-section > p { margin:0 0 .22rem; padding:0 .7rem; color:#8095b5; font-size:12px; font-weight:900; letter-spacing:.09em; text-transform:uppercase; }
+        .sf-enterprise-shell .sf-sidebar-count { display:inline-flex; min-width:18px; height:18px; align-items:center; justify-content:center; border-radius:999px; background:#e84b4b; padding:0 .3rem; color:#fff; font-size:12px; font-weight:900; }
         /* Arquitectura global de ventanas: los workspaces ocupan la altura útil y sólo su body puede desplazarse. */
         .sf-enterprise-shell .sf-modal-overlay { isolation:isolate; }
         .sf-enterprise-shell .sf-modal-panel { max-height:calc(calc(100*var(--sf-1vh,1dvh)) - 2rem); min-height:0; }
         /* Avisos y confirmaciones: un único patrón para todo SeniorFlow. */
         .sf-enterprise-shell .sf-modal-panel.sf-system-dialog { width:min(480px,calc(calc(100*var(--sf-1vw,1vw)) - 2rem)); border:1px solid #e5e7eb; border-radius:12px; box-shadow:0 10px 30px rgba(15,23,42,.08); }
         .sf-enterprise-shell .sf-system-dialog > .sf-modal-header { min-height:108px; padding:20px 18px 20px 34px; border-bottom:1px solid #e5e7eb; }
-        .sf-enterprise-shell .sf-system-dialog .sf-modal-header h2 { color:#182642; font-size:1.05rem; font-weight:800; }
+        .sf-enterprise-shell .sf-system-dialog .sf-modal-header h2 { color:#182642; font-size:16px; font-weight:800; }
         .sf-enterprise-shell .sf-system-dialog .sf-modal-header-icon { background:#eef5ff; color:#2563eb; }
         .sf-enterprise-shell .sf-system-dialog-warning .sf-modal-header-icon { background:#fff6df; color:#c96a00; }
         .sf-enterprise-shell .sf-system-dialog-error .sf-modal-header-icon { background:#fff0f0; color:#dc2626; }
@@ -32797,9 +32828,9 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-account-expand { display:inline-grid; width:24px; height:24px; place-items:center; border:1px solid #dce7ec; border-radius:5px; background:#fff; color:#547088; }
         .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .min-w-0.flex-1 > :nth-child(n+3),
         .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .shrink-0 > :nth-child(n+3) { display:none; }
-        .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .min-w-0.flex-1 > p { margin-top:0; font-size:.78rem; }
+        .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .min-w-0.flex-1 > p { margin-top:0; font-size:12px; }
         .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .shrink-0 > p:first-child { display:none; }
-        .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .shrink-0 > p:nth-child(2) { font-variant-numeric:tabular-nums; font-size:.82rem; }
+        .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .shrink-0 > p:nth-child(2) { font-variant-numeric:tabular-nums; font-size:14px; }
         .sf-enterprise-shell .sf-client-account-row.is-expanded { background:#fbfdfd; padding-top:12px; padding-bottom:12px; }
         /* Lenguaje visual Windows 11: una jerarquía tranquila, superficies neutras y un solo acento. */
         .sf-enterprise-shell { --sf-win-accent:var(--sfw-accent); --sf-win-accent-hover:var(--sfw-accent-hover); --sf-win-surface:#ffffff; --sf-win-canvas:#f5f6f8; --sf-win-border:#d1d5db; font-family:Manrope,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; font-weight:500; }
@@ -32810,7 +32841,7 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-modal-overlay { background:rgba(29,35,46,.42) !important; backdrop-filter:blur(10px) saturate(1.04); }
         .sf-enterprise-shell .sf-modal-panel { border:1px solid rgba(255,255,255,.72); border-radius:10px; box-shadow:0 24px 64px rgba(15,23,42,.28),0 2px 8px rgba(15,23,42,.12); }
         .sf-enterprise-shell .sf-modal-panel > .sf-modal-header { min-height:56px; padding:0 14px 0 18px; border-bottom:1px solid #e5e7eb; background:rgba(255,255,255,.96) !important; }
-        .sf-enterprise-shell .sf-modal-header h2 { font-size:15px; font-weight:600; letter-spacing:0; }
+        .sf-enterprise-shell .sf-modal-header h2 { font-size:14px; font-weight:600; letter-spacing:0; }
         .sf-enterprise-shell .sf-modal-header > button { display:grid; width:32px; height:32px; place-items:center; padding:0; border-radius:5px; color:#526070; }
         .sf-enterprise-shell .sf-modal-header > button:hover { background:#c42b1c; color:#fff; }
         .sf-enterprise-shell .sf-modal-body { background:var(--sf-win-canvas); }
@@ -32846,7 +32877,7 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-header { min-height:58px !important; padding:0 20px !important; background:#fff !important; border-bottom-color:#e5e7eb !important; }
         .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal .sf-modal-header h2,
         .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal .sf-modal-header h2,
-        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal .sf-modal-header h2 { color:#1f2937 !important; font-size:21px !important; font-weight:700 !important; }
+        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal .sf-modal-header h2 { color:#1f2937 !important; font-size:20px !important; font-weight:700 !important; }
         .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal > .sf-modal-body,
         .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal > .sf-modal-body,
         .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-body { padding:0 !important; background:#f3f3f3 !important; overflow-y:auto !important; }
@@ -32854,30 +32885,30 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-product-workspace > div { margin-top:10px !important; }
         .sf-enterprise-shell .sf-product-notice { order:0; min-height:38px; padding:8px 11px !important; background:#fff8e8 !important; border-color:#f1c97d !important; }
         .sf-enterprise-shell .sf-product-notice svg { width:17px; height:17px; }
-        .sf-enterprise-shell .sf-product-notice p:first-child { font-size:10px !important; }
-        .sf-enterprise-shell .sf-product-notice p:last-child { font-size:10px !important; }
+        .sf-enterprise-shell .sf-product-notice p:first-child { font-size:12px !important; }
+        .sf-enterprise-shell .sf-product-notice p:last-child { font-size:12px !important; }
         .sf-enterprise-shell .sf-product-general { order:1; grid-template-columns:minmax(0,1.45fr) minmax(220px,.65fr) minmax(220px,.65fr) !important; gap:9px !important; padding:12px !important; background:#fff !important; border:1px solid #e1e5ea !important; border-radius:8px !important; }
-        .sf-enterprise-shell .sf-product-general > h3 { color:#334155 !important; font-size:11px !important; margin-bottom:0 !important; }
+        .sf-enterprise-shell .sf-product-general > h3 { color:#334155 !important; font-size:12px !important; margin-bottom:0 !important; }
         .sf-enterprise-shell .sf-product-general textarea { min-height:40px !important; }
         .sf-enterprise-shell .sf-product-stock { order:2; padding:10px 12px !important; background:#fff !important; border:1px solid #e1e5ea !important; border-radius:8px !important; }
-        .sf-enterprise-shell .sf-product-stock h3 { margin-bottom:8px !important; font-size:11px !important; color:#334155 !important; }
+        .sf-enterprise-shell .sf-product-stock h3 { margin-bottom:8px !important; font-size:12px !important; color:#334155 !important; }
         .sf-enterprise-shell .sf-product-stock > .grid { grid-template-columns:1.15fr 1.35fr .7fr .7fr !important; gap:9px !important; }
         .sf-enterprise-shell .sf-product-stock .sm\:col-span-3 { grid-column:1 / -1 !important; }
         .sf-enterprise-shell .sf-product-stock label.inline-flex { padding:6px 8px !important; background:#f8fafc !important; border-color:#dbe3ec !important; color:#334155 !important; }
         .sf-enterprise-shell .sf-product-images { order:3; padding:10px 12px 11px !important; background:#fff !important; border:1px solid #e1e5ea !important; border-radius:8px !important; }
-        .sf-enterprise-shell .sf-product-images h3 { margin-bottom:7px !important; font-size:11px !important; color:#334155 !important; }
+        .sf-enterprise-shell .sf-product-images h3 { margin-bottom:7px !important; font-size:12px !important; color:#334155 !important; }
         .sf-enterprise-shell .sf-product-images > .grid { grid-template-columns:1.45fr .9fr !important; gap:10px !important; }
         .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] { min-height:82px !important; padding:8px !important; background:#fafafa !important; border-color:#d8dee6 !important; }
         .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] .min-h-\[126px\] { min-height:62px !important; }
         .sf-enterprise-shell .sf-product-images > .grid > div > .mt-3 { margin-top:6px !important; }
         .sf-enterprise-shell .sf-product-pricing { order:4; padding:10px 12px !important; background:#fff !important; border:1px solid #e1e5ea !important; border-radius:8px !important; }
-        .sf-enterprise-shell .sf-product-pricing h3 { margin-bottom:8px !important; font-size:11px !important; color:#334155 !important; }
+        .sf-enterprise-shell .sf-product-pricing h3 { margin-bottom:8px !important; font-size:12px !important; color:#334155 !important; }
         .sf-enterprise-shell .sf-product-cost-hint { order:5; min-height:0 !important; padding:0 4px; }
         .sf-enterprise-shell .sf-product-providers { order:6; background:#fff !important; border-color:#dce3ea !important; }
         .sf-enterprise-shell .sf-product-providers > div:first-child { min-height:48px; padding:8px 11px !important; background:#f8fafc !important; }
         .sf-enterprise-shell .sf-product-average-cost { order:7; padding:8px 11px !important; background:#f8fafc !important; border-color:#dbe3ec !important; }
         .sf-enterprise-shell .sf-product-final-price { order:8; padding:10px 12px !important; background:#fff !important; border-color:#b9d7ee !important; }
-        .sf-enterprise-shell .sf-product-final-price input { min-height:38px !important; font-size:1.2rem !important; background:#f5f9ff !important; border-color:#9fc8ef !important; color:#075aa5 !important; }
+        .sf-enterprise-shell .sf-product-final-price input { min-height:38px !important; font-size:20px !important; background:#f5f9ff !important; border-color:#9fc8ef !important; color:#075aa5 !important; }
         .sf-enterprise-shell .sf-product-final-price > .mt-2 { margin-top:7px !important; padding:6px 8px !important; }
         .sf-enterprise-shell .sf-product-actions { order:9; position:sticky; bottom:-12px; z-index:12; margin:10px -16px -12px !important; padding:10px 16px !important; background:rgba(255,255,255,.97) !important; border-top:1px solid #dbe3ec !important; box-shadow:0 -7px 16px rgba(15,23,42,.08); }
         .sf-enterprise-shell .sf-product-actions .btn { min-height:38px !important; border-radius:6px !important; }
@@ -32957,23 +32988,23 @@ function obtenerCategoriaProducto(producto) {
         .sf-enterprise-shell .sf-purchase-modal > .sf-modal-body { padding:20px 24px 18px !important; background:#f3f3f3 !important; }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace { gap:16px !important; }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace > .space-y-2 { padding:16px !important; border:1px solid #e6e6e6 !important; border-radius:8px !important; background:#fff !important; }
-        .sf-enterprise-shell .sf-purchase-modal label { color:#605e5c !important; font-size:11px !important; font-weight:600 !important; letter-spacing:.5px !important; }
-        .sf-enterprise-shell .sf-purchase-modal input:not([type="checkbox"]), .sf-enterprise-shell .sf-purchase-modal select { min-height:36px !important; height:36px !important; border-color:#d1d1d1 !important; border-radius:6px !important; color:#1f1f1f !important; font-size:13px !important; box-shadow:none !important; }
+        .sf-enterprise-shell .sf-purchase-modal label { color:#605e5c !important; font-size:12px !important; font-weight:600 !important; letter-spacing:.5px !important; }
+        .sf-enterprise-shell .sf-purchase-modal input:not([type="checkbox"]), .sf-enterprise-shell .sf-purchase-modal select { min-height:36px !important; height:36px !important; border-color:#d1d1d1 !important; border-radius:6px !important; color:#1f1f1f !important; font-size:14px !important; box-shadow:none !important; }
         .sf-enterprise-shell .sf-purchase-modal input:not([type="checkbox"]):hover, .sf-enterprise-shell .sf-purchase-modal select:hover { border-color:#8a8886 !important; }
         .sf-enterprise-shell .sf-purchase-modal input:not([type="checkbox"]):focus, .sf-enterprise-shell .sf-purchase-modal select:focus { border-color:var(--sfw-accent) !important; box-shadow:0 0 0 1px var(--sfw-accent) !important; }
         .sf-enterprise-shell .sf-purchase-modal input[type="checkbox"] { width:18px !important; height:18px !important; accent-color:var(--sfw-accent); }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-item-header { min-height:48px !important; padding:10px 16px !important; background:#fff !important; border-bottom:1px solid #edebe9 !important; }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-item-title { color:#1f1f1f !important; font-size:14px !important; font-weight:700 !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action { height:32px !important; min-height:32px !important; border:1px solid #d1d1d1 !important; border-radius:6px !important; background:#f3f3f3 !important; color:#1f1f1f !important; font-size:13px !important; font-weight:600 !important; box-shadow:none !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action { height:32px !important; min-height:32px !important; border:1px solid #d1d1d1 !important; border-radius:6px !important; background:#f3f3f3 !important; color:#1f1f1f !important; font-size:14px !important; font-weight:600 !important; box-shadow:none !important; }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action-add { background:var(--sfw-accent) !important; border-color:var(--sfw-accent) !important; color:#fff !important; }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action-add:hover { background:var(--sfw-accent-hover) !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-empty { display:grid !important; min-height:220px !important; place-items:center !important; border:1.5px dashed #c8c6c4 !important; border-radius:8px !important; background:#fafafa !important; color:#605e5c !important; font-size:13px !important; font-weight:500 !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-empty { display:grid !important; min-height:220px !important; place-items:center !important; border:1.5px dashed #c8c6c4 !important; border-radius:8px !important; background:#fafafa !important; color:#605e5c !important; font-size:14px !important; font-weight:500 !important; }
         .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid { border:0 !important; border-top:1px solid #edebe9 !important; border-radius:0 !important; background:#fff !important; padding:16px 0 0 !important; }
-        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid button { min-height:36px !important; border-radius:6px !important; background:var(--sfw-accent) !important; box-shadow:none !important; font-size:13px !important; font-weight:600 !important; }
+        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid button { min-height:36px !important; border-radius:6px !important; background:var(--sfw-accent) !important; box-shadow:none !important; font-size:14px !important; font-weight:600 !important; }
         .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid button:hover:not(:disabled) { background:var(--sfw-accent-hover) !important; }
         /* Ajuste de densidad: la tabla es el área central del modal, nunca una franja comprimida. */
         .sf-enterprise-shell .sf-modal-panel.sf-purchase-modal { width:min(1160px,calc(calc(100*var(--sf-1vw,1vw)) - 32px)) !important; max-width:1160px !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-modal-header h2 { font-size:32px !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-modal-header h2 { font-size:28px !important; }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace,
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace:has(.sf-purchase-empty) { height:auto !important; min-height:0 !important; }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-items-panel { flex:0 0 auto !important; }
@@ -32994,7 +33025,7 @@ function obtenerCategoriaProducto(producto) {
         /* Compra directa: opciones compactas, sin tarjetas menta ni secciones duplicadas. */
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace > .space-y-2 > .bg-emerald-50 { background:#f9fafb !important; border-color:#e5e7eb !important; }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:9px 2px 2px; border-top:1px solid #e5e7eb; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options > label { display:inline-flex; align-items:center; gap:7px; color:#374151 !important; font-size:11px !important; font-weight:600 !important; letter-spacing:0 !important; white-space:nowrap; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options > label { display:inline-flex; align-items:center; gap:7px; color:#374151 !important; font-size:12px !important; font-weight:600 !important; letter-spacing:0 !important; white-space:nowrap; }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options input[type="checkbox"] { width:16px !important; height:16px !important; margin:0 !important; }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options .sf-purchase-price-mode { display:grid !important; grid-template-columns:auto minmax(180px,1fr); align-items:center; min-width:320px; margin-left:auto; white-space:normal; }
         .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options .sf-purchase-price-mode span { color:#605e5c; }
@@ -33565,21 +33596,21 @@ function obtenerCategoriaProducto(producto) {
                         const claveMetodo = claveMetodoVentaResumen(mov.metodoPago);
                         return (
                           <tr id={`venta-${mov.id}`} key={`pv-mov-${mov.id}`} className="sf-sales-row">
-                            <td className="px-3 py-2 whitespace-nowrap">{formatearFecha(mov.fecha)} <span className="sf-sales-muted">{formatearHora(mov.fecha)}</span></td>
+                            <td className="px-3 py-2 whitespace-nowrap">{formatearFecha(mov.fecha)} <span className="sf-sales-muted" title={formatearHora(mov.fecha)}>{new Date(mov.fecha).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}</span></td>
                             <td className="px-3 py-2 whitespace-nowrap"><span className="font-semibold text-gray-900">{tipoComp}</span> <span className="sf-sales-muted">{textoSeguroTrim(detalles?.numeroComprobante, 'Sin número')}</span></td>
                             <td className="px-3 py-2 sf-sales-col-flex"><span className="sf-sales-truncate" title={textoSeguroTrim(detalles?.cliente, '-')}>{textoSeguroTrim(detalles?.cliente, '-')}</span></td>
                             {puedeVerVendedores && <td className="px-3 py-2 whitespace-nowrap">
                               {detalles?.vendedorId
                                 ? <span title={`Comisión ${formatearCantidad(detalles?.comisionPorcentaje)}% · ${formatearDinero(Number(detalles?.comisionMonto || 0))}`}>{textoSeguroTrim(detalles?.vendedorNombre, 'Vendedor')} <span className="sf-sales-muted">{formatearCantidad(detalles?.comisionPorcentaje)}%</span></span>
-                                : <span className="sf-sales-muted">Sin asignar</span>}
+                                : <span className="sf-sales-muted" title="Sin vendedor asignado">—</span>}
                             </td>}
                             <td className="px-3 py-2 whitespace-nowrap">
-                              <span className={`sf-pay-chip sf-pay--${claveMetodo}`}>
+                              <span className={`sf-pay-chip sf-pay--${claveMetodo}`} title={obtenerEtiquetaMetodoPago(mov.metodoPago)}>
                                 <i className="sf-pay-dot" aria-hidden="true" />
-                                {obtenerEtiquetaMetodoPago(mov.metodoPago)}
+                                {obtenerEtiquetaMetodoPago(mov.metodoPago).replace(/^cuenta corriente$/i, 'Cta. cte.')}
                               </span>
                             </td>
-                            <td className={`px-3 py-2 text-right font-semibold whitespace-nowrap ${esNotaCredito ? 'text-red-600' : 'text-gray-900'}`}>{esNotaCredito ? '-' : ''}{formatearDinero(Number(mov.monto || 0))}</td>
+                            <td className={`sf-dato px-3 py-2 text-right font-semibold whitespace-nowrap ${esNotaCredito ? 'text-red-600' : 'text-gray-900'}`}>{esNotaCredito ? '-' : ''}{formatearDinero(Number(mov.monto || 0))}</td>
                             <td className="px-3 py-2 text-right whitespace-nowrap">
                               <div className="sf-sales-actions">
                                 <button
@@ -34033,7 +34064,7 @@ function obtenerCategoriaProducto(producto) {
                             <th className="text-left">Cliente</th>
                             <th className="text-left">Estado</th>
                             <th className="text-right">Saldo pendiente</th>
-                            <th className="text-right">Vencimiento más antiguo</th>
+                            <th className="text-right" title="Días desde el vencimiento más antiguo">Atraso</th>
                             <th className="w-[110px] text-right">Acciones</th>
                           </tr>
                         </thead>
@@ -36148,11 +36179,6 @@ function obtenerCategoriaProducto(producto) {
                           key={p.id}
                           onMouseEnter={() => mostrarProductoEnDisplayInventario(p)}
                           onClick={() => mostrarProductoEnDisplayInventario(p)}
-                          onContextMenu={(e) => {
-                            if (!p.esProductoCompuesto) return;
-                            e.preventDefault();
-                            setMenuContextualInventario({ x: e.clientX, y: e.clientY, producto: p });
-                          }}
                           className={`sf-inv-row ${displayInventarioActivo ? 'sf-inv-row-display' : ''}`}
                           title={displayInventarioActivo ? 'Mostrar este producto en el display' : undefined}
                         >
@@ -36213,6 +36239,7 @@ function obtenerCategoriaProducto(producto) {
                           </td>
                           <td className="sf-inv-col-actions">
                             <div className="sf-inv-actions">
+                              {p.esProductoCompuesto && <span hidden className="sf-solo-menu"><button type="button" onClick={() => { setProductoCompuestoDetalle(p); setModalActivo('producto_compuesto_detalle'); }}>Ver detalle del compuesto</button></span>}
                               <button type="button" onClick={() => abrirHistorialVentasProducto(p)} className="sf-icon-btn" title="Últimas ventas" aria-label="Últimas ventas"><History size={16} strokeWidth={1.8} /></button>
                               <button type="button" onClick={() => { setComparadorContextoPedidoCompra(false); setProductoComparador(p); }} className="sf-icon-btn" title="Comparar proveedores" aria-label="Comparar proveedores"><BarChart2 size={16} strokeWidth={1.8} /></button>
                               <button type="button" onClick={() => { setCampoPrecioProductoPreferido('precio'); setBusquedaComponenteCompuesto(''); setModoFormularioProducto('edicion'); setProductoAEditar(p); setFormProducto(crearFormularioProducto({ ...p, generarCodigoAutomatico: false })); limpiarEdicionTaxonomias(); setModalActivo('nuevo_producto'); }} className="sf-icon-btn" title="Editar" aria-label="Editar"><Edit2 size={16} strokeWidth={1.8} /></button>
@@ -36284,10 +36311,6 @@ function obtenerCategoriaProducto(producto) {
                           <tr
                             key={`pendiente-entrega-${presupuesto.id}`}
                             className="sf-trk-row"
-                            onContextMenu={(e) => {
-                              e.preventDefault();
-                              setMenuContextualPresupuesto({ x: e.clientX, y: e.clientY, presupuesto });
-                            }}
                           >
                             <td className="sf-nowrap sf-muted">{obtenerNumeroPresupuestoTexto(presupuesto)}</td>
                             <td className="sf-trk-main"><span title={presupuesto.clienteNombre}>{presupuesto.clienteNombre}</span></td>
@@ -36305,6 +36328,7 @@ function obtenerCategoriaProducto(producto) {
                             </td>
                             <td className="sf-r sf-bud-actions">
 <div className="sf-row-actions">
+                              <span hidden className="sf-solo-menu"><button type="button" onClick={() => { setPresupuestoSeleccionado(presupuesto); setIncluirImagenesPdf(false); setIncluirLogoMarcaPresupuestoPdf(true); setSoloPreciosPorItemPresupuestoPdf(false); setModalActivo('opciones_presupuesto'); }}>Ver opciones</button><button type="button" onClick={() => abrirPedidoCompraDesdePresupuesto(presupuesto)}>Convertir en pedido</button><button type="button" onClick={() => abrirRemitoRDesdePresupuesto(presupuesto, presupuesto?.estado === 'pendiente_entrega')}>Generar Remito R</button></span>
                               <button type="button" className="sf-icon-btn" onClick={() => setPendienteEntregaPreview({ presupuesto, entrega })} title="Ver faltante"><Eye size={15} /></button>
                               <button type="button" className="sf-icon-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfEntregaParcialPresupuesto(presupuesto, entrega))} title="Descargar PDF de entrega parcial"><Download size={15} /></button>
                               <button
@@ -36382,10 +36406,6 @@ function obtenerCategoriaProducto(producto) {
                                 key={p.id}
                                 className="sf-trk-row"
                                 onClick={() => { setPresupuestoSeleccionado(p); setIncluirImagenesPdf(false); setIncluirLogoMarcaPresupuestoPdf(true); setSoloPreciosPorItemPresupuestoPdf(false); setModalActivo('opciones_presupuesto'); }}
-                                onContextMenu={(e) => {
-                                  e.preventDefault();
-                                  setMenuContextualPresupuesto({ x: e.clientX, y: e.clientY, presupuesto: p });
-                                }}
                               >
                                 <td className="sf-nowrap sf-muted">{obtenerNumeroPresupuestoTexto(p)}</td>
                                 <td className="sf-trk-main"><span title={p.clienteNombre}>{p.clienteNombre}</span></td>
@@ -36412,7 +36432,8 @@ function obtenerCategoriaProducto(producto) {
                                 )}
                                 <td className="sf-r sf-bud-actions" onClick={(e) => e.stopPropagation()}>
 <div className="sf-row-actions">
-                                  <button type="button" className="sf-icon-btn" onClick={() => abrirEdicionPresupuesto(p)} title="Editar presupuesto"><Edit2 size={15} /></button>
+                                  <span hidden className="sf-solo-menu"><button type="button" onClick={() => { setPresupuestoSeleccionado(p); setIncluirImagenesPdf(false); setIncluirLogoMarcaPresupuestoPdf(true); setSoloPreciosPorItemPresupuestoPdf(false); setModalActivo('opciones_presupuesto'); }}>Ver opciones</button><button type="button" onClick={() => abrirPedidoCompraDesdePresupuesto(p)}>Convertir en pedido</button><button type="button" onClick={() => abrirRemitoRDesdePresupuesto(p, p?.estado === 'pendiente_entrega')}>Generar Remito R</button></span>
+                              <button type="button" className="sf-icon-btn" onClick={() => abrirEdicionPresupuesto(p)} title="Editar presupuesto"><Edit2 size={15} /></button>
                                   <button type="button" className="sf-icon-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => abrirPdfPresupuesto(p))} title="Ver PDF"><Printer size={15} /></button>
                                   <button type="button" className="sf-icon-btn sf-icon-btn-danger" onClick={() => eliminarPresupuesto(p.id)} title="Eliminar presupuesto"><Trash2 size={15} /></button>
                                 </div>
@@ -36548,7 +36569,7 @@ function obtenerCategoriaProducto(producto) {
                           const resumenGanancia = resumenGananciaCombosMap[combo.id] || { ganancia: 0, margen: 0 };
                           const visible = Boolean(combosGananciaVisible[combo.id]);
                           return (
-                            <tr key={combo.id} className="sf-trk-row" onClick={() => abrirComboGuardadoEnEditor(combo)} onContextMenu={(e) => { e.preventDefault(); setMenuContextualPresupuesto({ x: e.clientX, y: e.clientY, combo }); }}>
+                            <tr key={combo.id} className="sf-trk-row" onClick={() => abrirComboGuardadoEnEditor(combo)}>
                               <td className="sf-trk-main"><span title={combo.titulo}>{combo.titulo || 'Combo Especial'}</span></td>
                               <td className="sf-nowrap sf-muted">{formatearFecha(combo.fechaActualizacion || combo.fechaCreacion || Date.now())}</td>
                               <td className="sf-r sf-muted">{Array.isArray(combo.items) ? combo.items.length : 0}</td>
@@ -36569,6 +36590,7 @@ function obtenerCategoriaProducto(producto) {
                               )}
                               <td className="sf-r sf-bud-actions" onClick={(e) => e.stopPropagation()}>
 <div className="sf-row-actions">
+                                <span hidden className="sf-solo-menu"><button type="button" onClick={() => abrirVentaDesdeCombo(combo)}>Convertir en venta</button></span>
                                 <button type="button" className="sf-icon-btn" onClick={() => abrirComboGuardadoEnEditor(combo)} title="Editar combo"><Edit2 size={15} /></button>
                                 <button type="button" className="sf-icon-btn" onClick={() => duplicarCombo(combo)} title="Duplicar combo"><Copy size={15} /></button>
                                 <button type="button" className="sf-icon-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => abrirComboGuardadoParaPdf(combo))} title="Ver PDF"><Printer size={15} /></button>
@@ -38646,26 +38668,6 @@ function obtenerCategoriaProducto(producto) {
         </div>
       )}
 
-      {menuContextualInventario && posicionMenuContextualInventario && (
-        <div
-          className="fixed z-[120] w-[190px] bg-white border border-fuchsia-200 rounded-xl shadow-xl p-1.5"
-          style={{ left: `${posicionMenuContextualInventario.left}px`, top: `${posicionMenuContextualInventario.top}px` }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-black text-fuchsia-800 hover:bg-fuchsia-50 flex items-center gap-2"
-            onClick={() => {
-              setProductoCompuestoDetalle(menuContextualInventario.producto);
-              setMenuContextualInventario(null);
-              setModalActivo('producto_compuesto_detalle');
-            }}
-          >
-            <Eye size={16} /> Ver detalle
-          </button>
-        </div>
-      )}
-
       {modalActivo === 'historial_ventas_producto' && productoHistorialVentas && (
         <Modal
           titulo="Últimas ventas del producto"
@@ -38747,57 +38749,6 @@ function obtenerCategoriaProducto(producto) {
             </div>
           </div>
         </Modal>
-      )}
-
-      {menuContextualPresupuesto && posicionMenuContextualPresupuesto && (
-        <div
-          className="fixed z-[120] w-[230px] bg-white border border-gray-200 rounded-xl shadow-xl p-1.5"
-          style={{ left: `${posicionMenuContextualPresupuesto.left}px`, top: `${posicionMenuContextualPresupuesto.top}px` }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            className="w-full text-left px-3 py-2 rounded-lg text-sm font-bold text-gray-700 hover:bg-gray-100"
-            onClick={() => {
-              if (menuContextualPresupuesto?.combo) {
-                abrirVentaDesdeCombo(menuContextualPresupuesto.combo);
-                setMenuContextualPresupuesto(null);
-                return;
-              }
-              if (!menuContextualPresupuesto?.presupuesto) return;
-              setMenuContextualPresupuesto(null);
-              setPresupuestoSeleccionado(menuContextualPresupuesto.presupuesto);
-              setIncluirImagenesPdf(false);
-              setIncluirLogoMarcaPresupuestoPdf(true);
-              setSoloPreciosPorItemPresupuestoPdf(false);
-              setModalActivo('opciones_presupuesto');
-            }}
-          >
-            {menuContextualPresupuesto?.combo ? 'Convertir en venta' : 'Ver opciones'}
-          </button>
-          <button
-            type="button"
-            className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold text-emerald-700 hover:bg-emerald-50 ${menuContextualPresupuesto?.combo ? 'hidden' : ''}`}
-            onClick={() => {
-              if (!menuContextualPresupuesto?.presupuesto) return;
-              abrirPedidoCompraDesdePresupuesto(menuContextualPresupuesto.presupuesto);
-              setMenuContextualPresupuesto(null);
-            }}
-          >
-            Convertir en pedido
-          </button>
-          <button
-            type="button"
-            className={`w-full text-left px-3 py-2 rounded-lg text-sm font-bold text-amber-700 hover:bg-amber-50 ${menuContextualPresupuesto?.combo ? 'hidden' : ''}`}
-            onClick={() => {
-              if (!menuContextualPresupuesto?.presupuesto) return;
-              abrirRemitoRDesdePresupuesto(menuContextualPresupuesto.presupuesto, menuContextualPresupuesto.presupuesto?.estado === 'pendiente_entrega');
-              setMenuContextualPresupuesto(null);
-            }}
-          >
-            Generar Remito R
-          </button>
-        </div>
       )}
 
       {avisoArchivoVisible && !exportacionArchivo?.activo && (
@@ -42776,7 +42727,7 @@ function obtenerCategoriaProducto(producto) {
               <div className="sf-bq-summary">
                 <div className="sf-bq-sum-lines">
                   <div><span>Subtotal</span><strong>{formatearDinero(resumenPresupuestoActual.subtotalConDescuentos)}</strong></div>
-                  <div><span>Descuento general</span><strong>-{formatearDinero(resumenPresupuestoActual.descuentoGeneralMonto)}</strong></div>
+                  <div title="Descuento general"><span>Desc. general</span><strong>-{formatearDinero(resumenPresupuestoActual.descuentoGeneralMonto)}</strong></div>
                   {esAdminActual && <div className="is-sub"><span>Costo{resumenGananciaPresupuestoActual.fletePctAplicado > 0 ? ` (flete ${resumenGananciaPresupuestoActual.fletePctAplicado}%)` : ''}</span><strong>{formatearDinero(resumenGananciaPresupuestoActual.costoTotalConFlete)}</strong></div>}
                   {esAdminActual && <div className={`is-sub ${resumenGananciaPresupuestoActual.ganancia >= 0 ? 'is-pos' : 'is-neg'}`}><span>Ganancia</span><strong>{formatearDinero(resumenGananciaPresupuestoActual.ganancia)} ({resumenGananciaPresupuestoActual.margen.toFixed(1)}%)</strong></div>}
                 </div>
@@ -43407,7 +43358,7 @@ function obtenerCategoriaProducto(producto) {
         </Modal>
       )}
 
-      {modalActivo === 'cliente_detalle' && clienteSeleccionado && puedeVerClienteEnCuentas(clienteSeleccionado) && (
+      {(modalActivo === 'cliente_detalle' || VENTANAS_SOBRE_LA_CUENTA.includes(modalActivo) || (cuentaDeFondoRef.current === clienteSeleccionado?.id && VENTANAS_DESDE_LA_CUENTA.includes(modalActivo))) && clienteSeleccionado && puedeVerClienteEnCuentas(clienteSeleccionado) && (
         <Modal
           titulo={clienteSeleccionado.nombre || 'Cuenta corriente'}
           onClose={() => { setReciboCobroSeleccionado(null); setFacturacionCuentaCorriente(null); setFormFacturaCuentaCorriente(crearFormularioFacturaCuentaCorrienteVacio()); setMostrarSeguimientoCuenta(false); setModalActivo(null); setClienteSeleccionado(null); }}
@@ -43634,7 +43585,7 @@ function obtenerCategoriaProducto(producto) {
                             {esCobro && <button type="button" className="sf-w-btn is-fila" onClick={() => abrirReciboCobro(mov)}>Recibo</button>}
                             {esCargoComun && !esCargaHistorica && !esRecargo && (pendienteTicket > 0.009
                               ? <button type="button" className="sf-w-btn is-fila" onClick={() => abrirCobroClientePorTicket(clienteSeleccionado, mov)}>Cobrar</button>
-                              : esComprobanteVentaCuenta && <button type="button" className="sf-w-btn is-fila" onClick={verComprobante}>Ver</button>)}
+                              : esComprobanteVentaCuenta && <button type="button" data-en-menu="" className="sf-w-btn is-fila" onClick={verComprobante}>Ver</button>)}
                             {(esCobro || esCargaHistorica || (esActualizacionPrecio && esAdminHistorial) || (esCargoComun && (esAdminHistorial || !esRecargo))) && (
                               <MenuFilaSF>
                                 {esCobro && <button type="button" role="menuitem" onClick={() => ejecutarConCarga('Generando la imagen…', () => descargarImagenReciboCobro(mov))}><ImageIcon size={16} /> Descargar imagen del recibo</button>}
@@ -43777,7 +43728,7 @@ function obtenerCategoriaProducto(producto) {
                             <td className={factura?.anulada ? 'is-anulada' : ''}>{estado}{detalleEstado && <small>{detalleEstado}</small>}</td>
                             <td className="is-num"><b>{formatearDinero(Number(factura?.total || 0))}</b></td>
                             <td className="is-acc" onClick={(e) => e.stopPropagation()}>
-                              <button type="button" className="sf-w-btn" onClick={ver}>Ver</button>
+                              <button type="button" data-en-menu="" className="sf-w-btn" onClick={ver}>Ver</button>
                               <MenuFilaSF>
                                 <button type="button" role="menuitem" onClick={ver}><Eye size={16} /> {factura?.esNotaCredito ? 'Ver nota de crédito' : 'Ver factura'}</button>
                                 {!factura?.anulada && !factura?.esNotaCredito && <button type="button" role="menuitem" className="is-peligro" onClick={() => emitirNotaCreditoFactura(factura)}><XCircle size={16} /> Anular con nota de crédito</button>}
@@ -43804,11 +43755,29 @@ function obtenerCategoriaProducto(producto) {
             const totalRemito = (id) => redondearDosDecimales((lineasFacturablesPorRemito[id] || []).reduce((acc, l) => acc + montoSeleccionLinea(l, seleccion[id]?.[l.clave]), 0));
             const elegidos = remitos.filter((mov) => totalRemito(mov.id) > 0.009);
             const total = redondearDosDecimales(elegidos.reduce((acc, mov) => acc + totalRemito(mov.id), 0));
-            const todosElegidos = remitos.length > 0 && remitos.every((mov) => (lineasFacturablesPorRemito[mov.id] || []).every((l) => !(l.cantidad > 0) || (seleccion[mov.id]?.[l.clave]?.cantidad || 0) >= l.cantidad - 0.0005));
+            const todosElegidos = remitos.length > 0 && remitos.every((mov) => (form.modoSeleccion !== 'monto' && form.baseMonto === 'saldo'
+              ? totalRemito(mov.id) >= debeSinFacturar(mov.id) - 0.009
+              : (lineasFacturablesPorRemito[mov.id] || []).every((l) => !(l.cantidad > 0) || (seleccion[mov.id]?.[l.clave]?.cantidad || 0) >= l.cantidad - 0.0005)));
             const porMonto = form.modoSeleccion === 'monto';
             const montoPedido = redondearDosDecimales(parseImporteCajaHistorico(form.montoObjetivo));
             const faltante = porMonto && montoPedido > 0 ? redondearDosDecimales(montoPedido - total) : 0;
-            const elegirTodo = (ids) => Object.fromEntries(ids.map((id) => [id, seleccionCompletaLineas(lineasFacturablesPorRemito[id] || [])]));
+            const porSaldo = !porMonto && form.baseMonto === 'saldo';
+            const elegirTodo = (ids, base = form.baseMonto) => Object.fromEntries(ids.map((id) => [id, seleccionInicialRemito(id, base)]));
+            const cambiarBase = (base) => setForm({ baseMonto: base, incluirCobrados: false, seleccion: elegirTodo(obtenerRemitosParaFacturar(false, base).filter((m) => totalRemito(m.id) > 0.009 || !elegidos.length || (todosElegidos && base === 'completo')).map((m) => m.id), base) });
+            const cuentas = conciliarFacturaConCuenta({
+              saldo: saldoPendienteClienteSeleccionado,
+              cargos: estadoCuentaClienteSeleccionado?.cargosProcesados || [],
+              remitos: remitosCuentaClienteSeleccionado.map((mov) => ({ id: mov.id, disponible: montoLineas(lineasFacturablesPorRemito[mov.id] || []), facturable: debeSinFacturar(mov.id), elegido: totalRemito(mov.id) })),
+              esRecargo: esRecargoMoraMovimiento
+            });
+            const renglonesCuenta = [
+              ['Recargos por mora (no salen de un remito)', -cuentas.recargos],
+              ['Saldo anterior o cargos sin remito', -cuentas.sinRemito],
+              ['Ya facturado y todavía sin cobrar', -cuentas.yaFacturado],
+              ['Remitos o cantidades sin elegir', -cuentas.noElegido],
+              ['Ajustes sin remito asociado', -cuentas.otros],
+              ['Parte ya cobrada que se incluye en la factura', cuentas.yaCobrado]
+            ].filter(([, valor]) => Math.abs(valor) > 0.009);
             const aplicarMonto = (texto, incluirCobrados = form.incluirCobrados) => {
               const lista = obtenerRemitosParaFacturar(incluirCobrados).map((mov) => ({ id: mov.id, lineas: lineasFacturablesPorRemito[mov.id] || [] }));
               setForm({ montoObjetivo: texto, incluirCobrados, seleccion: seleccionarRemitosPorMonto(lista, parseImporteCajaHistorico(texto)).seleccion });
@@ -43857,7 +43826,16 @@ function obtenerCategoriaProducto(producto) {
                         </div>
                       </div>
                     )}
-                    {!facturacionCuentaCorriente.remitoUnicoId && (
+                    {!porMonto && (
+                      <div className="sf-fac-tools">
+                        <span>Importe de cada remito</span>
+                        <div className="sf-fac-seg">
+                          <button type="button" className={porSaldo ? 'is-on' : ''} onClick={() => cambiarBase('saldo')}>Lo que debe</button>
+                          <button type="button" className={porSaldo ? '' : 'is-on'} onClick={() => cambiarBase('completo')}>Remito completo</button>
+                        </div>
+                      </div>
+                    )}
+                    {!facturacionCuentaCorriente.remitoUnicoId && !porSaldo && (
                       <label className="sf-fac-cobrados">
                         <input type="checkbox" checked={Boolean(form.incluirCobrados)} onChange={(e) => {
                           if (porMonto) aplicarMonto(form.montoObjetivo || '', e.target.checked);
@@ -43873,7 +43851,9 @@ function obtenerCategoriaProducto(producto) {
                         const parteElegida = totalRemito(mov.id);
                         const disponible = redondearDosDecimales(lineas.reduce((acc, l) => acc + l.monto, 0));
                         const yaParcial = (lineasFacturablesPorRemito[mov.id] || []).some((l) => l.cantidadFacturada > 0);
-                        const completo = parteElegida >= disponible - 0.009;
+                        const objetivo = porSaldo ? debeSinFacturar(mov.id) : disponible;
+                        const completo = parteElegida >= objetivo - 0.009;
+                        const pagado = redondearDosDecimales(Math.max(0, disponible - debeSinFacturar(mov.id)));
                         const abierto = Boolean(form.abiertos?.[mov.id]);
                         return (
                           <div key={`fac-${mov.id}`} className={`sf-fac-rem ${parteElegida > 0.009 ? 'is-on' : ''}`}>
@@ -43883,14 +43863,14 @@ function obtenerCategoriaProducto(producto) {
                                 aria-label={`Facturar remito ${textoSeguroTrim(mov?.detallesPago?.numeroComprobante, '')}`}
                                 checked={parteElegida > 0.009}
                                 ref={(nodo) => { if (nodo) nodo.indeterminate = parteElegida > 0.009 && !completo; }}
-                                onChange={(e) => setForm({ seleccion: { ...seleccion, [mov.id]: e.target.checked ? seleccionCompletaLineas(lineas) : {} } })}
+                                onChange={(e) => setForm({ seleccion: { ...seleccion, [mov.id]: e.target.checked ? seleccionInicialRemito(mov.id, porSaldo ? 'saldo' : 'completo') : {} } })}
                               />
                               <div className="sf-fac-rem-dato">
                                 <strong>{mov?.detallesPago?.tipoComprobante === 'remito_r' ? 'Remito R' : 'Remito X'} {textoSeguroTrim(mov?.detallesPago?.numeroComprobante, 'S/N')}</strong>
-                                <span>{formatearFecha(mov.fecha)}{yaParcial ? ' · Ya facturado en parte' : ''}</span>
+                                <span>{formatearFecha(mov.fecha)}{yaParcial ? ' · Ya facturado en parte' : ''}{pagado > 0.009 ? ` · ${formatearDinero(disponible)}, ya cobrado ${formatearDinero(pagado)}` : ''}</span>
                               </div>
                               {parteElegida > 0.009 && !completo && <em className="sf-fac-tag">Parcial</em>}
-                              <b>{formatearDinero(parteElegida > 0.009 ? parteElegida : disponible)}</b>
+                              <b>{formatearDinero(parteElegida > 0.009 ? parteElegida : objetivo)}</b>
                               <button type="button" className="sf-fac-ver" aria-expanded={abierto} onClick={() => setForm((prev) => ({ abiertos: { ...(prev.abiertos || {}), [mov.id]: !abierto } }))}>
                                 {abierto ? 'Ocultar' : 'Ver ítems'}
                               </button>
@@ -43989,6 +43969,13 @@ function obtenerCategoriaProducto(producto) {
                   </aside>
                 </div>
 
+                {!facturacionCuentaCorriente.remitoUnicoId && (
+                  <dl className="sf-fac-cuenta">
+                    <div><dt>Saldo de la cuenta</dt><dd>{formatearDinero(saldoPendienteClienteSeleccionado)}</dd></div>
+                    {renglonesCuenta.map(([texto, valor]) => <div key={texto}><dt>{texto}</dt><dd>{valor < 0 ? '− ' : '+ '}{formatearDinero(Math.abs(valor))}</dd></div>)}
+                    <div className="is-total"><dt>{renglonesCuenta.length ? 'Total a facturar' : 'Total a facturar: coincide con la cuenta'}</dt><dd>{formatearDinero(cuentas.total)}</dd></div>
+                  </dl>
+                )}
                 <div className="sf-fac-pie">
                   <div>
                     <span>{form.modoFactura === 'por_remito' && elegidos.length > 1 ? `${elegidos.length} facturas, una por remito` : `Total de la factura · ${elegidos.length} ${elegidos.length === 1 ? 'remito' : 'remitos'}`}</span>

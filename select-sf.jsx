@@ -198,8 +198,8 @@ const SelectSF = ({ children, onChange, value, disabled, multiple, size, onMouse
                 style={{
                   padding: '7px 10px',
                   borderRadius: 7,
-                  fontSize: 13,
-                  fontWeight: seleccionada ? 800 : 600,
+                  fontSize: 14,
+                  fontWeight: seleccionada ? 600 : 400,
                   color: o.deshabilitada ? '#a3adbb' : (seleccionada ? '#1d4ed8' : '#1f2937'),
                   background: activa ? '#eaf1ff' : 'transparent',
                   cursor: o.deshabilitada ? 'not-allowed' : 'pointer',
