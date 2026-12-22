@@ -10,7 +10,7 @@ import {
   Eye, EyeOff, Copy, Monitor, ShoppingCart, Layers, BookOpen,
   Camera, Pencil, FileDown, Receipt, Banknote, ChevronsUpDown, ScanBarcode, ArrowDownCircle, Mail, MapPin, Globe, History, Download, Upload, Paperclip, ChevronDown, ChevronRight, Bell, Landmark, Undo2, RefreshCw,
   Percent, Boxes, PiggyBank, CalendarClock, ArrowUp, ArrowDown, ArrowUpDown, MessageSquare,
-  MoreVertical
+  MoreVertical, Menu as IconoMenuLateral, Building2, ScanSearch
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTableBase from 'jspdf-autotable';
@@ -212,21 +212,58 @@ const TotalesSF = ({ items = [] }) => (
     {items.map((it) => <div key={it.etiqueta}><span>{it.etiqueta}</span><strong className={it.tono ? `is-${it.tono}` : ''}>{it.valor}</strong>{it.nota && <small>{it.nota}</small>}</div>)}
   </div>
 );
-const MenuFilaSF = ({ children, texto = '', icono: Icono = null }) => {
-  const [lugar, setLugar] = useState(null);
-  const caja = useRef(null);
+// Lista flotante que usan los menús de fila, el clic derecho y el menú lateral
+// compacto. Va fuera de las ventanas: adentro, el fondo difuminado le cambia
+// la posición. Se maneja con flechas, Enter y Escape.
+const ListaMenuSF = ({ lugar, onCerrar, ancla = null, etiqueta = 'Acciones', children }) => {
   const menu = useRef(null);
+  const cerrarRef = useRef(onCerrar);
+  cerrarRef.current = onCerrar;
   useEffect(() => {
-    if (!lugar) return undefined;
+    const previo = document.activeElement;
     const cerrar = (e) => {
-      if (e.type === 'keydown' ? e.key !== 'Escape' : (caja.current?.contains(e.target) || menu.current?.contains(e.target))) return;
-      if (e.type === 'keydown') e.stopPropagation();
-      setLugar(null);
+      if (e.type === 'keydown') {
+        const items = Array.from(menu.current?.querySelectorAll('button:not(:disabled)') || []);
+        const actual = items.indexOf(document.activeElement);
+        const destino = { ArrowDown: (actual + 1) % items.length, ArrowUp: (Math.max(actual, 0) - 1 + items.length) % items.length, Home: 0, End: items.length - 1 }[e.key];
+        if (destino !== undefined && items.length) { e.preventDefault(); e.stopPropagation(); items[destino].focus(); return; }
+        if (e.key !== 'Escape' && e.key !== 'Tab') return;
+        e.preventDefault();
+        e.stopPropagation();
+        previo?.focus?.({ preventScroll: true });
+      } else if (ancla?.current?.contains(e.target) || menu.current?.contains(e.target)) return;
+      cerrarRef.current();
     };
     const eventos = ['pointerdown', 'keydown', 'wheel'];
     eventos.forEach((ev) => document.addEventListener(ev, cerrar, true));
+    menu.current?.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
     return () => eventos.forEach((ev) => document.removeEventListener(ev, cerrar, true));
-  }, [lugar]);
+  }, [ancla]);
+  return createPortal(<div ref={menu} role="menu" aria-label={etiqueta} className="sf-w-menu-lista" style={lugar} onClick={() => onCerrar()} onContextMenu={(e) => e.preventDefault()}>{children}</div>, document.querySelector('.sf-app-shell') || document.body);
+};
+const lugarMenuEnPuntero = (e) => {
+  const arriba = e.clientY > window.innerHeight * 0.6;
+  const izquierda = e.clientX > window.innerWidth - 260;
+  return {
+    ...(izquierda ? { right: Math.max(8, window.innerWidth - e.clientX) } : { left: e.clientX }),
+    ...(arriba ? { bottom: Math.max(8, window.innerHeight - e.clientY) } : { top: e.clientY }),
+    maxHeight: (arriba ? e.clientY : window.innerHeight - e.clientY) - 16
+  };
+};
+const MenuFilaSF = ({ children, texto = '', icono: Icono = null }) => {
+  const [lugar, setLugar] = useState(null);
+  const caja = useRef(null);
+  useEffect(() => {
+    const fila = texto ? null : caja.current?.closest('tr');
+    if (!fila) return undefined;
+    const abrir = (e) => {
+      if (e.target.closest?.('input, textarea, select')) return;
+      e.preventDefault();
+      setLugar(lugarMenuEnPuntero(e));
+    };
+    fila.addEventListener('contextmenu', abrir);
+    return () => fila.removeEventListener('contextmenu', abrir);
+  }, [texto]);
   const alternar = (e) => {
     const b = e.currentTarget.getBoundingClientRect();
     const abajo = window.innerHeight - b.bottom;
@@ -238,11 +275,51 @@ const MenuFilaSF = ({ children, texto = '', icono: Icono = null }) => {
       <button type="button" className={texto ? 'sf-w-btn' : 'sf-w-icono'} aria-haspopup="menu" aria-expanded={Boolean(lugar)} title={texto ? undefined : 'Más acciones'} aria-label={texto ? undefined : 'Más acciones'} onClick={alternar}>
         {texto ? <>{Icono && <Icono size={16} />} {texto} <ChevronDown size={14} /></> : <MoreVertical size={16} />}
       </button>
-      {/* Va fuera de la ventana: adentro, el fondo difuminado le cambia la posición. */}
-      {lugar && createPortal(<div ref={menu} role="menu" className="sf-w-menu-lista" style={lugar} onClick={() => setLugar(null)}>{children}</div>, document.querySelector('.sf-app-shell') || document.body)}
+      {lugar && <ListaMenuSF key={`${lugar.left ?? ''}-${lugar.right ?? ''}-${lugar.top ?? ''}`} lugar={lugar} ancla={caja} onCerrar={() => setLugar(null)}>{children}</ListaMenuSF>}
     </span>
   );
 };
+// Clic derecho en cualquier tabla: ofrece las mismas acciones que ya tiene la
+// fila en sus botones. No agrega permisos ni acciones nuevas.
+const MenuClicDerechoTablas = () => {
+  const [menu, setMenu] = useState(null);
+  useEffect(() => {
+    const abrir = (e) => {
+      if (e.defaultPrevented || !(e.target instanceof Element)) return;
+      if (e.target.closest('input, textarea, select, a[href], .print-a4-sheet, .print-modal-root')) return;
+      const fila = e.target.closest('.sf-app-shell tbody tr');
+      if (!fila || String(window.getSelection?.() || '').trim()) return;
+      const vistos = new Set();
+      const acciones = Array.from(fila.querySelectorAll('button')).filter((b) => !b.disabled && !b.getAttribute('aria-haspopup') && !b.closest('summary')).map((b) => {
+        const texto = (b.innerText || b.textContent || '').replace(/\s+/g, ' ').trim();
+        return { boton: b, texto: (texto.length > 2 && texto.length < 40 && !/^[\d$.,%\s-]+$/.test(texto) ? texto : (b.title || b.getAttribute('aria-label') || '')).trim(), icono: b.querySelector('svg')?.outerHTML || '' };
+      }).filter((a) => a.texto && !vistos.has(a.texto.toLowerCase()) && vistos.add(a.texto.toLowerCase()));
+      if (!acciones.length) return;
+      e.preventDefault();
+      const peligro = (a) => /eliminar|borrar|anular|quitar/i.test(a.texto);
+      setMenu({ n: Date.now(), lugar: lugarMenuEnPuntero(e), acciones: [...acciones.filter((a) => !peligro(a)), ...acciones.filter(peligro).map((a) => ({ ...a, peligro: true }))] });
+    };
+    document.addEventListener('contextmenu', abrir);
+    return () => document.removeEventListener('contextmenu', abrir);
+  }, []);
+  if (!menu) return null;
+  return (
+    <ListaMenuSF key={menu.n} lugar={menu.lugar} onCerrar={() => setMenu(null)}>
+      {menu.acciones.map((a) => (
+        <button key={a.texto} type="button" role="menuitem" className={a.peligro ? 'is-peligro' : ''} onClick={() => { if (a.boton.isConnected) a.boton.click(); }}>
+          <span className="sf-w-menu-ico" aria-hidden="true" dangerouslySetInnerHTML={{ __html: a.icono }} />{a.texto}
+        </button>
+      ))}
+    </ListaMenuSF>
+  );
+};
+// Pie de ventana: los botones siempre abajo a la derecha, el principal último.
+const PieVentanaSF = ({ onCancelar = null, textoCancelar = 'Cancelar', children }) => (
+  <div className="sf-w-pie">
+    {onCancelar && <button type="button" className="sf-bud-btn" onClick={onCancelar}>{textoCancelar}</button>}
+    {children}
+  </div>
+);
 
 // ---------- Facturación parcial de remitos de cuenta corriente ----------
 // Qué queda por facturar de cada renglón se deduce de las facturas ya
@@ -1093,6 +1170,18 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-249',
+    fecha: '2026-12-22',
+    titulo: 'Menú lateral, ventanas, clic derecho y teclado',
+    cambios: [
+      'El menú lateral entra completo y se puede achicar a íconos con el botón de las tres rayas. Cada computadora recuerda cómo lo dejaste.',
+      'Clic derecho sobre una fila muestra sus acciones: ventas, inventario, clientes, proveedores y las demás listas con botones.',
+      'Escape cierra la ventana de arriba. Si ya cargaste datos, primero avisa y pide confirmarlo con otro Escape.',
+      'Los botones de las ventanas van abajo a la derecha, con Cancelar al lado: caja, gastos, presupuestos, pedidos, exportar y costos por proveedor.',
+      'Facturas del cliente pasa a una tabla con las acciones en el menú de cada fila.'
+    ]
+  },
   {
     version: '2026.12.22-248',
     fecha: '2026-12-22',
@@ -4646,6 +4735,8 @@ const useAltoEstable = (activo = true) => {
 // al abrirse quedan ancladas en su posición (crecen solo hacia abajo) y
 // nunca se achican mientras están abiertas.
 const MARGEN_MODAL_PX = 16;
+// Ventanas abiertas, en orden: el teclado siempre le habla a la de arriba.
+const pilaVentanasSF = [];
 const Modal = ({ titulo, children, onClose, customWidth = 'max-w-md', extraClases = '', fullScreen = false, footer = null, headerIcon = null, modalVariant = '' }) => {
   const panelRef = useRef(null);
   const [anclaSuperior, setAnclaSuperior] = useState(null);
@@ -4681,17 +4772,76 @@ const Modal = ({ titulo, children, onClose, customWidth = 'max-w-md', extraClase
     return () => { observador?.disconnect(); window.removeEventListener('resize', alRedimensionar); };
   }, [fullScreen]);
   const anclado = !fullScreen && anclaSuperior !== null;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  // Se anota al dibujar: después, el campo con foco automático ya lo cambió.
+  const focoPrevioRef = useRef(typeof document !== 'undefined' ? document.activeElement : null);
+  const [avisoSalir, setAvisoSalir] = useState(false);
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return undefined;
+    const ventana = {};
+    pilaVentanasSF.push(ventana);
+    const previo = focoPrevioRef.current;
+    let tocada = false;
+    let avisoHasta = 0;
+    let reloj = 0;
+    if (!panel.contains(document.activeElement)) {
+      const botones = panel.querySelectorAll('.sf-modal-body button');
+      (panel.classList.contains('sf-system-dialog') && botones.length === 1 ? botones[0] : panel).focus({ preventScroll: true });
+    }
+    // Si se escribió o se tocó algo adentro, Escape avisa antes de cerrar.
+    const marcar = (e) => { if (e.type !== 'click' || e.target.closest?.('.sf-modal-body button')) tocada = true; };
+    ['input', 'change', 'click'].forEach((ev) => panel.addEventListener(ev, marcar));
+    const alTeclear = (e) => {
+      if (e.defaultPrevented || pilaVentanasSF[pilaVentanasSF.length - 1] !== ventana) return;
+      if (e.key === 'Tab') {
+        const focos = Array.from(panel.querySelectorAll('button, [href], input, select, textarea, summary, [tabindex="0"]')).filter((x) => !x.disabled && x.tabIndex >= 0 && x.getClientRects().length);
+        if (!focos.length) return;
+        const actual = document.activeElement;
+        const afuera = !panel.contains(actual);
+        if (e.shiftKey ? (afuera || actual === focos[0] || actual === panel) : (afuera || actual === focos[focos.length - 1])) {
+          e.preventDefault();
+          focos[e.shiftKey ? focos.length - 1 : 0].focus();
+        }
+        return;
+      }
+      if (e.key !== 'Escape' || !onCloseRef.current) return;
+      if (Array.from(document.querySelectorAll('.fixed.inset-0:not(.sf-modal-overlay)')).some((x) => x.getClientRects().length)) return;
+      if (tocada && !panel.classList.contains('sf-system-dialog') && Date.now() > avisoHasta) {
+        avisoHasta = Date.now() + 4000;
+        setAvisoSalir(true);
+        window.clearTimeout(reloj);
+        reloj = window.setTimeout(() => setAvisoSalir(false), 4000);
+        return;
+      }
+      onCloseRef.current();
+    };
+    window.addEventListener('keydown', alTeclear);
+    return () => {
+      window.removeEventListener('keydown', alTeclear);
+      window.clearTimeout(reloj);
+      pilaVentanasSF.splice(pilaVentanasSF.indexOf(ventana), 1);
+      const activo = document.activeElement;
+      if ((!activo || activo === document.body || panel.contains(activo)) && previo?.isConnected && previo.matches?.('button, a, tr, [tabindex]')) previo.focus({ preventScroll: true });
+    };
+  }, []);
   return (
   <div className={`sf-modal-overlay fixed inset-0 bg-black/50 backdrop-blur-sm flex ${fullScreen ? 'items-stretch p-2 sm:p-3' : (anclado ? 'items-start justify-center p-4' : 'items-center justify-center p-4')} z-[100] print:hidden ${extraClases}`}>
     <div
       ref={panelRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label={typeof titulo === 'string' ? titulo : undefined}
       style={{ '--sf-modal-max-width': obtenerMaxWidthModal(customWidth), ...(anclado ? { marginTop: Math.max(0, anclaSuperior - MARGEN_MODAL_PX) } : {}) }}
       className={`sf-modal-panel bg-white rounded-2xl shadow-xl w-full overflow-hidden animate-in fade-in zoom-in-95 duration-200 flex flex-col ${modalVariant} ${fullScreen ? 'sf-modal-fullscreen max-w-none self-stretch' : `${customWidth} max-h-[calc(95*var(--sf-1vh,1dvh))]`}`}
     >
       <div className="sf-modal-header flex justify-between items-center p-4 border-b border-gray-100 shrink-0 bg-white">
         <div className="flex min-w-0 items-center gap-3">{headerIcon && <span className="sf-modal-header-icon inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full">{headerIcon}</span>}<h2 className={`${titulo === 'Punto de Venta' ? 'text-xl' : 'text-lg'} font-bold text-gray-800`}>{titulo}</h2></div>
+        {avisoSalir && <span role="status" className="sf-modal-aviso">Hay datos cargados. Presioná Esc otra vez para cerrar.</span>}
         {onClose && (
-          <button type="button" onClick={onClose} className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors"><X size={20} /></button>
+          <button type="button" aria-label="Cerrar" onClick={onClose} className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors"><X size={20} /></button>
         )}
       </div>
       <div className={`sf-modal-body overflow-y-auto custom-scrollbar ${fullScreen ? 'flex-1 min-h-0 min-w-0 p-3' : 'p-5'}`}>{children}</div>
@@ -5612,7 +5762,26 @@ function AppInterna() {
   const [verClaveLogin, setVerClaveLogin] = useState(false);
   const credencialesConsultadasRef = useRef(false);
   const [vista, setVista] = useState('caja'); 
-  const [gruposSidebarAbiertos, setGruposSidebarAbiertos] = useState({ ventas: true, inventario: true });
+  // En pantallas bajas queda abierto un grupo por vez, así el menú entra entero.
+  const pantallaBajaParaMenu = () => (window.innerHeight || 900) < 1000;
+  const [gruposSidebarAbiertos, setGruposSidebarAbiertos] = useState(() => ({ ventas: true, inventario: !pantallaBajaParaMenu() }));
+  const abrirGrupoSidebar = (id, abierto) => setGruposSidebarAbiertos((prev) => (abierto && pantallaBajaParaMenu() ? { [id]: true } : { ...prev, [id]: abierto }));
+  const [menuLateralCompacto, setMenuLateralCompacto] = useState(() => {
+    try {
+      const guardado = window.localStorage.getItem('sf_menu_compacto');
+      if (guardado) return guardado === '1';
+    } catch (e) { /* sin almacenamiento local */ }
+    return (window.innerWidth || 1440) < 1100;
+  });
+  const alternarMenuLateral = () => setMenuLateralCompacto((prev) => {
+    try { window.localStorage.setItem('sf_menu_compacto', prev ? '0' : '1'); } catch (e) { /* sin almacenamiento local */ }
+    return !prev;
+  });
+  const [grupoFlotanteMenu, setGrupoFlotanteMenu] = useState(null);
+  useEffect(() => {
+    const grupo = ['ventas', 'vendedores', 'caja', 'clientes', 'presupuestos', 'combos'].includes(vista) ? 'ventas' : (['inventario', 'stock_bajo', 'compras', 'variacion_precios', 'mod_masiva'].includes(vista) ? 'inventario' : '');
+    if (grupo) abrirGrupoSidebar(grupo, true);
+  }, [vista]);
   const [notificacionesLeidas, setNotificacionesLeidas] = useState(() => {
     try { return JSON.parse(window.localStorage.getItem('seniorflow-notificaciones-leidas') || '[]'); } catch { return []; }
   });
@@ -6217,7 +6386,7 @@ function AppInterna() {
   const [modMasivaFiltroEstado, setModMasivaFiltroEstado] = useState('');
   useEffect(() => {
     if (!modMasivaAbierta) return undefined;
-    const alTeclear = (e) => { if (e.key === 'Escape' && !confirmacionMasiva) setModMasivaAbierta(false); };
+    const alTeclear = (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !confirmacionMasiva && !pilaVentanasSF.length) setModMasivaAbierta(false); };
     window.addEventListener('keydown', alTeclear);
     return () => window.removeEventListener('keydown', alTeclear);
   }, [modMasivaAbierta, confirmacionMasiva]);
@@ -31116,12 +31285,12 @@ function obtenerCategoriaProducto(producto) {
     { visible: puedeVerInventario, vista: 'inventario', etiqueta: 'Inventario', Icono: Package, color: 'violet' },
     { visible: puedeVerStockBajo, vista: 'stock_bajo', etiqueta: 'Stock bajo', Icono: AlertCircle, color: 'rose' },
     { visible: puedeVerCompras, vista: 'compras', etiqueta: 'Pedidos', Icono: FileSpreadsheet, color: 'orange' },
-    { visible: puedeVerProveedores, vista: 'proveedores', etiqueta: 'Proveedores', Icono: Users, color: 'sky' },
+    { visible: puedeVerProveedores, vista: 'proveedores', etiqueta: 'Proveedores', Icono: Building2, color: 'sky' },
     { visible: puedeVerModMasiva, vista: 'mod_masiva', etiqueta: 'Modificación masiva', Icono: Edit2, color: 'fuchsia' },
     { visible: puedeVerVariacionPrecios, vista: 'variacion_precios', etiqueta: 'Variación de precio', Icono: History, color: 'amber' },
     { visible: puedeVerComparativa, vista: 'comparativa_paralela', etiqueta: 'Logística', Icono: Truck, color: 'violet' },
     { visible: puedeVerRastreo, vista: 'rastreo', etiqueta: 'Rastreo', Icono: Search, color: 'slate' },
-    { visible: puedeVerBuscadorAvanzado, vista: 'buscador_avanzado', etiqueta: 'Buscador avanzado', Icono: Search, color: 'indigo' },
+    { visible: puedeVerBuscadorAvanzado, vista: 'buscador_avanzado', etiqueta: 'Buscador avanzado', Icono: ScanSearch, color: 'indigo' },
     { visible: puedeVerReportes, vista: 'reportes', etiqueta: 'Reportes', Icono: BarChart2, color: 'rose' },
     { visible: puedeVerAjustes, vista: 'ajustes', etiqueta: 'Ajustes', Icono: Settings, color: 'gray' },
     { visible: puedeVerAyuda, vista: 'ayuda', etiqueta: 'Ayuda', Icono: BookOpen, color: 'blue' }
@@ -31237,7 +31406,7 @@ function obtenerCategoriaProducto(producto) {
 
   // --- RENDER PRINCIPAL ---
   return (
-    <div onClickCapture={protegerDobleClick} onSubmitCapture={protegerDobleEnvio} className={`sf-app-shell sf-enterprise-shell sf-screen-${perfilPantalla.tipo} sf-density-${perfilPantalla.densidad} min-h-screen bg-slate-50 font-sans pb-28 md:pb-8 print:bg-white print:pb-0`}>
+    <div onClickCapture={protegerDobleClick} onSubmitCapture={protegerDobleEnvio} className={`sf-app-shell sf-enterprise-shell sf-screen-${perfilPantalla.tipo} sf-density-${perfilPantalla.densidad} ${menuLateralCompacto ? 'sf-menu-compacto' : ''} min-h-screen bg-slate-50 font-sans pb-28 md:pb-8 print:bg-white print:pb-0`}>
       {estadoConexion === 'sin_internet' && (
         <div className={`fixed right-3 bottom-3 z-[80] rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-wide shadow-sm ${estadoConexion === 'sin_internet' ? 'bg-amber-100 text-amber-800 border border-amber-200' : estadoConexion === 'conectando' ? 'bg-slate-100 text-slate-600 border border-slate-200' : 'bg-emerald-100 text-emerald-800 border border-emerald-200'}`}>
           {`Sin internet · ${isDBReady ? 'datos locales listos' : 'sin datos locales'}`}
@@ -32726,8 +32895,8 @@ function obtenerCategoriaProducto(producto) {
         @media (min-width:768px) {
           .sf-enterprise-shell { height:calc(100*var(--sf-1vh,1vh)); min-height:calc(100*var(--sf-1vh,1vh)); overflow:hidden; padding-bottom:0 !important; }
           .sf-enterprise-shell .sf-topbar { height:70px; min-height:70px; }
-          .sf-enterprise-shell .sf-main { margin-left:248px; width:calc(100% - 248px); height:calc(calc(100*var(--sf-1vh,1vh)) - 70px); min-height:calc(calc(100*var(--sf-1vh,1vh)) - 70px); max-height:calc(calc(100*var(--sf-1vh,1vh)) - 70px); box-sizing:border-box; }
-          .sf-enterprise-shell .sf-topbar { margin-left:248px; }
+          .sf-enterprise-shell .sf-main { margin-left:var(--sf-menu-ancho,248px); width:calc(100% - var(--sf-menu-ancho,248px)); height:calc(calc(100*var(--sf-1vh,1vh)) - 70px); min-height:calc(calc(100*var(--sf-1vh,1vh)) - 70px); max-height:calc(calc(100*var(--sf-1vh,1vh)) - 70px); box-sizing:border-box; }
+          .sf-enterprise-shell .sf-topbar { margin-left:var(--sf-menu-ancho,248px); }
           .sf-enterprise-shell .sf-mobile-nav { display:none; }
         }
         @media (min-width:768px) and (max-height:820px) {
@@ -32744,33 +32913,35 @@ function obtenerCategoriaProducto(producto) {
       
       {/* NAVEGACIÓN EMPRESARIAL */}
 <aside className="sf-sidebar fixed left-0 top-0 bottom-0 z-[55] hidden w-[248px] flex-col print:hidden md:flex">
-        <div className="flex h-[70px] items-center gap-3 px-5">
-          <div className="flex w-[62px] shrink-0 items-center justify-center" aria-label="SeniorFlow">
-            <img src="./assets/sf-mark.png" alt="SeniorFlow" className="sf-brand-mark sf-brand-mark-white h-12 w-[62px] object-contain" />
-          </div>
-          <div className="min-w-0">
-            <p className="truncate text-[17px] font-bold tracking-tight text-slate-800">{configuracion.nombre || 'Empresa'}</p>
-          </div>
+        <div className="sf-lat-cab flex h-[70px] items-center gap-3 px-5">
+          <img src="./assets/sf-mark.png" alt="" className="sf-brand-mark sf-brand-mark-white sf-lat-logo object-contain" />
+          <p className="sf-lat-nombre" title={configuracion.nombre || 'Empresa'}>{configuracion.nombre || 'Empresa'}</p>
+          <button type="button" className="sf-lat-boton" onClick={alternarMenuLateral} aria-expanded={!menuLateralCompacto} title={menuLateralCompacto ? 'Mostrar el menú completo' : 'Achicar el menú'} aria-label={menuLateralCompacto ? 'Mostrar el menú completo' : 'Achicar el menú'}><IconoMenuLateral size={18} /></button>
         </div>
         <div className="flex-1 min-h-0 overflow-hidden px-3 py-4 flex flex-col">
-          <p className="sf-sidebar-label shrink-0 px-3 pb-2 uppercase">Módulos</p>
           <nav className="sf-sidebar-nav min-h-0 flex-1 overflow-y-auto pr-1" aria-label="Módulos del sistema">
             {gruposSidebar.map((grupo) => {
               const activoEnGrupo = grupo.hijos.some((hijo) => hijo.vista === vista);
-              const abierto = activoEnGrupo || gruposSidebarAbiertos[grupo.id];
+              const abierto = !menuLateralCompacto && Boolean(gruposSidebarAbiertos[grupo.id]);
               const IconoGrupo = grupo.Icono;
               return <div key={grupo.id} className="sf-sidebar-group">
-                <button type="button" onClick={() => setGruposSidebarAbiertos((prev) => ({ ...prev, [grupo.id]: !abierto }))} className={`sf-sidebar-group-trigger ${activoEnGrupo ? 'sf-sidebar-group-active' : ''}`}><IconoGrupo size={17} strokeWidth={2.1} /><span>{grupo.etiqueta}</span><ChevronDown size={15} className={`ml-auto transition-transform duration-200 ${abierto ? 'rotate-0' : '-rotate-90'}`} /></button>
+                <button type="button" aria-expanded={menuLateralCompacto ? grupoFlotanteMenu?.id === grupo.id : abierto} aria-haspopup={menuLateralCompacto ? 'menu' : undefined} title={menuLateralCompacto ? grupo.etiqueta : undefined} onClick={(e) => {
+                  if (!menuLateralCompacto) { abrirGrupoSidebar(grupo.id, !abierto); return; }
+                  const b = e.currentTarget.getBoundingClientRect();
+                  setGrupoFlotanteMenu({ id: grupo.id, lugar: { left: b.right + 8, top: b.top, maxHeight: window.innerHeight - b.top - 16 } });
+                }} className={`sf-sidebar-group-trigger ${activoEnGrupo && !abierto ? 'sf-nav-active' : ''} ${activoEnGrupo ? 'sf-sidebar-group-active' : ''}`}><IconoGrupo size={17} strokeWidth={2.1} /><span>{grupo.etiqueta}</span><ChevronDown size={15} className={`ml-auto transition-transform duration-200 ${abierto ? 'rotate-0' : '-rotate-90'}`} /></button>
                 {abierto && <div className="sf-sidebar-children">{grupo.hijos.map(({ vista: vistaOpcion, etiqueta }) => <button key={`side-${vistaOpcion}`} type="button" onClick={() => setVista(vistaOpcion)} className={`sf-sidebar-child ${vista === vistaOpcion ? 'sf-sidebar-child-active' : ''}`}>{etiqueta}</button>)}</div>}
+                {menuLateralCompacto && grupoFlotanteMenu?.id === grupo.id && <ListaMenuSF lugar={grupoFlotanteMenu.lugar} etiqueta={grupo.etiqueta} onCerrar={() => setGrupoFlotanteMenu(null)}>{grupo.hijos.map(({ vista: vistaOpcion, etiqueta, Icono }) => <button key={`flot-${vistaOpcion}`} type="button" role="menuitem" className={vista === vistaOpcion ? 'is-actual' : ''} onClick={() => setVista(vistaOpcion)}><Icono size={16} /> {etiqueta}</button>)}</ListaMenuSF>}
               </div>;
             })}
-            {entradasSidebarGestion.length > 0 && <div className="sf-sidebar-section"><p>Gestión</p>{entradasSidebarGestion.map(({ vista: vistaOpcion, etiqueta, Icono }) => <button key={`side-${vistaOpcion}`} type="button" onClick={() => setVista(vistaOpcion)} className={`sf-sidebar-entry ${vista === vistaOpcion ? 'sf-nav-active' : ''}`}><Icono size={17} strokeWidth={2.1} /><span>{etiqueta}</span>{vistaOpcion === 'notificaciones' && notificacionesNoLeidas.length > 0 && <span className="ml-auto sf-sidebar-count">{notificacionesNoLeidas.length > 99 ? '99+' : notificacionesNoLeidas.length}</span>}</button>)}</div>}
-            {entradasSidebarSistema.length > 0 && <div className="sf-sidebar-section"><p>Sistema</p>{entradasSidebarSistema.map(({ vista: vistaOpcion, etiqueta, Icono }) => <button key={`side-${vistaOpcion}`} type="button" onClick={() => setVista(vistaOpcion)} className={`sf-sidebar-entry ${vista === vistaOpcion || (vistaOpcion === 'ajustes' && ['usuarios', 'configuracion'].includes(vista)) ? 'sf-nav-active' : ''}`}><Icono size={17} strokeWidth={2.1} /><span>{etiqueta}</span></button>)}</div>}
+            {entradasSidebarGestion.length > 0 && <div className="sf-sidebar-section"><p>Gestión</p>{entradasSidebarGestion.map(({ vista: vistaOpcion, etiqueta, Icono }) => <button key={`side-${vistaOpcion}`} type="button" title={menuLateralCompacto ? etiqueta : undefined} onClick={() => setVista(vistaOpcion)} className={`sf-sidebar-entry ${vista === vistaOpcion ? 'sf-nav-active' : ''}`}><Icono size={17} strokeWidth={2.1} /><span>{etiqueta}</span>{vistaOpcion === 'notificaciones' && notificacionesNoLeidas.length > 0 && <span className="ml-auto sf-sidebar-count">{notificacionesNoLeidas.length > 99 ? '99+' : notificacionesNoLeidas.length}</span>}</button>)}</div>}
+            {entradasSidebarSistema.length > 0 && <div className="sf-sidebar-section"><p>Sistema</p>{entradasSidebarSistema.map(({ vista: vistaOpcion, etiqueta, Icono }) => <button key={`side-${vistaOpcion}`} type="button" title={menuLateralCompacto ? etiqueta : undefined} onClick={() => setVista(vistaOpcion)} className={`sf-sidebar-entry ${vista === vistaOpcion || (vistaOpcion === 'ajustes' && ['usuarios', 'configuracion'].includes(vista)) ? 'sf-nav-active' : ''}`}><Icono size={17} strokeWidth={2.1} /><span>{etiqueta}</span></button>)}</div>}
           </nav>
         </div>
-        <div className="border-t border-white/10 p-3">
-          <div className="mb-2 flex items-center gap-3 rounded-lg bg-white/5 px-3 py-2.5"><div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-700 text-xs font-black text-white">{(usuarioActualSeguro.nombre || 'U').slice(0,1).toUpperCase()}</div><div className="min-w-0"><p className="truncate text-xs font-black text-white">{usuarioActualSeguro.nombre || 'Usuario'}</p><p className="text-[10px] font-bold uppercase text-slate-400">{usuarioActualSeguro.rol || 'Usuario'}</p></div></div>
-          <button onClick={cerrarSesion} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs font-black text-red-300 hover:bg-red-500/10 hover:text-red-200"><LogOut size={16} /> Cerrar sesión</button>
+        <div className="sf-lat-pie">
+          <span className="sf-lat-avatar" title={usuarioActualSeguro.nombre || 'Usuario'}>{(usuarioActualSeguro.nombre || 'U').slice(0,1).toUpperCase()}</span>
+          <span className="sf-lat-usuario"><b>{usuarioActualSeguro.nombre || 'Usuario'}</b><small>{usuarioActualSeguro.rol || 'Usuario'}</small></span>
+          <button type="button" className="sf-lat-boton" onClick={cerrarSesion} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={16} /></button>
         </div>
       </aside>
 <header className="sf-topbar sticky top-0 z-50 print:hidden">
@@ -39314,9 +39485,9 @@ function obtenerCategoriaProducto(producto) {
               </div>
             </div>
 
-            <button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl text-sm uppercase tracking-wider">
-              Confirmar Apertura
-            </button>
+            <PieVentanaSF onCancelar={() => setModalActivo(null)}>
+              <button type="submit" className="sf-bud-new">Confirmar apertura</button>
+            </PieVentanaSF>
           </form>
         </Modal>
       )}
@@ -39378,9 +39549,9 @@ function obtenerCategoriaProducto(producto) {
               )}
             </div>
 
-            <button type="submit" className="w-full bg-slate-800 hover:bg-black text-white font-bold py-3 rounded-xl text-sm uppercase tracking-wider">
-              Guardar Cambios
-            </button>
+            <PieVentanaSF onCancelar={() => setModalActivo(null)}>
+              <button type="submit" className="sf-bud-new">Guardar cambios</button>
+            </PieVentanaSF>
           </form>
         </Modal>
       )}
@@ -39469,9 +39640,9 @@ function obtenerCategoriaProducto(producto) {
               </div>
             )}
 
-            <button type="button" onClick={generarExportacionInventario} disabled={configExportInventario.alcance === 'categoria' && !configExportInventario.categoria} className="sf-imp-btn is-primary w-full">
-              {configExportInventario.tipo === 'catalogo_pdf' ? 'Generar Catálogo PDF' : 'Descargar Lista Excel'}
-            </button>
+            <PieVentanaSF onCancelar={() => setModalActivo(null)}>
+              <button type="button" onClick={generarExportacionInventario} disabled={configExportInventario.alcance === 'categoria' && !configExportInventario.categoria} className="sf-bud-new">{configExportInventario.tipo === 'catalogo_pdf' ? 'Generar catálogo PDF' : 'Descargar lista Excel'}</button>
+            </PieVentanaSF>
           </div>
         </Modal>
       )}
@@ -40021,10 +40192,10 @@ function obtenerCategoriaProducto(producto) {
               </div>
             )}
 
-            <div className="flex flex-col sm:flex-row gap-2">
-              <button type="button" onClick={analizarActualizacionCostosProveedor} disabled={importandoCostosProveedor || !configCostosProveedor.proveedor || !filasCostosProveedor.length || !configCostosProveedor.columnaCodigo || !configCostosProveedor.columnaCosto} className="sm:w-2/5 border border-rose-200 bg-white hover:bg-rose-50 disabled:bg-gray-100 disabled:text-gray-400 text-rose-700 font-black py-3.5 px-4 rounded-xl text-xs uppercase tracking-wider transition-colors">{importandoCostosProveedor && !vistaPreviaCostosProveedor ? 'Analizando...' : (vistaPreviaCostosProveedor ? 'Volver a analizar' : 'Analizar coincidencias')}</button>
-              <button type="button" onClick={aplicarActualizacionCostosProveedor} disabled={importandoCostosProveedor || !(vistaPreviaCostosProveedor?.filas || []).some((fila) => fila.estado === 'listo' && fila.seleccionado)} className="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-200 disabled:text-gray-400 text-white font-black py-3.5 px-4 rounded-xl text-xs uppercase tracking-wider transition-colors">{importandoCostosProveedor && vistaPreviaCostosProveedor ? 'Actualizando...' : `Confirmar y actualizar ${(vistaPreviaCostosProveedor?.filas || []).filter((fila) => fila.estado === 'listo' && fila.seleccionado).length} costo(s)`}</button>
-            </div>
+            <PieVentanaSF onCancelar={() => setModalActivo(null)}>
+              <button type="button" onClick={analizarActualizacionCostosProveedor} disabled={importandoCostosProveedor || !configCostosProveedor.proveedor || !filasCostosProveedor.length || !configCostosProveedor.columnaCodigo || !configCostosProveedor.columnaCosto} className="sf-bud-btn">{importandoCostosProveedor && !vistaPreviaCostosProveedor ? 'Analizando...' : (vistaPreviaCostosProveedor ? 'Volver a analizar' : 'Analizar coincidencias')}</button>
+              <button type="button" onClick={aplicarActualizacionCostosProveedor} disabled={importandoCostosProveedor || !(vistaPreviaCostosProveedor?.filas || []).some((fila) => fila.estado === 'listo' && fila.seleccionado)} className="sf-bud-new">{importandoCostosProveedor && vistaPreviaCostosProveedor ? 'Actualizando...' : `Confirmar y actualizar ${(vistaPreviaCostosProveedor?.filas || []).filter((fila) => fila.estado === 'listo' && fila.seleccionado).length} costo(s)`}</button>
+            </PieVentanaSF>
           </div>
         </Modal>
       )}
@@ -40455,9 +40626,9 @@ function obtenerCategoriaProducto(producto) {
                 <p className="text-sm font-bold text-slate-500">Ingresá un código para detectar el producto. Si elegís proveedor, se toma estrictamente el código de ese proveedor.</p>
               )}
             </div>
-            <button type="submit" disabled={guardandoStockRapido || !productoStockRapidoDetectado} className="w-full h-12 rounded-xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-black uppercase tracking-wider transition-colors">
-              {guardandoStockRapido ? 'Actualizando...' : 'Sumar stock'}
-            </button>
+            <PieVentanaSF onCancelar={() => setModalActivo(null)}>
+              <button type="submit" disabled={guardandoStockRapido || !productoStockRapidoDetectado} className="sf-bud-new">{guardandoStockRapido ? 'Actualizando...' : 'Sumar stock'}</button>
+            </PieVentanaSF>
           </form>
         </Modal>
       )}
@@ -40580,6 +40751,11 @@ function obtenerCategoriaProducto(producto) {
           onClose={() => { setCompraDirectaActiva(false); setSelectorInventarioPedidoCompraAbierto(false); setLibroImportacionCompra(null); setAnticiposVincularCompra([]); setPedidoOrigenRecepcion(null); setGananciaNuevosMapaConfirmado(null); setVistaPreviaGananciaNuevos(null); setGananciaNuevosParaTodos(''); setCompraDirectaSinIva(false); setModalActivo(null); }}
           customWidth="max-w-7xl"
           modalVariant="sf-purchase-modal"
+          footer={compraDirectaActiva ? null : (
+            <PieVentanaSF>
+              <button type="button" onClick={() => guardarPedidoCompra()} disabled={!itemsPedidoCompra.length || guardandoPedidoCompra} className="sf-bud-new">{guardandoPedidoCompra ? 'Guardando…' : 'Guardar pedido'}</button>
+            </PieVentanaSF>
+          )}
         >
           <div className="sf-purchase-workspace space-y-3 min-h-0 overflow-visible flex flex-col min-w-0">
             <div className="sf-purchase-details sf-pu">
@@ -40770,11 +40946,6 @@ function obtenerCategoriaProducto(producto) {
                     )}
                   </div>
                 )}
-                {!compraDirectaActiva && <div className="sf-pu-save">
-                  <button type="button" onClick={() => guardarPedidoCompra()} disabled={!itemsPedidoCompra.length || guardandoPedidoCompra} className="w-full sm:w-auto sm:min-w-[260px] bg-slate-800 hover:bg-black disabled:bg-slate-300 text-white font-black py-2 rounded-lg text-[10px] uppercase tracking-wider">
-                    Guardar pedido
-                  </button>
-                </div>}
               </div>
             </div>
 
@@ -42461,8 +42632,8 @@ function obtenerCategoriaProducto(producto) {
             </div>
 
             <div className="sf-bq-footer">
-              <button type="button" className="sf-bud-btn" onClick={cancelarEdicionPresupuesto} disabled={guardandoPresupuesto}>Cancelar</button>
               <span className="sf-bq-hint">Ctrl + Enter para guardar</span>
+              <button type="button" className="sf-bud-btn" onClick={cancelarEdicionPresupuesto} disabled={guardandoPresupuesto}>Cancelar</button>
               <button type="submit" className="sf-bud-new sf-bq-save" disabled={guardandoPresupuesto}>{guardandoPresupuesto ? 'Guardando…' : (formPresupuesto.id ? 'Actualizar presupuesto' : 'Guardar presupuesto')}</button>
             </div>
           </form>
@@ -42808,7 +42979,9 @@ function obtenerCategoriaProducto(producto) {
                 })()}
               </div>
             )}
-            <button type="button" onClick={() => registrarMovimiento(null, modalActivo)} className={`w-full font-bold text-base py-3 px-4 rounded-xl mt-6 text-white shadow-sm transition-transform active:scale-95 uppercase tracking-wide ${modalActivo === 'venta' ? 'bg-green-600 hover:bg-green-700' : (modalActivo === 'ingreso_extra' ? 'bg-teal-600 hover:bg-teal-700' : (modalActivo === 'retiro_caja' ? 'bg-orange-600 hover:bg-orange-700' : 'bg-red-600 hover:bg-red-700'))}`}>GUARDAR OPERACIÓN</button>
+            <PieVentanaSF onCancelar={() => setModalActivo(null)}>
+              <button type="button" onClick={() => registrarMovimiento(null, modalActivo)} className="sf-bud-new">Guardar operación</button>
+            </PieVentanaSF>
           </form>
         </Modal>
       )}
@@ -42880,7 +43053,9 @@ function obtenerCategoriaProducto(producto) {
                 <p className="text-[10px] font-bold text-orange-700">Puedes ajustar monto y porcentaje según corresponda.</p>
               </div>
             )}
-            <button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm py-3 px-4 rounded-xl mt-4 flex justify-center items-center gap-2 uppercase tracking-wide"><Save size={18} /> GUARDAR CORRECCIÓN</button>
+            <PieVentanaSF onCancelar={() => { setModalActivo(null); setMovimientoAEditar(null); }}>
+              <button type="submit" className="sf-bud-new"><Save size={16} /> Guardar corrección</button>
+            </PieVentanaSF>
           </form>
         </Modal>
       )}
@@ -42907,7 +43082,9 @@ function obtenerCategoriaProducto(producto) {
                 </div>
               </div>
             )}
-            <button type="submit" className="w-full bg-gray-900 text-white font-bold py-3 px-4 rounded-xl mt-4 flex justify-center items-center gap-2 text-sm uppercase tracking-wide"><Lock size={18} /> FINALIZAR TURNO AHORA</button>
+            <PieVentanaSF onCancelar={() => setModalActivo(null)}>
+              <button type="submit" className="sf-bud-new"><Lock size={16} /> Finalizar turno</button>
+            </PieVentanaSF>
           </form>
         </Modal>
       )}
@@ -43418,45 +43595,45 @@ function obtenerCategoriaProducto(producto) {
       })()}
 
       {modalActivo === 'facturas_cliente' && clienteSeleccionado && (
-        <Modal titulo={`Facturas de ${clienteSeleccionado.nombre || 'Cliente'}`} onClose={() => setModalActivo('cliente_detalle')} customWidth="max-w-4xl">
-          <div className="space-y-3">
-            <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-[11px] font-bold text-blue-800">
-              Las facturas son el comprobante fiscal de los remitos: no suman deuda. El saldo de la cuenta baja cuando se registra el cobro (recibo) de los remitos.
-            </div>
-            {facturasClienteSeleccionado.length === 0 ? (
-              <div className="p-8 text-center text-gray-400"><FileText size={30} className="mx-auto mb-2 opacity-40" /><p className="font-bold text-sm">Este cliente todavía no tiene facturas emitidas.</p></div>
-            ) : (
-              <div className="divide-y divide-gray-100 rounded-2xl border border-gray-200 bg-white overflow-hidden">
-                {[...facturasClienteSeleccionado]
-                  .sort((a, b) => new Date(b?.fechaFactura || b?.fechaCreacion || 0) - new Date(a?.fechaFactura || a?.fechaCreacion || 0))
-                  .map((factura) => {
-                    const remitosTexto = (factura?.remitos || []).map((r) => textoSeguroTrim(r?.numero, '') || 'S/N').join(', ');
-                    const estado = factura?.estadoPago === 'pagado' ? 'Cobrada' : (factura?.estadoPago === 'pagado_parcial' ? 'Cobro parcial' : 'Sin cobro registrado');
-                    return (
-                      <div key={`fact-cli-${factura.id}`} className="px-4 py-3 flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-sm font-black text-slate-900">
-                            {obtenerEtiquetaFactura(textoSeguroTrim(factura?.tipoComprobante, 'factura_b'))} N° {factura?.numeroFactura || '-'}
-                            {factura?.arca?.cae ? <span className="ml-2 text-[10px] font-black uppercase px-2 py-0.5 rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200">ARCA · CAE</span> : null}
-                            {factura?.anulada ? <span className="ml-2 text-[10px] font-black uppercase px-2 py-0.5 rounded-md border bg-red-50 text-red-700 border-red-200">Anulada · NC {factura.notaCreditoNumero || ''}</span> : null}
-                            {factura?.esNotaCredito ? <span className="ml-2 text-[10px] font-black uppercase px-2 py-0.5 rounded-md border bg-amber-50 text-amber-700 border-amber-200">Anula {factura.facturaOrigenNumero || ''}</span> : null}
-                          </p>
-                          <p className="text-[11px] font-bold text-slate-500 mt-0.5">{formatearFecha(factura?.fechaFactura || factura?.fechaCreacion)}{factura?.esNotaCredito ? '' : ` · ${estado}`}{factura?.formaPagoPrevista ? ` · Forma de pago prevista: ${obtenerEtiquetaMetodoPago(factura.formaPagoPrevista)}` : ''}</p>
-                          {remitosTexto && <p className="text-[11px] font-bold text-slate-500 mt-0.5">Remitos: {remitosTexto}</p>}
-                          {factura?.anulada && <p className="text-[11px] font-bold text-red-600 mt-0.5">Anulada: sus remitos pueden facturarse de nuevo.</p>}
-                        </div>
-                        <div className="text-right shrink-0">
-                          <p className="text-sm font-black text-slate-900">{formatearDinero(Number(factura?.total || 0))}</p>
-                          <button type="button" onClick={() => abrirPreviewVentaDocumento(construirMovimientoDesdeFacturaEmitida(factura), { clienteIdRetorno: clienteSeleccionado?.id })} className="mt-1 text-[11px] font-black uppercase tracking-wider text-blue-700 hover:text-blue-900 underline">{factura?.esNotaCredito ? 'Ver nota' : 'Ver factura'}</button>
-                          {!factura?.anulada && !factura?.esNotaCredito && (
-                            <button type="button" onClick={() => emitirNotaCreditoFactura(factura)} className="mt-1 block ml-auto text-[11px] font-black uppercase tracking-wider text-red-600 hover:text-red-800 underline">Nota de crédito</button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-              </div>
-            )}
+        <Modal titulo={`Facturas de ${clienteSeleccionado.nombre || 'Cliente'}`} onClose={() => setModalActivo('cliente_detalle')} customWidth="max-w-5xl" extraClases="sf-w-modal">
+          <div className="sf-w sf-w-facturas">
+            <p className="sf-w-nota">La factura es el comprobante fiscal de los remitos y no suma deuda. El saldo baja al registrar el cobro.</p>
+            <section className="sf-w-panel">
+              {facturasClienteSeleccionado.length === 0 ? (
+                <p className="sf-w-vacio">Este cliente todavía no tiene facturas emitidas.</p>
+              ) : (
+                <table className="sf-w-tabla">
+                  <thead><tr><th>Comprobante</th><th>Fecha</th><th>Estado</th><th className="is-num">Importe</th><th aria-label="Acciones" /></tr></thead>
+                  <tbody>
+                    {[...facturasClienteSeleccionado]
+                      .sort((a, b) => new Date(b?.fechaFactura || b?.fechaCreacion || 0) - new Date(a?.fechaFactura || a?.fechaCreacion || 0))
+                      .map((factura) => {
+                        const remitosTexto = (factura?.remitos || []).map((r) => textoSeguroTrim(r?.numero, '') || 'S/N').join(', ');
+                        const estado = factura?.anulada ? 'Anulada' : (factura?.esNotaCredito ? 'Nota de crédito' : (factura?.estadoPago === 'pagado' ? 'Cobrada' : (factura?.estadoPago === 'pagado_parcial' ? 'Cobro parcial' : 'Sin cobro registrado')));
+                        const detalleEstado = factura?.anulada
+                          ? `Con la NC ${factura.notaCreditoNumero || ''}. Sus remitos se pueden volver a facturar.`
+                          : (factura?.esNotaCredito ? `Anula la ${factura.facturaOrigenNumero || ''}` : (factura?.formaPagoPrevista ? `Pago previsto: ${obtenerEtiquetaMetodoPago(factura.formaPagoPrevista)}` : ''));
+                        const ver = () => abrirPreviewVentaDocumento(construirMovimientoDesdeFacturaEmitida(factura), { clienteIdRetorno: clienteSeleccionado?.id });
+                        return (
+                          <tr key={`fact-cli-${factura.id}`} onClick={ver}>
+                            <td><b>{obtenerEtiquetaFactura(textoSeguroTrim(factura?.tipoComprobante, 'factura_b'))} N° {factura?.numeroFactura || '-'}</b>{(remitosTexto || factura?.arca?.cae) && <small>{[factura?.arca?.cae ? 'Con CAE de ARCA' : '', remitosTexto ? `Remitos: ${remitosTexto}` : ''].filter(Boolean).join(' · ')}</small>}</td>
+                            <td className="is-corta">{formatearFecha(factura?.fechaFactura || factura?.fechaCreacion)}</td>
+                            <td className={factura?.anulada ? 'is-anulada' : ''}>{estado}{detalleEstado && <small>{detalleEstado}</small>}</td>
+                            <td className="is-num"><b>{formatearDinero(Number(factura?.total || 0))}</b></td>
+                            <td className="is-acc" onClick={(e) => e.stopPropagation()}>
+                              <button type="button" className="sf-w-btn" onClick={ver}>Ver</button>
+                              <MenuFilaSF>
+                                <button type="button" role="menuitem" onClick={ver}><Eye size={16} /> {factura?.esNotaCredito ? 'Ver nota de crédito' : 'Ver factura'}</button>
+                                {!factura?.anulada && !factura?.esNotaCredito && <button type="button" role="menuitem" className="is-peligro" onClick={() => emitirNotaCreditoFactura(factura)}><XCircle size={16} /> Anular con nota de crédito</button>}
+                              </MenuFilaSF>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              )}
+            </section>
           </div>
         </Modal>
       )}
@@ -45891,6 +46068,7 @@ function obtenerCategoriaProducto(producto) {
       })()}
 
       <CartelCargaGlobal />
+      <MenuClicDerechoTablas />
       {dialogoSistema && (
         <Modal
           titulo={dialogoSistema.titulo || (dialogoSistema.confirmar ? 'Confirmación' : 'Notificación')}
@@ -46083,10 +46261,9 @@ function obtenerCategoriaProducto(producto) {
           <div className="space-y-4">
             <div className="bg-red-50 p-4 rounded-2xl border border-red-200 text-center"><Trash2 size={32} className="text-red-500 mx-auto mb-2" /><p className="text-red-800 font-bold text-sm">¿Borrar este movimiento permanentemente?</p></div>
             <div className="bg-white border border-gray-200 rounded-xl p-4 text-center"><p className="font-bold text-gray-600 text-sm">{movimientoAEliminar.descripcion}</p><p className="text-xl font-black mt-1 text-red-600">{formatearDinero(movimientoAEliminar.monto)}</p></div>
-            <div className="flex gap-2">
-              <button onClick={() => { volverACuentaClienteSeleccionado(); setMovimientoAEliminar(null); }} className="flex-1 bg-gray-100 font-bold py-3 rounded-xl text-sm uppercase">CANCELAR</button>
-              <button onClick={ejecutarEliminacion} className="flex-1 bg-red-600 text-white font-bold py-3 rounded-xl text-sm uppercase">SÍ, BORRAR</button>
-            </div>
+            <PieVentanaSF onCancelar={() => { volverACuentaClienteSeleccionado(); setMovimientoAEliminar(null); }}>
+              <button type="button" onClick={ejecutarEliminacion} className="sf-bud-new is-peligro">Sí, borrar</button>
+            </PieVentanaSF>
           </div>
         </Modal>
       )}
