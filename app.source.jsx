@@ -859,6 +859,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-236',
+    fecha: '2026-12-22',
+    titulo: 'Archivo: carpeta general y cartel que ya no se traba',
+    cambios: ['Corregido: al terminar, el cartel quedaba clavado en 100% y «Guardando…», y el botón Cancelar no lo cerraba. Ahora Cancelar cierra siempre. El aviso final se dibujaba fuera de la pantalla junto con el resto de las ventanas y nadie podía cerrarlo. Ahora todo vuelve a su lugar antes de avisar.', 'Todo el archivo queda dentro de una sola carpeta llamada «SeniorFlow <nombre del comercio> - <fecha>», así no se mezcla con lo que ya haya en la ruta elegida y podés guardar una exportación por fecha.']
+  },
+  {
     version: '2026.12.22-235',
     fecha: '2026-12-22',
     titulo: 'Archivo: corregido lo que no andaba',
@@ -15736,8 +15742,19 @@ const abrirPuntoVenta = () => {
       return;
     }
 
-    const destino = await crearDestinoExportacion(`seniorflow-archivo-${obtenerFechaInputLocal()}.zip`);
-    if (!destino) return;
+    // Todo cuelga de una sola carpeta, así no se mezcla con lo que ya haya en
+    // la ruta elegida y se puede guardar una exportación por fecha.
+    const raizArchivo = nombreArchivoSeguro(
+      `SeniorFlow ${textoSeguroTrim(configuracion?.nombre, 'SeniorFlow')} - ${obtenerFechaInputLocal()}`,
+      `SeniorFlow - ${obtenerFechaInputLocal()}`
+    );
+    const destinoBase = await crearDestinoExportacion(`${raizArchivo}.zip`);
+    if (!destinoBase) return;
+    const destino = {
+      tipo: destinoBase.tipo,
+      escribir: (ruta, contenido) => destinoBase.escribir(`${raizArchivo}/${ruta}`, contenido),
+      cerrar: () => destinoBase.cerrar()
+    };
 
     cancelarExportacionRef.current = false;
     const errores = [];
@@ -15843,6 +15860,12 @@ const abrirPuntoVenta = () => {
       avanzar('Guardando…');
       await destino.cerrar();
 
+      // El aviso espera a que lo cierres, así que antes hay que devolver las
+      // ventanas a su lugar y sacar el cartel de avance: si no, el aviso queda
+      // fuera de la pantalla y la barra se queda clavada en 100%.
+      if (typeof document !== 'undefined') document.body.classList.remove('sf-exportando-archivo');
+      setExportacionArchivo(null);
+
       const cancelado = cancelarExportacionRef.current;
       const detalleErrores = errores.length ? ` ${errores.length} archivo(s) no se pudieron generar.` : '';
       await notificarSistema(
@@ -15851,6 +15874,8 @@ const abrirPuntoVenta = () => {
       );
     } catch (error) {
       console.error('No se pudo completar el archivo', error);
+      if (typeof document !== 'undefined') document.body.classList.remove('sf-exportando-archivo');
+      setExportacionArchivo(null);
       await notificarSistema('No se pudo completar el archivo. Revisá la conexión y volvé a intentar.', { tipo: 'error', titulo: 'Archivo' });
     } finally {
       if (typeof document !== 'undefined') document.body.classList.remove('sf-exportando-archivo');
@@ -38511,7 +38536,14 @@ function obtenerCategoriaProducto(producto) {
             <p className="mt-3 text-[11px] font-semibold text-slate-400">No cierres esta ventana ni el navegador hasta que termine.</p>
             <button
               type="button"
-              onClick={() => { cancelarExportacionRef.current = true; }}
+              onClick={() => {
+                // Cierra siempre, aunque el proceso ya haya terminado: antes
+                // solo avisaba al recorrido y, si no quedaba nada por recorrer,
+                // el botón no hacía nada.
+                cancelarExportacionRef.current = true;
+                if (typeof document !== 'undefined') document.body.classList.remove('sf-exportando-archivo');
+                setExportacionArchivo(null);
+              }}
               className="mt-4 w-full rounded-xl border border-slate-300 bg-white px-4 py-2 text-[11px] font-black uppercase tracking-wider text-slate-600 hover:bg-slate-50"
             >
               Cancelar
