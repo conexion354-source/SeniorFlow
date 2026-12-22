@@ -859,6 +859,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.21-233',
+    fecha: '2026-12-21',
+    titulo: 'Pantalla de carga al iniciar y saldo de caja correcto',
+    cambios: ['Al entrar, el sistema avisa «Cargando datos…» y muestra qué le falta traer: configuración, caja, movimientos, clientes y productos. Antes entraba de una y los datos iban apareciendo de a poco.', 'Corregido el saldo de caja equivocado del arranque: los movimientos llegan unos segundos después que el estado de la caja, así que por un rato se mostraba el efectivo inicial como si fuera el saldo del momento. Ahora los importes aparecen recién cuando están todos los datos.', 'Si alguna parte no llega, por señal o permisos, hay un botón «Entrar igual» y a los 20 segundos entra solo: la pantalla de carga nunca deja trabado el sistema.']
+  },
+  {
     version: '2026.12.21-232',
     fecha: '2026-12-21',
     titulo: 'Cartel de carga en más lugares del sistema',
@@ -4913,6 +4919,16 @@ function AppInterna() {
   // --- ESTADOS DE FIREBASE ---
   const [firebaseUser, setFirebaseUser] = useState(null);
   const [isDBReady, setIsDBReady] = useState(false);
+  // Las suscripciones a Firebase llegan escalonadas. Hasta que estan todas, los
+  // numeros de caja son los de una lista incompleta: mostraban el efectivo
+  // inicial como si fuera el saldo del momento.
+  const [coleccionesCargadas, setColeccionesCargadas] = useState({});
+  const [omitirEsperaDatos, setOmitirEsperaDatos] = useState(false);
+  useEffect(() => {
+    // Si una coleccion no llega (sin señal, permisos), igual se entra al sistema.
+    const limite = setTimeout(() => setOmitirEsperaDatos(true), 20000);
+    return () => clearTimeout(limite);
+  }, []);
   const [usuariosCargados, setUsuariosCargados] = useState(false);
   const [estadoConexion, setEstadoConexion] = useState('conectando');
 
@@ -6027,6 +6043,15 @@ function AppInterna() {
       clearTimeout(dbReadyTimer);
       setIsDBReady(true);
     };
+    const marcarColeccionCargada = (nombre, instantanea = null) => {
+      // Firestore entrega primero una copia local que puede venir vacía. Esa no
+      // cuenta como cargada: si no, se entra al sistema con listas a medias.
+      if (instantanea?.metadata?.fromCache) {
+        const vacia = instantanea.empty === true || (typeof instantanea.exists === 'function' && !instantanea.exists());
+        if (vacia) return;
+      }
+      setColeccionesCargadas((previo) => (previo[nombre] ? previo : { ...previo, [nombre]: true }));
+    };
     const programarSuscripcion = (demora, iniciar) => {
       let cancelar = null;
       let cancelada = false;
@@ -6042,6 +6067,7 @@ function AppInterna() {
     };
 
     const unsubConfig = onSnapshot(doc(db, 'sistema', 'configuracion'), (d) => {
+        marcarColeccionCargada('configuracion', d);
         if (d.exists()) {
           if (d.metadata?.fromCache && configuracionSnapshotRef.current) return;
           const configDB = { ...CONFIG_DEFAULT, ...d.data() };
@@ -6057,6 +6083,7 @@ function AppInterna() {
     }, (err) => console.error(err));
 
     const unsubCaja = onSnapshot(doc(db, 'sistema', 'caja'), (d) => {
+        marcarColeccionCargada('caja', d);
         if (d.exists()) {
           if (d.metadata?.fromCache && cajaSnapshotRef.current) return;
           const cajaDB = d.data();
@@ -6117,12 +6144,14 @@ function AppInterna() {
     }
 
     const unsubMovs = programarSuscripcion(0, () => onSnapshot(collection(db, 'movimientos'), (snapshot) => {
+      marcarColeccionCargada('movimientos', snapshot);
         const loaded = []; snapshot.forEach(doc => loaded.push({ id: doc.id, ...doc.data() }));
         loaded.sort((a, b) => new Date(b.fecha) - new Date(a.fecha)); 
         setMovimientos(loaded);
     }, (err) => console.error(err)));
 
     const unsubClientes = programarSuscripcion(150, () => onSnapshot(collection(db, 'clientes'), (snapshot) => {
+      marcarColeccionCargada('clientes', snapshot);
         const loaded = []; snapshot.forEach(doc => loaded.push({ id: doc.id, ...doc.data() })); setClientes(loaded);
     }, (err) => console.error(err)));
 
@@ -6145,6 +6174,7 @@ function AppInterna() {
     }, (err) => console.error(err)));
 
     const unsubProductos = programarSuscripcion(350, () => onSnapshot(collection(db, 'productos'), (snapshot) => {
+      marcarColeccionCargada('productos', snapshot);
         const loaded = []; snapshot.forEach(doc => loaded.push({ id: doc.id, ...doc.data() })); 
         loaded.sort((a, b) => a.descripcion.localeCompare(b.descripcion));
         setProductos(loaded);
@@ -29906,15 +29936,62 @@ function obtenerCategoriaProducto(producto) {
     );
   }
 
-  if (!isDBReady || !usuariosCargados) {
+  // Hasta que no estan estas cinco, los numeros de caja y los listados son
+  // parciales: mostraban el efectivo inicial como si fuera el saldo real.
+  const DATOS_ESENCIALES = [
+    { clave: 'configuracion', etiqueta: 'Configuración' },
+    { clave: 'caja', etiqueta: 'Estado de la caja' },
+    { clave: 'movimientos', etiqueta: 'Movimientos de caja' },
+    { clave: 'clientes', etiqueta: 'Clientes' },
+    { clave: 'productos', etiqueta: 'Productos' }
+  ];
+  const datosEsencialesFaltantes = DATOS_ESENCIALES.filter((dato) => !coleccionesCargadas[dato.clave]);
+  const esperandoDatos = datosEsencialesFaltantes.length > 0 && !omitirEsperaDatos;
+
+  if (!isDBReady || !usuariosCargados || (usuarioActual && esperandoDatos)) {
+    const conectando = !isDBReady || !usuariosCargados;
+    const listos = DATOS_ESENCIALES.length - datosEsencialesFaltantes.length;
     return (
       <div className={`sf-auth-screen sf-screen-${perfilPantalla.tipo} sf-density-${perfilPantalla.densidad} min-h-[calc(100*var(--sf-1vh,1dvh))] flex items-center justify-center p-4 font-sans`}>
         <div className="sf-auth-backdrop" />
         <div className="sf-auth-card relative z-10 flex flex-col items-center text-center">
           <img src="./assets/sf-mark.png" alt="SeniorFlow" className="h-16 w-28 object-contain" />
-          <div className="sf-auth-spinner mt-10" aria-label="Conectando" />
-          <p className="mt-7 text-base font-black tracking-tight text-slate-800">Conectando al servidor...</p>
-          <p className="mt-1 text-xs font-semibold text-slate-500">Sincronizando datos de forma segura</p>
+          <div className="sf-auth-spinner mt-10" aria-label="Cargando" />
+          <p className="mt-7 text-base font-black tracking-tight text-slate-800">
+            {conectando ? 'Conectando al servidor...' : 'Cargando datos...'}
+          </p>
+          <p className="mt-1 text-xs font-semibold text-slate-500">
+            {conectando
+              ? 'Sincronizando datos de forma segura'
+              : 'Los importes se muestran recién cuando están todos los datos, para que no veas un saldo equivocado.'}
+          </p>
+          {!conectando && (
+            <>
+              <p className="mt-4 text-[11px] font-black uppercase tracking-wider text-slate-400">
+                {listos} de {DATOS_ESENCIALES.length} listos
+              </p>
+              <ul className="mt-2 w-full max-w-[260px] space-y-1 text-left">
+                {DATOS_ESENCIALES.map((dato) => {
+                  const cargado = Boolean(coleccionesCargadas[dato.clave]);
+                  return (
+                    <li key={dato.clave} className="flex items-center gap-2 text-xs font-bold">
+                      {cargado
+                        ? <CheckCircle size={14} className="text-emerald-600 shrink-0" />
+                        : <Loader2 size={14} className="animate-spin text-slate-400 shrink-0" />}
+                      <span className={cargado ? 'text-slate-500' : 'text-slate-700'}>{dato.etiqueta}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <button
+                type="button"
+                onClick={() => setOmitirEsperaDatos(true)}
+                className="mt-5 text-[11px] font-black uppercase tracking-wider text-slate-400 hover:text-slate-600 underline"
+              >
+                Entrar igual
+              </button>
+            </>
+          )}
         </div>
       </div>
     );
