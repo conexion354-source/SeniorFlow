@@ -1335,6 +1335,15 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-253',
+    fecha: '2026-12-22',
+    titulo: 'Descuento general en compras y Últimas ventas del producto',
+    cambios: [
+      'Últimas ventas del producto tiene el diseño nuevo, con unidades e importe vendidos. En las ventas a cuenta corriente muestra lo que resta de verdad: antes decía siempre «Cuenta saldada».',
+      'En Cargar compra y en Pedidos hay un campo «Desc. gral.»: lo que escribas se completa en todos los productos y también en los que agregues después. Los gastos, como el flete, no llevan descuento.'
+    ]
+  },
+  {
     version: '2026.12.22-252',
     fecha: '2026-12-22',
     titulo: 'Facturar varios: ya no deja ventas afuera',
@@ -11137,7 +11146,8 @@ function AppInterna() {
         const detalles = mov?.detallesPago || {};
         const cantidad = Math.max(0, parseNumeroBasico(item?.cantidad) || 0);
         const precio = Math.max(0, parseNumeroBasico(item?.precio ?? item?.precioUnitario) || 0);
-        const importe = Math.max(0, parseNumeroBasico(item?.subtotal ?? item?.importe) || (cantidad * precio));
+        const descuentoItem = Math.min(100, Math.max(0, parseNumeroBasico(item?.descuento) || 0));
+        const importe = Math.max(0, parseNumeroBasico(item?.subtotal ?? item?.importe) || (cantidad * precio * (1 - descuentoItem / 100)));
         const esCuentaCorriente = normalizarMetodoPago(mov?.metodoPago) === 'cuenta_corriente';
         return {
           id: `${mov.id || 'venta'}-${indice}`,
@@ -11148,7 +11158,7 @@ function AppInterna() {
           cliente: textoSeguroTrim(detalles?.cliente, textoSeguroTrim(detalles?.clienteNombre, esCuentaCorriente ? 'Cliente sin identificar' : 'Consumidor final')),
           metodoPago: obtenerEtiquetaMetodoPago(mov?.metodoPago),
           esCuentaCorriente,
-          pendiente: Math.max(0, parseNumeroBasico(mov?.pendiente) || 0),
+          esDevolucion: detalles?.tipoComprobante === 'nota_credito',
           cantidad,
           precio,
           importe
@@ -11156,6 +11166,19 @@ function AppInterna() {
       })
       .sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
   }, [productoHistorialVentas, movimientos]);
+
+  // Lo que resta de cada remito a cuenta corriente que aparece en el historial.
+  const restaPorRemitoHistorial = useMemo(() => {
+    const resta = new Map();
+    const deQuien = new Map(clientes.map((cliente) => [cliente.id, cliente]));
+    const porNombre = new Map(clientes.map((cliente) => [normalizarTextoBusqueda(cliente.nombre), cliente]));
+    const involucrados = new Set(ventasProductoHistorial.filter((venta) => venta.esCuentaCorriente)
+      .map((venta) => deQuien.get(venta.movimiento?.detallesPago?.clienteId) || porNombre.get(normalizarTextoBusqueda(venta.movimiento?.detallesPago?.cliente || ''))).filter(Boolean));
+    involucrados.forEach((cliente) => {
+      (calcularEstadoCuentaCliente(cliente).cargosProcesados || []).forEach((cargo) => resta.set(cargo.id, Math.max(0, Number(cargo.pendiente || 0))));
+    });
+    return resta;
+  }, [ventasProductoHistorial, clientes]);
 
   const abrirHistorialVentasProducto = (producto = null) => {
     if (!producto) return;
@@ -27776,6 +27799,36 @@ function obtenerCategoriaProducto(producto) {
     setItemsPedidoCompra((prev) => prev.map((item) => item.id === itemId ? { ...item, cantidad: valor } : item));
   };
 
+  // Descuento general: no es un cálculo aparte, completa la columna «Desc. %» de
+  // cada producto. Así el costo y los totales salen igual que escrito a mano.
+  // Los gastos (flete, seguro) no llevan descuento.
+  const [descGralCompra, setDescGralCompra] = useState('');
+  const itemsConDescGralRef = useRef(new Set());
+  const cambiarDescGralCompra = (texto = '') => {
+    const valor = String(texto).replace(',', '.').replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
+    if (Number(valor) > 100) return;
+    setDescGralCompra(valor);
+    setItemsPedidoCompra((prev) => prev.map((item) => (item?.temporal ? item : { ...item, descuento: valor })));
+  };
+  useEffect(() => {
+    if (modalActivo !== 'pedido_compra') return;
+    const lista = (itemsPedidoCompra || []).filter((item) => !item?.temporal);
+    const valores = new Set(lista.map((item) => parseNumeroPresupuesto(item?.descuento) || 0));
+    itemsConDescGralRef.current = new Set(lista.map((item) => item.id));
+    setDescGralCompra(valores.size === 1 && [...valores][0] > 0 ? String([...valores][0]) : '');
+  }, [modalActivo]);
+  useEffect(() => {
+    // Lo que se agrega después también toma el descuento general, salvo que ya
+    // traiga el suyo (por ejemplo, desde el Excel).
+    if (modalActivo !== 'pedido_compra') return;
+    const vistos = itemsConDescGralRef.current;
+    const nuevos = new Set((itemsPedidoCompra || []).filter((item) => !item?.temporal && !vistos.has(item.id)).map((item) => item.id));
+    if (!nuevos.size) return;
+    nuevos.forEach((id) => vistos.add(id));
+    if (!(Number(descGralCompra) > 0)) return;
+    setItemsPedidoCompra((prev) => prev.map((item) => (nuevos.has(item.id) && !(parseNumeroPresupuesto(item?.descuento) > 0) ? { ...item, descuento: descGralCompra } : item)));
+  }, [itemsPedidoCompra, descGralCompra, modalActivo]);
+
   const actualizarCampoItemPedidoCompra = (itemId = '', campo = '', valor = '') => {
     setItemsPedidoCompra((prev) => prev.map((item) => {
       if (item.id !== itemId) return item;
@@ -38690,29 +38743,53 @@ function obtenerCategoriaProducto(producto) {
         </div>
       )}
 
-      {modalActivo === 'historial_ventas_producto' && productoHistorialVentas && (
-        <Modal
-          titulo="Últimas ventas del producto"
-          customWidth="max-w-6xl"
-          onClose={() => { setModalActivo(null); setProductoHistorialVentas(null); }}
-        >
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 rounded-2xl border border-violet-200 bg-violet-50 p-4 md:grid-cols-[1fr_210px]">
-              <div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-wider text-violet-700">Historial comercial</p><p className="mt-1 truncate text-lg font-black text-violet-950">{productoHistorialVentas.descripcion || 'Producto'}</p><p className="mt-1 text-xs font-bold text-violet-700">Código: {productoHistorialVentas.codigo || productoHistorialVentas.codigoInterno || productoHistorialVentas.codigoBarras || 'sin código'} · Cada fila corresponde a una venta que contiene este artículo.</p></div>
-              <div className="rounded-xl border border-violet-200 bg-white p-3 text-right"><p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Ventas encontradas</p><p className="mt-1 text-2xl font-black text-violet-900">{ventasProductoHistorial.length}</p><p className="text-[10px] font-bold text-slate-500">Última: {ventasProductoHistorial[0]?.fecha ? formatearFecha(ventasProductoHistorial[0].fecha) : 'Sin registros'}</p></div>
+      {modalActivo === 'historial_ventas_producto' && productoHistorialVentas && (() => {
+        const cerrar = () => { setModalActivo(null); setProductoHistorialVentas(null); };
+        const ventas = ventasProductoHistorial.filter((v) => !v.esDevolucion);
+        const neto = (campo) => ventasProductoHistorial.reduce((acc, v) => acc + (v.esDevolucion ? -1 : 1) * v[campo], 0);
+        const codigo = textoSeguroTrim(productoHistorialVentas.codigo || productoHistorialVentas.codigoInterno || productoHistorialVentas.codigoBarras, '');
+        return (
+          <Modal titulo="Últimas ventas del producto" customWidth="max-w-6xl" extraClases="sf-w-modal" onClose={cerrar}>
+            <div className="sf-w sf-w-historial">
+              <div>
+                <h3>{productoHistorialVentas.descripcion || 'Producto'}</h3>
+                <p className="sf-w-nota">{codigo ? `Código ${codigo}` : 'Sin código'}</p>
+              </div>
+              <TotalesSF items={[
+                { etiqueta: 'Ventas', valor: ventas.length },
+                { etiqueta: 'Unidades vendidas', valor: formatearCantidad(neto('cantidad')) },
+                { etiqueta: 'Importe vendido', valor: formatearDinero(neto('importe')) },
+                { etiqueta: 'Última venta', valor: ventas[0]?.fecha ? formatearFecha(ventas[0].fecha) : '—' }
+              ]} />
+              <section className="sf-w-panel">
+                {ventasProductoHistorial.length === 0 ? <p className="sf-w-vacio">Todavía no hay ventas de este producto.</p> : (
+                  <table className="sf-w-tabla">
+                    <thead><tr><th>Comprobante</th><th>Fecha</th><th>Cliente</th><th>Pago</th><th className="is-num">Cantidad</th><th className="is-num">Precio</th><th className="is-num">Importe</th><th aria-label="Acciones" /></tr></thead>
+                    <tbody>
+                      {ventasProductoHistorial.map((venta) => {
+                        const resta = venta.esCuentaCorriente && !venta.esDevolucion ? restaPorRemitoHistorial.get(venta.movimiento?.id) : undefined;
+                        const signo = venta.esDevolucion ? '− ' : '';
+                        return (
+                          <tr key={venta.id} onClick={() => irAVentaDesdeHistorialProducto(venta)}>
+                            <td>{venta.tipoComprobante}<small>{venta.comprobante}</small></td>
+                            <td className="is-corta">{venta.fecha ? formatearFecha(venta.fecha) : '—'}<small>{venta.fecha ? formatearHora(venta.fecha) : ''}</small></td>
+                            <td>{venta.cliente}</td>
+                            <td className="is-corta">{venta.metodoPago}{resta !== undefined && <small className={resta > 0.009 ? 'is-debe' : ''}>{resta > 0.009 ? `Resta ${formatearDinero(resta)} del remito` : 'Remito pagado'}</small>}</td>
+                            <td className="is-num">{signo}{formatearCantidad(venta.cantidad)}</td>
+                            <td className="is-num">{formatearDinero(venta.precio)}</td>
+                            <td className="is-num"><b>{signo}{formatearDinero(venta.importe)}</b></td>
+                            <td className="is-acc" onClick={(e) => e.stopPropagation()}><button type="button" className="sf-w-btn is-fila" title="Ver en ventas" onClick={() => irAVentaDesdeHistorialProducto(venta)}>Ver</button></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </section>
             </div>
-            <div className="overflow-x-auto rounded-2xl border border-slate-200">
-              <table className="w-full min-w-[900px] text-left text-xs text-slate-600">
-                <thead className="bg-slate-900 text-[10px] font-black uppercase tracking-wider text-white"><tr><th className="px-3 py-3">Fecha</th><th className="px-3 py-3">Comprobante / remito</th><th className="px-3 py-3">Quién llevó</th><th className="px-3 py-3">Pago</th><th className="px-3 py-3 text-right">Cantidad</th><th className="px-3 py-3 text-right">Precio</th><th className="px-3 py-3 text-right">Importe</th><th className="px-3 py-3 text-right">Acción</th></tr></thead>
-                <tbody className="divide-y divide-slate-100 font-bold">
-                  {ventasProductoHistorial.map((venta) => <tr key={venta.id} className="hover:bg-violet-50/50"><td className="whitespace-nowrap px-3 py-3">{venta.fecha ? `${formatearFecha(venta.fecha)} ${formatearHora(venta.fecha)}` : '-'}</td><td className="px-3 py-3"><p className="font-black text-slate-900">{venta.tipoComprobante}</p><p className="text-[10px] font-black text-violet-700">{venta.comprobante}</p></td><td className="px-3 py-3 font-black text-slate-800">{venta.cliente}</td><td className="px-3 py-3"><span className={`rounded-md border px-2 py-1 text-[9px] font-black uppercase ${venta.esCuentaCorriente ? 'border-purple-200 bg-purple-50 text-purple-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'}`}>{venta.metodoPago}</span>{venta.esCuentaCorriente && <p className="mt-1 text-[10px] font-black text-purple-700">{venta.pendiente > 0 ? `Pendiente ${formatearDinero(venta.pendiente)}` : 'Cuenta saldada'}</p>}</td><td className="whitespace-nowrap px-3 py-3 text-right">{formatearCantidad(venta.cantidad)}</td><td className="whitespace-nowrap px-3 py-3 text-right">{formatearDinero(venta.precio)}</td><td className="whitespace-nowrap px-3 py-3 text-right font-black text-emerald-700">{formatearDinero(venta.importe)}</td><td className="px-3 py-3 text-right"><button type="button" onClick={() => irAVentaDesdeHistorialProducto(venta)} className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-2 text-[10px] font-black uppercase tracking-wider text-violet-700 hover:bg-violet-100"><ArrowRight size={13} /> Ver en ventas</button></td></tr>)}
-                  {!ventasProductoHistorial.length && <tr><td colSpan="8" className="px-4 py-12 text-center font-black text-slate-400">No hay ventas registradas para este producto.</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </Modal>
-      )}
+          </Modal>
+        );
+      })()}
 
       {modalActivo === 'producto_compuesto_detalle' && resumenProductoCompuesto && (
         <Modal
@@ -41080,6 +41157,11 @@ function obtenerCategoriaProducto(producto) {
                 <div className="sf-purchase-item-header px-3 py-1.5 border-b border-slate-100 bg-slate-50">
                   <p className="sf-purchase-item-title text-[11px] font-black text-slate-700 uppercase tracking-wider" style={{ minWidth: 0, margin: 0 }}>{compraDirectaActiva ? 'Items de la compra' : 'Items del pedido'} ({itemsPedidoCompra.length})</p>
                   <div className="sf-purchase-actions-grid">
+                    <label className="sf-pu-desc-gral" title="Completa el descuento de todos los productos. Después podés cambiar uno en particular.">
+                      <span>Desc. gral.</span>
+                      <input type="text" inputMode="decimal" value={descGralCompra} placeholder="0" onChange={(e) => cambiarDescGralCompra(e.target.value)} aria-label="Descuento general, en porcentaje" />
+                      <span>%</span>
+                    </label>
                     {compraDirectaActiva && (
                       <div role="radiogroup" aria-label="Forma del IVA de los costos" className="flex items-center gap-1">
                         {[

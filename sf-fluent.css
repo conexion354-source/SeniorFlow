@@ -5338,3 +5338,12 @@ html body .sf-app-shell .sf-bq-sum-lines:not(#_a) { display: grid !important; gr
 html body .sf-app-shell .sf-bq-sum-lines:not(#_a) > div { width: auto !important; min-width: 0; justify-content: space-between !important; }
 @media (max-width: 1150px) { html body .sf-app-shell .sf-bq-sum-lines:not(#_a) { grid-template-columns: minmax(0, 1fr) !important; } }
 html body .sf-app-shell .sf-bq-sum-lines:not(#_a) > div, html body .sf-app-shell .sf-bq-sum-lines:not(#_a) > div > strong { font-size: 12px !important; line-height: 16px !important; }
+
+html body .sf-app-shell .sf-pu-desc-gral { display: inline-flex; align-items: center; gap: 6px; height: 34px; margin: 0; white-space: nowrap; }
+html body .sf-app-shell .sf-purchase-modal .sf-pu-desc-gral > span { font-size: 14px !important; line-height: 20px; letter-spacing: 0 !important; color: var(--sfw-text) !important; }
+html body .sf-app-shell .sf-purchase-modal .sf-pu-desc-gral > input:not([type="checkbox"]) { width: 60px !important; height: 32px !important; min-height: 32px !important; padding: 0 8px !important; text-align: right; font-size: 14px !important; }
+
+html body .sf-app-shell .sf-w-historial { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+html body .sf-app-shell .sf-w-historial h3 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; }
+html body .sf-app-shell .sf-w-historial p { margin: 0; }
+html body .sf-app-shell .sf-w-tabla small.is-debe { color: var(--sfw-danger) !important; }
