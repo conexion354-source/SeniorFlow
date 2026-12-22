@@ -133,11 +133,6 @@ const CartelCargaGlobal = () => {
 const collection = (database, ...path) => firestoreCollection(database, ...path);
 const doc = (database, ...path) => firestoreDoc(database, ...path);
 
-const COLECCIONES_BACKUP = [
-  'usuarios', 'historial_caja', 'movimientos', 'clientes', 'presupuestos', 'ofertas', 'combos',
-  'productos', 'variaciones_precios', 'proveedores', 'pagos_proveedores', 'facturas_emitidas',
-  'marcas', 'pedidos_compra', 'respaldos_precios', 'vendedores', 'retiros_vendedores', 'seguimientos_cuenta_corriente'
-];
 
 // --- FUNCIONES UTILITARIAS ---
 const formatearDinero = (monto) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2 }).format(monto);
@@ -858,6 +853,12 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-237',
+    fecha: '2026-12-22',
+    titulo: 'Se saca el backup viejo en JSON',
+    cambios: ['Ajustes > Backup ahora tiene solo el archivo de cuentas corrientes e inventario. Se sacaron la copia completa en JSON, el botón de restaurar y el backup automático diario, que exigía dejar la aplicación abierta y casi nunca llegaba a correr.', 'Atención: el archivo nuevo sirve para leer y guardar, no para volver a cargar los datos en el sistema. Ya no queda ninguna forma de restaurar desde el propio SeniorFlow.']
+  },
   {
     version: '2026.12.22-236',
     fecha: '2026-12-22',
@@ -5044,14 +5045,8 @@ function AppInterna() {
   const [seccionConfiguracionActiva, setSeccionConfiguracionActiva] = useState('negocio');
   const [busquedaPlanesTarjetaConfiguracion, setBusquedaPlanesTarjetaConfiguracion] = useState('');
   const [filtroPlanesTarjetaConfiguracion, setFiltroPlanesTarjetaConfiguracion] = useState('todos');
-  const [configuracionBackup, setConfiguracionBackup] = useState(() => {
-    try { return { habilitado: false, hora: '23:00', ultimoBackup: '', ...JSON.parse(localStorage.getItem('seniorflow_backup_config') || '{}') }; }
-    catch (error) { return { habilitado: false, hora: '23:00', ultimoBackup: '' }; }
-  });
-  const [backupEnCurso, setBackupEnCurso] = useState(false);
   const [exportacionArchivo, setExportacionArchivo] = useState(null);
   const cancelarExportacionRef = useRef(false);
-  const [restauracionEnCurso, setRestauracionEnCurso] = useState(false);
   const tarjetasPlanesConfiguracion = useMemo(
     () => (Array.isArray(configuracion?.tarjetasPlanes) ? configuracion.tarjetasPlanes : []),
     [configuracion?.tarjetasPlanes]
@@ -15883,101 +15878,6 @@ const abrirPuntoVenta = () => {
       setExportacionArchivo(null);
     }
   };
-
-  const generarBackup = async ({ automatico = false } = {}) => {
-    if (!firebaseUser || !isDBReady || backupEnCurso) return;
-    setBackupEnCurso(true);
-    try {
-      const colecciones = {};
-      for (const nombreColeccion of COLECCIONES_BACKUP) {
-        const snapshot = await getDocs(collection(db, nombreColeccion));
-        colecciones[nombreColeccion] = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-      }
-      const respaldo = {
-        formato: 'SeniorFlow Backup',
-        version: 1,
-        generadoEn: new Date().toISOString(),
-        empresa: configuracion?.nombre || 'SeniorFlow',
-        advertencia: 'Contiene información operativa. Guardar en una ubicación privada y segura.',
-        sistema: { configuracion, caja },
-        colecciones: limpiarDatoFirestore(colecciones)
-      };
-      const fechaArchivo = new Date().toISOString().slice(0, 10);
-      const blob = new Blob([JSON.stringify(respaldo, null, 2)], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const enlace = document.createElement('a');
-      enlace.href = url;
-      enlace.download = `seniorflow-backup-${fechaArchivo}.json`;
-      document.body.appendChild(enlace);
-      enlace.click();
-      enlace.remove();
-      URL.revokeObjectURL(url);
-      const ultimoBackup = new Date().toISOString();
-      const nuevaConfiguracionBackup = { ...configuracionBackup, ultimoBackup };
-      setConfiguracionBackup(nuevaConfiguracionBackup);
-      localStorage.setItem('seniorflow_backup_config', JSON.stringify(nuevaConfiguracionBackup));
-      await notificarSistema(automatico ? 'Backup automático generado y descargado.' : 'Backup generado y descargado correctamente.', { tipo: 'success', titulo: 'Backup listo' });
-    } catch (error) {
-      console.error('Error al generar backup', error);
-      await notificarSistema('No se pudo generar el backup. Verificá la conexión y volvé a intentar.', { tipo: 'error', titulo: 'Error de backup' });
-    } finally {
-      setBackupEnCurso(false);
-    }
-  };
-
-  const restaurarBackup = async (evento) => {
-    const archivo = evento.target.files?.[0];
-    evento.target.value = '';
-    if (!archivo) return;
-    if (!window.confirm('La restauración reemplazará los registros respaldados. Antes se recomienda generar un backup actual. ¿Continuar?')) return;
-    setRestauracionEnCurso(true);
-    try {
-      const contenido = await archivo.text();
-      const respaldo = JSON.parse(contenido);
-      if (respaldo?.formato !== 'SeniorFlow Backup' || respaldo?.version !== 1 || !respaldo?.colecciones) {
-        throw new Error('Formato de backup no reconocido.');
-      }
-      for (const nombreColeccion of COLECCIONES_BACKUP) {
-        const registros = Array.isArray(respaldo.colecciones[nombreColeccion]) ? respaldo.colecciones[nombreColeccion] : [];
-        const idsRespaldados = new Set(registros.map((registro) => registro?.id).filter(Boolean));
-        const actuales = await getDocs(collection(db, nombreColeccion));
-        for (const actual of actuales.docs) {
-          if (!idsRespaldados.has(actual.id)) await deleteDoc(actual.ref);
-        }
-        for (const registro of registros) {
-          if (!registro?.id) continue;
-          const { id, ...datos } = registro;
-          await setDoc(doc(db, nombreColeccion, id), limpiarDatoFirestore(datos));
-        }
-      }
-      if (respaldo.sistema?.configuracion) await setDoc(doc(db, 'sistema', 'configuracion'), limpiarDatoFirestore(respaldo.sistema.configuracion));
-      if (respaldo.sistema?.caja) await setDoc(doc(db, 'sistema', 'caja'), limpiarDatoFirestore(respaldo.sistema.caja));
-      await notificarSistema('Los datos del backup fueron restaurados. Recargá el sistema para verificar toda la información.', { tipo: 'success', titulo: 'Restauración completa' });
-    } catch (error) {
-      console.error('Error al restaurar backup', error);
-      await notificarSistema(error.message || 'El archivo no pudo restaurarse.', { tipo: 'error', titulo: 'Error de restauración' });
-    } finally {
-      setRestauracionEnCurso(false);
-    }
-  };
-
-  useEffect(() => {
-    localStorage.setItem('seniorflow_backup_config', JSON.stringify(configuracionBackup));
-  }, [configuracionBackup]);
-
-  useEffect(() => {
-    if (!configuracionBackup.habilitado || !isDBReady) return undefined;
-    const revisarBackupProgramado = () => {
-      const ahora = new Date();
-      const horaActual = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
-      const fechaActual = ahora.toISOString().slice(0, 10);
-      const ultimoDia = configuracionBackup.ultimoBackup ? new Date(configuracionBackup.ultimoBackup).toISOString().slice(0, 10) : '';
-      if (horaActual === configuracionBackup.hora && ultimoDia !== fechaActual) generarBackup({ automatico: true });
-    };
-    revisarBackupProgramado();
-    const intervalo = window.setInterval(revisarBackupProgramado, 30000);
-    return () => window.clearInterval(intervalo);
-  }, [configuracionBackup.habilitado, configuracionBackup.hora, configuracionBackup.ultimoBackup, isDBReady]);
 
   const procesarLogoNegocio = (e) => {
     if (!editandoConfiguracion) return;
@@ -38138,23 +38038,10 @@ function obtenerCategoriaProducto(producto) {
                 </div>
                 <div className={`border border-slate-300 rounded-xl overflow-hidden ${seccionConfiguracionActiva === 'backup' ? '' : 'hidden'}`}>
                   <div className="w-full px-4 py-3 bg-slate-800 flex items-center justify-between">
-                    <span className="text-xs font-black text-white uppercase tracking-wider">Backup y restauración</span>
+                    <span className="text-xs font-black text-white uppercase tracking-wider">Archivo de respaldo</span>
                     <Download size={16} className="text-white" />
                   </div>
                   <div className="bg-slate-50 border-t border-slate-200 p-4 space-y-4">
-                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
-                      <p className="text-xs font-black uppercase tracking-wider text-amber-900">Copia completa de seguridad</p>
-                      <p className="mt-1 text-[11px] font-bold leading-relaxed text-amber-800">Incluye inventario, clientes, proveedores, cuentas corrientes, remitos, caja, pagos, presupuestos y configuraciones. El archivo es JSON: se puede leer con cualquier editor y volver a importar en SeniorFlow.</p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" onClick={() => generarBackup()} disabled={backupEnCurso || restauracionEnCurso} className="inline-flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-white hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60"><Download size={16} />{backupEnCurso ? 'Generando…' : 'Generar backup ahora'}</button>
-                      <label className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-slate-700 hover:bg-slate-100 ${restauracionEnCurso ? 'pointer-events-none opacity-60' : ''}`}><Upload size={16} />{restauracionEnCurso ? 'Restaurando…' : 'Restaurar backup'}<input type="file" accept="application/json,.json" onChange={restaurarBackup} className="hidden" disabled={restauracionEnCurso} /></label>
-                    </div>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_150px]">
-                      <label className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 cursor-pointer"><input type="checkbox" checked={Boolean(configuracionBackup.habilitado)} onChange={(e) => setConfiguracionBackup((prev) => ({ ...prev, habilitado: e.target.checked }))} className="h-4 w-4 accent-slate-800" /><span><span className="block text-xs font-black text-slate-800">Backup automático diario</span><span className="block text-[10px] font-bold text-slate-500">La aplicación debe permanecer abierta.</span></span></label>
-                      <label className="rounded-xl border border-slate-200 bg-white p-3"><span className="block text-[10px] font-black uppercase tracking-wider text-slate-500">Horario</span><input type="time" value={configuracionBackup.hora || '23:00'} onChange={(e) => setConfiguracionBackup((prev) => ({ ...prev, hora: e.target.value }))} className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm font-black text-slate-800" /></label>
-                    </div>
-                    <p className="text-[10px] font-bold text-slate-500">Último backup: {configuracionBackup.ultimoBackup ? new Date(configuracionBackup.ultimoBackup).toLocaleString('es-AR') : 'Todavía no se generó'}. El navegador guardará el archivo en la carpeta de descargas configurada; para elegir otra ruta, usá “Guardar como”.</p>
 
                     <div className="rounded-xl border border-slate-200 bg-white p-4">
                       <p className="text-xs font-black uppercase tracking-wider text-slate-700">Archivo de cuentas corrientes e inventario</p>
@@ -38165,7 +38052,7 @@ function obtenerCategoriaProducto(producto) {
                       <button
                         type="button"
                         onClick={() => exportarArchivoClientesInventario()}
-                        disabled={Boolean(exportacionArchivo?.activo) || backupEnCurso || restauracionEnCurso}
+                        disabled={Boolean(exportacionArchivo?.activo)}
                         className="mt-3 inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                       >
                         <FileDown size={15} /> Generar archivo
