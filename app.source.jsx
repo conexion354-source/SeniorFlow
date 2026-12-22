@@ -854,6 +854,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-243',
+    fecha: '2026-12-22',
+    titulo: 'Recordatorios pasa a Cuentas corrientes',
+    cambios: ['La solapa «Recordatorios» estaba en Clientes y es parte del cobro, así que ahora vive en Cuentas corrientes, con las solapas «Cuentas» y «Recordatorios» en el encabezado. El aviso flotante también lleva ahí.']
+  },
+  {
     version: '2026.12.22-242',
     fecha: '2026-12-22',
     titulo: 'Recordatorios: el último de la lista ya no queda cortado',
@@ -5723,6 +5729,7 @@ function AppInterna() {
   const [reporteComparar, setReporteComparar] = useState(true);
   const [reporteInventarioOrden, setReporteInventarioOrden] = useState('costo');
   const [seccionClientesDirectorio, setSeccionClientesDirectorio] = useState('directorio');
+  const [seccionCuentasCorrientes, setSeccionCuentasCorrientes] = useState('cuentas');
   const [rankingClientesTiempo, setRankingClientesTiempo] = useState('todo');
   const [rankingClientesOrden, setRankingClientesOrden] = useState('facturacion');
   const [reporteMesSeleccionado, setReporteMesSeleccionado] = useState(() => {
@@ -33124,10 +33131,21 @@ function obtenerCategoriaProducto(producto) {
             <div className="sf-screen-header sf-clients-hero shrink-0 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 rounded-2xl border p-4 shadow-sm">
               <div className="flex items-center gap-3"><div className="rounded-lg bg-teal-600 p-2.5 text-white shadow-sm"><CreditCard size={19} /></div><h2 className="text-xl font-black text-slate-900">Cuentas corrientes</h2></div>
               <div className="flex items-center gap-2">
+                <div className="inline-flex items-center rounded-xl border border-gray-200 bg-gray-100 p-1">
+                  <button type="button" onClick={() => setSeccionCuentasCorrientes('cuentas')} className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${seccionCuentasCorrientes === 'cuentas' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-800'}`}>Cuentas</button>
+                  <button type="button" onClick={() => setSeccionCuentasCorrientes('recordatorios')} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${seccionCuentasCorrientes === 'recordatorios' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-800'}`}>
+                    Recordatorios
+                    {recordatoriosPendientesHoy.length > 0 && (
+                      <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-amber-500 px-1.5 text-[10px] font-black text-white">{recordatoriosPendientesHoy.length}</span>
+                    )}
+                  </button>
+                </div>
                 <button type="button" onClick={() => { setVista('clientes_directorio'); setSeccionClientesDirectorio('ranking'); }} className="sf-clients-ranking-link inline-flex h-10 items-center gap-2 rounded-lg border border-teal-200 bg-teal-50 px-4 text-xs font-black uppercase tracking-wider text-teal-700" title="Ver quién es tu mejor cliente, más rentable, más frecuente o más moroso"><TrendingUp size={16} /> Ver ranking de clientes</button>
                 <button type="button" onClick={() => { setClienteAEditar(null); setFormCliente(formularioClienteVacio); setModalActivo('cliente_form'); }} className="sf-clients-new inline-flex h-10 items-center gap-2 rounded-lg bg-teal-600 px-4 text-xs font-black uppercase tracking-wider text-white"><Plus size={16} /> Nuevo cliente</button>
               </div>
             </div>
+            {seccionCuentasCorrientes === 'cuentas' ? (
+              <>
             {usuarioPuedeVerResumenes() && <div className="sf-clients-kpis shrink-0 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
               <WidgetCard titulo="Saldo pendiente total" monto={resumenDeudaGeneralClientes.total} icono={CreditCard} colorClase="text-red-600" subtitulo="Total de cuentas corrientes" />
               <WidgetCard titulo="Clientes con deuda" monto={resumenDeudaGeneralClientes.clientesConDeuda} icono={Users} colorClase="text-amber-600" formato="numero" />
@@ -33254,280 +33272,7 @@ function obtenerCategoriaProducto(producto) {
                 onPorPaginaChange={(porPagina) => setPaginacionListados((prev) => ({ ...prev, clientes: { pagina: 1, porPagina } }))}
               />}
             </div>
-          </div>
-        )}
-
-        {/* --- VISTA: CLIENTES (GESTIÓN) --- */}
-        {(puedeVerClientes || puedeVerCuentasCorrientes) && vista === 'clientes_directorio' && (
-          <div className="sf-module-page sf-module-clients-ges h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
-            <div className="sf-screen-header shrink-0 bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-              <div className="flex items-center gap-3">
-                <div className="bg-teal-600 p-2.5 rounded-xl shadow-sm"><Users size={20} className="text-white"/></div>
-                <div>
-                  <h2 className="text-lg font-bold text-gray-900 tracking-tight">Clientes</h2>
-                  <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">Directorio, alta y ranking de clientes</p>
-                </div>
-              </div>
-              <div className="w-full lg:w-auto flex items-center gap-2">
-                <div className="inline-flex items-center bg-gray-100 border border-gray-200 rounded-xl p-1">
-                  <button type="button" onClick={() => setSeccionClientesDirectorio('directorio')} className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${seccionClientesDirectorio === 'directorio' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-800'}`}>Directorio</button>
-                  <button type="button" onClick={() => setSeccionClientesDirectorio('ranking')} className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${seccionClientesDirectorio === 'ranking' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-800'}`}>Ranking</button>
-                  {puedeVerCuentasCorrientes && (
-                    <button type="button" onClick={() => setSeccionClientesDirectorio('recordatorios')} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${seccionClientesDirectorio === 'recordatorios' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-800'}`}>
-                      Recordatorios
-                      {recordatoriosPendientesHoy.length > 0 && (
-                        <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-amber-500 px-1.5 text-[10px] font-black text-white">{recordatoriosPendientesHoy.length}</span>
-                      )}
-                    </button>
-                  )}
-                </div>
-                {seccionClientesDirectorio === 'directorio' && (
-                  <button type="button" onClick={() => { setClienteAEditar(null); setFormCliente(formularioClienteVacio); setModalActivo('cliente_form'); }} className="sf-clients-new inline-flex h-10 items-center gap-2 rounded-lg bg-teal-600 px-4 text-xs font-black uppercase tracking-wider text-white shrink-0"><Plus size={16} /> Nuevo cliente</button>
-                )}
-              </div>
-            </div>
-
-            {seccionClientesDirectorio === 'directorio' ? (
-              <>
-                {usuarioPuedeVerResumenes() && <div className="sf-clients-kpis shrink-0 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-                  <WidgetCard titulo="Clientes registrados" monto={clientes.length} icono={Users} colorClase="text-blue-600" formato="numero" />
-                  <WidgetCard titulo="Saldo pendiente total" monto={resumenDeudaGeneralClientes.total} icono={CreditCard} colorClase="text-red-600" subtitulo="Total de cuentas corrientes" />
-                  <WidgetCard titulo="Clientes con deuda" monto={resumenDeudaGeneralClientes.clientesConDeuda} icono={Users} colorClase="text-amber-600" formato="numero" />
-                  <WidgetCard titulo="Al día" monto={Math.max(0, clientes.length - (resumenDeudaGeneralClientes.clientesConDeuda || 0))} icono={CheckCircle} colorClase="text-emerald-600" formato="numero" />
-                </div>}
-                <div className="sf-clients-table-panel flex flex-1 min-h-0 flex-col bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-                  <div className="sf-clients-toolbar shrink-0 p-3 border-b border-gray-100 flex flex-col lg:flex-row lg:items-center gap-2">
-                    <div className="w-full lg:max-w-xl h-10 flex items-center gap-2 px-3 bg-white border border-gray-200 rounded-lg">
-                        <Search size={16} className="text-gray-400 shrink-0" />
-                        <input
-                          type="text" placeholder="Buscar por nombre, teléfono, documento o email..." value={busquedaDirectorio} onChange={(e) => setBusquedaDirectorio(e.target.value)}
-                          className="w-full bg-transparent text-sm font-bold text-gray-700 placeholder:text-gray-400 outline-none"
-                        />
-                    </div>
-                    <div className="sf-clients-toolbar-actions flex flex-wrap items-center gap-2 lg:ml-auto">
-                      <button
-                        type="button"
-                        onClick={descargarPdfPendientesClientes}
-                        className="sf-clients-export-button"
-                        aria-label="Descargar PDF de clientes con saldo pendiente" title="Descargar PDF de clientes con saldo pendiente"
-                      >
-                        <Download size={18} />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="sf-clients-list flex-1 min-h-0 overflow-y-auto">
-                    {clientesVisiblesSegunAcceso.length === 0 ? (
-                       <div className="p-16 text-center text-gray-400 flex flex-col items-center bg-gray-50/30">
-                        <Users size={48} className="mb-4 opacity-30 text-gray-500" />
-                        <p className="font-bold text-lg text-gray-500">
-                          {clientes.length === 0
-                            ? 'No hay clientes cargados todavía.'
-                            : 'No tienes permisos para ver clientes especiales.'}
-                        </p>
-                       </div>
-                    ) : clientesVisualizadosDirectorio.length === 0 ? (
-                       <div className="p-10 text-center text-gray-400 flex flex-col items-center bg-gray-50/30">
-                        <Search size={32} className="mb-3 opacity-30 text-gray-500" />
-                        <p className="font-bold text-base text-gray-500">
-                          {`No se encontraron clientes con "${busquedaDirectorio}".`}
-                        </p>
-                       </div>
-                    ) : (
-                      <table className="sf-clients-table w-full border-collapse text-sm">
-                        <thead className="sticky top-0 z-10">
-                          <tr>
-                            <th className="text-left">Cliente</th>
-                            <th className="text-left">Estado</th>
-                            <th className="text-right">Saldo pendiente</th>
-                            <th className="text-right">Vencimiento más antiguo</th>
-                            <th className="w-[110px] text-right">Acciones</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                        {clientesPaginadosDirectorio.items.map((cliente) => (
-                          (() => {
-                            const estado = estadoCuentaClientes[cliente.id] || {};
-                            const semaforo = obtenerSemaforoEstadoCuenta(estado);
-                            const saldoClass = semaforo.saldoClass;
-                            const estadoTexto = semaforo.estadoTexto;
-                            const estadoClass = semaforo.badgeClass;
-                            const saldoPendiente = Math.max(0, Number(estado.saldoPendiente ?? cliente.saldo ?? 0));
-                            const mostrarIndicadoresDeudaCliente = Boolean(estado.tieneDeuda && saldoPendiente > 0.009);
-                            const recordatorios = Number(cliente.recordatoriosWhatsappEnviados || 0);
-                            const recargosAplicados = mostrarIndicadoresDeudaCliente ? Math.max(0, Number(estado.recargosAplicados || 0)) : 0;
-                            const diasDeudaCliente = Number.isFinite(Number(estado?.diasDeuda)) ? Number(estado.diasDeuda) : null;
-                            const ultimaFechaRecargoCliente = estado?.ultimaFechaRecargo ? new Date(estado.ultimaFechaRecargo) : null;
-                            const ultimaFechaRecargoValida = ultimaFechaRecargoCliente && !Number.isNaN(ultimaFechaRecargoCliente.getTime());
-                            const esAdmin = (usuarioActual?.rol || '').toLowerCase() === 'admin';
-                            return (
-                              <tr key={cliente.id} onClick={() => abrirDetalleCliente(cliente)} className="cursor-pointer">
-                                <td>
-                                  <div className="flex items-center gap-3 min-w-0">
-                                    <span className="sf-client-avatar">{(cliente.nombre || '?').trim().slice(0, 2).toUpperCase()}</span>
-                                    <div className="min-w-0">
-                                      <p className="font-bold text-slate-900 truncate">{cliente.nombre}</p>
-                                      <p className="mt-0.5 text-[11px] font-medium text-slate-500 truncate">{obtenerNumeroClienteTexto(cliente)}{cliente.whatsapp ? ` · ${cliente.whatsapp}` : ''}</p>
-                                    </div>
-                                  </div>
-                                </td>
-                                <td>
-                                  <div className="flex items-center gap-2">
-                                    <span className={`sf-client-status ${estado.tieneDeuda ? estadoClass : 'sf-client-status-ok'}`}>{estado.tieneDeuda ? estadoTexto : 'Al día'}</span>
-                                    {recargosAplicados > 0 && <span className="sf-client-recargo" title={ultimaFechaRecargoValida ? `Último recargo: ${formatearFecha(ultimaFechaRecargoCliente)}` : 'Recargos aplicados'}>R{recargosAplicados}</span>}
-                                    {recordatorios > 0 && <span className="text-[10px] font-bold text-slate-400">{recordatorios} REC.</span>}
-                                  </div>
-                                </td>
-                                <td className={`text-right font-black tabular-nums ${estado.tieneDeuda ? saldoClass : 'text-slate-400'}`}>{estado.tieneDeuda ? formatearDinero(saldoPendiente) : '—'}</td>
-                                <td className={`text-right text-xs font-bold ${diasDeudaCliente !== null && diasDeudaCliente > 30 ? 'text-amber-700' : 'text-slate-500'}`}>{estado.tieneDeuda && diasDeudaCliente !== null ? `${diasDeudaCliente} días` : '—'}</td>
-                                <td onClick={(e) => e.stopPropagation()}>
-                                  <div className="flex items-center justify-end gap-1">
-                                    <button type="button" onClick={() => abrirDetalleCliente(cliente)} className="sf-client-icon-action" title="Ver cuenta corriente" aria-label="Ver cuenta corriente"><ArrowRight size={16} /></button>
-                                    <details className="sf-client-more">
-                                      <summary className="sf-client-icon-action" title="Más acciones" aria-label="Más acciones">⋮</summary>
-                                      <div className="sf-client-more-menu">
-                                        <button type="button" onClick={() => abrirCobroCliente(cliente)}><ArrowRight size={14} /> Registrar cobro</button>
-                                        <button type="button" disabled={!estado.tieneDeuda} onClick={() => enviarRecordatorioCliente(cliente, estado)}><Send size={14} /> Enviar recordatorio</button>
-                                        <button type="button" onClick={() => abrirFormularioCliente(cliente)}><Edit2 size={14} /> Editar cliente</button>
-                                        {esAdmin && <><button type="button" onClick={() => limpiarCuentaCliente(cliente)}><XCircle size={14} /> Limpiar cuenta</button><button type="button" className="sf-client-more-danger" onClick={() => eliminarClienteDirectorio(cliente)}><Trash2 size={14} /> Eliminar cliente</button></>}
-                                      </div>
-                                    </details>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })()
-                        ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
-                  {clientesVisualizadosDirectorio.length > 0 && <SFPagination
-                    pagina={clientesPaginadosDirectorio.pagina}
-                    porPagina={paginacionListados.clientes.porPagina}
-                    total={clientesPaginadosDirectorio.total}
-                    entidad="clientes"
-                    onPaginaChange={(pagina) => setPaginacionListados((prev) => ({ ...prev, clientes: { ...prev.clientes, pagina } }))}
-                    onPorPaginaChange={(porPagina) => setPaginacionListados((prev) => ({ ...prev, clientes: { pagina: 1, porPagina } }))}
-                  />}
-                </div>
               </>
-            ) : seccionClientesDirectorio === 'ranking' ? (
-              <div className="flex-1 min-h-0 overflow-y-auto space-y-4">
-                <div className="sf-rep-intro is-cyan">
-                  <h2 className="text-lg font-black text-cyan-900">Ranking de clientes</h2>
-                  <p className="mt-1 text-xs font-bold text-cyan-700">Quién compra más, quién deja más margen real (con el costo histórico de cada venta), quién compra más seguido y cómo viene pagando cada uno.</p>
-                </div>
-
-                <div className="sf-rep-filters flex flex-wrap gap-2 items-center">
-                  {[
-                    { clave: 'mes', etiqueta: 'Este mes' },
-                    { clave: 'trimestre', etiqueta: 'Últimos 3 meses' },
-                    { clave: 'anio', etiqueta: 'Último año' },
-                    { clave: 'todo', etiqueta: 'Todo el histórico' }
-                  ].map((rango) => (
-                    <button
-                      key={`rank-tiempo-${rango.clave}`}
-                      onClick={() => setRankingClientesTiempo(rango.clave)}
-                      className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all ${rankingClientesTiempo === rango.clave ? 'bg-blue-50 border-blue-600 text-blue-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}
-                    >{rango.etiqueta}</button>
-                  ))}
-                </div>
-
-                {rankingClientes.filas.length === 0 ? (
-                  <div className="p-16 text-center text-gray-400 flex flex-col items-center bg-white rounded-xl border border-gray-100">
-                    <Users size={48} className="mb-4 opacity-30 text-gray-500" />
-                    <p className="font-bold text-lg text-gray-500">No hay ventas con cliente asignado en este período.</p>
-                    <p className="text-xs mt-1 max-w-sm">El ranking solo cuenta ventas donde quedó cargado el cliente. Las ventas de mostrador sin cliente no entran acá.</p>
-                  </div>
-                ) : (
-                  <>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                      <WidgetCard titulo="Mejor cliente" monto={rankingClientes.mejorCliente?.facturado || 0} icono={TrendingUp} colorClase="text-blue-600" subtitulo={rankingClientes.mejorCliente?.nombre || 'Sin datos'} />
-                      <WidgetCard titulo="Más rentable" monto={rankingClientes.masRentable?.margen || 0} icono={Percent} colorClase="text-cyan-600" subtitulo={rankingClientes.masRentable?.nombre || 'Sin datos'} />
-                      <WidgetCard titulo="Más frecuente" monto={rankingClientes.masFrecuente?.compras || 0} icono={Users} colorClase="text-emerald-600" formato="numero" sufijo="compras" subtitulo={rankingClientes.masFrecuente?.nombre || 'Sin datos'} />
-                      <WidgetCard titulo="Mayor morosidad" monto={rankingClientes.peorMoroso?.saldoPendiente || 0} icono={AlertCircle} colorClase={rankingClientes.peorMoroso ? 'text-red-600' : 'text-slate-400'} subtitulo={rankingClientes.peorMoroso?.nombre || 'Sin clientes morosos'} />
-                    </div>
-
-                    <div className="sf-rep-charts">
-                      <div className="sf-rep-card">
-                        <h3>Los que más facturan</h3>
-                        <div className="sf-rep-card-body">
-                          <SFBarras filas={rankingClientes.topPorFacturacion.map((f) => ({ clave: f.clienteId, etiqueta: f.nombre, valor: f.facturado }))} vacio="Sin ventas con cliente en el período." />
-                        </div>
-                      </div>
-                      <div className="sf-rep-card">
-                        <h3>Los que más dejan (margen)</h3>
-                        <div className="sf-rep-card-body">
-                          <SFBarras filas={rankingClientes.topPorMargen.map((f) => ({ clave: f.clienteId, etiqueta: f.nombre, valor: f.margen }))} vacio="Sin datos de costo en el período." />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="sf-rep-rent-tabs">
-                      {[
-                        { clave: 'facturacion', etiqueta: 'Por facturación' },
-                        { clave: 'margen', etiqueta: 'Por margen' },
-                        { clave: 'frecuencia', etiqueta: 'Por frecuencia' },
-                        { clave: 'morosos', etiqueta: 'Más morosos' },
-                        { clave: 'pagadores', etiqueta: 'Mejores pagadores' }
-                      ].map((opcion) => (
-                        <button key={`rank-orden-${opcion.clave}`} onClick={() => setRankingClientesOrden(opcion.clave)} className={rankingClientesOrden === opcion.clave ? 'is-activo' : ''}>{opcion.etiqueta}</button>
-                      ))}
-                    </div>
-
-                    {(() => {
-                      const filas = ({
-                        facturacion: rankingClientes.topPorFacturacion,
-                        margen: rankingClientes.topPorMargen,
-                        frecuencia: rankingClientes.topPorFrecuencia,
-                        morosos: rankingClientes.topMorosos,
-                        pagadores: rankingClientes.topPagadores
-                      })[rankingClientesOrden] || [];
-                      const clienteReal = (id) => (clientes || []).find((c) => c.id === id);
-                      return (
-                        <div className="sf-report-list overflow-x-auto print:overflow-visible">
-                          <table className="w-full text-left text-sm text-slate-600">
-                            <thead className="bg-slate-900 text-[10px] font-black uppercase tracking-wider text-white">
-                              <tr>
-                                <th className="px-4 py-3">#</th>
-                                <th className="px-4 py-3">Cliente</th>
-                                <th className="px-4 py-3 text-right">Facturado</th>
-                                <th className="px-4 py-3 text-right">Margen</th>
-                                <th className="px-4 py-3 text-right">Compras</th>
-                                <th className="px-4 py-3 text-right">Ticket prom.</th>
-                                <th className="px-4 py-3 text-right">Última compra</th>
-                                <th className="px-4 py-3 text-right">Deuda</th>
-                                <th className="px-4 py-3 text-right">Acciones</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100 font-bold">
-                              {filas.slice(0, 50).map((f, indice) => (
-                                <tr key={`rank-fila-${f.clienteId}`}>
-                                  <td className="px-4 py-3 text-slate-400">{indice + 1}</td>
-                                  <td className="px-4 py-3 font-black text-slate-900">{f.nombre}{f.whatsapp ? <span className="block text-[11px] font-medium text-slate-400">{f.whatsapp}</span> : null}</td>
-                                  <td className="px-4 py-3 text-right">{formatearDinero(f.facturado)}</td>
-                                  <td className={`px-4 py-3 text-right ${f.margen >= 0 ? 'text-cyan-700' : 'text-red-600'}`}>{f.costo > 0.009 || f.margen !== 0 ? formatearDinero(f.margen) : '—'}</td>
-                                  <td className="px-4 py-3 text-right">{f.compras}</td>
-                                  <td className="px-4 py-3 text-right">{formatearDinero(f.ticketPromedio)}</td>
-                                  <td className="px-4 py-3 text-right text-slate-500">{f.diasSinComprar === null ? '—' : f.diasSinComprar === 0 ? 'Hoy' : `hace ${f.diasSinComprar} días`}</td>
-                                  <td className={`px-4 py-3 text-right ${f.tieneDeuda && f.diasDeuda !== null && f.diasDeuda > 30 ? 'text-red-600 font-black' : 'text-slate-500'}`}>{f.tieneDeuda ? formatearDinero(f.saldoPendiente) : '—'}</td>
-                                  <td className="px-4 py-3 text-right">
-                                    {clienteReal(f.clienteId) && <button type="button" onClick={() => abrirDetalleCliente(clienteReal(f.clienteId))} className="sf-client-icon-action" title="Ver cuenta corriente" aria-label="Ver cuenta corriente"><ArrowRight size={16} /></button>}
-                                  </td>
-                                </tr>
-                              ))}
-                              {!filas.length && (
-                                <tr><td colSpan="9" className="px-4 py-10 text-center font-bold text-slate-400">No hay clientes en esta categoría todavía.</td></tr>
-                              )}
-                            </tbody>
-                          </table>
-                          {filas.length > 50 && <p className="sf-rep-note">Se muestran los primeros 50. Usá la búsqueda del Directorio para encontrar a un cliente puntual.</p>}
-                        </div>
-                      );
-                    })()}
-                  </>
-                )}
-              </div>
             ) : (
               <div className="sf-rem-wrap flex-1 min-h-0 overflow-y-auto space-y-4">
                 <div className="sf-rem-regla rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
@@ -33741,6 +33486,273 @@ function obtenerCategoriaProducto(producto) {
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* --- VISTA: CLIENTES (GESTIÓN) --- */}
+        {(puedeVerClientes || puedeVerCuentasCorrientes) && vista === 'clientes_directorio' && (
+          <div className="sf-module-page sf-module-clients-ges h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
+            <div className="sf-screen-header shrink-0 bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+              <div className="flex items-center gap-3">
+                <div className="bg-teal-600 p-2.5 rounded-xl shadow-sm"><Users size={20} className="text-white"/></div>
+                <div>
+                  <h2 className="text-lg font-bold text-gray-900 tracking-tight">Clientes</h2>
+                  <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">Directorio, alta y ranking de clientes</p>
+                </div>
+              </div>
+              <div className="w-full lg:w-auto flex items-center gap-2">
+                <div className="inline-flex items-center bg-gray-100 border border-gray-200 rounded-xl p-1">
+                  <button type="button" onClick={() => setSeccionClientesDirectorio('directorio')} className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${seccionClientesDirectorio === 'directorio' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-800'}`}>Directorio</button>
+                  <button type="button" onClick={() => setSeccionClientesDirectorio('ranking')} className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${seccionClientesDirectorio === 'ranking' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-800'}`}>Ranking</button>
+                </div>
+                {seccionClientesDirectorio === 'directorio' && (
+                  <button type="button" onClick={() => { setClienteAEditar(null); setFormCliente(formularioClienteVacio); setModalActivo('cliente_form'); }} className="sf-clients-new inline-flex h-10 items-center gap-2 rounded-lg bg-teal-600 px-4 text-xs font-black uppercase tracking-wider text-white shrink-0"><Plus size={16} /> Nuevo cliente</button>
+                )}
+              </div>
+            </div>
+
+            {seccionClientesDirectorio === 'directorio' ? (
+              <>
+                {usuarioPuedeVerResumenes() && <div className="sf-clients-kpis shrink-0 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                  <WidgetCard titulo="Clientes registrados" monto={clientes.length} icono={Users} colorClase="text-blue-600" formato="numero" />
+                  <WidgetCard titulo="Saldo pendiente total" monto={resumenDeudaGeneralClientes.total} icono={CreditCard} colorClase="text-red-600" subtitulo="Total de cuentas corrientes" />
+                  <WidgetCard titulo="Clientes con deuda" monto={resumenDeudaGeneralClientes.clientesConDeuda} icono={Users} colorClase="text-amber-600" formato="numero" />
+                  <WidgetCard titulo="Al día" monto={Math.max(0, clientes.length - (resumenDeudaGeneralClientes.clientesConDeuda || 0))} icono={CheckCircle} colorClase="text-emerald-600" formato="numero" />
+                </div>}
+                <div className="sf-clients-table-panel flex flex-1 min-h-0 flex-col bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                  <div className="sf-clients-toolbar shrink-0 p-3 border-b border-gray-100 flex flex-col lg:flex-row lg:items-center gap-2">
+                    <div className="w-full lg:max-w-xl h-10 flex items-center gap-2 px-3 bg-white border border-gray-200 rounded-lg">
+                        <Search size={16} className="text-gray-400 shrink-0" />
+                        <input
+                          type="text" placeholder="Buscar por nombre, teléfono, documento o email..." value={busquedaDirectorio} onChange={(e) => setBusquedaDirectorio(e.target.value)}
+                          className="w-full bg-transparent text-sm font-bold text-gray-700 placeholder:text-gray-400 outline-none"
+                        />
+                    </div>
+                    <div className="sf-clients-toolbar-actions flex flex-wrap items-center gap-2 lg:ml-auto">
+                      <button
+                        type="button"
+                        onClick={descargarPdfPendientesClientes}
+                        className="sf-clients-export-button"
+                        aria-label="Descargar PDF de clientes con saldo pendiente" title="Descargar PDF de clientes con saldo pendiente"
+                      >
+                        <Download size={18} />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="sf-clients-list flex-1 min-h-0 overflow-y-auto">
+                    {clientesVisiblesSegunAcceso.length === 0 ? (
+                       <div className="p-16 text-center text-gray-400 flex flex-col items-center bg-gray-50/30">
+                        <Users size={48} className="mb-4 opacity-30 text-gray-500" />
+                        <p className="font-bold text-lg text-gray-500">
+                          {clientes.length === 0
+                            ? 'No hay clientes cargados todavía.'
+                            : 'No tienes permisos para ver clientes especiales.'}
+                        </p>
+                       </div>
+                    ) : clientesVisualizadosDirectorio.length === 0 ? (
+                       <div className="p-10 text-center text-gray-400 flex flex-col items-center bg-gray-50/30">
+                        <Search size={32} className="mb-3 opacity-30 text-gray-500" />
+                        <p className="font-bold text-base text-gray-500">
+                          {`No se encontraron clientes con "${busquedaDirectorio}".`}
+                        </p>
+                       </div>
+                    ) : (
+                      <table className="sf-clients-table w-full border-collapse text-sm">
+                        <thead className="sticky top-0 z-10">
+                          <tr>
+                            <th className="text-left">Cliente</th>
+                            <th className="text-left">Estado</th>
+                            <th className="text-right">Saldo pendiente</th>
+                            <th className="text-right">Vencimiento más antiguo</th>
+                            <th className="w-[110px] text-right">Acciones</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                        {clientesPaginadosDirectorio.items.map((cliente) => (
+                          (() => {
+                            const estado = estadoCuentaClientes[cliente.id] || {};
+                            const semaforo = obtenerSemaforoEstadoCuenta(estado);
+                            const saldoClass = semaforo.saldoClass;
+                            const estadoTexto = semaforo.estadoTexto;
+                            const estadoClass = semaforo.badgeClass;
+                            const saldoPendiente = Math.max(0, Number(estado.saldoPendiente ?? cliente.saldo ?? 0));
+                            const mostrarIndicadoresDeudaCliente = Boolean(estado.tieneDeuda && saldoPendiente > 0.009);
+                            const recordatorios = Number(cliente.recordatoriosWhatsappEnviados || 0);
+                            const recargosAplicados = mostrarIndicadoresDeudaCliente ? Math.max(0, Number(estado.recargosAplicados || 0)) : 0;
+                            const diasDeudaCliente = Number.isFinite(Number(estado?.diasDeuda)) ? Number(estado.diasDeuda) : null;
+                            const ultimaFechaRecargoCliente = estado?.ultimaFechaRecargo ? new Date(estado.ultimaFechaRecargo) : null;
+                            const ultimaFechaRecargoValida = ultimaFechaRecargoCliente && !Number.isNaN(ultimaFechaRecargoCliente.getTime());
+                            const esAdmin = (usuarioActual?.rol || '').toLowerCase() === 'admin';
+                            return (
+                              <tr key={cliente.id} onClick={() => abrirDetalleCliente(cliente)} className="cursor-pointer">
+                                <td>
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <span className="sf-client-avatar">{(cliente.nombre || '?').trim().slice(0, 2).toUpperCase()}</span>
+                                    <div className="min-w-0">
+                                      <p className="font-bold text-slate-900 truncate">{cliente.nombre}</p>
+                                      <p className="mt-0.5 text-[11px] font-medium text-slate-500 truncate">{obtenerNumeroClienteTexto(cliente)}{cliente.whatsapp ? ` · ${cliente.whatsapp}` : ''}</p>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td>
+                                  <div className="flex items-center gap-2">
+                                    <span className={`sf-client-status ${estado.tieneDeuda ? estadoClass : 'sf-client-status-ok'}`}>{estado.tieneDeuda ? estadoTexto : 'Al día'}</span>
+                                    {recargosAplicados > 0 && <span className="sf-client-recargo" title={ultimaFechaRecargoValida ? `Último recargo: ${formatearFecha(ultimaFechaRecargoCliente)}` : 'Recargos aplicados'}>R{recargosAplicados}</span>}
+                                    {recordatorios > 0 && <span className="text-[10px] font-bold text-slate-400">{recordatorios} REC.</span>}
+                                  </div>
+                                </td>
+                                <td className={`text-right font-black tabular-nums ${estado.tieneDeuda ? saldoClass : 'text-slate-400'}`}>{estado.tieneDeuda ? formatearDinero(saldoPendiente) : '—'}</td>
+                                <td className={`text-right text-xs font-bold ${diasDeudaCliente !== null && diasDeudaCliente > 30 ? 'text-amber-700' : 'text-slate-500'}`}>{estado.tieneDeuda && diasDeudaCliente !== null ? `${diasDeudaCliente} días` : '—'}</td>
+                                <td onClick={(e) => e.stopPropagation()}>
+                                  <div className="flex items-center justify-end gap-1">
+                                    <button type="button" onClick={() => abrirDetalleCliente(cliente)} className="sf-client-icon-action" title="Ver cuenta corriente" aria-label="Ver cuenta corriente"><ArrowRight size={16} /></button>
+                                    <details className="sf-client-more">
+                                      <summary className="sf-client-icon-action" title="Más acciones" aria-label="Más acciones">⋮</summary>
+                                      <div className="sf-client-more-menu">
+                                        <button type="button" onClick={() => abrirCobroCliente(cliente)}><ArrowRight size={14} /> Registrar cobro</button>
+                                        <button type="button" disabled={!estado.tieneDeuda} onClick={() => enviarRecordatorioCliente(cliente, estado)}><Send size={14} /> Enviar recordatorio</button>
+                                        <button type="button" onClick={() => abrirFormularioCliente(cliente)}><Edit2 size={14} /> Editar cliente</button>
+                                        {esAdmin && <><button type="button" onClick={() => limpiarCuentaCliente(cliente)}><XCircle size={14} /> Limpiar cuenta</button><button type="button" className="sf-client-more-danger" onClick={() => eliminarClienteDirectorio(cliente)}><Trash2 size={14} /> Eliminar cliente</button></>}
+                                      </div>
+                                    </details>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })()
+                        ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                  {clientesVisualizadosDirectorio.length > 0 && <SFPagination
+                    pagina={clientesPaginadosDirectorio.pagina}
+                    porPagina={paginacionListados.clientes.porPagina}
+                    total={clientesPaginadosDirectorio.total}
+                    entidad="clientes"
+                    onPaginaChange={(pagina) => setPaginacionListados((prev) => ({ ...prev, clientes: { ...prev.clientes, pagina } }))}
+                    onPorPaginaChange={(porPagina) => setPaginacionListados((prev) => ({ ...prev, clientes: { pagina: 1, porPagina } }))}
+                  />}
+                </div>
+              </>
+            ) : (
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-4">
+                <div className="sf-rep-intro is-cyan">
+                  <h2 className="text-lg font-black text-cyan-900">Ranking de clientes</h2>
+                  <p className="mt-1 text-xs font-bold text-cyan-700">Quién compra más, quién deja más margen real (con el costo histórico de cada venta), quién compra más seguido y cómo viene pagando cada uno.</p>
+                </div>
+
+                <div className="sf-rep-filters flex flex-wrap gap-2 items-center">
+                  {[
+                    { clave: 'mes', etiqueta: 'Este mes' },
+                    { clave: 'trimestre', etiqueta: 'Últimos 3 meses' },
+                    { clave: 'anio', etiqueta: 'Último año' },
+                    { clave: 'todo', etiqueta: 'Todo el histórico' }
+                  ].map((rango) => (
+                    <button
+                      key={`rank-tiempo-${rango.clave}`}
+                      onClick={() => setRankingClientesTiempo(rango.clave)}
+                      className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all ${rankingClientesTiempo === rango.clave ? 'bg-blue-50 border-blue-600 text-blue-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}
+                    >{rango.etiqueta}</button>
+                  ))}
+                </div>
+
+                {rankingClientes.filas.length === 0 ? (
+                  <div className="p-16 text-center text-gray-400 flex flex-col items-center bg-white rounded-xl border border-gray-100">
+                    <Users size={48} className="mb-4 opacity-30 text-gray-500" />
+                    <p className="font-bold text-lg text-gray-500">No hay ventas con cliente asignado en este período.</p>
+                    <p className="text-xs mt-1 max-w-sm">El ranking solo cuenta ventas donde quedó cargado el cliente. Las ventas de mostrador sin cliente no entran acá.</p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                      <WidgetCard titulo="Mejor cliente" monto={rankingClientes.mejorCliente?.facturado || 0} icono={TrendingUp} colorClase="text-blue-600" subtitulo={rankingClientes.mejorCliente?.nombre || 'Sin datos'} />
+                      <WidgetCard titulo="Más rentable" monto={rankingClientes.masRentable?.margen || 0} icono={Percent} colorClase="text-cyan-600" subtitulo={rankingClientes.masRentable?.nombre || 'Sin datos'} />
+                      <WidgetCard titulo="Más frecuente" monto={rankingClientes.masFrecuente?.compras || 0} icono={Users} colorClase="text-emerald-600" formato="numero" sufijo="compras" subtitulo={rankingClientes.masFrecuente?.nombre || 'Sin datos'} />
+                      <WidgetCard titulo="Mayor morosidad" monto={rankingClientes.peorMoroso?.saldoPendiente || 0} icono={AlertCircle} colorClase={rankingClientes.peorMoroso ? 'text-red-600' : 'text-slate-400'} subtitulo={rankingClientes.peorMoroso?.nombre || 'Sin clientes morosos'} />
+                    </div>
+
+                    <div className="sf-rep-charts">
+                      <div className="sf-rep-card">
+                        <h3>Los que más facturan</h3>
+                        <div className="sf-rep-card-body">
+                          <SFBarras filas={rankingClientes.topPorFacturacion.map((f) => ({ clave: f.clienteId, etiqueta: f.nombre, valor: f.facturado }))} vacio="Sin ventas con cliente en el período." />
+                        </div>
+                      </div>
+                      <div className="sf-rep-card">
+                        <h3>Los que más dejan (margen)</h3>
+                        <div className="sf-rep-card-body">
+                          <SFBarras filas={rankingClientes.topPorMargen.map((f) => ({ clave: f.clienteId, etiqueta: f.nombre, valor: f.margen }))} vacio="Sin datos de costo en el período." />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="sf-rep-rent-tabs">
+                      {[
+                        { clave: 'facturacion', etiqueta: 'Por facturación' },
+                        { clave: 'margen', etiqueta: 'Por margen' },
+                        { clave: 'frecuencia', etiqueta: 'Por frecuencia' },
+                        { clave: 'morosos', etiqueta: 'Más morosos' },
+                        { clave: 'pagadores', etiqueta: 'Mejores pagadores' }
+                      ].map((opcion) => (
+                        <button key={`rank-orden-${opcion.clave}`} onClick={() => setRankingClientesOrden(opcion.clave)} className={rankingClientesOrden === opcion.clave ? 'is-activo' : ''}>{opcion.etiqueta}</button>
+                      ))}
+                    </div>
+
+                    {(() => {
+                      const filas = ({
+                        facturacion: rankingClientes.topPorFacturacion,
+                        margen: rankingClientes.topPorMargen,
+                        frecuencia: rankingClientes.topPorFrecuencia,
+                        morosos: rankingClientes.topMorosos,
+                        pagadores: rankingClientes.topPagadores
+                      })[rankingClientesOrden] || [];
+                      const clienteReal = (id) => (clientes || []).find((c) => c.id === id);
+                      return (
+                        <div className="sf-report-list overflow-x-auto print:overflow-visible">
+                          <table className="w-full text-left text-sm text-slate-600">
+                            <thead className="bg-slate-900 text-[10px] font-black uppercase tracking-wider text-white">
+                              <tr>
+                                <th className="px-4 py-3">#</th>
+                                <th className="px-4 py-3">Cliente</th>
+                                <th className="px-4 py-3 text-right">Facturado</th>
+                                <th className="px-4 py-3 text-right">Margen</th>
+                                <th className="px-4 py-3 text-right">Compras</th>
+                                <th className="px-4 py-3 text-right">Ticket prom.</th>
+                                <th className="px-4 py-3 text-right">Última compra</th>
+                                <th className="px-4 py-3 text-right">Deuda</th>
+                                <th className="px-4 py-3 text-right">Acciones</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 font-bold">
+                              {filas.slice(0, 50).map((f, indice) => (
+                                <tr key={`rank-fila-${f.clienteId}`}>
+                                  <td className="px-4 py-3 text-slate-400">{indice + 1}</td>
+                                  <td className="px-4 py-3 font-black text-slate-900">{f.nombre}{f.whatsapp ? <span className="block text-[11px] font-medium text-slate-400">{f.whatsapp}</span> : null}</td>
+                                  <td className="px-4 py-3 text-right">{formatearDinero(f.facturado)}</td>
+                                  <td className={`px-4 py-3 text-right ${f.margen >= 0 ? 'text-cyan-700' : 'text-red-600'}`}>{f.costo > 0.009 || f.margen !== 0 ? formatearDinero(f.margen) : '—'}</td>
+                                  <td className="px-4 py-3 text-right">{f.compras}</td>
+                                  <td className="px-4 py-3 text-right">{formatearDinero(f.ticketPromedio)}</td>
+                                  <td className="px-4 py-3 text-right text-slate-500">{f.diasSinComprar === null ? '—' : f.diasSinComprar === 0 ? 'Hoy' : `hace ${f.diasSinComprar} días`}</td>
+                                  <td className={`px-4 py-3 text-right ${f.tieneDeuda && f.diasDeuda !== null && f.diasDeuda > 30 ? 'text-red-600 font-black' : 'text-slate-500'}`}>{f.tieneDeuda ? formatearDinero(f.saldoPendiente) : '—'}</td>
+                                  <td className="px-4 py-3 text-right">
+                                    {clienteReal(f.clienteId) && <button type="button" onClick={() => abrirDetalleCliente(clienteReal(f.clienteId))} className="sf-client-icon-action" title="Ver cuenta corriente" aria-label="Ver cuenta corriente"><ArrowRight size={16} /></button>}
+                                  </td>
+                                </tr>
+                              ))}
+                              {!filas.length && (
+                                <tr><td colSpan="9" className="px-4 py-10 text-center font-bold text-slate-400">No hay clientes en esta categoría todavía.</td></tr>
+                              )}
+                            </tbody>
+                          </table>
+                          {filas.length > 50 && <p className="sf-rep-note">Se muestran los primeros 50. Usá la búsqueda del Directorio para encontrar a un cliente puntual.</p>}
+                        </div>
+                      );
+                    })()}
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -39117,8 +39129,8 @@ function obtenerCategoriaProducto(producto) {
               type="button"
               onClick={() => {
                 setAvisoRecordatoriosVisible(false);
-                setVista('clientes_directorio');
-                setSeccionClientesDirectorio('recordatorios');
+                setVista('clientes');
+                setSeccionCuentasCorrientes('recordatorios');
               }}
               className="flex-1 rounded-xl bg-slate-800 px-3 py-2 text-[11px] font-black uppercase tracking-wider text-white hover:bg-slate-900"
             >
