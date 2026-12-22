@@ -598,13 +598,17 @@ const seleccionSaldoRemito = (lineas = [], pendiente = 0) => {
 // total que se va a facturar. La suma de los renglones siempre cierra.
 const conciliarFacturaConCuenta = ({ saldo = 0, cargos = [], remitos = [], esRecargo = () => false }) => {
   const porId = Object.fromEntries(remitos.map((x) => [x.id, x]));
-  const suma = { recargos: 0, sinRemito: 0, yaFacturado: 0, noElegido: 0, yaCobrado: 0 };
+  const suma = { recargos: 0, sinRemito: 0, aumentoPosterior: 0, yaFacturado: 0, noElegido: 0, yaCobrado: 0 };
   let pendientes = 0;
   let total = 0;
   const vistos = new Set();
   const sumarRemito = (x, pendiente) => {
     const facturable = Math.min(pendiente, x.facturable ?? x.disponible);
-    suma.yaFacturado += pendiente - facturable;
+    // Un aumento aplicado después de facturar el remito no está en ninguna
+    // factura y tampoco se puede agregar a la que ya salió.
+    const aumento = Math.min(pendiente - facturable, Math.max(0, Number(x.aumentoPosterior || 0)));
+    suma.aumentoPosterior += aumento;
+    suma.yaFacturado += pendiente - facturable - aumento;
     suma.noElegido += Math.max(0, facturable - x.elegido);
     suma.yaCobrado += Math.max(0, x.elegido - facturable);
     total += x.elegido;
@@ -1330,6 +1334,15 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-252',
+    fecha: '2026-12-22',
+    titulo: 'Facturar varios: ya no deja ventas afuera',
+    cambios: [
+      'Facturar varios ahora incluye las ventas a cuenta corriente cargadas solo con un importe, sin productos. Antes no aparecían y la factura daba menos que la cuenta.',
+      'Si un remito se facturó y después se le aplicó un aumento, ese aumento se muestra aparte en la explicación del total.'
+    ]
+  },
   {
     version: '2026.12.22-251',
     fecha: '2026-12-22',
@@ -18321,10 +18334,9 @@ const abrirPuntoVenta = () => {
   };
 
   const remitosCuentaClienteSeleccionado = useMemo(() => movimientosClienteSeleccionadoVisibles.filter((mov) => (
-    esMovimientoCargoCuentaCorriente(mov) && !esRecargoMoraMovimiento(mov) && mov?.tipo !== 'actualizacion_precio_cc' && (
-      ['punto_venta', 'remito_r'].includes(mov?.detallesPago?.origen)
-      || (Array.isArray(mov?.detallesPago?.items) && mov.detallesPago.items.length > 0)
-    )
+    // Entran todas las ventas a cuenta corriente, también las cargadas solo con
+    // un importe: dejarlas afuera hacía que la factura diera menos que la cuenta.
+    esMovimientoCargoCuentaCorriente(mov) && !esRecargoMoraMovimiento(mov) && !['actualizacion_precio_cc', 'saldo_inicial_cc'].includes(mov?.tipo)
   )), [movimientosClienteSeleccionadoVisibles]);
 
   // Lo que falta facturar de cada remito, renglón por renglón.
@@ -18366,6 +18378,16 @@ const abrirPuntoVenta = () => {
     const pagadoAntes = (cargo?.pagosAplicados || []).filter((x) => x.tipo === 'pago' && new Date(x.fecha).getTime() <= Math.max(...fechas))
       .reduce((acc, x) => acc + Math.max(0, Number(x.monto || 0)), 0);
     return objetivoSaldoRemito(lineas, Math.min(pendiente, montoLineas(lineas) - pagadoAntes));
+  };
+
+  const aumentoSinFacturar = (mov = null) => {
+    if ((lineasFacturablesPorRemito[mov?.id] || []).some((l) => l.cantidad > 0)) return 0;
+    const ultima = Math.max(0, ...(facturasEmitidas || []).filter((f) => f && !f.anulada && !f.esNotaCredito && Array.isArray(f.remitoIds) && f.remitoIds.includes(mov?.id))
+      .map((f) => new Date(f.fechaCreacion || f.fechaFactura || 0).getTime() || 0));
+    if (!ultima) return 0;
+    const cargo = (estadoCuentaClienteSeleccionado?.cargosProcesados || []).find((c) => c.id === mov?.id);
+    return (cargo?.actualizacionesPrecioAplicadas || []).filter((a) => new Date(a.fecha).getTime() > ultima)
+      .reduce((acc, a) => acc + Math.max(0, Number(a.monto || 0)), 0);
   };
 
   // Los que se ofrecen: con saldo impago, o ya empezados a facturar aunque el
@@ -43767,12 +43789,13 @@ function obtenerCategoriaProducto(producto) {
             const cuentas = conciliarFacturaConCuenta({
               saldo: saldoPendienteClienteSeleccionado,
               cargos: estadoCuentaClienteSeleccionado?.cargosProcesados || [],
-              remitos: remitosCuentaClienteSeleccionado.map((mov) => ({ id: mov.id, disponible: montoLineas(lineasFacturablesPorRemito[mov.id] || []), facturable: debeSinFacturar(mov.id), elegido: totalRemito(mov.id) })),
+              remitos: remitosCuentaClienteSeleccionado.map((mov) => ({ id: mov.id, disponible: montoLineas(lineasFacturablesPorRemito[mov.id] || []), facturable: debeSinFacturar(mov.id), aumentoPosterior: aumentoSinFacturar(mov), elegido: totalRemito(mov.id) })),
               esRecargo: esRecargoMoraMovimiento
             });
             const renglonesCuenta = [
               ['Recargos por mora (no salen de un remito)', -cuentas.recargos],
-              ['Saldo anterior o cargos sin remito', -cuentas.sinRemito],
+              ['Cargas históricas (saldo anterior al sistema)', -cuentas.sinRemito],
+              ['Aumentos de precio aplicados después de facturar', -cuentas.aumentoPosterior],
               ['Ya facturado y todavía sin cobrar', -cuentas.yaFacturado],
               ['Remitos o cantidades sin elegir', -cuentas.noElegido],
               ['Ajustes sin remito asociado', -cuentas.otros],
@@ -43866,7 +43889,7 @@ function obtenerCategoriaProducto(producto) {
                                 onChange={(e) => setForm({ seleccion: { ...seleccion, [mov.id]: e.target.checked ? seleccionInicialRemito(mov.id, porSaldo ? 'saldo' : 'completo') : {} } })}
                               />
                               <div className="sf-fac-rem-dato">
-                                <strong>{mov?.detallesPago?.tipoComprobante === 'remito_r' ? 'Remito R' : 'Remito X'} {textoSeguroTrim(mov?.detallesPago?.numeroComprobante, 'S/N')}</strong>
+                                <strong>{textoSeguroTrim(mov?.detallesPago?.numeroComprobante, '') ? `${mov?.detallesPago?.tipoComprobante === 'remito_r' ? 'Remito R' : 'Remito X'} ${mov.detallesPago.numeroComprobante}` : textoSeguroTrim(mov?.descripcion, 'Venta sin número')}</strong>
                                 <span>{formatearFecha(mov.fecha)}{yaParcial ? ' · Ya facturado en parte' : ''}{pagado > 0.009 ? ` · ${formatearDinero(disponible)}, ya cobrado ${formatearDinero(pagado)}` : ''}</span>
                               </div>
                               {parteElegida > 0.009 && !completo && <em className="sf-fac-tag">Parcial</em>}
