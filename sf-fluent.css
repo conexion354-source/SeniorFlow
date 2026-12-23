@@ -5438,7 +5438,8 @@ html body .sf-app-shell .sf-sb .sf-sb-nota.sf-nt-urg { color: #c42b1c; }
 /* Variación de precio */
 html body .sf-app-shell .sf-vp .sf-vp-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 @media (max-width: 1300px) { html body .sf-app-shell .sf-vp .sf-vp-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-html body .sf-app-shell .sf-vp .sf-vp-kpis em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body .sf-app-shell .sf-vp .sf-vp-kpis > * { min-width: 0; overflow: hidden; }
+html body .sf-app-shell .sf-vp .sf-vp-kpis em { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html body .sf-app-shell .sf-vp .sf-vp-nota { display: block; margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--sfw-text-2); }
 html body .sf-app-shell .sf-vp .sf-vp-nota.sf-nt-urg { color: #c42b1c; }
 html body .sf-app-shell .sf-vp .sf-vp-link { padding: 0; border: 0; background: none; color: var(--sfw-accent); font-size: 14px; cursor: pointer; }
@@ -5448,3 +5449,4 @@ html body .sf-app-shell .sf-vp .sf-vp-aviso { font-size: 14px; color: var(--sfw-
 html body .sf-app-shell .sf-vp-limpiar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 html body .sf-app-shell .sf-vp-limpiar select { min-width: 220px; height: 32px; padding: 0 10px; border: 1px solid var(--sfw-border-strong); border-radius: 4px; background: #fff; font-size: 14px; }
 html body .sf-app-shell .sf-vp-reporte { display: flex; flex-direction: column; gap: 12px; }
+html body .sf-app-shell .sf-vp .sf-vp-ayuda { flex: 1 1 100%; font-size: 14px; line-height: 20px; color: var(--sfw-text-2); }

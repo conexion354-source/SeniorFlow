@@ -1415,6 +1415,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-268',
+    fecha: '2026-12-23',
+    titulo: 'La variación se recalcula al corregir un producto',
+    cambios: [
+      'Si después de importar corregís que un producto viene por blíster, caja o rollo, el aumento que había quedado registrado se rehace por unidad y sale de «Para revisar».',
+      '«Para revisar» tiene el botón Corregir, que abre la ficha del producto.',
+      'La tarjeta «Mayor aumento» muestra el producto al tocarla y ya no se le sale el texto.'
+    ]
+  },
+  {
     version: '2026.12.22-267',
     fecha: '2026-12-23',
     titulo: 'Variación de precio: limpiar y reporte en PDF',
@@ -4428,6 +4438,43 @@ const clasificarVariacionPrecio = (variacion = {}, factorActual = 1, deshecha = 
   if (cantidadUsual && (cerca(entero) || cerca(1 / entero))) return armar('unidad', nuevo);
   if (cerca(1 / 1.21) || cerca(1 / 1.105)) return armar('iva', nuevo);
   return armar('precio');
+};
+// Rehace la historia de costos de un producto con su unidad de hoy. Si después de
+// una importación se corrige que venía por blíster de 5, el costo importado se
+// divide también en el registro viejo: $1.000 → $4.500 pasa a ser $1.000 → $900.
+// lista: registros del mismo producto y proveedor, del más nuevo al más viejo.
+const recalcularVariacionesPorUnidad = (lista = [], factorActual = 1) => {
+  const corregidas = new Map();
+  const masCercano = (opciones, referencia) => opciones.reduce((mejor, valor) => (
+    Math.abs(Math.log(valor / referencia)) < Math.abs(Math.log(mejor / referencia)) - 1e-9 ? valor : mejor
+  ));
+  let cambio = 1; // por cuánto multiplicar un costo viejo para llevarlo a la unidad de hoy
+  let referencia = null;
+  lista.forEach((variacion) => {
+    const base = clasificarVariacionPrecio(variacion, factorActual);
+    if (!(base.nuevo > 0) || !(base.original > 0) || base.clase === 'iva') return;
+    const nuevo = cambio !== 1 && referencia ? masCercano([base.nuevo, base.nuevo * cambio], referencia) : base.nuevo;
+    const escala = nuevo / base.nuevo;
+    if (base.clase === 'unidad') {
+      cambio = (base.nuevo / base.original) * escala;
+      referencia = nuevo;
+      return;
+    }
+    let anterior;
+    if (base.ajustada) {
+      const propio = base.anterior / base.original;
+      anterior = masCercano([base.original * propio * escala, base.original * escala, base.original * propio, base.original], nuevo);
+      cambio = propio * escala;
+    } else {
+      anterior = cambio !== 1 ? masCercano([base.original, base.original * cambio], nuevo) : base.original;
+    }
+    referencia = anterior;
+    if (Math.abs(nuevo / base.nuevo - 1) > 0.001 || Math.abs(anterior / base.anterior - 1) > 0.001) {
+      const porcentaje = (nuevo / anterior - 1) * 100;
+      corregidas.set(variacion.id, { anterior, nuevo, porcentaje, ajustada: true, corregida: true, nuevoOriginal: base.nuevo, escalaNuevo: escala, escalaAnterior: anterior / base.anterior, revisar: porcentaje > 100 || porcentaje < -50 });
+    }
+  });
+  return corregidas;
 };
 const obtenerFactorCompraProducto = (producto = null, proveedor = '') => obtenerEquivalenciaCompra(producto, proveedor).factor;
 const obtenerFactorCompraItem = (item = null) => {
@@ -10283,6 +10330,29 @@ function AppInterna() {
     return () => { activo = false; };
   }, [vista]);
 
+  // Registros a los que una corrección posterior de la unidad les cambia el resultado.
+  const correccionesVariaciones = useMemo(() => {
+    const corregidas = new Map();
+    if (vista !== 'variacion_precios') return corregidas;
+    const porId = new Map((productos || []).map((producto) => [producto.id, producto]));
+    const grupos = new Map();
+    (variacionesPrecios || []).forEach((v) => {
+      if (!v?.productoId) return;
+      const momento = new Date(v.fecha || 0).getTime();
+      const deshecha = respaldosDeshechos.some((x) => momento >= x.desde && momento <= x.hasta) && new Date(porId.get(v.productoId)?.fechaRestauracionPrecio || 0).getTime() > momento;
+      if (deshecha) return;
+      const clave = `${v.productoId}|${normalizarTextoBusqueda(v.proveedor || '')}`;
+      if (!grupos.has(clave)) grupos.set(clave, []);
+      grupos.get(clave).push({ v, momento });
+    });
+    grupos.forEach((lista) => {
+      if (lista.length < 2) return;
+      const orden = lista.sort((a, b) => b.momento - a.momento).map((x) => x.v);
+      recalcularVariacionesPorUnidad(orden, obtenerFactorCompraProducto(porId.get(orden[0].productoId), orden[0].proveedor || '')).forEach((valor, id) => corregidas.set(id, valor));
+    });
+    return corregidas;
+  }, [vista, productos, variacionesPrecios, respaldosDeshechos]);
+
   const variacionesPreciosDelMes = useMemo(() => {
     if (vista !== 'variacion_precios') return [];
     const busqueda = normalizarTextoBusqueda(busquedaVariacionPrecios);
@@ -10299,13 +10369,17 @@ function AppInterna() {
       const deshecha = respaldosDeshechos.some((r) => momento >= r.desde && momento <= r.hasta) && new Date(producto?.fechaRestauracionPrecio || 0).getTime() > momento;
       const factor = obtenerFactorCompraProducto(producto, variacion.proveedor || '');
       let clasificada = clasificarVariacionPrecio(variacion, factor, deshecha);
+      const correccion = clasificada.clase === 'precio' ? correccionesVariaciones.get(variacion.id) : null;
+      if (correccion) clasificada = { ...clasificada, ...correccion };
       if (medidaVariacion === 'gastos' && clasificada.clase === 'precio' && variacion.conGastosNuevo > 0 && variacion.conGastosAnterior > 0) {
-        const porcentaje = (variacion.conGastosNuevo / variacion.conGastosAnterior - 1) * 100;
-        clasificada = { ...clasificada, anterior: variacion.conGastosAnterior, nuevo: variacion.conGastosNuevo, porcentaje, ajustada: false, revisar: porcentaje > 100 || porcentaje < -50 };
+        const nuevo = variacion.conGastosNuevo * (correccion?.escalaNuevo || 1);
+        const anterior = variacion.conGastosAnterior * (correccion?.escalaAnterior || 1);
+        const porcentaje = (nuevo / anterior - 1) * 100;
+        clasificada = { ...clasificada, anterior, nuevo, porcentaje, ajustada: Boolean(correccion), revisar: porcentaje > 100 || porcentaje < -50 };
       }
       return { ...variacion, ...clasificada, producto, factor, momento, proveedor: variacion.proveedor || 'Sin proveedor informado' };
     });
-  }, [vista, productos, variacionesPrecios, mesVariacionesPrecios, busquedaVariacionPrecios, respaldosDeshechos, medidaVariacion]);
+  }, [vista, productos, variacionesPrecios, mesVariacionesPrecios, busquedaVariacionPrecios, respaldosDeshechos, medidaVariacion, correccionesVariaciones]);
 
   // Un renglón por producto y proveedor: del primer costo del mes al último.
   const variacionesPorProducto = useMemo(() => {
@@ -26138,7 +26212,9 @@ function obtenerCategoriaProducto(producto) {
       ivaIncluido: cambioCosto ? sugerida.ivaIncluido : Boolean(guardada.ivaIncluido),
       ivaLista: textoSeguroTrim(guardada.ivaLista, ''),
       monedaLista: cambioCosto ? sugerida.monedaLista : (guardada.monedaLista || 'ARS'),
-      costoPorBulto: Boolean(guardada.costoPorBulto),
+      // Si después de esa importación se cargaron productos por rollo o paquete, se
+      // vuelve a sugerir según sus costos.
+      costoPorBulto: Boolean(guardada.costoPorBulto) || analizarRollosLista(filas, { ...elegidas, proveedor }).porRollo,
       recordada: { fecha: guardada.fecha || '', faltantes: Array.from(new Set(faltantes)) }
     };
   };
@@ -37179,11 +37255,12 @@ function obtenerCategoriaProducto(producto) {
           const textoDescarte = { unidad: 'Cambió la unidad (rollo, paquete o metro)', iva: 'Se quitó el IVA del costo', deshecha: 'Se volvió atrás' };
           const unidadDe = (v) => etiquetaUnidadVentaSingular(v.producto?.unidad);
           const tituloMedida = medidaVariacion === 'lista' && !viendoDescartadas ? 'Precio' : 'Costo';
-          const notaMedida = (v) => (!enMovimientos || viendoDescartadas || medidaVariacion !== 'lista' ? '' : !v.medida ? 'registro viejo, puede incluir gastos' : v.medida === 'sinGastos' ? 'con descuento de factura' : '');
+          const notaMedida = (v) => (!enMovimientos || viendoDescartadas ? '' : v.corregida && Math.abs(v.nuevoOriginal / v.nuevo - 1) > 0.001 && medidaVariacion === 'lista' ? `corregido, se había cargado ${formatearDinero(v.nuevoOriginal)}` : medidaVariacion !== 'lista' ? '' : !v.medida ? 'registro viejo, puede incluir gastos' : v.medida === 'sinGastos' ? 'con descuento de factura' : '');
           const signo = (n) => (n > 0 ? '+' : '');
           const chip = (n) => <span className={`sf-vp-chip ${n > 0 ? 'is-up' : 'is-down'}`}>{n > 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}{signo(n)}{formatearPorcentaje(n)}%</span>;
           const elegir = (clave) => { setFiltroDireccionVariacion(clave); if (subvistaVariacionPrecios === 'proveedores') setSubvistaVariacionPrecios('productos'); };
           const exportar = () => descargarCsvSimple(`variacion_precios_${mesVariacionesPrecios || 'todo'}.csv`, [['Fecha', 'Código', 'Producto', 'Proveedor', `${tituloMedida} anterior por unidad`, `${tituloMedida} nuevo por unidad`, 'Unidad', 'Variación %', enMovimientos ? 'Origen' : 'Cambios en el mes'], ...visibles.map((v) => [formatearFecha(v.fecha), v.codigo || '', v.descripcion, v.proveedor, v.anterior, v.nuevo, unidadDe(v), pct(v), viendoDescartadas ? textoDescarte[v.clase] : enMovimientos ? textoOrigen(v) : v.cambios])]);
+          const corregirProducto = (producto) => { setCampoPrecioProductoPreferido('costo'); setBusquedaComponenteCompuesto(''); setModoFormularioProducto('edicion'); setProductoAEditar(producto); setFormProducto(crearFormularioProducto({ ...producto, generarCodigoAutomatico: false })); limpiarEdicionTaxonomias(); setSeccionProducto('precio'); setModalActivo('nuevo_producto'); };
           const irAProducto = (v) => { setBusquedaInventario(v.codigo || v.descripcion || ''); setVista('inventario'); };
           const moverMes = (delta) => {
             const [a, m] = (mesVariacionesPrecios || '').split('-').map(Number);
@@ -37216,7 +37293,7 @@ function obtenerCategoriaProducto(producto) {
               <button type="button" className={`sf-trk-kpi ${filtroDireccionVariacion === 'todas' ? 'is-active' : ''}`} onClick={() => elegir('todas')}><span>Productos con cambios</span><strong>{variacionesPorProducto.length}</strong><em>En el mes</em></button>
               <button type="button" className={`sf-trk-kpi ${filtroDireccionVariacion === 'subida' ? 'is-active' : ''}`} onClick={() => elegir('subida')}><span>Aumentaron</span><strong className="sf-nt-urg">{subidas.length}</strong><em>{subidas.length ? `Promedio +${formatearPorcentaje(promedio(subidas))}%` : 'Sin aumentos'}</em></button>
               <button type="button" className={`sf-trk-kpi ${filtroDireccionVariacion === 'baja' ? 'is-active' : ''}`} onClick={() => elegir('baja')}><span>Bajaron</span><strong className="sf-vp-down">{bajas.length}</strong><em>{bajas.length ? `Promedio ${formatearPorcentaje(promedio(bajas))}%` : 'Sin bajas'}</em></button>
-              <div className="sf-trk-kpi"><span>Mayor aumento</span><strong>{mayor ? `+${formatearPorcentaje(pct(mayor))}%` : '—'}</strong><em title={mayor?.descripcion}>{mayor ? mayor.descripcion : 'Sin aumentos'}</em></div>
+              <button type="button" className="sf-trk-kpi" disabled={!mayor} title={mayor ? 'Ver el producto' : undefined} onClick={() => { setProveedorVariacion('todos'); setUmbralVariacionPrecios(''); setSubvistaVariacionPrecios('productos'); setFiltroDireccionVariacion('todas'); setBusquedaVariacionPrecios(mayor.codigo || mayor.descripcion || ''); }}><span>Mayor aumento</span><strong>{mayor ? `+${formatearPorcentaje(pct(mayor))}%` : '—'}</strong><em>{mayor ? 'Ver producto' : 'Sin aumentos'}</em></button>
               <button type="button" className={`sf-trk-kpi ${filtroDireccionVariacion === 'revisar' ? 'is-active' : ''}`} onClick={() => elegir('revisar')}><span>Para revisar</span><strong>{aRevisar.length}</strong><em>Más del doble o menos de la mitad</em></button>
               <button type="button" className={`sf-trk-kpi ${viendoDescartadas ? 'is-active' : ''}`} onClick={() => elegir('descartadas')}><span>No son aumentos</span><strong>{descartadas.length}</strong><em>Unidad, IVA o deshechos</em></button>
             </div>
@@ -37228,6 +37305,7 @@ function obtenerCategoriaProducto(producto) {
                   <button type="button" onClick={() => setSubvistaVariacionPrecios('listado')} className={subvistaVariacionPrecios === 'listado' ? 'bg-white' : ''}>Cada cambio</button>
                   <button type="button" onClick={() => { setSubvistaVariacionPrecios('proveedores'); setFiltroDireccionVariacion('todas'); }} className={subvistaVariacionPrecios === 'proveedores' ? 'bg-white' : ''}>Por proveedor</button>
                 </div>}
+                {filtroDireccionVariacion === 'revisar' && aRevisar.length > 0 && <span className="sf-vp-ayuda">¿Viene por blíster, caja o rollo? Tocá Corregir y cargá la unidad de compra en el proveedor: la variación se recalcula sola.</span>}
                 {!viendoDescartadas && <label className="sf-bs-field"><span>Comparar</span>
                   <SelectSF value={medidaVariacion} onChange={(e) => setMedidaVariacion(e.target.value)}>
                     <option value="lista">Precio de lista, sin gastos</option>
@@ -37271,11 +37349,11 @@ function obtenerCategoriaProducto(producto) {
                               <td className="sf-nt-main"><strong>{v.descripcion}</strong><small>Código: {v.codigo || '—'}</small></td>
                               <td className="sf-muted">{v.proveedor}</td>
                               <td className="sf-muted">{viendoDescartadas ? <>{textoDescarte[v.clase]}<small className="sf-vp-nota">{textoOrigen(v)}</small></> : enMovimientos ? textoOrigen(v) : v.cambios === 1 ? '1 cambio' : <button type="button" className="sf-vp-link" onClick={() => { setBusquedaVariacionPrecios(v.codigo || v.descripcion || ''); setSubvistaVariacionPrecios('listado'); }}>{v.cambios} cambios</button>}</td>
-                              <td className="sf-r sf-muted">{formatearDinero(viendoDescartadas ? v.original : v.anterior)}{!viendoDescartadas && enMovimientos && v.ajustada && <small className="sf-vp-nota">estaba cargado {formatearDinero(v.original)}</small>}</td>
+                              <td className="sf-r sf-muted">{formatearDinero(viendoDescartadas ? v.original : v.anterior)}{!viendoDescartadas && enMovimientos && v.ajustada && Math.abs(v.original - v.anterior) > 0.005 && medidaVariacion === 'lista' && <small className="sf-vp-nota">estaba cargado {formatearDinero(v.original)}</small>}</td>
                               <td className="sf-r"><strong>{formatearDinero(v.nuevo)}</strong>{conUnidad && <small className="sf-vp-nota">por {unidadDe(v)}</small>}{notaMedida(v) && <small className="sf-vp-nota">{notaMedida(v)}</small>}</td>
                               {!viendoDescartadas && <><td className={`sf-r ${v.porcentaje > 0 ? 'sf-nt-urg' : 'sf-vp-down'}`}>{signo(v.nuevo - v.anterior)}{formatearDinero(v.nuevo - v.anterior)}</td>
                               <td className="sf-r">{chip(pct(v))}{v.revisar && <small className="sf-vp-nota sf-nt-urg">revisar</small>}</td></>}
-                              <td className="sf-r sf-nowrap"><button type="button" className="sf-bud-btn sf-nt-go" onClick={() => irAProducto(v)}>Ver producto <ChevronRight size={14} /></button></td>
+                              <td className="sf-r sf-nowrap">{v.revisar && !viendoDescartadas && v.producto && <><button type="button" className="sf-bud-btn sf-w-siempre" onClick={() => corregirProducto(v.producto)}>Corregir</button>{' '}</>}<button type="button" className="sf-bud-btn sf-nt-go" onClick={() => irAProducto(v)}>Ver producto <ChevronRight size={14} /></button></td>
                             </tr>
                           );
                         })}
