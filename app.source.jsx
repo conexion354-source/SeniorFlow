@@ -874,11 +874,13 @@ const ESTILOS_PANTALLA_CLIENTE = `
   body { height: 100%; overflow: hidden; font-family: "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; background: #f6f7f7; color: #14201f; -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none; cursor: none; }
   body.con-mouse { cursor: default; }
   #pantalla { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 32.2%; }
-  #iz { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 2rem 2.75rem; }
+  /* El blanco de los logos sin transparencia se funde con el fondo. */
+  .cab img, .es-logo img, .marca { mix-blend-mode: multiply; }
+  #iz { isolation: isolate; background: #f6f7f7; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 2rem 2.75rem; }
   #de { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 2.75rem 2.5rem 2rem; background: var(--panel); color: #fff; overflow: hidden; }
   #de small { display: block; font-size: 1.25rem; line-height: 1.35; color: rgba(255, 255, 255, .76); }
-  .cab { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 2rem; height: 3rem; margin-bottom: 1.75rem; }
-  .cab img { max-height: 3rem; max-width: 16rem; object-fit: contain; }
+  .cab { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 2rem; height: 4.5rem; margin-bottom: 1.1rem; }
+  .cab img { max-height: 4.5rem; max-width: 20rem; object-fit: contain; }
   .cab b { font-size: 1.65rem; font-weight: 700; }
   .cab span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.2rem; color: #5b6968; }
   h1 { flex: none; font-size: 2.875rem; line-height: 1.12; font-weight: 650; letter-spacing: -.015em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
@@ -916,7 +918,7 @@ const ESTILOS_PANTALLA_CLIENTE = `
   .sin-panel #de { display: none; }
   .centro { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
   .centro.es-logo { align-items: center; }
-  .centro.es-logo img { max-width: 34rem; max-height: 18rem; object-fit: contain; }
+  .centro.es-logo img { width: 36rem; max-width: 100%; height: 20rem; object-fit: contain; }
   .centro.es-logo b { font-size: 5rem; font-weight: 700; letter-spacing: -.02em; text-align: center; }
   .pago { margin-top: 2.25rem; }
   .pago div { padding: 1.35rem 0; border-top: 1px solid #dfe4e3; }
@@ -1523,6 +1525,12 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-273',
+    fecha: '2026-12-23',
+    titulo: 'Pantalla del cliente: logo sin recuadro',
+    cambios: ['Los logos con fondo blanco ya no muestran un recuadro en la pantalla del cliente, y el logo se ve más grande.']
+  },
   {
     version: '2026.12.22-272',
     fecha: '2026-12-23',
