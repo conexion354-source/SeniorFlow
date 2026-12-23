@@ -1415,6 +1415,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-261',
+    fecha: '2026-12-22',
+    titulo: 'El importador recuerda cada proveedor',
+    cambios: [
+      'Después de importar una lista queda guardada la configuración del proveedor (hoja, columnas, IVA, moneda y rollo) y se usa sola la próxima vez. Si el archivo cambió, avisa qué columna falta.',
+      'El descuento especial que se escribe para una lista vale solo para esa lista: la siguiente vuelve a usar el del proveedor.',
+      'Los productos que vienen con el mismo precio pueden renovar su fecha de actualización sin cambiar los importes.'
+    ]
+  },
+  {
     version: '2026.12.22-260',
     fecha: '2026-12-22',
     titulo: 'Importador de listas corregido',
@@ -4236,6 +4246,8 @@ const normalizarProveedorCosto = (costo = {}, index = 0) => ({
   condicionCompra: textoSeguroTrim(costo?.condicionCompra, ''),
   costoEsLista: Boolean(costo?.costoEsLista),
   descuentosOverride: Array.isArray(costo?.descuentosOverride) ? costo.descuentosOverride : null,
+  // El descuento propio vino de una lista puntual: la próxima lista no lo hereda.
+  descuentoDeLista: Boolean(costo?.descuentoDeLista),
   gastosOverride: costo?.gastosOverride ?? null,
   listaConIva: Boolean(costo?.listaConIva),
   ivaLista: ['10.5', '21'].includes(String(costo?.ivaLista)) ? String(costo.ivaLista) : '',
@@ -6537,6 +6549,7 @@ function AppInterna() {
     ivaLista: '',
     descuentoLista: '',
     monedaLista: 'ARS',
+    recordada: null,
     costoPorBulto: false,
     crearProductosNuevos: false
   });
@@ -23426,6 +23439,7 @@ const abrirPuntoVenta = () => {
       moneda: ed.moneda,
       condicionCompra: ed.esCompra ? 'Compra' : ed.condicionCompra,
       descuentosOverride: !ed.esCompra && ed.overrideDesc ? ed.descuentos : null,
+      descuentoDeLista: Boolean(!ed.esCompra && ed.overrideDesc && filaPrev?.descuentoDeLista && JSON.stringify(filaPrev?.descuentosOverride) === JSON.stringify(ed.descuentos)),
       gastosOverride: !ed.esCompra && ed.overrideGastos ? ed.gastos : null,
       costoEsLista: !ed.esCompra,
       costoConfirmadoCompra: Boolean(ed.esCompra),
@@ -25568,6 +25582,7 @@ function obtenerCategoriaProducto(producto) {
     ivaLista: '',
     descuentoLista: '',
     monedaLista: 'ARS',
+    recordada: null,
     costoPorBulto: false,
     crearProductosNuevos: false
   });
@@ -25631,12 +25646,75 @@ function obtenerCategoriaProducto(producto) {
     };
   };
 
-  const elegirProveedorImportacion = (proveedor = '') => setConfigImportacionInventario((prev) => ({
-    ...prev,
-    proveedor,
-    descuentoLista: '',
-    ...(columnasArchivoImportacionInventario.length ? detectarColumnasListaInventario(columnasArchivoImportacionInventario, proveedor) : {})
-  }));
+  const COLUMNAS_IMPORTACION = ['columnaCodigoProducto', 'columnaCodigoProveedor', 'columnaDescripcion', 'columnaMarca', 'columnaCategoria', 'columnaCosto', 'columnaPrecio', 'columnaGanancia', 'columnaStock', 'columnaUnidad', 'columnaIva', 'columnaMoneda'];
+  const obtenerImportacionGuardada = (proveedor = '') => {
+    const guardada = proveedor ? obtenerProveedorMaestroPorNombre(proveedor)?.configImportacionLista : null;
+    return guardada && typeof guardada === 'object' && guardada.columnas ? guardada : null;
+  };
+  // Columnas de la lista: las de la última importación de ese proveedor si el
+  // archivo las sigue teniendo; si no, las sugeridas. El descuento especial de
+  // una lista no se recuerda: vale solo para esa vez.
+  const configuracionInicialImportacion = (columnas = [], proveedor = '') => {
+    const sugerida = detectarColumnasListaInventario(columnas, proveedor);
+    const guardada = obtenerImportacionGuardada(proveedor);
+    if (!guardada) return { ...sugerida, recordada: null };
+    const faltantes = [];
+    const elegidas = {};
+    COLUMNAS_IMPORTACION.forEach((campo) => {
+      const titulo = textoSeguroTrim(guardada.columnas[campo], '');
+      const actual = titulo ? columnas.find((columna) => normalizarTextoBusqueda(columna) === normalizarTextoBusqueda(titulo)) : '';
+      if (titulo && !actual) faltantes.push(titulo);
+      elegidas[campo] = actual || (titulo ? sugerida[campo] : '');
+    });
+    const cambioCosto = faltantes.includes(textoSeguroTrim(guardada.columnas.columnaCosto, ''));
+    return {
+      ...elegidas,
+      // Si cambió el título del precio, lo que dice el archivo nuevo manda.
+      ivaIncluido: cambioCosto ? sugerida.ivaIncluido : Boolean(guardada.ivaIncluido),
+      ivaLista: textoSeguroTrim(guardada.ivaLista, ''),
+      monedaLista: cambioCosto ? sugerida.monedaLista : (guardada.monedaLista || 'ARS'),
+      costoPorBulto: Boolean(guardada.costoPorBulto),
+      recordada: { fecha: guardada.fecha || '', faltantes: Array.from(new Set(faltantes)) }
+    };
+  };
+
+  const elegirProveedorImportacion = (proveedor = '') => {
+    const hojas = filasImportacionInventario.__hojas;
+    const hojaGuardada = textoSeguroTrim(obtenerImportacionGuardada(proveedor)?.hoja, '');
+    if (hojas && hojaGuardada && hojaGuardada !== hojas.leida && hojas.todas.some((hoja) => hoja.nombre === hojaGuardada)) {
+      cargarArchivoImportacionInventario(archivoImportacionInventario, hojaGuardada, proveedor);
+      return;
+    }
+    setConfigImportacionInventario((prev) => ({
+      ...prev,
+      proveedor,
+      descuentoLista: '',
+      ivaLista: '',
+      costoPorBulto: false,
+      recordada: null,
+      ...(columnasArchivoImportacionInventario.length ? configuracionInicialImportacion(columnasArchivoImportacionInventario, proveedor) : {})
+    }));
+  };
+
+  const recordarImportacionProveedor = async (cfg = {}, hoja = '') => {
+    const maestro = cfg.proveedor ? obtenerProveedorMaestroPorNombre(cfg.proveedor) : null;
+    if (!maestro?.id) return;
+    try {
+      await updateDoc(doc(db, 'proveedores', maestro.id), {
+        configImportacionLista: {
+          columnas: Object.fromEntries(COLUMNAS_IMPORTACION.map((campo) => [campo, cfg[campo] || ''])),
+          hoja: hoja || '',
+          ivaIncluido: Boolean(cfg.ivaIncluido),
+          ivaLista: cfg.ivaLista || '',
+          monedaLista: cfg.monedaLista || 'ARS',
+          costoPorBulto: Boolean(cfg.costoPorBulto),
+          fecha: new Date().toISOString()
+        }
+      });
+    } catch (error) {
+      console.error('No se pudo recordar la configuración de la lista', error);
+    }
+  };
 
   // Fila del proveedor con el precio de una lista. El costo se guarda siempre sin
   // IVA y sin descuento; el descuento sale de la condición del proveedor (o del
@@ -25662,7 +25740,8 @@ function obtenerCategoriaProducto(producto) {
       costoEsLista: true,
       costoConfirmadoCompra: false,
       condicionCompra: deCompra || !textoSeguroTrim(base?.condicionCompra, '') ? 'Contado' : base.condicionCompra,
-      descuentosOverride: descuentos || (deCompra ? null : (base?.descuentosOverride || descuentoFila)),
+      descuentosOverride: descuentos || (deCompra || base?.descuentoDeLista ? null : (base?.descuentosOverride || descuentoFila)),
+      descuentoDeLista: Boolean(descuentos),
       gastosOverride: deCompra ? null : (base?.gastosOverride ?? null),
       descuento: '',
       descuentoProducto: '',
@@ -25681,25 +25760,30 @@ function obtenerCategoriaProducto(producto) {
     return fila?.[columna] ?? '';
   };
 
-  const cargarArchivoImportacionInventario = async (file, hoja = '') => {
+  const cargarArchivoImportacionInventario = async (file, hoja = '', proveedorElegido = null) => {
+    const proveedorLista = proveedorElegido ?? (configImportacionInventario.proveedor || filtroProveedorInventario || '');
     setArchivoImportacionInventario(file || null);
     setFilasImportacionInventario([]);
     setColumnasArchivoImportacionInventario([]);
     setResumenImportacionInventario(null);
-    setConfigImportacionInventario((prev) => ({ ...crearConfigImportacionInventarioVacia(), proveedor: prev.proveedor || filtroProveedorInventario || '' }));
+    setConfigImportacionInventario((prev) => ({ ...crearConfigImportacionInventarioVacia(), crearProductosNuevos: Boolean(prev.crearProductosNuevos), proveedor: proveedorLista }));
     if (!file) return;
 
     try {
       const nombre = file.name.toLowerCase();
       const esCsv = nombre.endsWith('.csv') || nombre.endsWith('.txt');
-      const filas = esCsv ? await leerCSVInventario(file) : await leerExcelInventario(file, hoja);
+      const hojaGuardada = textoSeguroTrim(obtenerImportacionGuardada(proveedorLista)?.hoja, '');
+      let filas = esCsv ? await leerCSVInventario(file) : await leerExcelInventario(file, hoja);
+      if (!esCsv && !hoja && hojaGuardada && hojaGuardada !== filas.__hojas?.leida && (filas.__hojas?.todas || []).some((item) => item.nombre === hojaGuardada)) {
+        filas = await leerExcelInventario(file, hojaGuardada);
+      }
       const columnas = obtenerColumnasDesdeFilas(filas);
       setFilasImportacionInventario(filas);
       setColumnasArchivoImportacionInventario(columnas);
       setConfigImportacionInventario((prev) => ({
         ...prev,
-        proveedor: prev.proveedor || filtroProveedorInventario || '',
-        ...detectarColumnasListaInventario(columnas, prev.proveedor || filtroProveedorInventario || '')
+        proveedor: proveedorLista,
+        ...configuracionInicialImportacion(columnas, proveedorLista)
       }));
       if (!filas.length) {
         await notificarSistema('El archivo no contiene filas para importar.', {
@@ -26050,7 +26134,19 @@ function obtenerCategoriaProducto(producto) {
           const porcentajePrecio = precioDespues !== null && precioAntes > 0 ? ((precioDespues - precioAntes) / precioAntes) * 100 : null;
           const final = { ...base, ...etiqueta, producto, productoId: producto.id, descripcion: producto.descripcion, codigoProducto: producto.codigo, cambios, precioLista: costoValido ? costoArchivo : null, costoAntes, costoDespues, precioAntes, precioDespues, stockAntes, stockDespues: updates.cantidad ?? null, porcentajeCosto, porcentajePrecio, variacionAlta: Math.max(Math.abs(porcentajeCosto || 0), Math.abs(porcentajePrecio || 0)) > 25 };
           if (!cambios.length) {
-            filasVista.push({ ...final, estado: 'sin_cambios', motivo: 'Los valores ya están actualizados.' });
+            // La lista confirma el mismo precio: se puede renovar solo la fecha.
+            const confirmaPrecio = costoValido || precioValido;
+            filasVista.push({
+              ...final,
+              estado: 'sin_cambios',
+              motivo: confirmaPrecio ? 'Mismo precio que ya tenía.' : 'Los valores ya están actualizados.',
+              renovar: confirmaPrecio ? {
+                ...updates,
+                fechaActualizacion: fechaIso,
+                fechaActualizacionPrecio: fechaIso,
+                ...(costoValido ? { fechaActualizacionCostoProveedor: fechaIso } : {})
+              } : null
+            });
           } else {
             updates.fechaActualizacion = fechaIso;
             if (updates.precio !== undefined || updates.costo !== undefined || updates.ganancia !== undefined) updates.fechaActualizacionPrecio = fechaIso;
@@ -26087,11 +26183,12 @@ function obtenerCategoriaProducto(producto) {
         actualizar: contar('actualizar'),
         crear: contar('crear'),
         sinCambios: contar('sin_cambios'),
+        renovables: filasVista.filter((f) => f.renovar).length,
         sinCoincidencia: contar('sin_coincidencia'),
         problemas: contar('sin_codigo') + contar('invalida') + contar('duplicado'),
         variacionAlta: filasVista.filter((f) => f.variacionAlta && f.estado === 'actualizar').length
       };
-      setVistaPreviaImportacionInventario({ filas: filasVista, resumen, proveedor: proveedorNombre, archivo: archivoImportacionInventario?.name || '' });
+      setVistaPreviaImportacionInventario({ renovarFechas: true, filas: filasVista, resumen, proveedor: proveedorNombre, archivo: archivoImportacionInventario?.name || '' });
       setFiltroVistaImportacionInventario(resumen.actualizar + resumen.crear > 0 ? 'cambios' : 'todos');
       setPasoImportacionInventario(3);
     } catch (error) {
@@ -26110,7 +26207,13 @@ function obtenerCategoriaProducto(producto) {
   };
 
   const aplicarImportacionInventario = async () => {
-    const seleccionadas = (vistaPreviaImportacionInventario?.filas || []).filter((f) => f.seleccionado && ['actualizar', 'crear'].includes(f.estado));
+    const filasAnalizadas = vistaPreviaImportacionInventario?.filas || [];
+    const seleccionadas = [
+      ...filasAnalizadas.filter((f) => f.seleccionado && ['actualizar', 'crear'].includes(f.estado)),
+      ...(vistaPreviaImportacionInventario?.renovarFechas ? filasAnalizadas.filter((f) => f.renovar) : [])
+    ];
+    const configUsada = configImportacionInventario;
+    const hojaUsada = filasImportacionInventario.__hojas?.leida || '';
     if (!seleccionadas.length) {
       await notificarSistema('No hay cambios seleccionados para aplicar.', { tipo: 'warning', titulo: 'Sin selección' });
       return;
@@ -26130,7 +26233,7 @@ function obtenerCategoriaProducto(producto) {
       diferirCantidad: true
     });
     const errores = [];
-    let actualizados = 0; let creados = 0; let variaciones = 0; let procesadas = 0; let siguiente = 0;
+    let actualizados = 0; let renovados = 0; let creados = 0; let variaciones = 0; let procesadas = 0; let siguiente = 0;
     const publicar = () => setProgresoImportacionInventario((prev) => ({ ...prev, procesadas, actualizados, creados, variaciones, errores: errores.length }));
     const trabajar = async () => {
       while (siguiente < seleccionadas.length) {
@@ -26142,8 +26245,8 @@ function obtenerCategoriaProducto(producto) {
             creados += 1;
           } else {
             await respaldo.respaldar(item.producto);
-            await updateDoc(doc(db, 'productos', item.producto.id), limpiarDatoFirestore(item.updates));
-            actualizados += 1;
+            await updateDoc(doc(db, 'productos', item.producto.id), limpiarDatoFirestore(item.renovar || item.updates));
+            if (item.renovar) renovados += 1; else actualizados += 1;
             if (item.variacionCosto) {
               const guardada = await registrarVariacionPrecio({ producto: item.producto, precioAnterior: item.variacionCosto.anterior, precioNuevo: item.variacionCosto.nuevo, proveedor: proveedorNombre, origen: 'lista_proveedor', tipoVariacion: 'costo_proveedor', archivo: nombreArchivo });
               if (guardada) variaciones += 1;
@@ -26161,16 +26264,17 @@ function obtenerCategoriaProducto(producto) {
       await Promise.all(Array.from({ length: Math.min(6, seleccionadas.length) }, () => trabajar()));
       publicar();
       await respaldo.finalizar();
+      if (actualizados + renovados + creados > 0) await recordarImportacionProveedor(configUsada, hojaUsada);
       const cancelado = cancelarImportacionInventarioRef.current;
       setErroresImportacionInventario(errores);
       setResumenImportacionInventario({
         total: vistaPreviaImportacionInventario?.resumen?.total || seleccionadas.length,
-        actualizados, creados, errores: errores.length, cancelado, pendientes: seleccionadas.length - procesadas,
+        actualizados, renovados, creados, errores: errores.length, cancelado, pendientes: seleccionadas.length - procesadas,
         sinCambios: vistaPreviaImportacionInventario?.resumen?.sinCambios || 0,
         omitidas: (vistaPreviaImportacionInventario?.resumen?.sinCoincidencia || 0) + (vistaPreviaImportacionInventario?.resumen?.problemas || 0),
         respaldoId: respaldo.obtenerId(), variaciones
       });
-      await notificarSistema(`${cancelado ? 'Importación detenida' : 'Importación lista'}: ${actualizados} actualizado(s), ${creados} creado(s)${errores.length ? ` y ${errores.length} con error` : ''}.`, { tipo: errores.length ? 'warning' : 'success', titulo: cancelado ? 'Importación detenida' : 'Inventario importado' });
+      await notificarSistema(`${cancelado ? 'Importación detenida' : 'Importación lista'}: ${actualizados} actualizado(s)${renovados ? `, ${renovados} con el mismo precio y la fecha renovada` : ''}, ${creados} creado(s)${errores.length ? ` y ${errores.length} con error` : ''}.`, { tipo: errores.length ? 'warning' : 'success', titulo: cancelado ? 'Importación detenida' : 'Inventario importado' });
     } catch (error) {
       console.error('Error importando inventario', error);
       setErroresImportacionInventario(errores);
@@ -40301,6 +40405,7 @@ function obtenerCategoriaProducto(producto) {
         const filasVista = vista?.filas || [];
         const accionables = filasVista.filter((f) => ['actualizar', 'crear'].includes(f.estado));
         const seleccionadas = accionables.filter((f) => f.seleccionado);
+        const renovables = vista?.renovarFechas ? (vista?.resumen?.renovables || 0) : 0;
         const filtros = [
           ['cambios', 'Con cambios', accionables.length],
           ['actualizar', 'Actualizar', vista?.resumen?.actualizar || 0],
@@ -40333,7 +40438,7 @@ function obtenerCategoriaProducto(producto) {
         ) : paso === 2 ? (
           <div className="sf-imp-foot"><span className={`sf-imp-hint ${problemaConfig ? 'is-bad' : ''}`}>{problemaConfig || 'Todo listo: vamos a revisar qué cambia antes de guardar nada.'}</span><div><button type="button" className="sf-imp-btn" disabled={bloqueado} onClick={() => setPasoImportacionInventario(1)}>Atrás</button><button type="button" className="sf-imp-btn is-primary" disabled={bloqueado || Boolean(problemaConfig)} onClick={analizarImportacionInventario}>{analizandoImportacionInventario ? <><Loader2 size={15} className="animate-spin" /> Analizando…</> : <>Revisar cambios <ChevronRight size={15} /></>}</button></div></div>
         ) : paso === 3 ? (
-          <div className="sf-imp-foot"><span className="sf-imp-hint">{seleccionadas.length} de {accionables.length} cambios seleccionados · se guarda un respaldo para poder deshacer</span><div><button type="button" className="sf-imp-btn" onClick={() => setPasoImportacionInventario(2)}>Atrás</button><button type="button" className="sf-imp-btn is-primary" disabled={!seleccionadas.length} onClick={aplicarImportacionInventario}>Aplicar {seleccionadas.length} cambio{seleccionadas.length === 1 ? '' : 's'}</button></div></div>
+          <div className="sf-imp-foot"><span className="sf-imp-hint">{seleccionadas.length} de {accionables.length} cambios seleccionados · se guarda un respaldo para poder deshacer</span><div><button type="button" className="sf-imp-btn" onClick={() => setPasoImportacionInventario(2)}>Atrás</button><button type="button" className="sf-imp-btn is-primary" disabled={!seleccionadas.length && !renovables} onClick={aplicarImportacionInventario}>{seleccionadas.length ? `Aplicar ${seleccionadas.length} cambio${seleccionadas.length === 1 ? '' : 's'}` : renovables ? `Renovar ${renovables} fecha${renovables === 1 ? '' : 's'}` : 'Aplicar 0 cambios'}</button></div></div>
         ) : (
           <div className="sf-imp-foot"><span className="sf-imp-hint">{importandoInventario ? 'No cierres esta ventana mientras se guardan los cambios.' : 'Importación finalizada.'}</span><div>
             {importandoInventario ? <button type="button" className="sf-imp-btn is-danger" onClick={() => { cancelarImportacionInventarioRef.current = true; }}>Detener</button> : <><button type="button" className="sf-imp-btn" onClick={() => reiniciarImportacionInventario(filtroProveedorInventario || '')}>Importar otra lista</button><button type="button" className="sf-imp-btn is-primary" onClick={() => setModalActivo(null)}>Cerrar</button></>}
@@ -40397,6 +40502,13 @@ function obtenerCategoriaProducto(producto) {
 
             {paso === 2 && (
               <div className="sf-imp-pane">
+                {cfg.recordada && (
+                  <p className={`sf-imp-cuenta ${cfg.recordada.faltantes.length ? 'is-aviso' : ''}`}>
+                    {cfg.recordada.faltantes.length
+                      ? `El archivo cambió desde la última vez: ya no tiene ${cfg.recordada.faltantes.map((t) => `«${t}»`).join(', ')}. Revisá las columnas antes de seguir.`
+                      : `Usamos la configuración de la última lista de ${cfg.proveedor}${cfg.recordada.fecha ? ` (${formatearFecha(cfg.recordada.fecha)})` : ''}.`}
+                  </p>
+                )}
                 <p className="sf-imp-lead">Indicá qué columna de tu archivo corresponde a cada dato. Detectamos las más probables; revisalas y corregí lo que haga falta.</p>
                 {campos.map(([grupo, lista]) => (
                   <div key={`imp-grupo-${grupo}`} className="sf-imp-group">
@@ -40425,7 +40537,7 @@ function obtenerCategoriaProducto(producto) {
                 {cfg.columnaCosto && (() => {
                   const condiciones = cfg.proveedor ? normalizarCondicionesCompra(obtenerProveedorMaestroPorNombre(cfg.proveedor)) : [];
                   const textoDescuento = (lista = []) => lista.filter((d) => parseNumeroBasico(d) > 0).map((d) => `${d}%`).join(' + ');
-                  const contado = condiciones[0];
+                  const contado = condiciones.find((c) => normalizarTextoBusqueda(c.nombre) === 'contado') || condiciones[0];
                   const propio = descuentosDeTextoLista(cfg.descuentoLista);
                   const aplicado = propio ? textoDescuento(propio) : textoDescuento(contado?.descuentos);
                   const gastos = parseNumeroBasico(contado?.gastos);
@@ -40503,7 +40615,13 @@ function obtenerCategoriaProducto(producto) {
                   <div className="is-warn"><span>Omitidas</span><b>{vista.resumen.sinCoincidencia + vista.resumen.problemas}</b></div>
                 </div>
                 {vista.resumen.variacionAlta > 0 && <div className="sf-imp-alert"><AlertCircle size={16} /> {vista.resumen.variacionAlta} producto(s) cambian más de 25% de costo o precio. Revisalos antes de aplicar (filtro "Variación &gt; 25%").</div>}
-                {vista.resumen.actualizar + vista.resumen.crear === 0 && <div className="sf-imp-alert"><AlertCircle size={16} /> No hay cambios para aplicar. Revisá que el proveedor y las columnas de código sean las correctas (paso 2).</div>}
+                {vista.resumen.actualizar + vista.resumen.crear + vista.resumen.renovables === 0 && <div className="sf-imp-alert"><AlertCircle size={16} /> No hay cambios para aplicar. Revisá que el proveedor y las columnas de código sean las correctas (paso 2).</div>}
+                {vista.resumen.renovables > 0 && (
+                  <label className="sf-imp-check">
+                    <input type="checkbox" checked={Boolean(vista.renovarFechas)} onChange={(e) => setVistaPreviaImportacionInventario((prev) => (prev ? { ...prev, renovarFechas: e.target.checked } : prev))} />
+                    <span><b>Renovar la fecha de {vista.resumen.renovables === 1 ? 'un producto que sigue' : `${vista.resumen.renovables} productos que siguen`} con el mismo precio</b><small>La lista confirma el precio: quedan como actualizados hoy, sin cambiar los importes.</small></span>
+                  </label>
+                )}
                 <div className="sf-imp-chips">
                   {filtros.map(([clave, texto, cantidad]) => <button key={`imp-f-${clave}`} type="button" className={filtroVistaImportacionInventario === clave ? 'is-on' : ''} onClick={() => setFiltroVistaImportacionInventario(clave)}>{texto} <em>{cantidad}</em></button>)}
                 </div>
@@ -40565,7 +40683,7 @@ function obtenerCategoriaProducto(producto) {
                     <div className="sf-imp-kpis">
                       <div className="is-ok"><span>Actualizados</span><b>{resumenImportacionInventario.actualizados}</b></div>
                       <div className="is-new"><span>Creados</span><b>{resumenImportacionInventario.creados}</b></div>
-                      <div><span>Sin cambios</span><b>{resumenImportacionInventario.sinCambios}</b></div>
+                      <div><span>{resumenImportacionInventario.renovados ? 'Fecha renovada' : 'Sin cambios'}</span><b>{resumenImportacionInventario.renovados || resumenImportacionInventario.sinCambios}</b></div>
                       <div className="is-warn"><span>Omitidas</span><b>{resumenImportacionInventario.omitidas}</b></div>
                       <div className={resumenImportacionInventario.errores ? 'is-bad' : ''}><span>Con error</span><b>{resumenImportacionInventario.errores}</b></div>
                     </div>
