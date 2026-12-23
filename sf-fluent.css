@@ -5434,3 +5434,13 @@ html body .sf-app-shell .sf-sb .sf-sb-kpis { grid-template-columns: repeat(7, mi
 html body .sf-app-shell .sf-sb input.sf-sb-cant:not(#_a) { width: 72px !important; height: 30px !important; padding: 0 8px !important; border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background: #fff; font-size: 14px !important; text-align: right; font-variant-numeric: tabular-nums; }
 html body .sf-app-shell .sf-sb .sf-sb-nota { display: block; margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--sfw-text-2); }
 html body .sf-app-shell .sf-sb .sf-sb-nota.sf-nt-urg { color: #c42b1c; }
+
+/* Variación de precio */
+html body .sf-app-shell .sf-vp .sf-vp-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1300px) { html body .sf-app-shell .sf-vp .sf-vp-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+html body .sf-app-shell .sf-vp .sf-vp-kpis em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body .sf-app-shell .sf-vp .sf-vp-nota { display: block; margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-vp .sf-vp-nota.sf-nt-urg { color: #c42b1c; }
+html body .sf-app-shell .sf-vp .sf-vp-link { padding: 0; border: 0; background: none; color: var(--sfw-accent); font-size: 14px; cursor: pointer; }
+html body .sf-app-shell .sf-vp .sf-vp-link:hover { text-decoration: underline; }
+html body .sf-app-shell .sf-vp .sf-vp-aviso { font-size: 14px; color: var(--sfw-text-2); }
