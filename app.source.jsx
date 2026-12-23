@@ -1415,6 +1415,14 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-259',
+    fecha: '2026-12-22',
+    titulo: 'Caja cerrada en pantallas Full HD',
+    cambios: [
+      'El aviso de turno cerrado ya no se estira a toda la altura: queda arriba, a lo ancho, con el historial de cierres debajo.'
+    ]
+  },
+  {
     version: '2026.12.22-258',
     fecha: '2026-12-22',
     titulo: 'Ventanas de carga sin cartel encima',

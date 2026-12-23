@@ -5365,7 +5365,7 @@ html body .sf-app-shell .sf-w-menu-lista .sf-w-menu-nota { margin-left: auto; pa
   html body .sf-app-shell .sf-main > * { flex-shrink: 0; }
   html body .sf-app-shell .sf-main > .sf-status-bar { order: -1; }
   html body .sf-app-shell .sf-main > :is(.h-full, .sf-module-page, [class*="sf-module-"], .sf-reports-page, .space-y-5, .space-y-6):not(#_a) { flex: 1 1 0 !important; height: auto !important; max-height: none !important; min-height: 0 !important; }
-  html body .sf-app-shell .sf-main > :not(.sf-status-bar):not(.h-full):not([class*="sf-module-"]):not(.sf-reports-page):not(.space-y-5):not(.space-y-6):last-child:not(#_a),
+  html body .sf-app-shell .sf-main > :not(.sf-status-bar, .sf-cash-closed, .sf-cash-history):not(.h-full):not([class*="sf-module-"]):not(.sf-reports-page):not(.space-y-5):not(.space-y-6):last-child:not(#_a),
   html body .sf-app-shell .sf-main > .sf-help:not(#_a) { flex: 1 1 0 !important; min-height: 0 !important; overflow-y: auto; }
 }
 
@@ -5387,3 +5387,6 @@ html body .sf-app-shell .sf-w-opcion small { display: block; font-size: 12px; li
 html body .sf-app-shell .sf-w-historial p.sf-w-alerta { padding: 10px 14px; border: 1px solid #f2d589; border-radius: 8px; background: #fff8e6; color: #5c4300; font-size: 14px; line-height: 20px; }
 html body .sf-app-shell .sf-w-historial p.sf-w-mas { padding: 10px 16px; }
 html body .sf-app-shell .sf-mmw-overlay:not(#_a) { margin: 0 !important; }
+
+html body .sf-app-shell :is(.sf-cash-closed, .sf-cash-history):not(#_a) { width: 100%; max-width: none; margin: 0 !important; flex: none !important; }
+html body .sf-app-shell .sf-cash-history:not(#_a) { margin-top: 16px !important; }
