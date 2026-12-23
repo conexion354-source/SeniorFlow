@@ -5396,3 +5396,34 @@ html body .sf-app-shell .sf-imp-cuenta.is-aviso { background: #fff8e6; border-co
 html body .sf-app-shell .sf-imp-field input[type="text"] { height: 32px; padding: 0 8px; border: 1px solid var(--sfw-border-strong); border-radius: 4px; background: #fff; font-size: 14px; }
 /* El pie queda pegado abajo aunque el contenido sea más corto que la ventana. */
 html body .sf-app-shell .sf-modal-panel > .sf-modal-body:has(+ .sf-modal-footer):not(#_a) { flex: 1 1 auto; }
+
+/* Importador: paso Columnas */
+html body .sf-app-shell .sf-imp-dos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+html body .sf-app-shell .sf-imp-tarjeta { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--sfw-border); border-radius: 8px; background: #fff; }
+html body .sf-app-shell .sf-imp-tarjeta h4:not(#_a) { margin: 0 !important; font-size: 14px !important; font-weight: 600 !important; line-height: 20px !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--sfw-text) !important; }
+html body .sf-app-shell .sf-imp-fila { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 12px; align-items: start; }
+html body .sf-app-shell .sf-imp-fila > label { font-size: 14px; line-height: 32px; color: var(--sfw-text); }
+html body .sf-app-shell .sf-imp-fila > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+html body .sf-app-shell .sf-imp-fila :is(select, input[type="text"]):not(#_a) { width: 100%; height: 32px !important; padding: 0 10px !important; border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background: #fff; font-size: 14px !important; color: var(--sfw-text); }
+html body .sf-app-shell .sf-imp-fila input::placeholder { color: var(--sfw-text-2); opacity: 1; }
+html body .sf-app-shell .sf-imp-fila small { font-size: 12px; line-height: 16px; color: var(--sfw-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body .sf-app-shell .sf-imp-fila small.is-larga { white-space: normal; }
+html body .sf-app-shell .sf-imp-ayuda { margin: 0; font-size: 14px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-imp-tarjeta details { margin-top: 2px; padding-top: 12px; border-top: 1px solid var(--sfw-border); }
+html body .sf-app-shell .sf-imp-tarjeta summary { font-size: 14px; color: var(--sfw-accent); cursor: pointer; }
+html body .sf-app-shell .sf-imp-tarjeta details .sf-imp-fila { margin-top: 10px; }
+html body .sf-app-shell .sf-imp-recibo { margin: auto 0 0; padding: 12px 14px; border-radius: 6px; background: var(--sfw-accent-soft); }
+html body .sf-app-shell .sf-imp-recibo > div { display: flex; justify-content: space-between; gap: 16px; font-size: 14px; line-height: 24px; color: var(--sfw-text); }
+html body .sf-app-shell .sf-imp-recibo :is(dt, dd) { margin: 0; min-width: 0; }
+html body .sf-app-shell .sf-imp-recibo dd { font-variant-numeric: tabular-nums; white-space: nowrap; }
+html body .sf-app-shell .sf-imp-recibo .is-titulo dt { font-size: 12px; line-height: 18px; color: var(--sfw-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body .sf-app-shell .sf-imp-recibo > .is-total { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--sfw-border-strong); }
+html body .sf-app-shell .sf-imp-recibo > .is-total :is(dt, dd):not(#_a) { font-weight: 600 !important; }
+html body .sf-app-shell .sf-imp-previa th em { display: block; font-style: normal; font-weight: 400; font-size: 12px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-imp-previa th.is-usada em { color: var(--sfw-accent); }
+@media (max-width: 900px) { html body .sf-app-shell .sf-imp-dos { grid-template-columns: 1fr; } html body .sf-app-shell .sf-imp-fila { grid-template-columns: 1fr; } html body .sf-app-shell .sf-imp-fila > label { line-height: 20px; } }
+
+html body .sf-app-shell .sf-imp-recibo > .is-titulo:not(#_a) dt { white-space: normal; }
+html body .sf-app-shell .sf-imp-table td small.is-aviso { display: block; font-size: 12px; line-height: 14px; color: #a4262c; }
+html body .sf-app-shell .sf-imp-fila .sf-fac-seg:not(#_a) { display: grid !important; grid-template-columns: 1fr 1fr; }
+html body .sf-app-shell .sf-imp-fila .sf-fac-seg button:not(#_a) { justify-content: center; text-align: center; }
