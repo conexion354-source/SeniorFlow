@@ -1415,6 +1415,17 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-263',
+    fecha: '2026-12-23',
+    titulo: 'Stock bajo sugiere según lo que se vende',
+    cambios: [
+      'La cantidad a reponer cubre los días que elijas (30 al empezar) según lo vendido, y nunca deja el producto en el mínimo o por debajo. Se puede corregir a mano.',
+      'Descuenta los pedidos enviados sin recibir, compra por rollo o paquete entero y usa el proveedor vigente.',
+      'La urgencia pone primero lo que se vende y se termina antes. Las devoluciones restan, los compuestos cuentan sus componentes y los Remitos R ya no duplican la venta.',
+      'Nuevos filtros «Por agotarse» (menos de 7 días) y «Sin mínimo», para cargar el mínimo ahí mismo.'
+    ]
+  },
+  {
     version: '2026.12.22-262',
     fecha: '2026-12-23',
     titulo: 'Importador más claro y mucho más rápido',
@@ -6283,6 +6294,13 @@ function AppInterna() {
   const [proveedorStockBajo, setProveedorStockBajo] = useState('todos');
   const [ordenStockBajo, setOrdenStockBajo] = useState('urgencia');
   const [seleccionStockBajo, setSeleccionStockBajo] = useState([]);
+  // Días que tiene que durar lo que se repone, y cantidades corregidas a mano.
+  const [diasReposicion, setDiasReposicion] = useState(() => {
+    try { return [7, 15, 30, 45, 60].includes(Number(localStorage.getItem('sf-dias-reposicion'))) ? Number(localStorage.getItem('sf-dias-reposicion')) : 30; } catch { return 30; }
+  });
+  const [cantidadesReponer, setCantidadesReponer] = useState({});
+  const [minimosNuevos, setMinimosNuevos] = useState({});
+  const [guardandoMinimos, setGuardandoMinimos] = useState(false);
   const [rastreoChequesAbiertos, setRastreoChequesAbiertos] = useState({});
 
   const [formData, setFormData] = useState({ monto: '', efectivo: '', cheques: '', tieneCheques: false, descripcion: '', metodoPago: 'efectivo', detallesPago: {}, impactaCajaReportes: true });
@@ -14468,6 +14486,85 @@ const abrirPuntoVenta = () => {
     }
     return [];
   };
+
+  // Stock bajo: lo vendido en 30 días, lo que ya está pedido y cuánto reponer.
+  const analisisStockBajo = useMemo(() => {
+    if (vista !== 'stock_bajo') return { filas: [], sinMinimo: [] };
+    const DIA = 86400000;
+    const ahora = Date.now();
+    const porId = new Map((productos || []).map((p) => [p.id, p]));
+    const porCodigo = new Map();
+    const porNombre = new Map();
+    (productos || []).forEach((p) => {
+      [p.codigo, p.codigoInterno].forEach((codigo) => { const clave = normalizarCodigoProducto(codigo || ''); if (clave && !porCodigo.has(clave)) porCodigo.set(clave, p); });
+      const nombre = normalizarTextoBusqueda(p.descripcion || '');
+      if (nombre && !porNombre.has(nombre)) porNombre.set(nombre, p);
+    });
+    const buscar = (item = {}) => porId.get(item.productoId) || porCodigo.get(normalizarCodigoProducto(item.codigo || '')) || porNombre.get(normalizarTextoBusqueda(item.descripcion || '')) || null;
+    const vendidos = new Map();
+    const sumarVenta = (item, cantidad, visitados = []) => {
+      if (!cantidad) return;
+      if (item?.esItemServicio && Array.isArray(item?.componentesServicio)) {
+        item.componentesServicio.forEach((c) => sumarVenta(c, Math.sign(cantidad) * (parseNumeroBasico(c?.cantidad) || 0), visitados));
+        return;
+      }
+      const producto = buscar(item);
+      if (!producto || visitados.includes(producto.id)) return;
+      if (producto.esProductoCompuesto) {
+        (producto.componentesCompuesto || []).forEach((c) => sumarVenta({ productoId: c?.productoId }, cantidad * (parseNumeroBasico(c?.cantidad) || 1), [...visitados, producto.id]));
+        return;
+      }
+      vendidos.set(producto.id, (vendidos.get(producto.id) || 0) + cantidad);
+    };
+    (movimientos || []).forEach((mov) => {
+      const comprobante = mov?.detallesPago?.tipoComprobante;
+      // El Remito R es la entrega de algo ya vendido: contarlo duplicaba la venta.
+      if (mov?.tipo !== 'venta' || comprobante === 'remito_r' || comprobante === 'nota_debito') return;
+      if (new Date(mov?.fecha || 0).getTime() < ahora - 30 * DIA) return;
+      const signo = comprobante === 'nota_credito' ? -1 : 1;
+      const items = [mov?.detallesPago?.items, mov?.detallesPago?.productos, mov?.items, mov?.productos].find((lista) => Array.isArray(lista) && lista.length) || [];
+      items.forEach((item) => sumarVenta(item, signo * Math.max(0, parseNumeroBasico(item?.cantidad ?? item?.cant) || 0)));
+    });
+    // Pedidos sin recibir de los últimos 60 días. Los enviados se descuentan de
+    // lo que falta; los borradores solo se avisan.
+    const enCamino = new Map();
+    (pedidosCompra || []).forEach((pedido) => {
+      const estado = textoSeguroTrim(pedido?.estado, 'guardado');
+      const fecha = new Date(pedido?.fechaPedido || pedido?.fechaCreacion || pedido?.fecha || 0).getTime();
+      if (estado === 'recibido' || !(fecha > ahora - 60 * DIA)) return;
+      (pedido?.items || []).forEach((item) => {
+        const producto = buscar(item);
+        if (!producto) return;
+        const cantidad = (parseNumeroBasico(item?.cantidad) || 0) * Math.max(1, parseNumeroBasico(item?.factorCompra) || 1);
+        const actual = enCamino.get(producto.id) || { enviado: 0, borrador: 0 };
+        actual[estado === 'enviado' ? 'enviado' : 'borrador'] += cantidad;
+        enCamino.set(producto.id, actual);
+      });
+    });
+    const filas = [];
+    const sinMinimo = [];
+    (productos || []).forEach((producto) => {
+      if (producto?.esProductoCompuesto) return;
+      const stockActual = obtenerStockActualProducto(producto);
+      const stockMinimo = obtenerStockMinimoProducto(producto);
+      const v30 = Math.max(0, vendidos.get(producto.id) || 0);
+      const porDia = v30 / 30;
+      const dias = porDia > 0 ? Math.max(0, stockActual) / porDia : null;
+      const pedido = enCamino.get(producto.id) || { enviado: 0, borrador: 0 };
+      const comun = { producto, stockActual, stockMinimo, v30, dias, pedido };
+      if (stockMinimo === null) {
+        if (v30 > 0 || stockActual <= 0) sinMinimo.push({ ...comun, minimoSugerido: v30 > 0 ? Math.max(1, Math.ceil(porDia * 7 - 1e-9)) : null });
+        return;
+      }
+      const bajoMinimo = stockActual <= stockMinimo;
+      if (!bajoMinimo && !(dias !== null && dias < 7)) return;
+      const nivel = !bajoMinimo ? 'por_agotarse' : stockActual <= 0 ? 'sin_stock' : stockActual <= stockMinimo / 2 ? 'critico' : 'bajo';
+      // Para salir de la alerta hay que superar el mínimo, por eso el +1.
+      const objetivo = Math.max(stockMinimo + 1, porDia * diasReposicion);
+      filas.push({ ...comun, nivel, falta: Math.max(0, Math.ceil(objetivo - stockActual - pedido.enviado - 1e-9)) || 0 });
+    });
+    return { filas, sinMinimo: sinMinimo.sort((a, b) => b.v30 - a.v30 || textoSeguroTrim(a.producto.descripcion, '').localeCompare(textoSeguroTrim(b.producto.descripcion, ''), 'es')) };
+  }, [vista, productos, movimientos, pedidosCompra, diasReposicion]);
 
   const resultadosBuscadorAvanzado = useMemo(() => {
     const tipo = busquedaAvanzada.tipo || 'cliente';
@@ -36486,30 +36583,44 @@ function obtenerCategoriaProducto(producto) {
 
         {/* --- VISTA: STOCK BAJO --- */}
         {puedeVerStockBajo && vista === 'stock_bajo' && (() => {
-          const hace30 = Date.now() - 30 * 86400000;
-          const vendidos = {};
-          (movimientos || []).forEach((mov) => {
-            if (!(mov?.tipo === 'venta' || ['punto_venta', 'remito_r'].includes(mov?.detallesPago?.origen))) return;
-            if (new Date(mov?.fecha || 0).getTime() < hace30) return;
-            obtenerItemsDocumentoVenta(mov).forEach((item) => { if (item.productoId) vendidos[item.productoId] = (vendidos[item.productoId] || 0) + Number(item.cantidad || 0); });
-          });
           const nombresProv = (p) => {
             const lista = Array.isArray(p?.proveedoresCostos) && p.proveedoresCostos.length ? p.proveedoresCostos.map((c) => textoSeguroTrim(c?.proveedor, '')) : [textoSeguroTrim(p?.proveedor, '')];
             return lista.filter(Boolean);
           };
-          const filas = productosStockBajo.map(({ producto, stockActual, stockMinimo }) => {
-            const nivel = stockActual <= 0 ? 'sin_stock' : (stockMinimo > 0 && stockActual <= stockMinimo / 2) ? 'critico' : 'bajo';
-            const objetivo = Math.max(stockMinimo * 2, stockMinimo + 1);
-            const reponer = Math.max(0, Math.ceil(objetivo - stockActual));
-            const costo = Number(parseNumeroBasico(producto.costo)) || 0;
-            const v30 = vendidos[producto.id] || 0;
-            const diasCobertura = v30 > 0 ? Math.floor(Math.max(0, stockActual) / (v30 / 30)) : null;
+          const filas = analisisStockBajo.filas.map((f) => {
+            const { producto } = f;
             const provs = nombresProv(producto);
-            return { producto, stockActual, stockMinimo, nivel, reponer, costo, inversion: reponer * costo, v30, diasCobertura, proveedor: provs[0] || 'Sin proveedor', provs, cobertura: stockMinimo > 0 ? Math.max(0, Math.min(100, (stockActual / stockMinimo) * 100)) : 0 };
+            // Con un proveedor filtrado se compra a ese; si no, al vigente.
+            const filtrado = proveedorStockBajo !== 'todos' && provs.includes(proveedorStockBajo);
+            const costoProv = filtrado ? producto.proveedoresCostos?.find((c) => textoSeguroTrim(c?.proveedor, '') === proveedorStockBajo) : obtenerMejorProveedorProducto(producto);
+            const proveedor = filtrado ? proveedorStockBajo : !provs.length ? 'Sin proveedor' : (textoSeguroTrim(costoProv?.proveedor, '') || provs[0]);
+            const costo = (costoProv ? convertirCostoProveedorAPesos(costoProv, producto) : 0) || parseNumeroBasico(producto.costo) || 0;
+            const { factor, unidad } = obtenerEquivalenciaCompra(producto, proveedor);
+            const sugerido = f.falta > 0 ? Math.ceil(f.falta / factor - 1e-9) : 0;
+            const escrito = cantidadesReponer[producto.id];
+            const compra = escrito === undefined ? sugerido : Math.max(0, parseNumeroBasico(escrito) || 0);
+            const unidadVenta = etiquetaUnidadVentaPlural(producto.unidad);
+            const reponer = compra * factor;
+            return {
+              ...f, provs, proveedor, costo, factor, sugerido, escrito, compra, reponer, inversion: reponer * costo,
+              unidadCompra: factor > 1 ? unidad : (producto.unidad || 'unid.'),
+              detalleCompra: factor > 1 ? `${unidad} de ${formatearCantidad(factor)} ${unidadVenta}` : '',
+              contenidoCompra: factor > 1 ? `${formatearCantidad(reponer)} ${unidadVenta} en total` : '',
+              diasCobertura: f.dias === null ? null : Math.floor(f.dias),
+              cobertura: f.stockMinimo > 0 ? Math.max(0, Math.min(100, (f.stockActual / f.stockMinimo) * 100)) : 0
+            };
           });
+          const sinMinimo = analisisStockBajo.sinMinimo;
+          const viendoSinMinimo = filtroStockBajo === 'sin_minimo';
+          // Urgencia: primero lo que se vende y se acaba antes; después lo que no
+          // se mueve; al final lo que ya está pedido y alcanza.
+          const grupoUrgencia = (f) => (f.sugerido === 0 && f.pedido.enviado > 0 ? 2 : f.v30 > 0 ? 0 : 1);
+          const compararUrgencia = (a, b) => grupoUrgencia(a) - grupoUrgencia(b)
+            || (a.v30 > 0 && b.v30 > 0 ? (a.dias - b.dias) || (b.v30 - a.v30) : a.cobertura - b.cobertura)
+            || textoSeguroTrim(a.producto.descripcion, '').localeCompare(textoSeguroTrim(b.producto.descripcion, ''), 'es', { sensitivity: 'base' });
           const cnt = (n) => filas.filter((f) => f.nivel === n).length;
           const termino = textoSeguroTrim(busquedaStockBajo, '');
-          const proveedoresLista = Array.from(new Set(filas.flatMap((f) => f.provs.length ? f.provs : ['Sin proveedor']))).sort((a, b) => a.localeCompare(b, 'es'));
+          const proveedoresLista = Array.from(new Set([...filas, ...sinMinimo].flatMap((f) => { const lista = nombresProv(f.producto); return lista.length ? lista : ['Sin proveedor']; }))).sort((a, b) => a.localeCompare(b, 'es'));
           const visibles = filas.filter((f) => {
             if (filtroStockBajo !== 'todos' && f.nivel !== filtroStockBajo) return false;
             if (proveedorStockBajo !== 'todos' && !(f.provs.length ? f.provs : ['Sin proveedor']).includes(proveedorStockBajo)) return false;
@@ -36519,10 +36630,12 @@ function obtenerCategoriaProducto(producto) {
             if (ordenStockBajo === 'inversion') return b.inversion - a.inversion;
             if (ordenStockBajo === 'ventas') return b.v30 - a.v30;
             if (ordenStockBajo === 'nombre') return textoSeguroTrim(a.producto.descripcion, '').localeCompare(textoSeguroTrim(b.producto.descripcion, ''), 'es', { sensitivity: 'base' });
-            return (a.stockActual - a.stockMinimo) - (b.stockActual - b.stockMinimo);
+            return compararUrgencia(a, b);
           });
+          const sinMinimoVisibles = sinMinimo.filter((f) => (proveedorStockBajo === 'todos' || (nombresProv(f.producto).length ? nombresProv(f.producto) : ['Sin proveedor']).includes(proveedorStockBajo)) && (!termino || coincideBusquedaCompuesta([f.producto.descripcion, f.producto.codigo, f.producto.codigoInterno, f.producto.marca, nombresProv(f.producto)], termino)));
           const seleccion = visibles.filter((f) => seleccionStockBajo.includes(f.producto.id));
-          const base = seleccion.length ? seleccion : visibles;
+          // Lo que no hace falta comprar no entra en el pedido.
+          const base = (seleccion.length ? seleccion : visibles).filter((f) => f.compra > 0);
           const inversionBase = base.reduce((acc, f) => acc + f.inversion, 0);
           const inversionTotal = filas.reduce((acc, f) => acc + f.inversion, 0);
           const todosMarcados = visibles.length > 0 && visibles.every((f) => seleccionStockBajo.includes(f.producto.id));
@@ -36530,12 +36643,29 @@ function obtenerCategoriaProducto(producto) {
           const copiarPedido = async () => {
             const grupos = {};
             base.forEach((f) => { (grupos[f.proveedor] = grupos[f.proveedor] || []).push(f); });
-            const texto = Object.entries(grupos).map(([prov, items]) => `*${prov}*\n${items.map((f) => `- ${f.producto.descripcion} (${f.producto.codigo || f.producto.codigoInterno || 's/c'}): ${formatearCantidad(f.reponer)} ${f.producto.unidad || 'unid.'}`).join('\n')}`).join('\n\n');
+            const texto = Object.entries(grupos).map(([prov, items]) => `*${prov}*\n${items.map((f) => `- ${f.producto.descripcion} (${f.producto.codigo || f.producto.codigoInterno || 's/c'}): ${formatearCantidad(f.compra)} ${f.unidadCompra}${f.contenidoCompra ? ` (${f.contenidoCompra})` : ''}`).join('\n')}`).join('\n\n');
             try { await navigator.clipboard.writeText(texto); notificarSistema('Pedido copiado al portapapeles, agrupado por proveedor. Pegalo en WhatsApp o correo.', { tipo: 'success', titulo: 'Pedido listo' }); } catch { notificarSistema('No se pudo copiar automáticamente. Probá exportar el CSV.', { tipo: 'warning', titulo: 'Copiar pedido' }); }
           };
-          const exportar = () => descargarCsvSimple(`stock_bajo_${new Date().toISOString().slice(0, 10)}.csv`, [['Producto', 'Código', 'Proveedor', 'Stock actual', 'Stock mínimo', 'Reponer', 'Costo unitario', 'Inversión', 'Vendido 30 días'], ...base.map((f) => [f.producto.descripcion, f.producto.codigo || f.producto.codigoInterno || '', f.proveedor, f.stockActual, f.stockMinimo, f.reponer, f.costo, f.inversion, f.v30])]);
-          const etiquetaNivel = { sin_stock: 'Sin stock', critico: 'Crítico', bajo: 'Bajo' };
-          const claseNivel = { sin_stock: 'is-rechazado', critico: 'is-pendiente_entrega', bajo: 'is-enviado' };
+          const exportar = () => descargarCsvSimple(`stock_bajo_${new Date().toISOString().slice(0, 10)}.csv`, [['Producto', 'Código', 'Proveedor', 'Stock actual', 'Stock mínimo', 'Ya pedido', 'Comprar', 'Unidad de compra', 'Total a reponer', 'Costo unitario', 'Inversión', 'Vendido 30 días'], ...base.map((f) => [f.producto.descripcion, f.producto.codigo || f.producto.codigoInterno || '', f.proveedor, f.stockActual, f.stockMinimo, f.pedido.enviado, f.compra, f.detalleCompra || f.unidadCompra, f.reponer, f.costo, f.inversion, f.v30])]);
+          const minimoEscrito = (f) => {
+            const texto = minimosNuevos[f.producto.id] ?? (f.minimoSugerido === null ? '' : String(f.minimoSugerido));
+            return textoSeguroTrim(texto, '') === '' ? null : Math.max(0, parseNumeroBasico(texto) || 0);
+          };
+          const guardarMinimos = async (lista) => {
+            const cambios = lista.map((f) => ({ f, minimo: minimoEscrito(f) })).filter((x) => x.minimo !== null);
+            if (!cambios.length || guardandoMinimos) return;
+            setGuardandoMinimos(true);
+            try {
+              const fallos = await grabarPorTandas(cambios.map(({ f, minimo }) => ({ item: f.producto, ops: [{ tipo: 'update', ref: doc(db, 'productos', f.producto.id), datos: { stockMinimo: minimo } }] })));
+              const listos = cambios.length - fallos.length;
+              setMinimosNuevos({});
+              await notificarSistema(fallos.length ? `Se guardaron ${listos} de ${cambios.length} mínimos. Revisá la conexión y repetí los que faltan.` : listos === 1 ? 'El mínimo quedó guardado.' : `Se guardaron ${listos} mínimos.`, { tipo: fallos.length ? 'warning' : 'success', titulo: 'Stock mínimo' });
+            } finally { setGuardandoMinimos(false); }
+          };
+          const conMinimoSugerido = sinMinimoVisibles.filter((f) => minimoEscrito(f) !== null);
+          const editarProducto = (producto) => { setCampoPrecioProductoPreferido('precio'); setBusquedaComponenteCompuesto(''); setModoFormularioProducto('edicion'); setProductoAEditar(producto); setFormProducto(crearFormularioProducto({ ...producto, generarCodigoAutomatico: false })); limpiarEdicionTaxonomias(); setModalActivo('nuevo_producto'); };
+          const etiquetaNivel = { sin_stock: 'Sin stock', critico: 'Crítico', bajo: 'Bajo', por_agotarse: 'Por agotarse' };
+          const claseNivel = { sin_stock: 'is-rechazado', critico: 'is-pendiente_entrega', bajo: 'is-enviado', por_agotarse: 'is-enviado' };
           return (
           <section className="sf-module-page sf-module-stock-low sf-trk sf-bud sf-sb h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
             <div className="sf-trk-bar sf-screen-header shrink-0">
@@ -36546,21 +36676,23 @@ function obtenerCategoriaProducto(producto) {
                   <input type="text" value={busquedaStockBajo} onChange={(e) => setBusquedaStockBajo(e.target.value)} placeholder="Buscar producto, código, marca o proveedor" />
                   {busquedaStockBajo.trim() && <button type="button" className="sf-trk-clear" onClick={() => setBusquedaStockBajo('')} aria-label="Limpiar"><X size={14} /></button>}
                 </div>
-                <button type="button" className="sf-bud-btn" disabled={!base.length} onClick={copiarPedido}><Copy size={15} /> Copiar pedido{seleccion.length ? ` (${seleccion.length})` : ''}</button>
-                <button type="button" className="sf-bud-btn" disabled={!base.length} onClick={exportar}><Download size={15} /> Exportar CSV</button>
+                <button type="button" className="sf-bud-btn" disabled={viendoSinMinimo || !base.length} onClick={copiarPedido}><Copy size={15} /> Copiar pedido{seleccion.length ? ` (${seleccion.length})` : ''}</button>
+                <button type="button" className="sf-bud-btn" disabled={viendoSinMinimo || !base.length} onClick={exportar}><Download size={15} /> Exportar CSV</button>
                 <button type="button" className="sf-bud-btn" onClick={() => setVista('inventario')}><Package size={15} /> Inventario</button>
               </div>
             </div>
 
-            {filas.length === 0 ? (
+            {filas.length === 0 && sinMinimo.length === 0 ? (
               <div className="sf-trk-panel"><div className="sf-trk-empty"><CheckCircle size={34} /><p><strong>No hay productos con stock bajo</strong></p><p>Cuando el stock llegue al mínimo configurado aparecerá aquí.</p></div></div>
             ) : (
               <>
-                <div className="sf-trk-kpis shrink-0">
-                  <button type="button" className={`sf-trk-kpi ${filtroStockBajo === 'todos' ? 'is-active' : ''}`} onClick={() => setFiltroStockBajo('todos')}><span>Todos</span><strong>{filas.length}</strong><em>Bajo el mínimo</em></button>
+                <div className="sf-trk-kpis sf-sb-kpis shrink-0">
+                  <button type="button" className={`sf-trk-kpi ${filtroStockBajo === 'todos' ? 'is-active' : ''}`} onClick={() => setFiltroStockBajo('todos')}><span>Todos</span><strong>{filas.length}</strong><em>Para reponer</em></button>
                   <button type="button" className={`sf-trk-kpi ${filtroStockBajo === 'sin_stock' ? 'is-active' : ''}`} onClick={() => setFiltroStockBajo('sin_stock')}><span>Sin stock</span><strong className="sf-nt-urg">{cnt('sin_stock')}</strong><em>Stock en cero o negativo</em></button>
-                  <button type="button" className={`sf-trk-kpi ${filtroStockBajo === 'critico' ? 'is-active' : ''}`} onClick={() => setFiltroStockBajo('critico')}><span>Críticos</span><strong>{cnt('critico')}</strong><em>Menos de la mitad del mínimo</em></button>
-                  <div className="sf-trk-kpi"><span>Inversión sugerida</span><strong>{formatearDinero(inversionTotal)}</strong><em>Reponer hasta 2× el mínimo</em></div>
+                  <button type="button" className={`sf-trk-kpi ${filtroStockBajo === 'critico' ? 'is-active' : ''}`} onClick={() => setFiltroStockBajo('critico')}><span>Críticos</span><strong>{cnt('critico')}</strong><em>La mitad del mínimo o menos</em></button>
+                  <button type="button" className={`sf-trk-kpi ${filtroStockBajo === 'por_agotarse' ? 'is-active' : ''}`} onClick={() => setFiltroStockBajo('por_agotarse')}><span>Por agotarse</span><strong>{cnt('por_agotarse')}</strong><em>Alcanza para menos de 7 días</em></button>
+                  <button type="button" className={`sf-trk-kpi ${viendoSinMinimo ? 'is-active' : ''}`} onClick={() => setFiltroStockBajo('sin_minimo')}><span>Sin mínimo</span><strong>{sinMinimo.length}</strong><em>Agotados o con ventas, sin alerta</em></button>
+                  <div className="sf-trk-kpi"><span>Inversión sugerida</span><strong>{formatearDinero(inversionTotal)}</strong><em>Para cubrir {diasReposicion} días</em></div>
                 </div>
 
                 <div className="sf-trk-panel flex flex-1 min-h-0 flex-col overflow-hidden">
@@ -36571,24 +36703,52 @@ function obtenerCategoriaProducto(producto) {
                         {proveedoresLista.map((p) => <option key={p} value={p}>{p}</option>)}
                       </SelectSF>
                     </label>
-                    <label className="sf-bs-field"><span>Ordenar por</span>
+                    {!viendoSinMinimo && <label className="sf-bs-field"><span>Comprar para</span>
+                      <SelectSF value={String(diasReposicion)} onChange={(e) => { const dias = Number(e.target.value); setDiasReposicion(dias); setCantidadesReponer({}); try { localStorage.setItem('sf-dias-reposicion', String(dias)); } catch { /* solo se pierde la preferencia */ } }}>
+                        {[7, 15, 30, 45, 60].map((d) => <option key={`dias-rep-${d}`} value={String(d)}>{d} días</option>)}
+                      </SelectSF>
+                    </label>}
+                    {!viendoSinMinimo && <label className="sf-bs-field"><span>Ordenar por</span>
                       <SelectSF value={ordenStockBajo} onChange={(e) => setOrdenStockBajo(e.target.value)}>
                         <option value="urgencia">Urgencia</option>
                         <option value="ventas">Más vendidos (30 d)</option>
                         <option value="inversion">Mayor inversión</option>
                         <option value="nombre">Nombre</option>
                       </SelectSF>
-                    </label>
-                    <span className="sf-nt-count">{seleccion.length ? `${seleccion.length} seleccionado(s) · ` : ''}{visibles.length} de {filas.length} · reponer {formatearDinero(inversionBase)}</span>
+                    </label>}
+{viendoSinMinimo
+                      ? <><span className="sf-nt-count">El mínimo sugerido cubre 7 días de venta</span><button type="button" className="sf-bud-btn" disabled={!conMinimoSugerido.length || guardandoMinimos} onClick={async () => { if (await confirmarSistema(`¿Guardar el stock mínimo de ${conMinimoSugerido.length === 1 ? 'un producto' : `${conMinimoSugerido.length} productos`} de esta lista? Los que quedan en blanco no se tocan.`, { titulo: 'Guardar mínimos', textoAceptar: 'Guardar' })) guardarMinimos(conMinimoSugerido); }}>{conMinimoSugerido.length === 1 ? 'Guardar 1 mínimo' : `Guardar ${conMinimoSugerido.length} mínimos`}</button></>
+                      : <span className="sf-nt-count">{seleccion.length ? `${seleccion.length} seleccionado(s) · ` : ''}{visibles.length} de {filas.length} · reponer {formatearDinero(inversionBase)}</span>}
                   </div>
                   <div className="min-h-0 flex-1 overflow-auto">
-                    {visibles.length === 0 ? (
+                    {(viendoSinMinimo ? sinMinimoVisibles : visibles).length === 0 ? (
                       <div className="sf-trk-empty"><Search size={28} /><p>No hay productos con ese filtro.</p></div>
+                    ) : viendoSinMinimo ? (
+                      <table className="sf-trk-table sf-sb-table">
+                        <thead><tr><th>Producto</th><th>Proveedor</th><th className="sf-r">Stock</th><th className="sf-r">Vendido 30 d</th><th className="sf-r">Alcanza</th><th className="sf-r">Stock mínimo</th><th className="sf-r">Acciones</th></tr></thead>
+                        <tbody>
+                          {sinMinimoVisibles.slice(0, 300).map((f) => (
+                            <tr key={f.producto.id}>
+                              <td className="sf-nt-main"><strong>{f.producto.descripcion || 'Producto sin descripción'}</strong><small>{[f.producto.codigo || f.producto.codigoInterno, f.producto.marca].filter(Boolean).join(' · ') || '—'}</small></td>
+                              <td className="sf-muted">{nombresProv(f.producto).length ? textoSeguroTrim(obtenerMejorProveedorProducto(f.producto)?.proveedor, '') || nombresProv(f.producto)[0] : 'Sin proveedor'}</td>
+                              <td className="sf-r"><span className={f.stockActual <= 0 ? 'sf-nt-urg' : ''}>{formatearCantidad(f.stockActual)}</span></td>
+                              <td className="sf-r">{f.v30 ? formatearCantidad(f.v30) : <span className="sf-muted">—</span>}</td>
+                              <td className="sf-r">{f.dias === null ? <span className="sf-muted">—</span> : `${Math.floor(f.dias)} d`}</td>
+                              <td className="sf-r"><input type="text" inputMode="decimal" className="sf-sb-cant" aria-label={`Stock mínimo de ${f.producto.descripcion}`} placeholder="—" value={minimosNuevos[f.producto.id] ?? (f.minimoSugerido === null ? '' : String(f.minimoSugerido))} onChange={(e) => setMinimosNuevos((prev) => ({ ...prev, [f.producto.id]: e.target.value.replace(',', '.') }))} /></td>
+                              <td className="sf-r sf-nowrap">
+                                <button type="button" className="sf-bud-btn sf-w-siempre" disabled={guardandoMinimos || minimoEscrito(f) === null} onClick={() => guardarMinimos([f])}>Guardar</button>{' '}
+                                <button type="button" className="sf-bud-btn sf-nt-go" onClick={() => editarProducto(f.producto)}><Edit2 size={14} /> Editar</button>
+                              </td>
+                            </tr>
+                          ))}
+                          {sinMinimoVisibles.length > 300 && <tr><td colSpan={7} className="sf-muted">Se muestran los primeros 300 de {sinMinimoVisibles.length}. Usá el buscador o el proveedor para ver el resto.</td></tr>}
+                        </tbody>
+                      </table>
                     ) : (
                       <table className="sf-trk-table sf-sb-table">
                         <thead><tr>
                           <th><input type="checkbox" checked={todosMarcados} onChange={() => setSeleccionStockBajo(todosMarcados ? [] : visibles.map((f) => f.producto.id))} aria-label="Seleccionar todos" /></th>
-                          <th>Producto</th><th>Proveedor</th><th>Nivel</th><th>Stock</th><th className="sf-r">Vendido 30 d</th><th className="sf-r">Cobertura</th><th className="sf-r">Reponer</th><th className="sf-r">Inversión</th><th className="sf-r">Acciones</th>
+                          <th>Producto</th><th>Proveedor</th><th>Nivel</th><th>Stock</th><th className="sf-r">Vendido 30 d</th><th className="sf-r">Alcanza</th><th className="sf-r">Ya pedido</th><th className="sf-r">Reponer</th><th className="sf-r">Inversión</th><th className="sf-r">Acciones</th>
                         </tr></thead>
                         <tbody>
                           {visibles.map((f) => (
@@ -36600,10 +36760,11 @@ function obtenerCategoriaProducto(producto) {
                               <td className="sf-sb-stock"><span className="sf-sb-bar"><i className={`is-${f.nivel}`} style={{ width: `${f.cobertura}%` }} /></span><small>{formatearCantidad(f.stockActual)} de mín. {formatearCantidad(f.stockMinimo)} {f.producto.unidad || 'unid.'}</small></td>
                               <td className="sf-r">{f.v30 ? formatearCantidad(f.v30) : <span className="sf-muted">—</span>}</td>
                               <td className="sf-r">{f.diasCobertura === null ? <span className="sf-muted">—</span> : <span className={f.diasCobertura <= 7 ? 'sf-nt-urg' : ''}>{f.diasCobertura} d</span>}</td>
-                              <td className="sf-r"><strong>{formatearCantidad(f.reponer)}</strong></td>
+                              <td className="sf-r">{f.pedido.enviado ? formatearCantidad(f.pedido.enviado) : f.pedido.borrador ? '' : <span className="sf-muted">—</span>}{f.pedido.borrador > 0 && <small className="sf-sb-nota">{formatearCantidad(f.pedido.borrador)} en borrador</small>}</td>
+                              <td className="sf-r sf-sb-reponer"><span><input type="text" inputMode="decimal" className="sf-sb-cant" aria-label={`Cantidad a reponer de ${f.producto.descripcion}`} value={f.escrito ?? String(f.sugerido)} onChange={(e) => { const valor = e.target.value.replace(',', '.'); setCantidadesReponer((prev) => ({ ...prev, [f.producto.id]: valor })); }} onBlur={() => { if (textoSeguroTrim(f.escrito, 'x') === 'x' && f.escrito !== undefined) setCantidadesReponer((prev) => { const { [f.producto.id]: _, ...resto } = prev; return resto; }); }} /></span>{(f.detalleCompra || f.compra !== f.sugerido) && <small className="sf-sb-nota">{[f.detalleCompra, f.compra !== f.sugerido ? `sugerido ${formatearCantidad(f.sugerido)}` : ''].filter(Boolean).join(' · ')}</small>}</td>
                               <td className="sf-r">{f.costo ? formatearDinero(f.inversion) : <span className="sf-muted">—</span>}</td>
                               <td className="sf-r sf-nowrap">
-                                <button type="button" className="sf-bud-btn sf-nt-go" onClick={() => { setCampoPrecioProductoPreferido('precio'); setBusquedaComponenteCompuesto(''); setModoFormularioProducto('edicion'); setProductoAEditar(f.producto); setFormProducto(crearFormularioProducto({ ...f.producto, generarCodigoAutomatico: false })); limpiarEdicionTaxonomias(); setModalActivo('nuevo_producto'); }}><Edit2 size={14} /> Editar</button>
+                                <button type="button" className="sf-bud-btn sf-nt-go" onClick={() => editarProducto(f.producto)}><Edit2 size={14} /> Editar</button>
                               </td>
                             </tr>
                           ))}
