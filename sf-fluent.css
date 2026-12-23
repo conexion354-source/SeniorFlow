@@ -5294,7 +5294,7 @@ html body .sf-app-shell:not(#_a) :is(.sf-main, .sf-modal-panel) :is(.sf-inv-cost
 
 /* Botones de fila ocultos: se usa el clic derecho (solo con mouse) */
 @media screen and (min-width: 768px) and (hover: hover) and (pointer: fine) {
-  html.sf-sin-botones body .sf-app-shell :is(.sf-main, .sf-w-modal) tbody > tr > td:last-child:not(:first-child):not(:has(input, select, textarea)) :is(button, details):not(.sf-w-precio) { display: none !important; }
+  html.sf-sin-botones body .sf-app-shell :is(.sf-main, .sf-w-modal) tbody > tr > td:last-child:not(:first-child):not(:has(input, select, textarea)) :is(button, details):not(.sf-w-precio, .sf-w-siempre) { display: none !important; }
 }
 
 html body .sf-app-shell .sf-solo-menu { display: none !important; }

@@ -426,7 +426,7 @@ const accionesDeFila = (fila) => {
 };
 // Acción del doble clic, en orden de preferencia. Solo abre cosas: nunca borra,
 // cobra ni registra.
-const PRINCIPAL_DE_FILA = [/^previsualizar comprobante$/i, /^ver (comprobante|factura|nota de crédito|faltante)$/i, /^abrir /i, /^(ver )?cuenta corriente$/i, /^editar/i, /^ver$|^ver (lista|en ventas|detalle|pdf)/i];
+const PRINCIPAL_DE_FILA = [/^previsualizar comprobante$/i, /^ver (comprobante|factura|nota de crédito|faltante)$/i, /^abrir /i, /^(ver )?cuenta corriente$/i, /^editar/i, /^volver atrás…$/i, /^ver$|^ver (lista|en ventas|detalle|pdf)/i];
 const accionPrincipalDeFila = (acciones = []) => {
   for (const patron of PRINCIPAL_DE_FILA) {
     const encontrada = acciones.find((a) => patron.test(a.texto));
@@ -1400,6 +1400,14 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-257',
+    fecha: '2026-12-22',
+    titulo: 'Botón «Volver atrás» siempre visible',
+    cambios: [
+      'En Historial y volver atrás el botón de cada fila se ve aunque tengas ocultos los botones de las listas. También abre con doble clic.'
+    ]
+  },
   {
     version: '2026.12.22-256',
     fecha: '2026-12-22',
@@ -40401,7 +40409,7 @@ function obtenerCategoriaProducto(producto) {
       {modalActivo === 'respaldos_precios' && (
         <Modal titulo="Historial y volver atrás" onClose={() => setModalActivo(null)} customWidth="max-w-5xl" extraClases="sf-w-modal">
           <div className="sf-w sf-w-historial">
-            <p className="sf-w-nota">Antes de cada importación, compra o cambio masivo se guarda cómo estaban los productos. Podés volver atrás el precio, el costo y la fecha de actualización. El stock no se toca.</p>
+            <p className="sf-w-nota">Cada fila es un cambio de precios que hiciste. Con «Volver atrás…» los productos recuperan el precio, el costo y la fecha que tenían antes de ese cambio. Primero te muestra el detalle y no se aplica nada hasta que confirmes. El stock no se toca.</p>
             <section className="sf-w-panel">
               {cargandoRespaldosPrecios ? <p className="sf-w-vacio">Cargando…</p> : respaldosPrecios.length === 0 ? <p className="sf-w-vacio">Todavía no hay cambios guardados.</p> : (
                 <table className="sf-w-tabla">
@@ -40416,7 +40424,7 @@ function obtenerCategoriaProducto(producto) {
                           <td>{respaldo.usuarioNombre || '—'}</td>
                           <td className="is-num">{respaldo.cantidad ?? '—'}</td>
                           <td className="is-corta">{restaurado ? 'Ya se volvió atrás' : 'Disponible'}{restaurado && respaldo.fechaRestauracion && <small>{formatearFecha(respaldo.fechaRestauracion)}{respaldo.restauradoPor ? ` · ${respaldo.restauradoPor}` : ''}</small>}</td>
-                          <td className="is-acc">{!restaurado && <button type="button" className="sf-w-btn is-fila" disabled={Boolean(restaurandoRespaldoPrecios)} onClick={() => revisarRespaldoPrecios(respaldo)}>{restaurandoRespaldoPrecios === respaldo.id ? 'Leyendo…' : 'Volver atrás…'}</button>}</td>
+                          <td className="is-acc">{!restaurado && <button type="button" className="sf-w-btn is-fila sf-w-siempre" disabled={Boolean(restaurandoRespaldoPrecios)} onClick={() => revisarRespaldoPrecios(respaldo)}>{restaurandoRespaldoPrecios === respaldo.id ? 'Leyendo…' : 'Volver atrás…'}</button>}</td>
                         </tr>
                       );
                     })}
