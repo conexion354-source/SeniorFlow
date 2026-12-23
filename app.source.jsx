@@ -871,74 +871,143 @@ const escaparHtmlPantallaCliente = (valor = '') => (valor ?? '').toString()
 const ESTILOS_PANTALLA_CLIENTE = `
   * { box-sizing: border-box; margin: 0; }
   html { font-size: min(1.1713vw, 2.0833vh); height: 100%; }
-  body { height: 100%; overflow: hidden; font-family: "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; background: #f6f7f7; color: #14201f; -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none; cursor: none; }
+  body { height: 100%; overflow: hidden; font-family: "Segoe UI Variable Display", "Segoe UI", Inter, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; background: #edf0f0; color: #101a1a; -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none; cursor: none; }
   body.con-mouse { cursor: default; }
-  #pantalla { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 32.2%; }
-  /* El blanco de los logos sin transparencia se funde con el fondo. */
-  .cab img, .es-logo img, .marca { mix-blend-mode: multiply; }
-  #iz { isolation: isolate; background: #f6f7f7; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 2rem 2.75rem; }
-  #de { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 2.75rem 2.5rem 2rem; background: var(--panel); color: #fff; overflow: hidden; }
-  #de small { display: block; font-size: 1.25rem; line-height: 1.35; color: rgba(255, 255, 255, .76); }
-  .cab { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 2rem; height: 4.5rem; margin-bottom: 1.1rem; }
-  .cab img { max-height: 4.5rem; max-width: 20rem; object-fit: contain; }
-  .cab b { font-size: 1.65rem; font-weight: 700; }
-  .cab span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.2rem; color: #5b6968; }
-  h1 { flex: none; font-size: 2.875rem; line-height: 1.12; font-weight: 650; letter-spacing: -.015em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-  .bajada { flex: none; margin-top: .5rem; font-size: 1.35rem; line-height: 1.4; color: #5b6968; }
-  .monto { margin-top: .3rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.05; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .sep { flex: none; height: 1px; margin: 1.75rem 0; background: rgba(255, 255, 255, .18); }
-  .dato { flex: none; margin-bottom: 1.25rem; }
-  .dato strong { display: block; margin-top: .15rem; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-  .pie { margin-top: auto; padding-top: 1rem; font-size: 1.2rem; line-height: 1.4; color: rgba(255, 255, 255, .76); }
-  .lista { flex: 1; min-height: 0; margin: 1.1rem -1.25rem 0; overflow: hidden auto; scrollbar-width: none; }
+  #pantalla { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 34%; gap: 1.25rem; padding: 1.25rem; }
+  .es-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  /* Izquierda: hoja blanca */
+  #iz { isolation: isolate; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 1.5rem 2rem; border-radius: 1.75rem; background: #fff; box-shadow: 0 1.25rem 3rem -1.5rem rgba(16, 38, 40, .22), 0 0 0 1px rgba(16, 38, 40, .05); overflow: hidden; }
+  .cab { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 2rem; height: 4rem; margin-bottom: 1.1rem; }
+  .cab img { max-height: 4rem; max-width: 19rem; object-fit: contain; }
+  .cab b { font-size: 1.8rem; font-weight: 700; letter-spacing: -.02em; }
+  /* El blanco de logos y fotos sin transparencia se funde con el fondo. */
+  .cab img, #iz .img img { mix-blend-mode: multiply; }
+  .cab-der { min-width: 0; display: flex; align-items: center; gap: 1.1rem; font-size: 1.15rem; color: #566564; }
+  .persona { min-width: 0; display: flex; align-items: center; gap: .7rem; padding: .4rem 1.1rem .4rem .4rem; border-radius: 3rem; background: var(--suave); color: #101a1a; font-weight: 600; }
+  .persona i { flex: none; width: 2.3rem; height: 2.3rem; display: grid; place-items: center; border-radius: 50%; background: var(--fuerte); color: #fff; font-style: normal; font-size: .95rem; font-weight: 650; }
+  .persona span { max-width: 20rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tit { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: 2rem; }
+  h1 { font-size: 2.75rem; line-height: 1.1; font-weight: 680; letter-spacing: -.025em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; padding-bottom: .06em; }
+  .tit > span { flex: none; font-size: 1.25rem; color: #566564; }
+  .bajada { flex: none; margin-top: .45rem; font-size: 1.35rem; line-height: 1.4; color: #566564; }
+
+  .lista { flex: 1; min-height: 0; margin: 1rem -1rem -1.5rem; padding-bottom: 1.5rem; overflow: hidden auto; scrollbar-width: none; }
   .lista::-webkit-scrollbar { display: none; }
-  .fila { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr) auto minmax(10.5rem, max-content); gap: 1.25rem; align-items: center; padding: .85rem 1.25rem; border-bottom: 1px solid #dfe4e3; }
-  .fila.es-ultima { border-radius: .65rem; border-bottom-color: transparent; background: var(--suave); }
-  .fila p { font-size: 1.45rem; line-height: 1.2; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .fila em { display: block; margin-top: .2rem; font-style: normal; font-size: 1.1rem; color: #5b6968; }
-  .fila em b { font-weight: 600; color: #14201f; }
-  .fila .cant { font-size: 1.35rem; color: #3b4a49; white-space: nowrap; text-align: right; }
-  .fila .sub { font-size: 1.55rem; font-weight: 650; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .img { display: grid; place-items: center; background: #fff; overflow: hidden; min-width: 0; min-height: 0; }
-  .img img { max-width: 100%; max-height: 100%; object-fit: contain; }
-  .img i { font-style: normal; font-weight: 700; color: #9aa6a5; }
-  .fila .img { width: 4.75rem; height: 4.75rem; border-radius: .65rem; padding: .3rem; }
-  .foto { position: relative; flex: 1; margin-bottom: 1.6rem; border-radius: 1rem; padding: 1.75rem; }
-  .foto i { font-size: 6rem; }
+  .fila { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto minmax(10rem, max-content); gap: 1.25rem; align-items: center; padding: .7rem 1rem; border-radius: 1.1rem; }
+  .fila + .fila { margin-top: .2rem; }
+  .fila.es-ultima { background: var(--suave); }
+  .fila.es-ultima .img { background: #fff; }
+  .fila p { font-size: 1.45rem; line-height: 1.2; font-weight: 620; letter-spacing: -.01em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .fila em { display: flex; align-items: center; flex-wrap: wrap; gap: .2rem .7rem; margin-top: .25rem; font-style: normal; font-size: 1.12rem; color: #566564; }
+  .chip { padding: .1rem .6rem; border-radius: 2rem; background: #dcf3e3; color: #0b5d2a; font-size: 1rem; font-weight: 650; }
+  .fila .cant { padding: .35rem .95rem; border-radius: 2rem; background: #eef1f1; font-size: 1.25rem; font-weight: 600; }
+  .fila.es-ultima .cant { background: #fff; }
+  .fila .sub { font-size: 1.6rem; font-weight: 680; letter-spacing: -.02em; text-align: right; }
+  .img { position: relative; display: grid; place-items: center; background: #f3f5f5; overflow: hidden; min-width: 0; min-height: 0; }
+  .img img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+  .img i { font-style: normal; font-weight: 700; letter-spacing: -.03em; color: #a9b5b4; }
+  .fila .img { width: 5rem; height: 5rem; border-radius: .9rem; padding: .35rem; }
+  .fila .img i { font-size: 1.4rem; }
+  .foto { flex: 1; margin-bottom: 1.4rem; border-radius: 1.4rem; padding: 1.5rem; background: radial-gradient(circle at 50% 42%, #fff 0%, #f3f5f5 72%); }
+  .foto i { font-size: 7rem; }
   .foto .marca { position: absolute; top: 1.25rem; right: 1.5rem; max-width: 9rem; max-height: 3.5rem; }
-  .comparar { flex: 1; min-height: 0; display: grid; gap: 1.25rem; }
-  .comparar article { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 1rem; background: #fff; overflow: hidden; }
-  .comparar .img { flex: 1; padding: 1.5rem; }
-  .comparar .img i { font-size: 4rem; }
-  .comparar div + div { padding: 0 1.5rem 1.5rem; }
-  .comparar p { font-size: 1.45rem; line-height: 1.25; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .comparar em { display: block; margin-top: .3rem; font-style: normal; font-size: 1.1rem; color: #5b6968; }
-  .comparar strong { display: block; margin-top: .7rem; font-size: 2.3rem; line-height: 1.05; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  /* Derecha: panel de color con luz */
+  #de { position: relative; isolation: isolate; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 2.25rem 2.25rem 1.75rem; border-radius: 1.75rem; background: linear-gradient(165deg, var(--panel-claro) 0%, var(--panel) 46%, var(--panel-hondo) 100%); color: #fff; overflow: hidden; box-shadow: 0 1.5rem 3rem -1.5rem var(--panel); }
+  #de::before { content: ""; position: absolute; z-index: -1; width: 46rem; height: 46rem; right: -21rem; top: -25rem; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .26) 0%, rgba(255, 255, 255, .09) 34%, transparent 66%); }
+  #de small { display: block; font-size: 1.22rem; line-height: 1.35; color: rgba(255, 255, 255, .8); }
+  .monto { margin-top: .35rem; font-weight: 720; letter-spacing: -.035em; line-height: 1; }
+  .monto sup { margin-left: .06em; font-size: .46em; font-weight: 650; letter-spacing: -.01em; vertical-align: .78em; line-height: 0; }
+  .ahorro { flex: none; align-self: flex-start; display: flex; align-items: center; gap: .5rem; margin-top: 1rem; padding: .4rem 1rem; border-radius: 2rem; background: #d9f5e1; color: #0b4f25; font-size: 1.2rem; font-weight: 650; }
+  .caja { flex: none; margin-top: 1.5rem; padding: 1.25rem 1.35rem; border-radius: 1.25rem; background: rgba(255, 255, 255, .11); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
+  .caja h2 { display: flex; align-items: center; gap: .7rem; margin-bottom: 1rem; font-size: 1.3rem; font-weight: 620; }
+  .caja h2 svg { flex: none; width: 1.65rem; height: 1.65rem; }
+  .dato + .dato { margin-top: .85rem; }
+  .dato strong { display: block; margin-top: .1rem; font-weight: 640; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .reciente { flex: 1 1 0; min-height: 0; max-height: 26rem; display: flex; flex-direction: column; margin-top: 1.5rem; border-radius: 1.25rem; background: #fff; color: #101a1a; overflow: hidden; }
+  .reciente .img { flex: 1; padding: 1.1rem; background: #fff; }
+  .reciente .img i { font-size: 4rem; }
+  .reciente div + div { padding: .2rem 1.35rem 1.1rem; }
+  #de .reciente small { font-size: 1.05rem; color: #566564; }
+  .reciente p { margin-top: .1rem; font-size: 1.3rem; line-height: 1.22; font-weight: 620; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pie { flex: none; margin-top: auto; padding-top: 1.1rem; display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; font-size: 1.12rem; line-height: 1.35; color: rgba(255, 255, 255, .8); }
+  .plan { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .42rem .8rem; margin: 0 -.8rem; border-radius: .75rem; font-size: 1.12rem; }
+  .plan span { min-width: 0; color: rgba(255, 255, 255, .86); }
+  .plan strong { font-weight: 660; text-align: right; }
+  .plan em { display: block; font-style: normal; font-weight: 400; font-size: .98rem; color: rgba(255, 255, 255, .78); }
+  .plan.es-elegido { background: #fff; color: #101a1a; }
+  .plan.es-elegido :is(span, em) { color: #3b4a49; }
+
+  /* Comparar: hasta 12 */
+  .comparar { flex: 1; min-height: 0; margin-top: 1.1rem; display: grid; gap: 1rem; grid-auto-rows: minmax(0, 1fr); }
+  .comparar article { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 1.25rem; background: #f3f5f5; overflow: hidden; }
+  .comparar .img { flex: 1; padding: 1.1rem; background: transparent; }
+  .comparar .img i { font-size: 3.6rem; }
+  .comparar div + div { padding: 0 1.35rem 1.2rem; }
+  .comparar p { font-size: 1.4rem; line-height: 1.22; font-weight: 620; letter-spacing: -.01em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .comparar em { display: block; margin-top: .2rem; font-style: normal; font-size: 1.08rem; color: #566564; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .comparar strong { display: block; margin-top: .55rem; font-size: 2.3rem; line-height: 1.05; font-weight: 720; letter-spacing: -.03em; }
+  .comparar strong sup { font-size: .5em; vertical-align: .7em; line-height: 0; margin-left: .06em; }
+  .comparar strong span { margin-left: .4rem; font-size: 1.05rem; font-weight: 400; letter-spacing: 0; color: #566564; }
+  .comparar.es-denso article { flex-direction: row; align-items: center; }
+  .comparar.es-denso .img { flex: 0 0 34%; align-self: stretch; padding: .8rem; }
+  .comparar.es-denso .img i { font-size: 2.2rem; }
+  .comparar.es-denso div + div { flex: 1; min-width: 0; padding: .6rem 1.1rem .6rem 0; }
+  .comparar.es-denso p { font-size: 1.22rem; }
+  .comparar.es-denso strong { margin-top: .35rem; font-size: 1.75rem; }
   .sin-panel { grid-template-columns: minmax(0, 1fr) !important; }
   .sin-panel #de { display: none; }
+
+  /* Cobro, cierre y bienvenida */
   .centro { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
-  .centro.es-logo { align-items: center; }
-  .centro.es-logo img { width: 36rem; max-width: 100%; height: 20rem; object-fit: contain; }
-  .centro.es-logo b { font-size: 5rem; font-weight: 700; letter-spacing: -.02em; text-align: center; }
-  .pago { margin-top: 2.25rem; }
-  .pago div { padding: 1.35rem 0; border-top: 1px solid #dfe4e3; }
-  .pago small { font-size: 1.25rem; color: #5b6968; }
-  .pago strong { display: block; margin-top: .25rem; line-height: 1.1; font-weight: 650; white-space: nowrap; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
-  .pago .es-falta strong { color: #8a5a00; }
-  .pago .es-ok strong { color: #0e700e; }
-  .tilde { width: 5.5rem; height: 5.5rem; margin-bottom: 1.75rem; border-radius: 50%; display: grid; place-items: center; background: #dff3dd; color: #0e700e; }
-  .tilde svg { width: 3rem; height: 3rem; }
-  .plan { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .45rem .9rem; margin: 0 -.9rem; border-radius: .5rem; font-size: 1.15rem; }
-  .plan span { min-width: 0; color: rgba(255, 255, 255, .8); }
-  .plan strong { white-space: nowrap; font-weight: 650; font-variant-numeric: tabular-nums; }
-  .plan em { display: block; margin-top: .1rem; font-style: normal; font-weight: 400; font-size: 1rem; text-align: right; color: rgba(255, 255, 255, .76); }
-  .plan.es-elegido { background: rgba(255, 255, 255, .16); }
-  .plan.es-elegido span { color: #fff; }
+  .pago { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 1rem; }
+  .pago div { padding: 1.35rem 1.75rem 1.5rem; border-radius: 1.4rem; background: #f3f5f5; }
+  .pago div:first-child { background: var(--suave); }
+  .pago small { font-size: 1.25rem; color: #566564; }
+  .pago strong { display: block; margin-top: .2rem; line-height: 1.12; font-weight: 700; letter-spacing: -.025em; }
+  .pago .es-falta { background: #fff1d6 !important; } .pago .es-falta strong { color: #7a4d00; }
+  .pago .es-ok { background: #dcf3e3 !important; } .pago .es-ok strong { color: #0b5d2a; }
+  .tilde { width: 7.5rem; height: 7.5rem; margin-bottom: 3.75rem; border-radius: 50%; display: grid; place-items: center; background: #137a3c; color: #fff; box-shadow: 0 0 0 1.1rem rgba(19, 122, 60, .12), 0 0 0 2.4rem rgba(19, 122, 60, .06); }
+  .tilde svg { width: 4rem; height: 4rem; stroke-dasharray: 24; }
+  .sin-iz { grid-template-columns: minmax(0, 1fr) !important; }
+  .sin-iz #iz { display: none; }
+  .sin-iz #de { padding: 3rem 3.5rem; }
+  .sin-iz #de::before { width: 90rem; height: 90rem; right: -30rem; top: -48rem; }
+  .hola { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 4rem; align-items: center; }
+  .hola h1 { font-size: 6.2rem; line-height: 1; letter-spacing: -.045em; -webkit-line-clamp: 1; padding-bottom: .1em; }
+  .hola p { margin-top: 1rem; font-size: 1.75rem; line-height: 1.4; color: rgba(255, 255, 255, .84); }
+  .letrero { display: grid; place-items: center; aspect-ratio: 16 / 10; max-height: 100%; padding: 3rem; border-radius: 2rem; background: #fff; color: #101a1a; box-shadow: 0 2.5rem 5rem -2rem rgba(0, 0, 0, .5); }
+  .letrero img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+  .letrero b { font-size: 4rem; font-weight: 720; letter-spacing: -.03em; text-align: center; }
+  .hola-pie { flex: none; display: flex; align-items: flex-end; justify-content: space-between; gap: 2rem; font-size: 1.35rem; color: rgba(255, 255, 255, .84); }
+  .hola-pie .reloj { font-size: 3.4rem; line-height: 1; font-weight: 650; letter-spacing: -.03em; color: #fff; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .entra .es-ultima, .entra .reciente { animation: entra .45s cubic-bezier(.2, .8, .2, 1); }
+    .cambia .monto { animation: late .4s cubic-bezier(.2, .8, .2, 1); }
+    .nueva #iz > :not(.cab), .nueva .hola { animation: entra .5s cubic-bezier(.2, .8, .2, 1); }
+    .nueva .tilde svg { animation: traza .6s .15s ease-out both; }
+    .sin-iz #de::before { animation: luz 14s ease-in-out infinite alternate; }
+  }
+  @keyframes entra { from { opacity: 0; transform: translateY(1.1rem); } }
+  @keyframes late { from { opacity: .35; transform: translateY(.4rem); } }
+  @keyframes traza { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+  @keyframes luz { to { transform: translate(-22rem, 9rem); } }
   @media (max-aspect-ratio: 1/1) {
     html { font-size: min(2vw, 1.5vh); }
     #pantalla { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+    .sin-iz, .sin-panel { grid-template-rows: minmax(0, 1fr) !important; }
+    .reciente { display: none; }
+    .hola { grid-template-columns: minmax(0, 1fr); align-content: center; gap: 2.5rem; }
   }
 `;
+const ICONOS_PANTALLA_CLIENTE = {
+  transferencia: '<path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/>',
+  efectivo: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6.5 9.5v5M17.5 9.5v5"/>',
+  tarjeta: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18M7 15h4"/>',
+  cuenta: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/>'
+};
 // Letra más grande que entra en una línea, según el largo del texto.
 const letraQueEntra = (texto = '', anchoRem = 22.4, maximo = 5) => `${Math.min(maximo, anchoRem / Math.max(1, String(texto).length * 0.57)).toFixed(2)}rem`;
 const tokenizarBusquedaCompuesta = (busqueda = '') => normalizarTextoBusqueda(busqueda).split(/\s+/).filter(Boolean);
@@ -1525,6 +1594,16 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-274',
+    fecha: '2026-12-23',
+    titulo: 'Pantalla del cliente renovada',
+    cambios: [
+      'Diseño nuevo con más profundidad, animaciones suaves, hora y una bienvenida a pantalla completa con el logo.',
+      'Comparar muestra hasta 12 productos (antes 4).',
+      'Si hay descuentos, el cliente ve cuánto ahorra. En la compra se ve la foto del último producto agregado.'
+    ]
+  },
   {
     version: '2026.12.22-273',
     fecha: '2026-12-23',
@@ -12438,11 +12517,16 @@ function AppInterna() {
     const iniciales = esc(negocio.slice(0, 2).toUpperCase());
     // Si el logo no carga queda el nombre, no un hueco.
     const marcaHtml = logo ? `<img src="${esc(logo)}" alt="${esc(negocio)}" onerror="const b=document.createElement('b');b.textContent=this.alt;this.replaceWith(b)">` : `<b>${esc(negocio)}</b>`;
-    const cabecera = (texto = '') => `<div class="cab">${marcaHtml}<span>${esc(texto)}</span></div>`;
+    const inicialesDe = (nombre) => esc(nombre.split(/\s+/).filter((palabra) => /^\p{L}/u.test(palabra)).slice(0, 2).map((palabra) => palabra[0]).join('').toUpperCase() || nombre.slice(0, 1));
+    const cabecera = ({ persona = '', texto = '' } = {}) => `<div class="cab">${marcaHtml}<div class="cab-der">${texto ? `<span>${esc(texto)}</span>` : ''}${persona ? `<div class="persona"><i>${inicialesDe(persona)}</i><span>${esc(persona)}</span></div>` : ''}<span class="reloj es-num"></span></div></div>`;
+    const icono = (nombre) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONOS_PANTALLA_CLIENTE[nombre]}</svg>`;
     const foto = (src, clase = '', extra = '') => `<div class="img ${clase}">${src ? `<img src="${esc(src)}" alt="">` : `<i>${iniciales}</i>`}${extra}</div>`;
-    const monto = (texto, maximo = 5) => `<div class="monto" style="font-size:${letraQueEntra(texto, 22.4, maximo)}">${esc(texto)}</div>`;
-    const dato = (etiqueta, valor, maximo = 1.7) => (textoSeguroTrim(valor, '') ? `<div class="dato"><small>${esc(etiqueta)}</small><strong style="font-size:${maximo}rem">${esc(valor)}</strong></div>` : '');
-    const linea = (etiqueta, valor, maximo = 3.6, clase = '') => (textoSeguroTrim(valor, '') ? `<div class="${clase}"><small>${esc(etiqueta)}</small><strong style="font-size:${letraQueEntra(valor, 50, maximo)}">${esc(valor)}</strong></div>` : '');
+    // Los centavos van chicos y arriba, como en una etiqueta de precio.
+    const conCentavos = (texto) => { const partes = String(texto).match(/^(.*),(\d{2})$/); return partes ? `${esc(partes[1])}<sup>${partes[2]}</sup>` : esc(texto); };
+    const monto = (texto, maximo = 5.6) => `<div class="monto es-num" style="font-size:${letraQueEntra(String(texto).slice(0, -1), 24.5, maximo)}">${conCentavos(texto)}</div>`;
+    const dato = (etiqueta, valor, tamano = 1.65) => (textoSeguroTrim(valor, '') ? `<div class="dato"><small>${esc(etiqueta)}</small><strong style="font-size:${tamano}rem">${esc(valor)}</strong></div>` : '');
+    const caja = (nombreIcono, titulo, contenido) => (contenido ? `<div class="caja"><h2>${icono(nombreIcono)}${esc(titulo)}</h2>${contenido}</div>` : '');
+    const linea = (etiqueta, valor, maximo = 3.6, clase = '') => (textoSeguroTrim(valor, '') ? `<div class="${clase}"><small>${esc(etiqueta)}</small><strong class="es-num" style="font-size:${letraQueEntra(valor, 44, maximo)}">${esc(valor)}</strong></div>` : '');
     const unidadDe = (unidad = '') => {
       const u = textoSeguroTrim(unidad, 'unid').toLowerCase().replace(/\./g, '');
       if (['metro', 'metros', 'mts', 'mt', 'm'].includes(u)) return ['m', 'por metro'];
@@ -12455,17 +12539,23 @@ function AppInterna() {
     const cbu = textoSeguroTrim(configuracion?.pagoCbu, '');
     const banco = textoSeguroTrim(configuracion?.pagoBanco, '');
     const titular = textoSeguroTrim(configuracion?.pagoTitular, '');
-    const datosTransferencia = `<div class="pago">${linea('Alias', alias, 4.2)}${linea('CBU / CVU', cbu, 2.6)}${linea(banco || 'Titular', titular || banco, 1.9)}</div>`;
+    const datosTransferencia = `<div class="pago">${linea('Alias', alias, 4.4)}${linea('CBU / CVU', cbu, 2.7)}${linea(titular ? ['Titular', banco].filter(Boolean).join(' · ') : 'Banco', titular || banco, 1.9)}</div>`;
 
-    const bienvenida = { iz: `<div class="centro es-logo">${marcaHtml}</div>`, de: `<div class="centro"><h1 style="font-size:3.6rem">Bienvenidos</h1><p class="pie" style="margin:0;padding-top:.8rem;font-size:1.5rem">Gracias por visitarnos.</p></div>` };
+    const contacto = [textoSeguroTrim(configuracion?.direccion, ''), textoSeguroTrim(configuracion?.whatsapp, '') ? `WhatsApp ${textoSeguroTrim(configuracion.whatsapp, '')}` : ''].filter(Boolean).map(esc).join('<br>');
+    const bienvenida = {
+      vista: 'bienvenida', clase: 'sin-iz', iz: '',
+      de: `<div class="hola"><div><h1>Bienvenidos</h1><p>Gracias por visitarnos.</p></div><div class="letrero">${marcaHtml}</div></div><div class="hola-pie"><div>${contacto}</div><div style="text-align:right"><div class="reloj es-num"></div><div class="fecha" style="margin-top:.5rem"></div></div></div>`
+    };
 
     // 1) Cuenta corriente: solo mientras la cuenta está abierta en la caja.
     const cliente = cuentaEnDisplay ? (clientes || []).find((item) => item.id === cuentaEnDisplay) : null;
     if (cliente) {
       const saldo = Math.max(0, Number(estadoCuentaClientes[cliente.id]?.saldoPendiente ?? cliente.saldo ?? 0));
+      const detalle = textoSeguroTrim(configuracion?.pagoDetalle, '');
       return {
-        iz: `${cabecera('Cuenta corriente')}<h1>${esc(cliente.nombre || 'Cliente')}</h1>${alias || cbu ? `<p class="bajada">Podés pagar por transferencia con estos datos.</p>${datosTransferencia}` : ''}`,
-        de: `<small>${saldo > 0.009 ? 'Saldo de tu cuenta' : 'Tu cuenta está al día'}</small>${monto(formatearDinero(saldo))}${textoSeguroTrim(configuracion?.pagoDetalle, '') ? `<p class="pie">${esc(configuracion.pagoDetalle)}</p>` : ''}`
+        vista: `cuenta-${cliente.id}`,
+        iz: `${cabecera({ texto: 'Cuenta corriente' })}<h1>${esc(cliente.nombre || 'Cliente')}</h1>${alias || cbu ? `<p class="bajada">Podés pagar por transferencia con estos datos.</p>${datosTransferencia}` : ''}`,
+        de: `<small>${saldo > 0.009 ? 'Saldo de tu cuenta' : 'Tu cuenta está al día'}</small>${monto(formatearDinero(saldo))}${detalle ? `<div class="pie"><span>${esc(detalle)}</span></div>` : ''}`
       };
     }
 
@@ -12475,9 +12565,11 @@ function AppInterna() {
       if (!producto) return bienvenida;
       const codigo = textoSeguroTrim(producto.codigo || producto.codigoInterno || producto.codigoBarras, '');
       const logoMarca = textoSeguroTrim(producto.logoMarca, '');
+      const categoria = textoSeguroTrim(obtenerCategoriaProducto(producto), '');
       return {
-        iz: `${cabecera('Consulta de precio')}${foto(producto.imagen, 'foto', logoMarca ? `<img class="marca" src="${esc(logoMarca)}" alt="">` : '')}<h1>${esc(producto.descripcion || 'Producto')}</h1><p class="bajada">${esc([textoSeguroTrim(producto.marca, ''), codigo ? `Código ${codigo}` : ''].filter(Boolean).join(' · '))}</p>`,
-        de: `<small>Precio ${esc(unidadDe(producto.unidad)[1])}</small>${monto(formatearDinero(obtenerPrecioVentaProductoActualizado(producto)))}<p class="pie">Precio final</p>`
+        vista: 'inventario',
+        iz: `${cabecera({ texto: 'Consulta de precio' })}${foto(producto.imagen, 'foto', logoMarca ? `<img class="marca" src="${esc(logoMarca)}" alt="">` : '')}<h1>${esc(producto.descripcion || 'Producto')}</h1>`,
+        de: `<small>Precio ${esc(unidadDe(producto.unidad)[1])}</small>${monto(formatearDinero(obtenerPrecioVentaProductoActualizado(producto)))}<div class="caja">${dato('Marca', producto.marca)}${dato('Código', codigo)}${dato('Categoría', categoria)}</div><div class="pie"><span>Precio final</span></div>`
       };
     }
 
@@ -12485,65 +12577,73 @@ function AppInterna() {
     if (cierrePantallaClientePuntoVenta) {
       const pago = cierrePantallaClientePuntoVenta;
       const enCuenta = pago.metodo === 'cuenta_corriente';
+      const iconoPago = enCuenta ? 'cuenta' : pago.metodo === 'transferencia' ? 'transferencia' : pago.metodo === 'efectivo' ? 'efectivo' : 'tarjeta';
+      const detalle = `${pago.metodo === 'efectivo' && pago.recibido > 0 ? `${dato('Recibido', formatearDinero(pago.recibido))}${dato('Vuelto', formatearDinero(pago.vuelto), 2.8)}` : ''}${pago.cuotas > 1 ? dato('Cuotas', `${pago.cuotas} × ${formatearDinero(pago.cuota)}`) : ''}`;
       return {
-        iz: `${cabecera('')}<div class="centro"><div class="tilde"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></svg></div><h1 style="font-size:4rem">Gracias por tu compra</h1><p class="bajada" style="font-size:1.7rem">${esc(enCuenta ? 'Quedó registrada en tu cuenta corriente.' : 'La compra se registró correctamente.')}</p></div>`,
-        de: `<small>Total</small>${monto(formatearDinero(pago.total))}<div class="sep"></div>${dato('Forma de pago', obtenerEtiquetaMetodoPago(pago.metodo))}${pago.metodo === 'efectivo' && pago.recibido > 0 ? `${dato('Recibido', formatearDinero(pago.recibido))}${dato('Vuelto', formatearDinero(pago.vuelto), 2.6)}` : ''}${pago.cuotas > 1 ? dato('Cuotas', `${pago.cuotas} × ${formatearDinero(pago.cuota)}`) : ''}`
+        vista: 'cierre',
+        iz: `${cabecera()}<div class="centro" style="padding-left:2.5rem"><div class="tilde"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></svg></div><h1 style="font-size:4rem">Gracias por tu compra</h1><p class="bajada" style="font-size:1.7rem">${esc(enCuenta ? 'Quedó registrada en tu cuenta corriente.' : 'La compra se registró correctamente.')}</p></div>`,
+        de: `<small>Total</small>${monto(formatearDinero(pago.total))}<div class="caja"><h2 style="${detalle ? '' : 'margin:0'}">${icono(iconoPago)}${esc(obtenerEtiquetaMetodoPago(pago.metodo))}</h2>${detalle}</div>`
       };
     }
 
     // 4) Venta en curso.
     const items = itemsPantallaClientePuntoVenta;
     if (!items.length) return bienvenida;
-    const nombreCliente = formPuntoVenta.clienteId ? textoSeguroTrim(formPuntoVenta.clienteNombre, '') : '';
+    const persona = formPuntoVenta.clienteId ? textoSeguroTrim(formPuntoVenta.clienteNombre, '') : '';
     const cantidadTexto = (item) => `${formatearCantidad(item.cantidad)} ${unidadDe(item.unidad)[0]}`;
-    const precioTexto = (item) => `${esc(formatearDinero(item.precio))} ${esc(unidadDe(item.unidad)[1])}${item.descuento > 0 ? ` · <b>${formatearPorcentaje(item.descuento)}% de descuento</b>` : ''}`;
+    const cantidadProductos = `${items.length} ${items.length === 1 ? 'producto' : 'productos'}`;
 
     if (modoPantallaClientePuntoVenta === 'comparar') {
-      const comparados = items.slice(0, 4);
+      // Hasta 12, siempre los últimos cargados. Desde 5 se acomodan en dos o tres filas.
+      const comparados = items.slice(-12);
+      const n = comparados.length;
+      const columnas = n <= 4 ? n : n <= 6 ? 3 : n <= 8 ? 4 : n === 9 ? 3 : 4;
       return {
-        panel: false, de: '',
-        iz: `${cabecera(nombreCliente)}<div class="comparar" style="grid-template-columns:repeat(${comparados.length},minmax(0,1fr))">${comparados.map((item) => `<article>${foto(item.imagen)}<div><p>${esc(item.descripcion || item.codigo || 'Producto')}</p><em>${esc([item.marca, item.codigo].filter(Boolean).join(' · '))}</em><strong>${esc(formatearDinero(item.precio))}</strong><em>${esc(unidadDe(item.unidad)[1])}</em></div></article>`).join('')}</div>`
+        vista: 'comparar', clase: 'sin-panel', de: '',
+        iz: `${cabecera({ persona })}<div class="tit"><h1>Compará precios</h1><span>${n < items.length ? `Últimos ${n} de ${items.length} productos` : cantidadProductos}</span></div><div class="comparar ${n > 4 ? 'es-denso' : ''}" style="grid-template-columns:repeat(${columnas},minmax(0,1fr))">${comparados.map((item) => `<article>${foto(item.imagen)}<div><p>${esc(item.descripcion || item.codigo || 'Producto')}</p><em>${esc(textoSeguroTrim(item.marca, item.codigo))}</em><strong class="es-num">${conCentavos(formatearDinero(item.precio))}<span>${esc(unidadDe(item.unidad)[1])}</span></strong></div></article>`).join('')}</div>`
       };
     }
 
     const pago = obtenerResumenPagoPantallaClientePuntoVenta(pagoPendientePuntoVenta ? { metodoPago: pagoPendientePuntoVenta } : {});
     const totalTexto = formatearDinero(totalCobroPuntoVentaVisible);
     const falta = Math.max(0, Number(pago.total || 0) - Number(pago.recibido || 0));
+    const ahorro = items.reduce((acc, item) => acc + Math.max(0, item.cantidad * item.precio - item.subtotal), 0);
     const planes = esTarjetaPuntoVenta && totalFormularioPuntoVenta > 0.009
       ? planesTarjetaActivos.slice(0, 8).map((plan) => {
         const simulacion = calcularFinanciacionTarjeta(totalFormularioPuntoVenta, plan);
-        return `<div class="plan ${planTarjetaPuntoVenta?.id === plan.id ? 'es-elegido' : ''}"><span>${esc([plan.tarjeta, plan.plan].filter(Boolean).join(' · '))}</span><strong>${simulacion.cuotas} × ${esc(formatearDinero(simulacion.cuota))}<em>Total ${esc(formatearDinero(simulacion.totalPosnet))}</em></strong></div>`;
+        return `<div class="plan ${planTarjetaPuntoVenta?.id === plan.id ? 'es-elegido' : ''}"><span>${esc([plan.tarjeta, plan.plan].filter(Boolean).join(' · '))}</span><strong class="es-num">${simulacion.cuotas} × ${esc(formatearDinero(simulacion.cuota))}<em>Total ${esc(formatearDinero(simulacion.totalPosnet))}</em></strong></div>`;
       }).join('')
       : '';
-    const detallePago = planes ? `<div class="sep"></div><small style="margin-bottom:.5rem">Opciones con tarjeta</small>${planes}`
-      : pago.metodo === 'transferencia' ? `<div class="sep"></div>${dato('Pago por transferencia · Alias', alias)}${dato('CBU / CVU', cbu, 1.4)}${dato('Titular', titular || banco, 1.4)}`
-        : pago.metodo === 'efectivo' && pago.recibido > 0 ? `<div class="sep"></div>${dato('Recibido', formatearDinero(pago.recibido))}${dato(falta > 0 ? 'Falta' : 'Vuelto', formatearDinero(falta > 0 ? falta : pago.vuelto), 2.6)}`
-          : pago.metodo === 'cuenta_corriente' && nombreCliente ? `<div class="sep"></div>${dato('Forma de pago', 'Cuenta corriente')}` : '';
-    const cantidadProductos = `${items.length} ${items.length === 1 ? 'producto' : 'productos'}`;
-    const total = `<small>Total a pagar</small>${monto(totalTexto)}`;
+    const total = `<small>Total a pagar</small>${monto(totalTexto)}${ahorro > 0.009 ? `<div class="ahorro">Ahorrás ${esc(formatearDinero(ahorro))}</div>` : ''}`;
+    const pie = '<div class="pie"><span>Precios finales</span></div>';
 
     // Al confirmar el cobro, los datos del pago pasan a ocupar la pantalla.
     if (pagoPendientePuntoVenta === 'transferencia') {
-      return { iz: `${cabecera(nombreCliente)}<h1>Pago por transferencia</h1>${datosTransferencia}`, de: `${total}<p class="pie">${cantidadProductos}</p>` };
+      return { vista: 'pago-transferencia', iz: `${cabecera({ persona })}<h1>Pago por transferencia</h1>${datosTransferencia}`, de: `${total}${pie}` };
     }
     if (pagoPendientePuntoVenta === 'efectivo' && pago.recibido > 0) {
       return {
-        iz: `${cabecera(nombreCliente)}<h1>Pago en efectivo</h1><div class="pago">${linea('Recibido', formatearDinero(pago.recibido), 4.2)}${linea(falta > 0 ? 'Falta' : 'Vuelto', formatearDinero(falta > 0 ? falta : pago.vuelto), 5.5, falta > 0 ? 'es-falta' : 'es-ok')}</div>`,
-        de: `${total}<p class="pie">${cantidadProductos}</p>`
+        vista: 'pago-efectivo',
+        iz: `${cabecera({ persona })}<h1>Pago en efectivo</h1><div class="pago">${linea('Recibido', formatearDinero(pago.recibido), 4.2)}${linea(falta > 0 ? 'Falta' : 'Vuelto', formatearDinero(falta > 0 ? falta : pago.vuelto), 6.4, falta > 0 ? 'es-falta' : 'es-ok')}</div>`,
+        de: `${total}${pie}`
       };
     }
 
     const destacado = itemDestacadoPantallaClientePuntoVenta || items[items.length - 1];
     if (modoPantallaClientePuntoVenta === 'producto') {
       return {
-        iz: `${cabecera(nombreCliente)}${foto(destacado.imagen, 'foto', destacado.logoMarca ? `<img class="marca" src="${esc(destacado.logoMarca)}" alt="">` : '')}<h1>${esc(destacado.descripcion || destacado.codigo || 'Producto')}</h1><p class="bajada">${esc([destacado.marca, destacado.codigo ? `Código ${destacado.codigo}` : ''].filter(Boolean).join(' · '))}</p>`,
-        de: `<small>Precio ${esc(unidadDe(destacado.unidad)[1])}</small>${monto(formatearDinero(destacado.precio))}<div class="sep"></div>${dato(`Llevás ${cantidadTexto(destacado)}`, formatearDinero(destacado.subtotal), 2.2)}${destacado.descuento > 0 ? dato('Descuento', `${formatearPorcentaje(destacado.descuento)}%`) : ''}${items.length > 1 ? `<p class="pie">Total de tu compra: ${esc(totalTexto)}<br>${cantidadProductos}</p>` : ''}`
+        vista: 'producto', filas: items.length,
+        iz: `${cabecera({ persona })}${foto(destacado.imagen, 'foto', destacado.logoMarca ? `<img class="marca" src="${esc(destacado.logoMarca)}" alt="">` : '')}<h1>${esc(destacado.descripcion || destacado.codigo || 'Producto')}</h1><p class="bajada">${esc([destacado.marca, destacado.codigo ? `Código ${destacado.codigo}` : ''].filter(Boolean).join(' · '))}</p>`,
+        de: `<small>Precio ${esc(unidadDe(destacado.unidad)[1])}</small>${monto(formatearDinero(destacado.precio))}${destacado.descuento > 0 ? `<div class="ahorro">${formatearPorcentaje(destacado.descuento)}% de descuento</div>` : ''}<div class="caja">${dato(`Llevás ${cantidadTexto(destacado)}`, formatearDinero(destacado.subtotal), 2.4)}</div>${items.length > 1 ? `<div class="pie"><span>Total de tu compra<br>${cantidadProductos}</span><strong class="es-num" style="font-size:1.6rem;color:#fff">${esc(totalTexto)}</strong></div>` : pie}`
       };
     }
+    const detallePago = planes ? caja('tarjeta', 'Pagá con tarjeta', planes)
+      : pago.metodo === 'transferencia' ? caja('transferencia', 'Pagá por transferencia', `${dato('Alias', alias, 1.75)}${dato('CBU / CVU', cbu, 1.4)}${dato('Titular', titular || banco, 1.4)}`)
+        : `<div class="reciente">${foto(destacado.imagen)}<div><small>Último agregado</small><p>${esc(destacado.descripcion || destacado.codigo || 'Producto')}</p></div></div>`;
     return {
-      filas: items.length,
-      iz: `${cabecera(nombreCliente)}<h1>Tu compra</h1><div class="lista">${items.map((item) => `<div class="fila ${items.length > 1 && item.id === destacado.id ? 'es-ultima' : ''}">${foto(item.imagen)}<div><p>${esc(item.descripcion || item.codigo || 'Producto')}</p><em>${precioTexto(item)}</em></div><div class="cant">${esc(cantidadTexto(item))}</div><div class="sub">${esc(formatearDinero(item.subtotal))}</div></div>`).join('')}</div>`,
-      de: `${total}${detallePago}<p class="pie">${cantidadProductos}</p>`
+      vista: 'carrito', filas: items.length,
+      iz: `${cabecera({ persona })}<div class="tit"><h1>Tu compra</h1><span>${cantidadProductos}</span></div><div class="lista">${items.map((item) => `<div class="fila ${item.id === destacado.id ? 'es-ultima' : ''}">${foto(item.imagen)}<div><p>${esc(item.descripcion || item.codigo || 'Producto')}</p><em><span>${esc(formatearDinero(item.precio))} ${esc(unidadDe(item.unidad)[1])}</span>${item.descuento > 0 ? `<span class="chip">${formatearPorcentaje(item.descuento)}% menos</span>` : ''}</em></div><div class="cant es-num">${esc(cantidadTexto(item))}</div><div class="sub es-num">${esc(formatearDinero(item.subtotal))}</div></div>`).join('')}</div>`,
+      de: `${total}${detallePago}${pie}`
     };
   };
   generarPantallaClienteRef.current = generarPantallaCliente;
@@ -12591,6 +12691,13 @@ function AppInterna() {
       documento.addEventListener('dblclick', () => { if (documento.fullscreenElement) documento.exitFullscreen?.(); else documento.documentElement.requestFullscreen?.().catch(() => {}); });
       documento.addEventListener('contextmenu', (e) => e.preventDefault());
       ventana.addEventListener('resize', () => { const lista = documento.querySelector('.lista'); if (lista) lista.scrollTop = lista.scrollHeight; });
+      ventana.__sfHora = () => {
+        const ahora = new Date();
+        const fecha = ahora.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+        documento.querySelectorAll('.reloj').forEach((e) => { e.textContent = ahora.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false }); });
+        documento.querySelectorAll('.fecha').forEach((e) => { e.textContent = fecha.charAt(0).toUpperCase() + fecha.slice(1); });
+      };
+      ventana.setInterval(ventana.__sfHora, 5000);
       let reloj = 0;
       documento.addEventListener('mousemove', () => { documento.body.classList.add('con-mouse'); clearTimeout(reloj); reloj = setTimeout(() => documento.body?.classList.remove('con-mouse'), 2500); });
     }
@@ -12598,19 +12705,28 @@ function AppInterna() {
     const acento = window.getComputedStyle(document.querySelector('.sf-app-shell') || document.documentElement).getPropertyValue('--sfw-accent').trim() || '#0f5c63';
     if (partes.acento !== acento) {
       partes.acento = acento;
-      documento.documentElement.style.setProperty('--panel', `color-mix(in srgb, ${acento} 45%, #0a191b)`);
-      documento.documentElement.style.setProperty('--suave', `color-mix(in srgb, ${acento} 12%, #f6f7f7)`);
+      const color = (nombre, valor) => documento.documentElement.style.setProperty(nombre, valor);
+      color('--panel-claro', `color-mix(in srgb, ${acento} 82%, #0a191b)`);
+      color('--panel', `color-mix(in srgb, ${acento} 58%, #0a191b)`);
+      color('--panel-hondo', `color-mix(in srgb, ${acento} 34%, #0a191b)`);
+      color('--fuerte', `color-mix(in srgb, ${acento} 80%, #0a191b)`);
+      color('--suave', `color-mix(in srgb, ${acento} 10%, #ffffff)`);
     }
-    documento.getElementById('pantalla').className = contenido.panel === false ? 'sin-panel' : '';
+    // Animaciones: pantalla nueva, producto agregado o importe que cambió.
+    const vistaNueva = partes.vista !== contenido.vista;
+    const agrego = !vistaNueva && (contenido.filas || 0) > (partes.filas || 0);
     const cambioIzquierda = partes.iz !== contenido.iz;
+    documento.getElementById('pantalla').className = [contenido.clase || '', vistaNueva ? 'nueva' : '', agrego ? 'entra' : '', !vistaNueva && partes.de !== contenido.de ? 'cambia' : ''].filter(Boolean).join(' ');
     ['iz', 'de'].forEach((lado) => {
       if (partes[lado] === contenido[lado]) return;
       partes[lado] = contenido[lado];
       documento.getElementById(lado).innerHTML = contenido[lado];
     });
+    ventana.__sfHora?.();
     // Al agregar un producto la lista baja hasta él; si no, sigue a la de la caja.
-    if (cambioIzquierda) aplicarScrollCarritoPantallaCliente(contenido.filas > (partes.filas || 0) ? 1 : undefined);
+    if (cambioIzquierda) aplicarScrollCarritoPantallaCliente(agrego || vistaNueva ? 1 : undefined);
     partes.filas = contenido.filas || 0;
+    partes.vista = contenido.vista;
   };
 
   // Abre la ventana del cliente en el segundo monitor (o reutiliza la que ya está).
