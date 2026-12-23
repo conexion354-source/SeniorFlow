@@ -5354,3 +5354,26 @@ html body .sf-app-shell .sf-fac-concepto > b { margin-left: auto; font-size: 14p
   html.sf-oscuro:has(.sf-auth-screen) { filter: none; }
   html.sf-oscuro:not(.sf-capturando):has(.sf-auth-screen) :is(img, video, canvas):not(#_a):not(#_b):not(#_c) { filter: none !important; }
 }
+
+html body .sf-app-shell .sf-w-menu-lista .sf-w-menu-nota { margin-left: auto; padding-left: 20px; font-size: 12px; line-height: 16px; color: var(--sfw-text-2); }
+
+/* Listas a pantalla completa: ocupan lo que queda debajo del cartel de caja.
+   Antes medían el 100 % y el cartel las empujaba fuera de la pantalla, con el
+   paginador incluido. */
+@media screen and (min-width: 768px) {
+  html body .sf-app-shell .sf-main:not(#_a) { display: flex !important; flex-direction: column; max-width: none !important; }
+  html body .sf-app-shell .sf-main > * { flex-shrink: 0; }
+  html body .sf-app-shell .sf-main > .sf-status-bar { order: -1; }
+  html body .sf-app-shell .sf-main > :is(.h-full, .sf-module-page, [class*="sf-module-"], .sf-reports-page, .space-y-5, .space-y-6):not(#_a) { flex: 1 1 0 !important; height: auto !important; max-height: none !important; min-height: 0 !important; }
+  html body .sf-app-shell .sf-main > :not(.sf-status-bar):not(.h-full):not([class*="sf-module-"]):not(.sf-reports-page):not(.space-y-5):not(.space-y-6):last-child:not(#_a),
+  html body .sf-app-shell .sf-main > .sf-help:not(#_a) { flex: 1 1 0 !important; min-height: 0 !important; overflow-y: auto; }
+}
+
+html body .sf-app-shell .sf-inv-data-table th:has(.sf-w-orden) { white-space: nowrap; }
+html body .sf-app-shell .sf-w-orden { display: inline-flex; vertical-align: middle; }
+html body .sf-app-shell .sf-inv-data-table .sf-w-orden:not(#_a) > button { display: inline-flex; align-items: center; justify-content: center; width: 20px !important; min-width: 0 !important; height: 20px !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 4px; background: transparent; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-w-orden > button:is(:hover, .is-on) { background: rgba(0, 0, 0, .08); color: var(--sfw-text); }
+html body .sf-app-shell .sf-w-menu-lista [aria-current] .sf-w-menu-ico { color: var(--sfw-accent); }
+/* El botón del chat flota en esa esquina */
+@media screen and (min-width: 768px) { html body .sf-app-shell .sf-main .sf-pagination { padding-right: 60px !important; } }
+@media screen and (max-width: 1250px) { html body .sf-app-shell .sf-inv-data-table .sf-inv-th-sort-ghost { display: none; } html body .sf-app-shell .sf-inv-data-table td .sf-row-actions { gap: 0 !important; } html body .sf-app-shell .sf-inv-data-table td .sf-icon-btn { width: 27px !important; min-width: 27px !important; } }

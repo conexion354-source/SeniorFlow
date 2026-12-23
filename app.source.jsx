@@ -393,6 +393,75 @@ const MenuFilaSF = ({ children, texto = '', icono: Icono = null }) => {
     </span>
   );
 };
+// Los tres puntitos del título de una columna: elegir cómo ordenarla.
+const MenuOrdenSF = ({ columna, opciones, orden, direccion, onElegir }) => {
+  const [lugar, setLugar] = useState(null);
+  const caja = useRef(null);
+  const alternar = (e) => {
+    const b = e.currentTarget.getBoundingClientRect();
+    setLugar(lugar ? null : { top: b.bottom + 4, maxHeight: window.innerHeight - b.bottom - 16, ...(b.right > window.innerWidth / 2 ? { right: Math.max(8, window.innerWidth - b.right) } : { left: Math.max(8, b.left) }) });
+  };
+  return (
+    <span ref={caja} className="sf-w-orden">
+      <button type="button" className={lugar ? 'is-on' : ''} aria-haspopup="menu" aria-expanded={Boolean(lugar)} title={`Ordenar por ${columna.toLowerCase()}`} aria-label={`Ordenar por ${columna.toLowerCase()}`} onClick={alternar}><MoreVertical size={14} /></button>
+      {lugar && (
+        <ListaMenuSF lugar={lugar} ancla={caja} etiqueta={`Ordenar por ${columna.toLowerCase()}`} onCerrar={() => setLugar(null)}>
+          {opciones.map(([clave, dir, texto]) => {
+            const activa = orden === clave && direccion === dir;
+            return <button key={`${clave}-${dir}`} type="button" role="menuitem" aria-current={activa} onClick={() => onElegir(clave, dir)}><span className="sf-w-menu-ico" aria-hidden="true">{activa && <CheckCircle size={16} />}</span>{texto}</button>;
+          })}
+        </ListaMenuSF>
+      )}
+    </span>
+  );
+};
+// Acciones de una fila, leídas de sus propios botones: el clic derecho y el
+// doble clic nunca hacen algo que el usuario no tenga permitido en la fila.
+const accionesDeFila = (fila) => {
+  const vistos = new Set();
+  return Array.from(fila.querySelectorAll('button')).filter((b) => !b.disabled && !b.getAttribute('aria-haspopup') && !b.closest('summary')).map((b) => {
+    const texto = (b.innerText || b.textContent || '').replace(/\s+/g, ' ').trim();
+    return { boton: b, texto: (texto.length > 2 && texto.length < 40 && !/^[\d$.,%\s-]+$/.test(texto) ? texto : (b.title || b.getAttribute('aria-label') || '')).trim(), icono: b.querySelector('svg')?.outerHTML || '' };
+  }).filter((a) => a.texto && !vistos.has(a.texto.toLowerCase()) && vistos.add(a.texto.toLowerCase()));
+};
+// Acción del doble clic, en orden de preferencia. Solo abre cosas: nunca borra,
+// cobra ni registra.
+const PRINCIPAL_DE_FILA = [/^previsualizar comprobante$/i, /^ver (comprobante|factura|nota de crédito|faltante)$/i, /^abrir /i, /^(ver )?cuenta corriente$/i, /^editar/i, /^ver$|^ver (lista|en ventas|detalle|pdf)/i];
+const accionPrincipalDeFila = (acciones = []) => {
+  for (const patron of PRINCIPAL_DE_FILA) {
+    const encontrada = acciones.find((a) => patron.test(a.texto));
+    if (encontrada) return encontrada;
+  }
+  return null;
+};
+const filaDeTabla = (destino) => {
+  if (!(destino instanceof Element) || destino.closest('button, summary, label, input, textarea, select, a[href], .print-a4-sheet, .print-modal-root, .sf-ap-muestra')) return null;
+  return destino.closest('.sf-app-shell tbody tr');
+};
+const DobleClicTablas = () => {
+  useEffect(() => {
+    const principal = (e) => { const fila = filaDeTabla(e.target); return fila ? accionPrincipalDeFila(accionesDeFila(fila)) : null; };
+    // Sin esto, el doble clic además deja una palabra seleccionada.
+    // También cuando el primer clic ya abrió la ventana y el segundo cae en ella.
+    let clicEnFila = 0;
+    const sinSeleccion = (e) => {
+      if (e.button !== 0) return;
+      if (e.detail > 1 && (Date.now() - clicEnFila < 600 || principal(e)) && !e.target.closest?.('input, textarea, select')) e.preventDefault();
+      if (e.detail === 1) clicEnFila = filaDeTabla(e.target) ? Date.now() : 0;
+    };
+    const abrir = (e) => {
+      if (e.defaultPrevented) return;
+      const accion = principal(e);
+      if (!accion) return;
+      e.preventDefault();
+      accion.boton.click();
+    };
+    document.addEventListener('mousedown', sinSeleccion);
+    document.addEventListener('dblclick', abrir);
+    return () => { document.removeEventListener('mousedown', sinSeleccion); document.removeEventListener('dblclick', abrir); };
+  }, []);
+  return null;
+};
 // Clic derecho en cualquier tabla: ofrece las mismas acciones que ya tiene la
 // fila en sus botones. No agrega permisos ni acciones nuevas.
 const MenuClicDerechoTablas = () => {
@@ -403,15 +472,12 @@ const MenuClicDerechoTablas = () => {
       if (e.target.closest('input, textarea, select, a[href], .print-a4-sheet, .print-modal-root')) return;
       const fila = e.target.closest('.sf-app-shell tbody tr');
       if (!fila || String(window.getSelection?.() || '').trim()) return;
-      const vistos = new Set();
-      const acciones = Array.from(fila.querySelectorAll('button')).filter((b) => !b.disabled && !b.getAttribute('aria-haspopup') && !b.closest('summary')).map((b) => {
-        const texto = (b.innerText || b.textContent || '').replace(/\s+/g, ' ').trim();
-        return { boton: b, texto: (texto.length > 2 && texto.length < 40 && !/^[\d$.,%\s-]+$/.test(texto) ? texto : (b.title || b.getAttribute('aria-label') || '')).trim(), icono: b.querySelector('svg')?.outerHTML || '' };
-      }).filter((a) => a.texto && !vistos.has(a.texto.toLowerCase()) && vistos.add(a.texto.toLowerCase()));
+      const acciones = accionesDeFila(fila);
+      const principal = accionPrincipalDeFila(acciones);
       if (!acciones.length) return;
       e.preventDefault();
       const peligro = (a) => /eliminar|borrar|anular|quitar/i.test(a.texto);
-      setMenu({ n: Date.now(), lugar: lugarMenuEnPuntero(e), acciones: [...acciones.filter((a) => !peligro(a)), ...acciones.filter(peligro).map((a) => ({ ...a, peligro: true }))] });
+      setMenu({ n: Date.now(), lugar: lugarMenuEnPuntero(e), acciones: [...acciones.filter((a) => !peligro(a)).map((a) => ({ ...a, principal: a === principal })), ...acciones.filter(peligro).map((a) => ({ ...a, peligro: true }))] });
     };
     document.addEventListener('contextmenu', abrir);
     return () => document.removeEventListener('contextmenu', abrir);
@@ -421,7 +487,7 @@ const MenuClicDerechoTablas = () => {
     <ListaMenuSF key={menu.n} lugar={menu.lugar} onCerrar={() => setMenu(null)}>
       {menu.acciones.map((a) => (
         <button key={a.texto} type="button" role="menuitem" className={a.peligro ? 'is-peligro' : ''} onClick={() => { if (a.boton.isConnected) a.boton.click(); }}>
-          <span className="sf-w-menu-ico" aria-hidden="true" dangerouslySetInnerHTML={{ __html: a.icono }} />{a.texto}
+          <span className="sf-w-menu-ico" aria-hidden="true" dangerouslySetInnerHTML={{ __html: a.icono }} />{a.texto}{a.principal && <small className="sf-w-menu-nota">Doble clic</small>}
         </button>
       ))}
     </ListaMenuSF>
@@ -1334,6 +1400,18 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-255',
+    fecha: '2026-12-22',
+    titulo: 'Paginador, orden de Inventario y doble clic',
+    cambios: [
+      'Con la caja cerrada, el cartel empujaba las listas y el paginador quedaba fuera de la pantalla. Corregido en todos los módulos.',
+      'En pantallas muy anchas las listas ocupan todo el ancho.',
+      'En Inventario, Costo, Stock y Precio tienen tres puntitos para ordenar por mayor, menor, última actualización o más tiempo sin actualizar. La flecha ahora ordena por monto o cantidad.',
+      'El doble clic sobre una fila hace su acción principal: en Ventas previsualiza el comprobante, en Inventario y Presupuestos abre para editar, en Proveedores abre la cuenta corriente y en la cuenta del cliente muestra el remito o el recibo.',
+      'El menú del clic derecho indica cuál es la acción del doble clic.'
+    ]
+  },
   {
     version: '2026.12.22-254',
     fecha: '2026-12-22',
@@ -9655,6 +9733,7 @@ function AppInterna() {
     obtenerTimestampFechaProducto(producto?.fechaActualizacionStock || producto?.ultimoIngresoStockRapido?.fecha || '');
   const obtenerTimestampPrecioProducto = (producto = {}) =>
     obtenerTimestampFechaProducto(producto?.fechaActualizacionPrecio || '');
+  const elegirOrdenInventario = (clave, direccion) => { setOrdenInventario(clave); setOrdenInventarioDireccion(direccion); };
   const alternarOrdenInventario = (columna, direccionDefault = 'asc') => {
     if (ordenInventario === columna) {
       setOrdenInventarioDireccion((d) => (d === 'asc' ? 'desc' : 'asc'));
@@ -9689,10 +9768,17 @@ function AppInterna() {
       const proveedores = costosProveedor.flatMap((costo) => [costo.proveedor, costo.codigoProveedor]);
       return coincideBusquedaCompuesta([p?.descripcion, p?.codigo, p?.codigoInterno, p?.codigoBarras, p?.categoria, p?.marca, ...proveedores], busquedaInventarioDiferida);
     });
+    const medir = {
+      costo_monto: (x) => obtenerMejorProveedorProducto(x)?.costoPesos || 0,
+      stock_cantidad: (x) => parseNumeroBasico(x?.cantidad),
+      precio_monto: (x) => obtenerPrecioVentaProductoActualizado(x)
+    }[ordenInventario];
+    const montoOrden = medir ? new Map(filtrados.map((x) => [x, Number(medir(x)) || 0])) : null;
     return filtrados.slice().sort((a, b) => {
       const dirMul = ordenInventarioDireccion === 'desc' ? -1 : 1;
       let diferencia = 0;
-      if (ordenInventario === 'costo') diferencia = obtenerTimestampCostoProveedorProducto(a) - obtenerTimestampCostoProveedorProducto(b);
+      if (montoOrden) diferencia = montoOrden.get(a) - montoOrden.get(b);
+      else if (ordenInventario === 'costo') diferencia = obtenerTimestampCostoProveedorProducto(a) - obtenerTimestampCostoProveedorProducto(b);
       else if (ordenInventario === 'stock') diferencia = obtenerTimestampStockProducto(a) - obtenerTimestampStockProducto(b);
       else if (ordenInventario === 'precio') diferencia = obtenerTimestampPrecioProducto(a) - obtenerTimestampPrecioProducto(b);
       else if (ordenInventario === 'fecha_modificacion_precio') diferencia = obtenerTimestampModificacionPrecioProducto(a) - obtenerTimestampModificacionPrecioProducto(b);
@@ -9718,7 +9804,7 @@ function AppInterna() {
       clientes: { ...prev.clientes, pagina: 1 },
       inventario: { ...prev.inventario, pagina: 1 }
     }));
-  }, [busquedaDirectorio, mostrarSoloConSaldoPendiente, busquedaInventarioDiferida, filtroCategoriaInventario, filtroProveedorInventario, filtroMarcaInventario, ordenInventario]);
+  }, [busquedaDirectorio, mostrarSoloConSaldoPendiente, busquedaInventarioDiferida, filtroCategoriaInventario, filtroProveedorInventario, filtroMarcaInventario, ordenInventario, ordenInventarioDireccion]);
 
   const productosStockBajo = useMemo(() => (
     (productos || [])
@@ -35195,6 +35281,7 @@ function obtenerCategoriaProducto(producto) {
                             title="Doble clic para ver el PDF"
                             onDoubleClick={async (e) => {
                               if (e.target?.closest?.('button, a, input, select')) return;
+                              e.preventDefault();
                               await ejecutarConCarga('Generando PDF…', () => descargarPdfPedidoCompraGuardado(pedido));
                             }}
                             onContextMenu={(e) => {
@@ -36287,24 +36374,27 @@ function obtenerCategoriaProducto(producto) {
                         </th>
                         <th>Proveedor</th>
                         <th className="sf-inv-num">
-                          <button type="button" onClick={() => alternarOrdenInventario('costo', 'desc')} className={`sf-inv-th-sort ${ordenInventario === 'costo' ? 'is-activo' : ''}`}>
+                          <button type="button" onClick={() => alternarOrdenInventario(ordenInventario === 'costo' ? 'costo' : 'costo_monto', 'desc')} className={`sf-inv-th-sort ${['costo', 'costo_monto'].includes(ordenInventario) ? 'is-activo' : ''}`}>
                             Costo
-                            {ordenInventario === 'costo' ? (ordenInventarioDireccion === 'desc' ? <ArrowDown size={12} /> : <ArrowUp size={12} />) : <ArrowUpDown size={12} className="sf-inv-th-sort-ghost" />}
+                            {['costo', 'costo_monto'].includes(ordenInventario) ? (ordenInventarioDireccion === 'desc' ? <ArrowDown size={12} /> : <ArrowUp size={12} />) : <ArrowUpDown size={12} className="sf-inv-th-sort-ghost" />}
                           </button>
+                          <MenuOrdenSF columna="Costo" opciones={[['costo_monto', 'desc', 'Mayor costo'], ['costo_monto', 'asc', 'Menor costo'], ['costo', 'desc', 'Última actualización'], ['costo', 'asc', 'Más tiempo sin actualizar']]} orden={ordenInventario} direccion={ordenInventarioDireccion} onElegir={elegirOrdenInventario} />
                         </th>
                         <th>Código</th>
                         <th>Marca</th>
                         <th className="sf-inv-num">
-                          <button type="button" onClick={() => alternarOrdenInventario('stock', 'desc')} className={`sf-inv-th-sort ${ordenInventario === 'stock' ? 'is-activo' : ''}`}>
+                          <button type="button" onClick={() => alternarOrdenInventario(ordenInventario === 'stock' ? 'stock' : 'stock_cantidad', 'desc')} className={`sf-inv-th-sort ${['stock', 'stock_cantidad'].includes(ordenInventario) ? 'is-activo' : ''}`}>
                             Stock
-                            {ordenInventario === 'stock' ? (ordenInventarioDireccion === 'desc' ? <ArrowDown size={12} /> : <ArrowUp size={12} />) : <ArrowUpDown size={12} className="sf-inv-th-sort-ghost" />}
+                            {['stock', 'stock_cantidad'].includes(ordenInventario) ? (ordenInventarioDireccion === 'desc' ? <ArrowDown size={12} /> : <ArrowUp size={12} />) : <ArrowUpDown size={12} className="sf-inv-th-sort-ghost" />}
                           </button>
+                          <MenuOrdenSF columna="Stock" opciones={[['stock_cantidad', 'desc', 'Mayor stock'], ['stock_cantidad', 'asc', 'Menor stock'], ['stock', 'desc', 'Última actualización'], ['stock', 'asc', 'Más tiempo sin actualizar']]} orden={ordenInventario} direccion={ordenInventarioDireccion} onElegir={elegirOrdenInventario} />
                         </th>
                         <th className="sf-inv-num">
-                          <button type="button" onClick={() => alternarOrdenInventario('precio', 'desc')} className={`sf-inv-th-sort ${ordenInventario === 'precio' ? 'is-activo' : ''}`}>
+                          <button type="button" onClick={() => alternarOrdenInventario(ordenInventario === 'precio' ? 'precio' : 'precio_monto', 'desc')} className={`sf-inv-th-sort ${['precio', 'precio_monto'].includes(ordenInventario) ? 'is-activo' : ''}`}>
                             Precio
-                            {ordenInventario === 'precio' ? (ordenInventarioDireccion === 'desc' ? <ArrowDown size={12} /> : <ArrowUp size={12} />) : <ArrowUpDown size={12} className="sf-inv-th-sort-ghost" />}
+                            {['precio', 'precio_monto'].includes(ordenInventario) ? (ordenInventarioDireccion === 'desc' ? <ArrowDown size={12} /> : <ArrowUp size={12} />) : <ArrowUpDown size={12} className="sf-inv-th-sort-ghost" />}
                           </button>
+                          <MenuOrdenSF columna="Precio" opciones={[['precio_monto', 'desc', 'Mayor precio'], ['precio_monto', 'asc', 'Menor precio'], ['precio', 'desc', 'Última actualización'], ['precio', 'asc', 'Más tiempo sin actualizar']]} orden={ordenInventario} direccion={ordenInventarioDireccion} onElegir={elegirOrdenInventario} />
                         </th>
                         <th className="sf-inv-col-actions"><span className="sr-only">Acciones</span></th>
                       </tr>
@@ -43741,7 +43831,11 @@ function obtenerCategoriaProducto(producto) {
                     const verComprobante = () => abrirPreviewVentaDocumento(mov, { clienteIdRetorno: clienteSeleccionado?.id || mov?.detallesPago?.clienteId || '' });
                     return (
                       <React.Fragment key={mov.id}>
-                        <tr className={`${detallesCuentaAbiertos ? 'is-abierta' : ''} ${movCuentaActivo === mov.id ? 'is-activa' : ''}`} aria-selected={movCuentaActivo === mov.id} onClickCapture={() => setMovCuentaActivo(mov.id)} onContextMenuCapture={() => setMovCuentaActivo(mov.id)} onClick={() => toggleDetalleCuentaCorriente(mov.id)}>
+                        <tr className={`${detallesCuentaAbiertos ? 'is-abierta' : ''} ${movCuentaActivo === mov.id ? 'is-activa' : ''}`} aria-selected={movCuentaActivo === mov.id} onClickCapture={() => setMovCuentaActivo(mov.id)} onContextMenuCapture={() => setMovCuentaActivo(mov.id)} onClick={() => toggleDetalleCuentaCorriente(mov.id)} onDoubleClick={(e) => {
+                          if (e.target.closest('button') || !(esComprobanteVentaCuenta || (esCobro && resumenReciboCobro))) return;
+                          e.preventDefault();
+                          if (esCobro) abrirReciboCobro(mov); else verComprobante();
+                        }}>
                           <td className="is-exp"><button type="button" className="sf-w-icono" aria-expanded={detallesCuentaAbiertos} aria-label={detallesCuentaAbiertos ? 'Ocultar detalle' : 'Ver detalle'} onClick={(e) => { e.stopPropagation(); toggleDetalleCuentaCorriente(mov.id); }}>{detallesCuentaAbiertos ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button></td>
                           <td>{actualizacionPrecioPendiente ? <b className="is-precio">{titulo}</b> : titulo}{notas.length > 0 && <small>{notas.join(' · ')}</small>}{actualizacionPrecioPendiente && (esAdminHistorial && !esRecargo
                             ? <button type="button" className="sf-w-precio" title="Aplicar los precios nuevos a este remito" onClick={(e) => { e.stopPropagation(); aplicarActualizacionPreciosCuentaCliente(mov.id); }}><RefreshCw size={14} /> Actualizar remito: hay precios nuevos (+ {formatearDinero(montoAumentoPendiente)})</button>
@@ -46408,6 +46502,7 @@ function obtenerCategoriaProducto(producto) {
       <CartelCargaGlobal />
       <MenuClicDerechoTablas />
       <MarcaFilaActiva />
+      <DobleClicTablas />
       {aparienciaAbierta && <VentanaAparienciaSF preferencias={preferenciasApariencia} onPreferencias={(cambio) => setPreferenciasApariencia((previo) => ({ ...previo, ...cambio }))} colorEmpresa={colorEmpresaActual} onColorEmpresa={guardarColorEmpresa} esAdmin={(usuarioActualSeguro.rol || '').toLowerCase() === 'admin'} onClose={() => setAparienciaAbierta(false)} />}
       {dialogoSistema && (
         <Modal
