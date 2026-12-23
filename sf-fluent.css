@@ -5390,3 +5390,9 @@ html body .sf-app-shell .sf-mmw-overlay:not(#_a) { margin: 0 !important; }
 
 html body .sf-app-shell :is(.sf-cash-closed, .sf-cash-history):not(#_a) { width: 100%; max-width: none; margin: 0 !important; flex: none !important; }
 html body .sf-app-shell .sf-cash-history:not(#_a) { margin-top: 16px !important; }
+
+html body .sf-app-shell .sf-imp-cuenta { margin: 10px 0 0 !important; padding: 10px 14px; border: 1px solid var(--sfw-border); border-radius: 8px; background: var(--sfw-accent-soft); font-size: 14px; line-height: 20px; }
+html body .sf-app-shell .sf-imp-cuenta.is-aviso { background: #fff8e6; border-color: #f2d589; color: #5c4300; }
+html body .sf-app-shell .sf-imp-field input[type="text"] { height: 32px; padding: 0 8px; border: 1px solid var(--sfw-border-strong); border-radius: 4px; background: #fff; font-size: 14px; }
+/* El pie queda pegado abajo aunque el contenido sea más corto que la ventana. */
+html body .sf-app-shell .sf-modal-panel > .sf-modal-body:has(+ .sf-modal-footer):not(#_a) { flex: 1 1 auto; }

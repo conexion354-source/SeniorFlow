@@ -1415,6 +1415,17 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-260',
+    fecha: '2026-12-22',
+    titulo: 'Importador de listas corregido',
+    cambios: [
+      'El costo se guarda siempre sin IVA: si la lista lo trae incluido, se quita antes de aplicar el descuento.',
+      'El descuento del proveedor se aplica siempre, también en productos cuyo último costo venía de una compra. Se puede poner otro descuento solo para esa lista.',
+      'Con proveedor elegido, «Código» y «Precio» de la lista se toman como código y costo del proveedor, no como precio de venta. El título «Precio c/ IVA» ya no se confunde con la alícuota.',
+      'Los precios en 0 ya no borran el costo. Se puede elegir la hoja del Excel, y el número de fila es el del archivo.'
+    ]
+  },
+  {
     version: '2026.12.22-259',
     fecha: '2026-12-22',
     titulo: 'Caja cerrada en pantallas Full HD',
@@ -6523,6 +6534,9 @@ function AppInterna() {
     columnaIva: '',
     columnaMoneda: '',
     ivaIncluido: false,
+    ivaLista: '',
+    descuentoLista: '',
+    monedaLista: 'ARS',
     costoPorBulto: false,
     crearProductosNuevos: false
   });
@@ -25469,11 +25483,12 @@ function obtenerCategoriaProducto(producto) {
     }
     return rows;
   };
-  const leerExcelInventario = async (file) => {
+  const leerExcelInventario = async (file, hojaElegida = '') => {
     const buffer = await file.arrayBuffer();
     const workbook = XLSX.read(buffer, { type: 'array', cellDates: false, raw: true, WTF: false });
     if (!workbook.SheetNames?.length) return [];
     let mejorHoja = null;
+    const resumenHojas = [];
     workbook.SheetNames.forEach((nombreHoja) => {
       const worksheet = workbook.Sheets[nombreHoja];
       const matriz = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false, blankrows: false });
@@ -25491,10 +25506,12 @@ function obtenerCategoriaProducto(producto) {
       if (indiceEncabezado < 0) return;
       const filasConDatos = matriz.slice(indiceEncabezado + 1).filter((fila) => (fila || []).some((valor) => String(valor ?? '').trim())).length;
       const puntuacion = (puntajeMayor * 100000) + filasConDatos;
-      if (!mejorHoja || puntuacion > mejorHoja.puntuacion) mejorHoja = { matriz, matrizCruda, indiceEncabezado, puntuacion };
+      resumenHojas.push({ nombre: nombreHoja, filas: filasConDatos });
+      const primeraFila = worksheet['!ref'] ? XLSX.utils.decode_range(worksheet['!ref']).s.r : 0;
+      if (hojaElegida ? nombreHoja === hojaElegida : (!mejorHoja || puntuacion > mejorHoja.puntuacion)) mejorHoja = { matriz, matrizCruda, indiceEncabezado, puntuacion, nombreHoja, primeraFila };
     });
     if (!mejorHoja) return [];
-    const { matriz, matrizCruda, indiceEncabezado } = mejorHoja;
+    const { matriz, matrizCruda, indiceEncabezado, nombreHoja: hojaLeida, primeraFila } = mejorHoja;
     const usados = new Map();
     const encabezados = (matriz[indiceEncabezado] || []).map((valor, indice) => {
       const base = normalizarTituloColumnaImportacion(valor, indice);
@@ -25503,10 +25520,10 @@ function obtenerCategoriaProducto(producto) {
       return repetida ? `${base} ${repetida + 1}` : base;
     });
     const filasAlineadas = matrizCruda && matrizCruda.length === matriz.length;
-    return matriz.map((fila, indiceFila) => ({ fila, cruda: filasAlineadas ? (matrizCruda[indiceFila] || []) : [] }))
+    const registros = matriz.map((fila, indiceFila) => ({ fila, numeroFila: primeraFila + indiceFila + 1, cruda: filasAlineadas ? (matrizCruda[indiceFila] || []) : [] }))
       .slice(indiceEncabezado + 1)
       .filter(({ fila }) => (fila || []).some((valor) => String(valor ?? '').trim()))
-      .map(({ fila, cruda }) => {
+      .map(({ fila, cruda, numeroFila }) => {
         const registro = encabezados.reduce((acc, encabezado, indice) => ({ ...acc, [encabezado]: fila?.[indice] ?? '' }), {});
         const numeros = {};
         encabezados.forEach((encabezado, indice) => {
@@ -25515,8 +25532,11 @@ function obtenerCategoriaProducto(producto) {
         });
         // No enumerable: no aparece como columna ni se copia al esparcir la fila.
         Object.defineProperty(registro, '__numeros', { value: numeros, enumerable: false });
+        Object.defineProperty(registro, '__fila', { value: numeroFila, enumerable: false });
         return registro;
       });
+    Object.defineProperty(registros, '__hojas', { value: { leida: hojaLeida, todas: resumenHojas.filter((hoja) => hoja.filas > 0) }, enumerable: false });
+    return registros;
   };
 
   // Número de una columna importada: usa el valor real de la celda de Excel
@@ -25545,6 +25565,9 @@ function obtenerCategoriaProducto(producto) {
     columnaIva: '',
     columnaMoneda: '',
     ivaIncluido: false,
+    ivaLista: '',
+    descuentoLista: '',
+    monedaLista: 'ARS',
     costoPorBulto: false,
     crearProductosNuevos: false
   });
@@ -25573,12 +25596,92 @@ function obtenerCategoriaProducto(producto) {
     }) || '';
   };
 
+  // Columnas sugeridas según de quién es la lista. Con proveedor, el código y el
+  // precio del archivo son los del proveedor: el precio es el costo, nunca el
+  // precio de venta.
+  const detectarColumnasListaInventario = (columnas = [], proveedor = '') => {
+    const detectar = (tipo) => detectarColumnaImportacionInventario(columnas, tipo);
+    const conProveedor = Boolean(textoSeguroTrim(proveedor, ''));
+    const codigoProveedor = detectar('codigoProveedor');
+    const codigoProducto = detectar('codigoProducto');
+    const costo = detectar('costo');
+    const precio = detectar('precio');
+    const columnaCosto = conProveedor ? (costo || precio) : costo;
+    const titulo = normalizarTextoBusqueda(columnaCosto);
+    // «PRECIO C/ IVA» habla del precio; no es la columna de la alícuota.
+    const columnaIva = columnas.find((columna) => {
+      const nombre = normalizarTextoBusqueda(columna);
+      return /\biva\b|alicuota/.test(nombre) && !/precio|costo|importe|valor|neto|total|final|lista/.test(nombre);
+    }) || '';
+    return {
+      columnaCodigoProducto: conProveedor ? (codigoProducto === (codigoProveedor || codigoProducto) ? '' : codigoProducto) : codigoProducto,
+      columnaCodigoProveedor: conProveedor ? (codigoProveedor || codigoProducto) : '',
+      columnaDescripcion: detectar('descripcion'),
+      columnaMarca: detectar('marca'),
+      columnaCategoria: detectar('categoria'),
+      columnaCosto,
+      columnaPrecio: precio && precio !== columnaCosto && (!conProveedor || /venta|publico|pvp/.test(normalizarTextoBusqueda(precio))) ? precio : '',
+      columnaGanancia: detectar('ganancia'),
+      columnaStock: detectar('stock'),
+      columnaUnidad: detectar('unidad'),
+      columnaIva,
+      columnaMoneda: detectar('moneda'),
+      ivaIncluido: /(c\/|c\.|\bcon|\bincl\w*)\s*iva|iva\s*(incl|inc\b)/.test(titulo) && !/sin iva|s\/\s*iva/.test(titulo),
+      monedaLista: /usd|u\$s|dolar/.test(titulo) ? 'USD_BNA' : 'ARS'
+    };
+  };
+
+  const elegirProveedorImportacion = (proveedor = '') => setConfigImportacionInventario((prev) => ({
+    ...prev,
+    proveedor,
+    descuentoLista: '',
+    ...(columnasArchivoImportacionInventario.length ? detectarColumnasListaInventario(columnasArchivoImportacionInventario, proveedor) : {})
+  }));
+
+  // Fila del proveedor con el precio de una lista. El costo se guarda siempre sin
+  // IVA y sin descuento; el descuento sale de la condición del proveedor (o del
+  // que se indique para la lista) y se aplica al calcular el neto.
+  const armarCostoDesdeLista = ({ base = {}, proveedor = '', codigoProveedor = '', precioLista = 0, factor = 1, conIva = false, ivaLista = '', moneda = 'ARS', descuentos = null, origen = 'lista_importada', detalle = '' } = {}, index = 0) => {
+    const unidades = factor > 1 ? factor : 1;
+    const alicuota = conIva ? factorIvaLista(ivaLista) : 0;
+    const costo = precioLista / unidades / (1 + alicuota);
+    const deCompra = Boolean(base?.costoConfirmadoCompra);
+    const descuentoFila = !base?.costoEsLista && !deCompra && textoSeguroTrim(base?.descuentoProducto, '') !== '' ? [String(base.descuentoProducto), '', '', '', ''] : null;
+    return normalizarProveedorCosto({
+      ...base,
+      proveedor,
+      codigoProveedor: textoSeguroTrim(codigoProveedor, base?.codigoProveedor || ''),
+      costo: String(Number(costo.toFixed(unidades > 1 ? 4 : 2))),
+      listaCompra: unidades > 1 ? precioLista : '',
+      moneda,
+      ivaIncluido: false,
+      incluyeIva: false,
+      costoConIva: false,
+      listaConIva: conIva && alicuota > 0,
+      ivaLista: conIva && alicuota > 0 ? ivaLista : '',
+      costoEsLista: true,
+      costoConfirmadoCompra: false,
+      condicionCompra: deCompra || !textoSeguroTrim(base?.condicionCompra, '') ? 'Contado' : base.condicionCompra,
+      descuentosOverride: descuentos || (deCompra ? null : (base?.descuentosOverride || descuentoFila)),
+      gastosOverride: deCompra ? null : (base?.gastosOverride ?? null),
+      descuento: '',
+      descuentoProducto: '',
+      gastoCosto: '',
+      costoSinIva: '',
+      actualizado: obtenerFechaInputLocal(),
+      origenActualizacion: origen,
+      origenDetalle: detalle
+    }, index);
+  };
+  // Costo neto de una fila guardada, sin IVA (las listas viejas lo guardaban con IVA).
+  const netoSinIvaDeCosto = (costo = {}, iva = '') => obtenerCostoProveedorNetoMoneda(costo) / (costo?.ivaIncluido ? 1 + obtenerFactorIvaProducto(iva) : 1);
+
   const obtenerValorColumnaImportacion = (fila = {}, columna = '') => {
     if (!columna) return '';
     return fila?.[columna] ?? '';
   };
 
-  const cargarArchivoImportacionInventario = async (file) => {
+  const cargarArchivoImportacionInventario = async (file, hoja = '') => {
     setArchivoImportacionInventario(file || null);
     setFilasImportacionInventario([]);
     setColumnasArchivoImportacionInventario([]);
@@ -25589,25 +25692,14 @@ function obtenerCategoriaProducto(producto) {
     try {
       const nombre = file.name.toLowerCase();
       const esCsv = nombre.endsWith('.csv') || nombre.endsWith('.txt');
-      const filas = esCsv ? await leerCSVInventario(file) : await leerExcelInventario(file);
+      const filas = esCsv ? await leerCSVInventario(file) : await leerExcelInventario(file, hoja);
       const columnas = obtenerColumnasDesdeFilas(filas);
       setFilasImportacionInventario(filas);
       setColumnasArchivoImportacionInventario(columnas);
       setConfigImportacionInventario((prev) => ({
         ...prev,
         proveedor: prev.proveedor || filtroProveedorInventario || '',
-        columnaCodigoProducto: detectarColumnaImportacionInventario(columnas, 'codigoProducto'),
-        columnaCodigoProveedor: detectarColumnaImportacionInventario(columnas, 'codigoProveedor'),
-        columnaDescripcion: detectarColumnaImportacionInventario(columnas, 'descripcion'),
-        columnaMarca: detectarColumnaImportacionInventario(columnas, 'marca'),
-        columnaCategoria: detectarColumnaImportacionInventario(columnas, 'categoria'),
-        columnaCosto: detectarColumnaImportacionInventario(columnas, 'costo'),
-        columnaPrecio: detectarColumnaImportacionInventario(columnas, 'precio'),
-        columnaGanancia: detectarColumnaImportacionInventario(columnas, 'ganancia'),
-        columnaStock: detectarColumnaImportacionInventario(columnas, 'stock'),
-        columnaUnidad: detectarColumnaImportacionInventario(columnas, 'unidad'),
-        columnaIva: detectarColumnaImportacionInventario(columnas, 'iva'),
-        columnaMoneda: detectarColumnaImportacionInventario(columnas, 'moneda')
+        ...detectarColumnasListaInventario(columnas, prev.proveedor || filtroProveedorInventario || '')
       }));
       if (!filas.length) {
         await notificarSistema('El archivo no contiene filas para importar.', {
@@ -25656,11 +25748,20 @@ function obtenerCategoriaProducto(producto) {
 
   const PASOS_IMPORTACION_INVENTARIO = ['Archivo', 'Columnas', 'Revisión', 'Importación'];
 
+  // «10» o «10+5» → descuentos en cascada. null si está vacío o no es válido.
+  const descuentosDeTextoLista = (texto = '') => {
+    const partes = String(texto ?? '').replace(/%/g, '').split('+').map((x) => x.trim().replace(',', '.')).filter(Boolean);
+    if (!partes.length || partes.length > 5 || partes.some((x) => !/^\d+(\.\d+)?$/.test(x) || Number(x) >= 100)) return null;
+    return [0, 1, 2, 3, 4].map((k) => partes[k] || '');
+  };
+
   const validarConfigImportacionInventario = (configImport = configImportacionInventario) => {
     const proveedorNombre = textoSeguroTrim(configImport?.proveedor, '');
     if (!filasImportacionInventario.length) return 'Cargá primero un archivo con filas para importar.';
     if (!configImport.columnaCodigoProducto && !configImport.columnaCodigoProveedor && !configImport.columnaDescripcion) return 'Indicá al menos una columna de código o de descripción para identificar los productos.';
     if (proveedorNombre && !configImport.columnaCodigoProveedor) return 'Elegiste un proveedor: indicá cuál columna es el "Código proveedor", porque el cruce se hace por ese código.';
+    if (configImport.columnaCosto && configImport.columnaCosto === configImport.columnaPrecio) return 'La misma columna no puede ser el costo y el precio de venta.';
+    if (textoSeguroTrim(configImport.descuentoLista, '') && !descuentosDeTextoLista(configImport.descuentoLista)) return 'El descuento no es válido. Escribí por ejemplo 10, o 10+5.';
     if (configImport.columnaCodigoProveedor && !proveedorNombre) return 'Para cruzar por código de proveedor tenés que elegir el proveedor de la lista (paso 1).';
     if (!configImport.columnaCosto && !configImport.columnaPrecio && !configImport.columnaStock && !configImport.columnaDescripcion && !configImport.columnaMarca && !configImport.columnaCategoria) return 'Indicá qué querés actualizar: costo, precio de venta, stock u otro dato.';
     return '';
@@ -25776,7 +25877,7 @@ function obtenerCategoriaProducto(producto) {
       for (let filaIndex = 0; filaIndex < filas.length; filaIndex += 1) {
         if (filaIndex > 0 && filaIndex % 400 === 0) await new Promise((resolver) => window.setTimeout(resolver, 0));
         const fila = filas[filaIndex];
-        const base = { id: `imp-${filaIndex}`, filaNumero: filaIndex + 2, seleccionado: false };
+        const base = { id: `imp-${filaIndex}`, filaNumero: fila?.__fila || filaIndex + 2, seleccionado: false };
         const codigoRaw = obtenerValorColumnaImportacion(fila, colCodigoProducto);
         const codigoProveedorRaw = obtenerValorColumnaImportacion(fila, colCodigoProveedor);
         const descripcion = textoSeguroTrim(obtenerValorColumnaImportacion(fila, colDescripcion), '');
@@ -25820,7 +25921,7 @@ function obtenerCategoriaProducto(producto) {
 
         const precio = obtenerNumeroColumnaImportacion(fila, colPrecio);
         const costoArchivo = obtenerNumeroColumnaImportacion(fila, colCosto);
-        const costo = (costoArchivo !== null && configImport.costoPorBulto && producto) ? costoArchivo / obtenerFactorCompraProducto(producto, proveedorNombre) : costoArchivo;
+        const factorBulto = configImport.costoPorBulto && producto ? obtenerFactorCompraProducto(producto, proveedorNombre) : 1;
         const ganancia = obtenerNumeroColumnaImportacion(fila, configImport.columnaGanancia);
         const cantidad = obtenerNumeroColumnaImportacion(fila, configImport.columnaStock);
         const categoria = textoSeguroTrim(obtenerValorColumnaImportacion(fila, configImport.columnaCategoria), '');
@@ -25828,17 +25929,21 @@ function obtenerCategoriaProducto(producto) {
         const unidad = textoSeguroTrim(obtenerValorColumnaImportacion(fila, configImport.columnaUnidad), '');
         const ivaRaw = textoSeguroTrim(obtenerValorColumnaImportacion(fila, configImport.columnaIva), '');
         const monedaRaw = normalizarTextoBusqueda(obtenerValorColumnaImportacion(fila, configImport.columnaMoneda));
-        const moneda = monedaRaw.includes('blue') ? 'USD_BLUE' : (monedaRaw.includes('usd') || monedaRaw.includes('dolar') ? 'USD_BNA' : 'ARS');
+        const moneda = !monedaRaw ? (configImport.monedaLista || 'ARS') : (monedaRaw.includes('blue') ? 'USD_BLUE' : (/usd|u\$s|dolar/.test(monedaRaw) ? 'USD_BNA' : 'ARS'));
         // IVA normalizado a los valores del sistema ('21', '10.5', 'sin_iva');
         // antes se guardaba el texto tal cual («21%», «IVA 10,5») en el producto.
         const ivaTexto = normalizarTextoBusqueda(ivaRaw);
         const ivaNormalizado = !ivaRaw ? '' : (ivaTexto.includes('10') ? '10.5' : (ivaTexto.includes('21') ? '21' : (/exent|sin|no grav|^0([.,]0+)?\s*%?$/.test(ivaTexto) ? 'sin_iva' : '')));
         const iva = ivaNormalizado || (producto?.iva || '21');
-        const costoValido = costo !== null && costo >= 0;
-        const precioValido = precio !== null && precio >= 0;
+        // Un precio en 0 o vacío no borra el costo que ya tenía el producto.
+        const costoValido = costoArchivo !== null && costoArchivo > 0;
+        const precioValido = precio !== null && precio > 0;
+        // El costo se guarda siempre sin IVA: si la lista lo trae incluido, se quita.
+        const ivaDeLista = configImport.ivaIncluido ? (configImport.ivaLista || iva) : '';
+        const costo = costoValido ? costoArchivo / factorBulto / (1 + factorIvaLista(ivaDeLista)) : null;
         const gananciaValida = ganancia !== null && ganancia >= 0;
         if ((colCosto || colPrecio) && !costoValido && !precioValido && cantidad === null && !categoria && !marca && !unidad && !ivaNormalizado) {
-          filasVista.push({ ...base, ...etiqueta, producto, productoId: producto?.id, estado: 'invalida', motivo: 'El costo y el precio están vacíos o no son números.' });
+          filasVista.push({ ...base, ...etiqueta, producto, productoId: producto?.id, estado: 'invalida', motivo: costoArchivo === 0 || precio === 0 ? 'El precio está en 0. El producto queda como estaba.' : 'El costo y el precio están vacíos o no son números.' });
           continue;
         }
 
@@ -25853,16 +25958,17 @@ function obtenerCategoriaProducto(producto) {
         if (unidad) updates.unidad = unidad;
         if (ivaNormalizado) updates.iva = ivaNormalizado;
         if (costoValido) {
-          updates.costo = costo;
+          updates.costo = moneda === 'ARS' ? costo : costo * obtenerCotizacionParaMoneda(moneda);
           updates.costoOriginal = costo;
           updates.monedaCosto = moneda;
-          updates.costoIvaIncluido = Boolean(configImport.ivaIncluido);
+          updates.costoIvaIncluido = false;
         }
 
         let proveedoresCostosSiguientes = null;
         let costoAnteriorProveedor = null;
         let costoNuevoProveedor = null;
-        const debeActualizarProveedor = Boolean(proveedorNombre && (codigoProveedor || costoValido));
+        // Sin costo en la lista (solo stock, por ejemplo) no se toca el proveedor ni su fecha.
+        const debeActualizarProveedor = Boolean(proveedorNombre && (costoValido || (codigoProveedor && !producto)));
         if (debeActualizarProveedor) {
           const costosActuales = producto ? obtenerCostosProveedorProducto(producto).map((item, index) => normalizarProveedorCosto(item, index)) : [];
           let idxCosto = costosActuales.findIndex((item) => (
@@ -25871,26 +25977,31 @@ function obtenerCategoriaProducto(producto) {
           ));
           if (idxCosto < 0 && indiceCostoCoincidencia >= 0) idxCosto = indiceCostoCoincidencia;
           const costoBase = idxCosto >= 0 ? costosActuales[idxCosto] : { recomendado: costosActuales.length === 0 };
-          costoAnteriorProveedor = idxCosto >= 0 ? parseNumeroBasico(costosActuales[idxCosto]?.costo) : null;
-          const costoActualizado = {
-            ...aplicarCondicionesMaestrasProveedor(costoBase, proveedorMaestro, proveedorNombre),
-            proveedor: proveedorNombre,
-            codigoProveedor: textoSeguroTrim(codigoProveedorRaw, costoBase?.codigoProveedor || ''),
-            costo: costoValido ? String(Number(costo.toFixed(2))) : (costoBase?.costo ?? ''),
-            moneda,
-            ivaIncluido: Boolean(configImport.ivaIncluido),
-            actualizado: fechaDia,
-            ...(costoValido ? { origenActualizacion: 'lista_importada', origenDetalle: `Lista importada${archivoImportacionInventario?.name ? ` «${archivoImportacionInventario.name}»` : ''}` } : {}),
-            recomendado: Boolean(costoBase?.recomendado || costosActuales.length === 0)
-          };
-          costoNuevoProveedor = costoValido ? Number(costo.toFixed(2)) : null;
+          costoAnteriorProveedor = idxCosto >= 0 ? netoSinIvaDeCosto(costosActuales[idxCosto], producto?.iva) : null;
+          const filaNueva = costoValido
+            ? armarCostoDesdeLista({
+              base: costoBase,
+              proveedor: proveedorNombre,
+              codigoProveedor: textoSeguroTrim(codigoProveedorRaw, ''),
+              precioLista: costoArchivo,
+              factor: factorBulto,
+              conIva: Boolean(configImport.ivaIncluido),
+              ivaLista: ivaDeLista,
+              moneda,
+              descuentos: descuentosDeTextoLista(configImport.descuentoLista),
+              detalle: `Lista importada${archivoImportacionInventario?.name ? ` «${archivoImportacionInventario.name}»` : ''}`
+            })
+            : normalizarProveedorCosto({ ...costoBase, proveedor: proveedorNombre, codigoProveedor: textoSeguroTrim(codigoProveedorRaw, '') });
+          const costoActualizado = { ...filaNueva, recomendado: Boolean(costoBase?.recomendado || costosActuales.length === 0) };
+          costoNuevoProveedor = costoValido ? netoSinIvaDeCosto(costoActualizado, iva) : null;
           proveedoresCostosSiguientes = idxCosto >= 0
             ? costosActuales.map((item, index) => (index === idxCosto ? costoActualizado : item))
             : [...costosActuales, costoActualizado];
           if (!proveedoresCostosSiguientes.some((item) => item.recomendado) && proveedoresCostosSiguientes[0]) {
             proveedoresCostosSiguientes = proveedoresCostosSiguientes.map((item, index) => ({ ...item, recomendado: index === 0 }));
           }
-          const proveedorPrincipal = proveedoresCostosSiguientes.find((item) => item.recomendado) || proveedoresCostosSiguientes[0] || null;
+          // El mismo proveedor vigente que usan Inventario y la ficha del producto.
+          const proveedorPrincipal = elegirProveedorVigente(proveedoresCostosSiguientes) || proveedoresCostosSiguientes[0] || null;
           updates.proveedoresCostos = proveedoresCostosSiguientes;
           updates.proveedor = proveedorPrincipal?.proveedor || proveedorNombre;
           updates.codigoProveedor = proveedorPrincipal?.codigoProveedor || textoSeguroTrim(codigoProveedorRaw, '');
@@ -25908,7 +26019,7 @@ function obtenerCategoriaProducto(producto) {
           // igual que en el caso sin columna de ganancia.
           updates.precio = redondearPrecioProducto(updates.costo > 0 && debeActualizarProveedor
             ? parseNumeroBasico(calcularPrecioVenta(updates.costo, ganancia, iva, 'ARS', 1, updates.costo, Boolean(updates.costoIvaIncluido)))
-            : parseNumeroBasico(calcularPrecioVenta(costo, ganancia, iva, moneda, obtenerCotizacionParaMoneda(moneda), null, Boolean(configImport.ivaIncluido))), producto?.redondeoPrecio || 'ninguno');
+            : parseNumeroBasico(calcularPrecioVenta(costo, ganancia, iva, moneda, obtenerCotizacionParaMoneda(moneda), null, false)), producto?.redondeoPrecio || 'ninguno');
         }
         // Solo se recalcula con la ganancia guardada si el producto tiene una
         // cargada: con ganancia vacía, Number('') daba 0 y el precio quedaba
@@ -25937,14 +26048,13 @@ function obtenerCategoriaProducto(producto) {
           productosVistos.add(producto.id);
           const porcentajeCosto = costoDespues !== null && costoAntes > 0 ? ((costoDespues - costoAntes) / costoAntes) * 100 : null;
           const porcentajePrecio = precioDespues !== null && precioAntes > 0 ? ((precioDespues - precioAntes) / precioAntes) * 100 : null;
-          const final = { ...base, ...etiqueta, producto, productoId: producto.id, descripcion: producto.descripcion, codigoProducto: producto.codigo, cambios, costoAntes, costoDespues, precioAntes, precioDespues, stockAntes, stockDespues: updates.cantidad ?? null, porcentajeCosto, porcentajePrecio, variacionAlta: Math.max(Math.abs(porcentajeCosto || 0), Math.abs(porcentajePrecio || 0)) > 25 };
+          const final = { ...base, ...etiqueta, producto, productoId: producto.id, descripcion: producto.descripcion, codigoProducto: producto.codigo, cambios, precioLista: costoValido ? costoArchivo : null, costoAntes, costoDespues, precioAntes, precioDespues, stockAntes, stockDespues: updates.cantidad ?? null, porcentajeCosto, porcentajePrecio, variacionAlta: Math.max(Math.abs(porcentajeCosto || 0), Math.abs(porcentajePrecio || 0)) > 25 };
           if (!cambios.length) {
             filasVista.push({ ...final, estado: 'sin_cambios', motivo: 'Los valores ya están actualizados.' });
           } else {
-            updates.imagen = producto.imagen || '';
             updates.fechaActualizacion = fechaIso;
             if (updates.precio !== undefined || updates.costo !== undefined || updates.ganancia !== undefined) updates.fechaActualizacionPrecio = fechaIso;
-            if (updates.costo !== undefined || debeActualizarProveedor) updates.fechaActualizacionCostoProveedor = fechaIso;
+            if (costoValido || debeActualizarProveedor) updates.fechaActualizacionCostoProveedor = fechaIso;
             filasVista.push({ ...final, estado: 'actualizar', motivo: `Se actualiza: ${cambios.join(', ')}.`, updates, seleccionado: true, variacionCosto: costoAnteriorProveedor > 0 && costoNuevoProveedor !== null ? { anterior: costoAnteriorProveedor, nuevo: costoNuevoProveedor } : null });
           }
         } else {
@@ -25961,12 +26071,12 @@ function obtenerCategoriaProducto(producto) {
             categoria, marca, descripcion: descripcion || codigoFinal, detalles: '',
             costo: parseNumeroBasico(updates.costo || costo || 0), costoOriginal: parseNumeroBasico(updates.costoOriginal || costo || 0), monedaCosto: updates.monedaCosto || moneda,
             proveedor: updates.proveedor || proveedorNombre, codigoProveedor: updates.codigoProveedor || textoSeguroTrim(codigoProveedorRaw, ''),
-            costoIvaIncluido: Boolean(updates.costoIvaIncluido || configImport.ivaIncluido), proveedoresCostos: proveedoresCostosSiguientes || [],
+            costoIvaIncluido: Boolean(updates.costoIvaIncluido), proveedoresCostos: proveedoresCostosSiguientes || [],
             usarCostoPromedioProveedores: false, costoPromedioProveedores: 0, aplicarGananciaObjetivoReal: false, objetivoMargenReal: MARGEN_REAL_OBJETIVO_DEFAULT,
             ganancia: gananciaValida ? ganancia : 0, iva, precio: precioFinal, unidad: unidad || 'unid', cantidad: cantidad !== null && cantidad >= 0 ? cantidad : 0,
             imagen: '', logoMarca: '', fechaCreacion: fechaIso, fechaActualizacion: fechaIso, fechaActualizacionPrecio: fechaIso, fechaActualizacionCostoProveedor: fechaIso
           });
-          filasVista.push({ ...base, ...etiqueta, estado: 'crear', motivo: 'Producto nuevo.', descripcion: descripcion || codigoFinal, codigoProducto: codigoFinal, payloadNuevo, costoAntes: null, costoDespues: costoValido ? costo : null, precioAntes: null, precioDespues: precioFinal || null, stockAntes: null, stockDespues: cantidad, seleccionado: true });
+          filasVista.push({ ...base, ...etiqueta, estado: 'crear', motivo: 'Producto nuevo.', descripcion: descripcion || codigoFinal, codigoProducto: codigoFinal, payloadNuevo, precioLista: costoValido ? costoArchivo : null, costoAntes: null, costoDespues: costoNuevoProveedor ?? (costoValido ? costo : null), precioAntes: null, precioDespues: precioFinal || null, stockAntes: null, stockDespues: cantidad, seleccionado: true });
         }
         }
       }
@@ -26134,7 +26244,8 @@ function obtenerCategoriaProducto(producto) {
       setConfigCostosProveedor((prev) => ({
         ...prev,
         columnaCodigo: detectarColumnaCostosProveedor(columnas, 'codigo'),
-        columnaCosto: detectarColumnaCostosProveedor(columnas, 'costo')
+        columnaCosto: detectarColumnaCostosProveedor(columnas, 'costo'),
+        ivaIncluido: detectarColumnasListaInventario(columnas, 'lista').ivaIncluido
       }));
       if (!filas.length) {
         await notificarSistema('El archivo no contiene filas para analizar.', {
@@ -26213,13 +26324,13 @@ function obtenerCategoriaProducto(producto) {
         const codigo = normalizarCodigoProveedorImportacion(codigoRaw);
         const codigoNumerico = normalizarCodigoNumerico(codigoRaw);
         const costoNuevo = obtenerNumeroColumnaImportacion(fila, columnaCosto);
-        const base = { id: `lista-${filaIndex}`, fila, filaNumero: filaIndex + 2, codigo: textoSeguroTrim(codigoRaw, ''), costoNuevo };
+        const base = { id: `lista-${filaIndex}`, fila, filaNumero: fila?.__fila || filaIndex + 2, codigo: textoSeguroTrim(codigoRaw, ''), costoNuevo };
         if (!codigo) {
           filasVista.push({ ...base, estado: 'sin_codigo', motivo: 'La fila no tiene código de proveedor.', seleccionado: false });
           return;
         }
-        if (costoNuevo === null || costoNuevo < 0) {
-          filasVista.push({ ...base, estado: 'costo_invalido', motivo: 'El costo está vacío o no tiene un formato numérico válido.', seleccionado: false });
+        if (costoNuevo === null || costoNuevo <= 0) {
+          filasVista.push({ ...base, estado: 'costo_invalido', motivo: 'El costo está vacío, en 0 o no es un número. El producto queda como estaba.', seleccionado: false });
           return;
         }
         const coincidencias = mapaCodigos.get(codigo) || (codigoNumerico ? mapaCodigos.get(codigoNumerico) : null);
@@ -26228,14 +26339,23 @@ function obtenerCategoriaProducto(producto) {
           return;
         }
         coincidencias.forEach((coincidencia, coincidenciaIndex) => {
-          const costoNuevoFila = configCostosProveedor.costoPorBulto ? costoNuevo / obtenerFactorCompraProducto(coincidencia.producto, configCostosProveedor.proveedor) : costoNuevo;
-          const costoAnterior = parseNumeroBasico(coincidencia.costo?.costo || 0);
-          const cambioIvaIncluido = Boolean(coincidencia.costo?.ivaIncluido) !== Boolean(configCostosProveedor.ivaIncluido);
+          const filaNueva = armarCostoDesdeLista({
+            base: normalizarProveedorCosto(coincidencia.costo),
+            proveedor: proveedorNombre,
+            precioLista: costoNuevo,
+            factor: configCostosProveedor.costoPorBulto ? obtenerFactorCompraProducto(coincidencia.producto, proveedorNombre) : 1,
+            conIva: Boolean(configCostosProveedor.ivaIncluido),
+            ivaLista: coincidencia.producto?.iva || '21',
+            moneda: coincidencia.costo?.moneda || coincidencia.producto?.monedaCosto || 'ARS'
+          });
+          const costoNuevoFila = netoSinIvaDeCosto(filaNueva, coincidencia.producto?.iva);
+          const costoAnterior = netoSinIvaDeCosto(coincidencia.costo, coincidencia.producto?.iva);
+          const cambioIvaIncluido = Boolean(coincidencia.costo?.ivaIncluido);
           const porcentaje = costoAnterior > 0 ? ((costoNuevoFila - costoAnterior) / costoAnterior) * 100 : null;
           const claveProducto = `${coincidencia.producto.id}:${coincidencia.index}`;
           const duplicado = productosYaIncluidos.has(claveProducto);
           productosYaIncluidos.add(claveProducto);
-          const sinCambios = Math.abs(costoAnterior - costoNuevoFila) < 0.0001 && !cambioIvaIncluido;
+          const sinCambios = Math.abs(costoAnterior - costoNuevoFila) < 0.005 && !cambioIvaIncluido;
           filasVista.push({
             ...base,
             costoNuevo: costoNuevoFila,
@@ -26354,10 +26474,9 @@ function obtenerCategoriaProducto(producto) {
         if (!codigo) { sinCodigo += 1; continue; }
 
         const costoNuevoArchivo = obtenerNumeroColumnaImportacion(fila, columnaCosto);
-        if (costoNuevoArchivo === null || costoNuevoArchivo < 0) { costoInvalido += 1; continue; }
+        if (costoNuevoArchivo === null || costoNuevoArchivo <= 0) { costoInvalido += 1; continue; }
 
         const productoVista = (productos || []).find((producto) => producto.id === entradaVista.productoId);
-        const costoNuevo = (configCostosProveedor.costoPorBulto && productoVista) ? costoNuevoArchivo / obtenerFactorCompraProducto(productoVista, configCostosProveedor.proveedor) : costoNuevoArchivo;
         const coincidencias = productoVista ? [{ producto: productoVista, index: entradaVista.costoIndex }] : null;
         if (!coincidencias?.length) { sinCoincidencia += 1; continue; }
         productosCoincidentes += coincidencias.length;
@@ -26378,26 +26497,30 @@ function obtenerCategoriaProducto(producto) {
           if (idxCosto < 0) continue;
 
           const costoPrevio = costosActuales[idxCosto];
-          const costoAnterior = parseNumeroBasico(costoPrevio?.costo || 0);
-          const cambioIvaIncluido = Boolean(costoPrevio?.ivaIncluido) !== listaConIvaIncluido;
-          if (Math.abs(costoAnterior - costoNuevo) < 0.0001 && !cambioIvaIncluido) {
+          const costoAnterior = netoSinIvaDeCosto(costoPrevio, producto?.iva);
+          const costoActualizado = {
+            ...armarCostoDesdeLista({
+              base: costoPrevio,
+              proveedor: proveedorNombre,
+              codigoProveedor: costoPrevio?.codigoProveedor || textoSeguroTrim(codigoRaw, ''),
+              precioLista: costoNuevoArchivo,
+              factor: configCostosProveedor.costoPorBulto ? obtenerFactorCompraProducto(producto, proveedorNombre) : 1,
+              conIva: listaConIvaIncluido,
+              ivaLista: producto?.iva || '21',
+              moneda: costoPrevio?.moneda || producto?.monedaCosto || 'ARS',
+              origen: 'costos_proveedor',
+              detalle: `Costos proveedor${archivoCostosProveedor?.name ? ` «${archivoCostosProveedor.name}»` : ''}`
+            }, idxCosto),
+            recomendado: Boolean(costoPrevio?.recomendado)
+          };
+          const costoNuevo = netoSinIvaDeCosto(costoActualizado, producto?.iva);
+          const cambioIvaIncluido = Boolean(costoPrevio?.ivaIncluido);
+          if (Math.abs(costoAnterior - costoNuevo) < 0.005 && !cambioIvaIncluido) {
             sinCambios += 1;
             continue;
           }
-
-          const costoActualizado = {
-            ...aplicarCondicionesMaestrasProveedor(costoPrevio, proveedorMaestro, proveedorNombre),
-            codigoProveedor: textoSeguroTrim(costoPrevio?.codigoProveedor, textoSeguroTrim(codigoRaw, '')),
-            costo: String(Number(costoNuevo.toFixed(2))),
-            ivaIncluido: listaConIvaIncluido,
-            moneda: costoPrevio?.moneda || producto?.monedaCosto || 'ARS',
-            actualizado: obtenerFechaInputLocal(),
-            origenActualizacion: 'costos_proveedor',
-            origenDetalle: `Costos proveedor${archivoCostosProveedor?.name ? ` «${archivoCostosProveedor.name}»` : ''}`,
-            recomendado: Boolean(costoPrevio?.recomendado)
-          };
           const costosSiguientes = costosActuales.map((costo, index) => (index === idxCosto ? costoActualizado : costo));
-          const proveedorPrincipal = costosSiguientes.find((costo) => costo.recomendado) || costosSiguientes[0] || null;
+          const proveedorPrincipal = elegirProveedorVigente(costosSiguientes) || costosSiguientes[0] || null;
           const porcentaje = costoAnterior > 0 ? ((costoNuevo - costoAnterior) / costoAnterior) * 100 : null;
           const payload = {
             proveedoresCostos: costosSiguientes,
@@ -26421,7 +26544,7 @@ function obtenerCategoriaProducto(producto) {
             const costoPrincipalPesos = convertirCostoProveedorAPesos(proveedorPrincipal);
             if (costoPrincipalPesos > 0) {
               payload.costo = costoPrincipalPesos;
-              payload.costoOriginal = parseNumeroBasico(proveedorPrincipal?.costo || 0);
+              payload.costoOriginal = obtenerCostoProveedorNetoMoneda(proveedorPrincipal);
               payload.monedaCosto = proveedorPrincipal?.moneda || producto?.monedaCosto || 'ARS';
               // Con ganancia vacía se conserva el precio actual (antes quedaba
               // costo + IVA, sin margen).
@@ -40230,7 +40353,7 @@ function obtenerCategoriaProducto(producto) {
                 <div className="sf-imp-grid2">
                   <div className="sf-imp-field">
                     <label>Proveedor de la lista</label>
-                    <SelectSF value={cfg.proveedor} onChange={(e) => setConfigImportacionInventario((prev) => ({ ...prev, proveedor: e.target.value }))}>
+                    <SelectSF value={cfg.proveedor} onChange={(e) => elegirProveedorImportacion(e.target.value)}>
                       <option value="">Sin proveedor (cruzar por código interno)</option>
                       {proveedoresInventario.map((proveedor) => <option key={`import-prov-${proveedor}`} value={proveedor}>{proveedor}</option>)}
                     </SelectSF>
@@ -40257,6 +40380,15 @@ function obtenerCategoriaProducto(producto) {
                     <span className="sf-imp-file-ico"><FileSpreadsheet size={24} /></span>
                     <div><strong>{archivoImportacionInventario.name}</strong><small>{(archivoImportacionInventario.size / 1024).toFixed(0)} KB · {filasImportacionInventario.length} filas · {columnasArchivoImportacionInventario.length} columnas detectadas</small></div>
                     <button type="button" className="sf-imp-btn" onClick={() => reiniciarImportacionInventario(cfg.proveedor)}>Cambiar archivo</button>
+                  </div>
+                )}
+                {(filasImportacionInventario.__hojas?.todas || []).length > 1 && (
+                  <div className="sf-imp-field">
+                    <label>Hoja del Excel</label>
+                    <SelectSF value={filasImportacionInventario.__hojas.leida} onChange={(e) => cargarArchivoImportacionInventario(archivoImportacionInventario, e.target.value)}>
+                      {filasImportacionInventario.__hojas.todas.map((hoja) => <option key={`imp-hoja-${hoja.nombre}`} value={hoja.nombre}>{`${hoja.nombre} (${hoja.filas} filas)`}</option>)}
+                    </SelectSF>
+                    <small>El archivo tiene varias hojas. Verificá que sea la de la lista.</small>
                   </div>
                 )}
                 <button type="button" className="sf-imp-link" onClick={descargarPlantillaImportacionInventario}><Download size={14} /> Descargar plantilla de ejemplo</button>
@@ -40290,10 +40422,65 @@ function obtenerCategoriaProducto(producto) {
                   <input type="checkbox" checked={Boolean(cfg.costoPorBulto)} onChange={(e) => setConfigImportacionInventario((prev) => ({ ...prev, costoPorBulto: e.target.checked }))} />
                   <span><b>El costo del archivo es por rollo/bulto</b><small>Se divide por la equivalencia cargada en cada producto (ej. rollo de 100 m ÷ 100). Si el producto no tiene equivalencia, queda igual.</small></span>
                 </label>
-                <label className="sf-imp-check">
-                  <input type="checkbox" checked={Boolean(cfg.ivaIncluido)} onChange={(e) => setConfigImportacionInventario((prev) => ({ ...prev, ivaIncluido: e.target.checked }))} />
-                  <span><b>Los costos del archivo ya incluyen IVA</b><small>Se guarda así en el proveedor para no volver a sumar IVA.</small></span>
-                </label>
+                {cfg.columnaCosto && (() => {
+                  const condiciones = cfg.proveedor ? normalizarCondicionesCompra(obtenerProveedorMaestroPorNombre(cfg.proveedor)) : [];
+                  const textoDescuento = (lista = []) => lista.filter((d) => parseNumeroBasico(d) > 0).map((d) => `${d}%`).join(' + ');
+                  const contado = condiciones[0];
+                  const propio = descuentosDeTextoLista(cfg.descuentoLista);
+                  const aplicado = propio ? textoDescuento(propio) : textoDescuento(contado?.descuentos);
+                  const gastos = parseNumeroBasico(contado?.gastos);
+                  const ejemplo = filasImportacionInventario.map((f) => obtenerNumeroColumnaImportacion(f, cfg.columnaCosto)).find((n) => n > 0) || 0;
+                  const alicuota = cfg.ivaIncluido ? (cfg.ivaLista || '21') : '';
+                  const sinIva = ejemplo / (1 + factorIvaLista(alicuota));
+                  const neto = cfg.proveedor ? costoCondicionCompra(sinIva, { descuentos: propio || contado?.descuentos, gastos: contado?.gastos }) : sinIva;
+                  return (
+                    <div className="sf-imp-group">
+                      <h4>Cómo se calcula el costo</h4>
+                      <div className="sf-imp-map">
+                        <div className="sf-imp-field">
+                          <label>Los precios de la lista</label>
+                          <SelectSF value={cfg.ivaIncluido ? 'con' : 'sin'} onChange={(e) => setConfigImportacionInventario((prev) => ({ ...prev, ivaIncluido: e.target.value === 'con' }))}>
+                            <option value="sin">No incluyen IVA</option>
+                            <option value="con">Ya incluyen IVA</option>
+                          </SelectSF>
+                          <small>El costo se guarda siempre sin IVA</small>
+                        </div>
+                        {cfg.ivaIncluido && (
+                          <div className="sf-imp-field">
+                            <label>IVA que hay que quitar</label>
+                            <SelectSF value={cfg.ivaLista || ''} onChange={(e) => setConfigImportacionInventario((prev) => ({ ...prev, ivaLista: e.target.value }))}>
+                              <option value="">El de cada producto</option>
+                              <option value="21">21% en todos</option>
+                              <option value="10.5">10,5% en todos</option>
+                            </SelectSF>
+                            <small>Según el IVA de la ficha</small>
+                          </div>
+                        )}
+                        {cfg.proveedor && (
+                          <div className="sf-imp-field">
+                            <label>Descuento de esta lista (%)</label>
+                            <input type="text" value={cfg.descuentoLista} placeholder={textoDescuento(contado?.descuentos) || 'Sin descuento'} onChange={(e) => setConfigImportacionInventario((prev) => ({ ...prev, descuentoLista: e.target.value }))} />
+                            <small title="Vacío: usa el descuento cargado en el proveedor">Vacío: usa el del proveedor</small>
+                          </div>
+                        )}
+                        {!cfg.columnaMoneda && (
+                          <div className="sf-imp-field">
+                            <label>Moneda</label>
+                            <SelectSF value={cfg.monedaLista || 'ARS'} onChange={(e) => setConfigImportacionInventario((prev) => ({ ...prev, monedaLista: e.target.value }))}>
+                              <option value="ARS">Pesos</option>
+                              <option value="USD_BNA">Dólar oficial</option>
+                              <option value="USD_BLUE">Dólar blue</option>
+                            </SelectSF>
+                          </div>
+                        )}
+                      </div>
+                      {ejemplo > 0 && (
+                        <p className="sf-imp-cuenta">Ejemplo con el primer precio: lista {formatoMonto(ejemplo)}{cfg.ivaIncluido ? ` → sin IVA ${alicuota.replace('.', ',')}% ${formatoMonto(sinIva)}` : ''}{cfg.proveedor ? ` → ${aplicado ? `menos ${aplicado}` : 'sin descuento'}${gastos > 0 ? ` más ${contado.gastos}% de gastos` : ''}` : ''} → <b>costo neto {formatoMonto(neto)}</b></p>
+                      )}
+                      {!cfg.proveedor && <p className="sf-imp-cuenta is-aviso">Si es la lista de un proveedor, elegilo en el paso anterior: así se cruza por su código y se aplica su descuento.</p>}
+                    </div>
+                  );
+                })()}
                 <div className="sf-imp-group">
                   <h4>Vista previa del archivo</h4>
                   <div className="sf-imp-table-wrap">
@@ -40324,7 +40511,7 @@ function obtenerCategoriaProducto(producto) {
                   <table className="sf-imp-table">
                     <thead><tr>
                       <th className="w-9"><input type="checkbox" checked={accionables.length > 0 && seleccionadas.length === accionables.length} onChange={(e) => alternarTodasImportacionInventario(e.target.checked)} aria-label="Seleccionar todo" /></th>
-                      <th>Fila</th><th>Código</th><th>Producto</th><th className="is-num">Costo</th><th className="is-num">Precio venta</th><th className="is-num">Stock</th><th>Estado</th>
+                      <th>Fila</th><th>Código</th><th>Producto</th><th className="is-num">Lista</th><th className="is-num">Costo neto sin IVA</th><th className="is-num">Precio venta</th><th className="is-num">Stock</th><th>Estado</th>
                     </tr></thead>
                     <tbody>
                       {filasFiltradas.slice(0, 200).map((f) => {
@@ -40336,6 +40523,7 @@ function obtenerCategoriaProducto(producto) {
                             <td className="is-muted">{f.filaNumero}</td>
                             <td>{f.codigo || f.codigoProducto || '—'}</td>
                             <td className="is-desc" title={f.motivo}>{f.descripcion || f.descripcionArchivo || '—'}{!editable && <small>{f.motivo}</small>}</td>
+                            <td className="is-num is-muted">{f.precioLista ? formatoMonto(f.precioLista) : '—'}</td>
                             <td className="is-num">{editable || f.estado === 'sin_cambios' ? <>{f.costoAntes !== null && f.costoAntes !== undefined && <s>{formatoMonto(f.costoAntes)}</s>}<b>{formatoMonto(f.costoDespues ?? f.costoAntes)}</b>{f.porcentajeCosto !== null && f.porcentajeCosto !== undefined && Math.abs(f.porcentajeCosto) >= 0.01 && <i className={f.porcentajeCosto > 0 ? 'is-up' : 'is-down'}>{f.porcentajeCosto > 0 ? '+' : ''}{f.porcentajeCosto.toFixed(1)}%</i>}</> : '—'}</td>
                             <td className="is-num">{editable || f.estado === 'sin_cambios' ? <>{f.precioAntes !== null && f.precioAntes !== undefined && f.precioDespues !== null && f.precioDespues !== f.precioAntes && <s>{formatoMonto(f.precioAntes)}</s>}<b>{formatoMonto(f.precioDespues ?? f.precioAntes)}</b>{f.porcentajePrecio !== null && f.porcentajePrecio !== undefined && Math.abs(f.porcentajePrecio) >= 0.01 && <i className={f.porcentajePrecio > 0 ? 'is-up' : 'is-down'}>{f.porcentajePrecio > 0 ? '+' : ''}{f.porcentajePrecio.toFixed(1)}%</i>}</> : '—'}</td>
                             <td className="is-num">{f.stockDespues !== null && f.stockDespues !== undefined ? <>{f.stockAntes !== null && f.stockAntes !== undefined && f.stockAntes !== f.stockDespues && <s>{f.stockAntes}</s>}<b>{f.stockDespues}</b></> : '—'}</td>
@@ -40343,7 +40531,7 @@ function obtenerCategoriaProducto(producto) {
                           </tr>
                         );
                       })}
-                      {!filasFiltradas.length && <tr><td colSpan={8} className="sf-imp-empty">No hay filas en este filtro.</td></tr>}
+                      {!filasFiltradas.length && <tr><td colSpan={9} className="sf-imp-empty">No hay filas en este filtro.</td></tr>}
                     </tbody>
                   </table>
                 </div>
@@ -40598,7 +40786,7 @@ function obtenerCategoriaProducto(producto) {
 	                  />
 	                  <span>
 	                    <span className="block text-[10px] font-black uppercase tracking-wider text-amber-800">Esta lista ya trae IVA incluido</span>
-	                    <span className="block text-[11px] font-bold text-amber-700">Al analizar costos no se volverá a sumar IVA sobre estos costos.</span>
+	                    <span className="block text-[11px] font-bold text-amber-700">Se quita antes de guardar: el costo queda siempre sin IVA.</span>
 	                  </span>
 	                </label>
 	              </div>
