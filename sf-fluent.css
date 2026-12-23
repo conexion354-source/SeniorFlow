@@ -5429,7 +5429,8 @@ html body .sf-app-shell .sf-imp-fila .sf-fac-seg:not(#_a) { display: grid !impor
 html body .sf-app-shell .sf-imp-fila .sf-fac-seg button:not(#_a) { justify-content: center; text-align: center; }
 
 /* Stock bajo */
-html body .sf-app-shell .sf-sb .sf-sb-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-@media (max-width: 1300px) { html body .sf-app-shell .sf-sb .sf-sb-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+html body .sf-app-shell .sf-sb .sf-sb-kpis { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+@media (max-width: 1500px) { html body .sf-app-shell .sf-sb .sf-sb-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 html body .sf-app-shell .sf-sb input.sf-sb-cant:not(#_a) { width: 72px !important; height: 30px !important; padding: 0 8px !important; border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background: #fff; font-size: 14px !important; text-align: right; font-variant-numeric: tabular-nums; }
 html body .sf-app-shell .sf-sb .sf-sb-nota { display: block; margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-sb .sf-sb-nota.sf-nt-urg { color: #c42b1c; }
