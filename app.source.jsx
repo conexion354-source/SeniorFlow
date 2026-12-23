@@ -1415,6 +1415,18 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-270',
+    fecha: '2026-12-23',
+    titulo: 'Vencimientos de compras y de facturas de clientes',
+    cambios: [
+      'Cada compra a proveedor puede tener vencimiento: se escriben los días o se elige la fecha, al cargarla o desde la cuenta corriente del proveedor.',
+      'Los días de vencimiento de cada cliente se cambian desde su cuenta corriente y valen para todas sus facturas pendientes.',
+      'Notificaciones avisa 4 días antes y el día que vence, tanto de los pagos a proveedores como de las facturas de clientes.',
+      'Los recordatorios de WhatsApp usan el vencimiento del cliente: aparece en la lista 4 días antes y el mismo día, y el mensaje dice cuánto vence y cuándo.',
+      'En los clientes con vencimiento, el atraso se cuenta desde que venció la factura y no desde la venta.'
+    ]
+  },
+  {
     version: '2026.12.22-269',
     fecha: '2026-12-23',
     titulo: 'Corregir y eliminar compras',
@@ -3783,6 +3795,7 @@ const AREAS_NOTIFICACION = [
   { id: 'cheques', prefijo: 'cheque-', etiqueta: 'Cheques', accion: 'Ver cheques' },
   { id: 'stock', prefijo: 'stock-', etiqueta: 'Stock', accion: 'Ver producto' },
   { id: 'clientes', prefijo: 'cliente-', etiqueta: 'Clientes', accion: 'Ver cuenta' },
+  { id: 'proveedores', prefijo: 'proveedor-', etiqueta: 'Proveedores', accion: 'Ver cuenta' },
   { id: 'precios', prefijo: 'precio-', etiqueta: 'Precios', accion: 'Ver lista' },
   { id: 'presupuestos', prefijo: 'presupuesto-', etiqueta: 'Presupuestos', accion: 'Ver presupuestos' },
   { id: 'otras', prefijo: '', etiqueta: 'Otras', accion: 'Abrir' }
@@ -4804,6 +4817,33 @@ const sumarDiasFechaInputLocal = (fechaInput = '', dias = 0) => {
   if (Number.isNaN(base.getTime())) return obtenerFechaInputLocal();
   base.setDate(base.getDate() + (Number.isFinite(Number(dias)) ? Number(dias) : 0));
   return obtenerFechaInputLocal(base);
+};
+
+// Vencimientos: se avisa desde 4 días antes y el mismo día.
+const DIAS_AVISO_VENCIMIENTO = 4;
+const diasEntreFechasInput = (desde = '', hasta = '') => (
+  esFechaInputValida(desde) && esFechaInputValida(hasta)
+    ? Math.round((new Date(`${hasta}T12:00:00`) - new Date(`${desde}T12:00:00`)) / MS_POR_DIA)
+    : null
+);
+const textoVencimiento = (fecha = '') => {
+  const dias = diasEntreFechasInput(obtenerFechaInputLocal(), fecha);
+  if (dias === null) return '';
+  if (dias === 0) return 'vence hoy';
+  return dias > 0 ? `vence en ${formatearTextoDias(dias)}` : `venció hace ${formatearTextoDias(-dias)}`;
+};
+// Vencimiento de una compra: se escriben los días o se elige la fecha, y cada
+// campo completa el otro.
+const CampoVencimientoSF = ({ base = '', valor = '', onChange }) => {
+  const dias = diasEntreFechasInput(base, valor);
+  return (
+    <div className="sf-vto-campo">
+      <input type="text" inputMode="numeric" aria-label="Días hasta el vencimiento" placeholder="Días" value={dias !== null && dias >= 0 ? String(dias) : ''}
+        onChange={(e) => { const n = e.target.value.replace(/\D/g, '').slice(0, 3); onChange(n === '' ? '' : sumarDiasFechaInputLocal(base, Number(n))); }} />
+      <span>días</span>
+      <input type="date" aria-label="Fecha de vencimiento" value={valor || ''} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  );
 };
 
 const obtenerRangoVigenciaOfertaDefault = () => {
@@ -6204,6 +6244,16 @@ function AppInterna() {
       return { avisoPospuesto: '', dia: '', salteados: [] };
     }
   });
+  // Día en curso: si el sistema queda abierto de un día para el otro, los
+  // vencimientos se recalculan solos.
+  const [diaHoy, setDiaHoy] = useState(() => obtenerFechaInputLocal());
+  useEffect(() => {
+    const reloj = window.setInterval(() => setDiaHoy(obtenerFechaInputLocal()), 60000);
+    return () => window.clearInterval(reloj);
+  }, []);
+  const [pedidoCompraVencimiento, setPedidoCompraVencimiento] = useState('');
+  const [editorVencimiento, setEditorVencimiento] = useState(null);
+  const [guardandoVencimiento, setGuardandoVencimiento] = useState(false);
   const [avisoRecordatoriosVisible, setAvisoRecordatoriosVisible] = useState(false);
   const [guardandoReglaRecordatorios, setGuardandoReglaRecordatorios] = useState(false);
   const [ordenRecordatorios, setOrdenRecordatorios] = useState('deuda');
@@ -8989,10 +9039,9 @@ function AppInterna() {
 	        const fechaCargo = new Date(mov.fecha);
 	        const fechaCargoInput = textoSeguroTrim(mov?.detallesPago?.fechaComprobante, obtenerFechaInputLocal(mov.fecha));
 	        const plazoCliente = Math.max(0, Math.floor(Number(cliente?.plazoCuentaCorrienteDias || 0)));
-	        const fechaVencimiento = textoSeguroTrim(
-	          mov?.detallesPago?.fechaVencimientoCuentaCorriente,
-	          plazoCliente > 0 ? sumarDiasFechaInputLocal(fechaCargoInput, plazoCliente) : ''
-	        );
+	        // Manda el plazo actual del cliente: al cambiarlo se recalculan todas sus
+	        // facturas pendientes, también las cargadas antes.
+	        const fechaVencimiento = plazoCliente > 0 ? sumarDiasFechaInputLocal(fechaCargoInput, plazoCliente) : '';
         const diasImpago = Number.isNaN(fechaCargo.getTime())
           ? 0
           : Math.max(0, Math.floor((Date.now() - fechaCargo.getTime()) / MS_POR_DIA));
@@ -9167,6 +9216,15 @@ function AppInterna() {
     const diasDeuda = fechaTicketMasAntiguo
       ? Math.max(0, Math.floor((Date.now() - fechaTicketMasAntiguo.getTime()) / MS_POR_DIA))
       : null;
+    // Atraso: con plazo se cuenta desde el vencimiento; sin plazo, desde la venta.
+    const conPlazo = Math.floor(Number(cliente?.plazoCuentaCorrienteDias || 0)) > 0;
+    const pendientesConVencimiento = ticketsBasePendientes
+      .filter((cargo) => esFechaInputValida(cargo?.fechaVencimiento))
+      .map((cargo) => ({ ...cargo, diasHastaVencer: diasEntreFechasInput(hoyInput, cargo.fechaVencimiento) }))
+      .sort((a, b) => a.diasHastaVencer - b.diasHastaVencer);
+    const ticketsPorVencer = pendientesConVencimiento.filter((cargo) => cargo.diasHastaVencer >= 0 && cargo.diasHastaVencer <= DIAS_AVISO_VENCIMIENTO);
+    const proximoVencimiento = pendientesConVencimiento.find((cargo) => cargo.diasHastaVencer >= 0)?.fechaVencimiento || '';
+    const diasAtraso = conPlazo ? Math.max(0, -(pendientesConVencimiento[0]?.diasHastaVencer ?? 0)) : diasDeuda;
     const diasDesdeUltimoRecargo = ultimaFechaRecargo
       ? Math.max(0, Math.floor((Date.now() - ultimaFechaRecargo.getTime()) / MS_POR_DIA))
       : null;
@@ -9189,6 +9247,10 @@ function AppInterna() {
       cargosProcesados,
       ticketsPendientes,
       ticketsVencidos,
+      ticketsPorVencer,
+      proximoVencimiento,
+      conPlazo,
+      diasAtraso,
       saldoPendiente,
       saldoFavor,
       saldoNeto: saldoNetoCalculado,
@@ -9205,7 +9267,7 @@ function AppInterna() {
 
   const estadoCuentaClienteSeleccionado = useMemo(
     () => calcularEstadoCuentaCliente(clienteSeleccionado),
-    [clienteSeleccionado, movimientos, configuracion?.recargoMoraPorcentajeGlobal, configuracion?.recargoMoraPorcentaje]
+    [diaHoy, clienteSeleccionado, movimientos, configuracion?.recargoMoraPorcentajeGlobal, configuracion?.recargoMoraPorcentaje]
   );
 
   const movimientosClienteSeleccionado = useMemo(
@@ -9412,6 +9474,10 @@ function AppInterna() {
         saldoNeto: Number(estado?.saldoNeto ?? saldoPendiente - Number(estado?.saldoFavor || 0)),
         ticketsVencidos: estado?.ticketsVencidos || [],
         cantidadRemitosVencidos: (estado?.ticketsVencidos || []).length,
+        ticketsPorVencer: tieneDeuda ? (estado?.ticketsPorVencer || []) : [],
+        proximoVencimiento: tieneDeuda ? (estado?.proximoVencimiento || '') : '',
+        conPlazo: Boolean(estado?.conPlazo),
+        diasAtraso: tieneDeuda ? (estado?.diasAtraso ?? null) : null,
         recargosAplicados,
         ultimaFechaRecargo,
         diasDesdeUltimoRecargo,
@@ -9421,7 +9487,7 @@ function AppInterna() {
       };
     });
     return estadoPorId;
-  }, [clientes, movimientos, configuracion?.recargoMoraPorcentajeGlobal, configuracion?.recargoMoraPorcentaje]);
+  }, [diaHoy, clientes, movimientos, configuracion?.recargoMoraPorcentajeGlobal, configuracion?.recargoMoraPorcentaje]);
 
   // Antigüedad de la deuda: agrupa el saldo de cada cliente según hace cuántos días
   // arrastra su comprobante más viejo sin cancelar.
@@ -9578,7 +9644,7 @@ function AppInterna() {
       const estado = estadoCuentaClientes[cliente.id] || {};
       const saldo = Math.max(0, Number(estado?.saldoPendiente ?? cliente?.saldo ?? 0));
       if (saldo <= 0.009) return;
-      const dias = Number.isFinite(estado?.diasDeuda) ? estado.diasDeuda : 0;
+      const dias = Number.isFinite(estado?.diasAtraso) ? estado.diasAtraso : 0;
       const avisos = Number(cliente?.recordatoriosWhatsappEnviados || 0);
       const ultimoTexto = cliente?.ultimoRecordatorioWhatsapp || '';
       const ultimo = ultimoTexto ? new Date(ultimoTexto) : null;
@@ -9600,10 +9666,23 @@ function AppInterna() {
         tocaHoy = diasDesdeUltimo === null || diasDesdeUltimo >= regla.cadaDias;
       }
 
+      // Clientes con plazo: les toca desde 4 días antes de que venza y otra vez el
+      // día del vencimiento. Ya vencidos, siguen la regla general.
+      const porVencer = estado?.conPlazo ? (estado?.ticketsPorVencer || []) : [];
+      const venceHoy = porVencer.some((ticket) => ticket.diasHastaVencer === 0);
+      const avisoVencimiento = porVencer.length > 0
+        && (diasDesdeUltimo === null || diasDesdeUltimo >= (venceHoy ? 2 : DIAS_AVISO_VENCIMIENTO));
+      const textoPlazo = !estado?.conPlazo ? '' : venceHoy ? 'Vence hoy'
+        : dias > 0 ? `Venció hace ${formatearTextoDias(dias)}`
+          : porVencer.length ? `Vence en ${formatearTextoDias(porVencer[0].diasHastaVencer)}`
+            : estado?.proximoVencimiento ? `Vence el ${formatearFechaInputLocal(estado.proximoVencimiento)}` : '';
+
       let motivo = '';
       if (noMolestar) motivo = 'No molestar';
       else if (sinWhatsapp) motivo = 'Sin WhatsApp';
       else if (saldo < regla.deudaMinima) motivo = `Debe menos de ${formatearDinero(regla.deudaMinima)}`;
+      else if (avisoVencimiento) motivo = '';
+      else if (estado?.conPlazo && dias <= 0) motivo = porVencer.length ? 'Ya se le avisó de este vencimiento' : 'Todavía no vence';
       else if (dias < regla.diasAtrasoMinimo) motivo = `Lleva menos de ${formatearTextoDias(regla.diasAtrasoMinimo)} de atraso`;
       else if (topeAlcanzado) motivo = `Ya se le avisó ${avisos} ${avisos === 1 ? 'vez' : 'veces'}`;
       else if (!tocaHoy) {
@@ -9623,12 +9702,13 @@ function AppInterna() {
         sinWhatsapp,
         noMolestar,
         topeAlcanzado,
+        textoPlazo,
         pendiente: !motivo,
         motivo
       });
     });
     return filas;
-  }, [clientesVisiblesSegunAcceso, estadoCuentaClientes, configRecordatorios]);
+  }, [diaHoy, clientesVisiblesSegunAcceso, estadoCuentaClientes, configRecordatorios]);
 
   const salteadosRecordatoriosHoy = useMemo(() => {
     const hoy = obtenerFechaInputLocal();
@@ -9915,8 +9995,8 @@ function AppInterna() {
 
     enriquecidos.sort((a, b) => {
       if (soloConSaldo) {
-        const diasA = Number.isFinite(a.estado?.diasDeuda) ? a.estado.diasDeuda : -1;
-        const diasB = Number.isFinite(b.estado?.diasDeuda) ? b.estado.diasDeuda : -1;
+        const diasA = Number.isFinite(a.estado?.diasAtraso) ? a.estado.diasAtraso : -1;
+        const diasB = Number.isFinite(b.estado?.diasAtraso) ? b.estado.diasAtraso : -1;
         if (diasB !== diasA) return diasB - diasA;
 
         const saldoA = Number(a.estado?.saldoPendiente ?? a.cliente?.saldo ?? 0);
@@ -10090,51 +10170,16 @@ function AppInterna() {
       })
   ), [productos]);
 
-  const notificacionesBase = useMemo(() => {
-    if (configuracion?.notificacionesActivas === false) return [];
-    const alertas = [];
-    const hoy = obtenerFechaInputLocal();
-    obtenerRegistrosRastreoCheques.forEach((cheque) => {
-      if (['Depositado', 'Cobrado'].includes(cheque.estadoCheque)) return;
-      if (cheque.fechaCobro === hoy) alertas.push({ id: `cheque-cobro-${cheque.id}`, prioridad: 'urgente', vista: 'rastreo', titulo: 'Cheque para cobrar hoy', detalle: `${cheque.clienteNombre} · ${formatearDinero(cheque.monto)}` });
-      if (cheque.diasHastaVencimiento !== null && cheque.diasHastaVencimiento >= 0 && cheque.diasHastaVencimiento <= 10) alertas.push({ id: `cheque-vencimiento-${cheque.id}`, prioridad: cheque.diasHastaVencimiento <= 3 ? 'urgente' : 'atencion', vista: 'rastreo', titulo: `Cheque vence en ${cheque.diasHastaVencimiento} día(s)`, detalle: `${cheque.numeroCheque ? `N° ${cheque.numeroCheque} · ` : ''}${cheque.clienteNombre}` });
-    });
-    productosStockBajo.slice(0, 60).forEach(({ producto, stockActual, stockMinimo }) => alertas.push({ id: `stock-${producto.id}`, prioridad: 'urgente', vista: 'inventario', productoId: producto.id, busquedaProducto: producto.codigo || producto.codigoInterno || producto.descripcion || '', titulo: 'Stock bajo', detalle: `${producto.descripcion || 'Producto'} · ${formatearCantidad(stockActual)} de mínimo ${formatearCantidad(stockMinimo)}` }));
-    clientes.forEach((cliente) => {
-      const estado = estadoCuentaClientes[cliente.id];
-      if (Number(estado?.cantidadRemitosVencidos || 0) > 0) alertas.push({ id: `cliente-vencido-${cliente.id}`, prioridad: 'urgente', vista: 'clientes', clienteId: cliente.id, movimientoId: estado.ticketsVencidos?.[0]?.id || '', titulo: 'Remitos vencidos', detalle: `${cliente.nombre} · ${estado.cantidadRemitosVencidos} remito(s) vencido(s)` });
-    });
-    const productosVencidosPorProveedor = {};
-    if (configuracion?.alertaActualizacionPreciosActiva) productos.forEach((producto) => {
-      const diasLimite = Math.max(1, parseNumeroBasico(configuracion?.alertaActualizacionPreciosDias) || 30);
-      const fechas = [producto?.fechaActualizacionPrecio, producto?.fechaActualizacionCostoProveedor, ...(Array.isArray(producto?.proveedoresCostos) ? producto.proveedoresCostos.map((costo) => costo?.actualizado) : [])].map((fecha) => obtenerDiasDesdeFecha(fecha || '')).filter((dias) => dias !== null);
-      if (!fechas.length || Math.min(...fechas) > diasLimite) {
-        const nombresProveedor = Array.isArray(producto?.proveedoresCostos) && producto.proveedoresCostos.length ? producto.proveedoresCostos.map((costo) => textoSeguroTrim(costo?.proveedor, 'Sin proveedor')) : [textoSeguroTrim(producto?.proveedor, 'Sin proveedor')];
-        nombresProveedor.forEach((proveedor) => { if (!productosVencidosPorProveedor[proveedor]) productosVencidosPorProveedor[proveedor] = []; productosVencidosPorProveedor[proveedor].push(producto); });
-      }
-    });
-    Object.entries(productosVencidosPorProveedor).forEach(([proveedor, items]) => alertas.push({ id: `precio-proveedor-${normalizarTextoBusqueda(proveedor)}`, prioridad: 'atencion', vista: 'inventario', busquedaProducto: proveedor, titulo: `Lista de ${proveedor} sin actualizar`, detalle: `${items.length} producto(s) sin actualización de precios durante más de 30 días.` }));
-    if (usuarioPuedeVerModulo('presupuestos', usuarioActual)) {
-      (presupuestos || []).forEach((p) => {
-        const dias = obtenerDiasDesdeFecha(p?.fecha || p?.fechaCreacion || '');
-        if (p?.estado === 'enviado' && dias !== null && dias >= 7) alertas.push({ id: `presupuesto-seguimiento-${p.id}`, prioridad: 'atencion', vista: 'presupuestos', titulo: 'Presupuesto sin respuesta', detalle: `${textoSeguroTrim(p.clienteNombre, 'Cliente')} · ${formatearDinero(p.total || 0)} · enviado hace ${dias} días` });
-        if (p?.estado === 'pendiente_entrega') alertas.push({ id: `presupuesto-entrega-${p.id}`, prioridad: 'atencion', vista: 'presupuestos', titulo: 'Entrega parcial pendiente', detalle: `${textoSeguroTrim(p.clienteNombre, 'Cliente')} · ${formatearDinero(p.total || 0)}` });
-      });
-    }
-    return alertas.sort((a, b) => (a.prioridad === 'urgente' ? -1 : 1) - (b.prioridad === 'urgente' ? -1 : 1));
-  }, [configuracion?.notificacionesActivas, configuracion?.alertaActualizacionPreciosActiva, configuracion?.alertaActualizacionPreciosDias, obtenerRegistrosRastreoCheques, productosStockBajo, clientes, estadoCuentaClientes, productos, presupuestos, usuarioActual]);
-  const notificacionesSistema = useMemo(
-    () => notificacionesBase.filter((alerta) => !notificacionesDescartadas.includes(alerta.id) && !(Number(notificacionesPospuestas[alerta.id]) > Date.now())),
-    [notificacionesBase, notificacionesDescartadas, notificacionesPospuestas]
-  );
-
-  const notificacionesNoLeidas = notificacionesSistema.filter((alerta) => !notificacionesLeidas.includes(alerta.id));
   useEffect(() => { try { window.localStorage.setItem('seniorflow-notificaciones-leidas', JSON.stringify(notificacionesLeidas)); } catch {} }, [notificacionesLeidas]);
   useEffect(() => { try { window.localStorage.setItem('seniorflow-notificaciones-pospuestas', JSON.stringify(notificacionesPospuestas)); } catch {} }, [notificacionesPospuestas]);
   useEffect(() => { try { window.localStorage.setItem('seniorflow-notificaciones-descartadas', JSON.stringify(notificacionesDescartadas)); } catch {} }, [notificacionesDescartadas]);
   const abrirNotificacion = (alerta) => {
     setNotificacionesLeidas((prev) => Array.from(new Set([...prev, alerta.id])));
     if (alerta.vista === 'inventario' && alerta.busquedaProducto) setBusquedaInventario(alerta.busquedaProducto);
+    if (alerta.vista === 'proveedores' && alerta.proveedorNombre) {
+      abrirCuentaProveedor((proveedores || []).find((prov) => normalizarTextoBusqueda(prov?.nombre || '') === normalizarTextoBusqueda(alerta.proveedorNombre)) || { nombre: alerta.proveedorNombre });
+      return;
+    }
     if (alerta.vista === 'clientes' && alerta.clienteId) {
       const cliente = clientes.find((item) => item.id === alerta.clienteId);
       if (cliente) {
@@ -11207,6 +11252,7 @@ function AppInterna() {
           fechaPedido,
           fechaRecepcion,
           fechaPago,
+          vencimientoPago: textoSeguroTrim(pedido?.vencimientoPago, ''),
           metodoPago: pagoPedido?.metodoPago || pedido?.pagoRegistradoProveedorMetodo || pedido?.detalleRecepcion?.metodoPago || '',
           numeroComprobante: pagoPedido?.numeroComprobante || pedido?.pagoRegistradoProveedorComprobante || pedido?.detalleRecepcion?.numeroComprobante || '',
           descripcion: `Pedido de compra PC-${textoSeguroTrim(pedido?.numero, '000000')}${textoSeguroTrim(pedido?.remitoProveedor, '') ? ` · Remito ${textoSeguroTrim(pedido?.remitoProveedor, '')}` : ''} · ${obtenerEtiquetaEstadoCompraProveedor(pedido)}`,
@@ -11390,6 +11436,67 @@ function AppInterna() {
     });
     return mapa;
   }, [proveedoresConCuentaCorriente, pedidosCompra, pagosProveedores]);
+
+  const notificacionesBase = useMemo(() => {
+    if (configuracion?.notificacionesActivas === false) return [];
+    const alertas = [];
+    const hoy = obtenerFechaInputLocal();
+    obtenerRegistrosRastreoCheques.forEach((cheque) => {
+      if (['Depositado', 'Cobrado'].includes(cheque.estadoCheque)) return;
+      if (cheque.fechaCobro === hoy) alertas.push({ id: `cheque-cobro-${cheque.id}`, prioridad: 'urgente', vista: 'rastreo', titulo: 'Cheque para cobrar hoy', detalle: `${cheque.clienteNombre} · ${formatearDinero(cheque.monto)}` });
+      if (cheque.diasHastaVencimiento !== null && cheque.diasHastaVencimiento >= 0 && cheque.diasHastaVencimiento <= 10) alertas.push({ id: `cheque-vencimiento-${cheque.id}`, prioridad: cheque.diasHastaVencimiento <= 3 ? 'urgente' : 'atencion', vista: 'rastreo', titulo: `Cheque vence en ${cheque.diasHastaVencimiento} día(s)`, detalle: `${cheque.numeroCheque ? `N° ${cheque.numeroCheque} · ` : ''}${cheque.clienteNombre}` });
+    });
+    productosStockBajo.slice(0, 60).forEach(({ producto, stockActual, stockMinimo }) => alertas.push({ id: `stock-${producto.id}`, prioridad: 'urgente', vista: 'inventario', productoId: producto.id, busquedaProducto: producto.codigo || producto.codigoInterno || producto.descripcion || '', titulo: 'Stock bajo', detalle: `${producto.descripcion || 'Producto'} · ${formatearCantidad(stockActual)} de mínimo ${formatearCantidad(stockMinimo)}` }));
+    clientes.forEach((cliente) => {
+      const estado = estadoCuentaClientes[cliente.id];
+      if (Number(estado?.cantidadRemitosVencidos || 0) > 0) alertas.push({ id: `cliente-vencido-${cliente.id}-${estado.ticketsVencidos[estado.ticketsVencidos.length - 1]?.id || ''}`, prioridad: 'urgente', vista: 'clientes', clienteId: cliente.id, movimientoId: estado.ticketsVencidos?.[0]?.id || '', titulo: 'Remitos vencidos', detalle: `${cliente.nombre} · ${estado.cantidadRemitosVencidos} remito(s) vencido(s)` });
+      const porVencer = estado?.ticketsPorVencer || [];
+      const avisar = (tickets, clave, prioridad, titulo) => tickets.length && alertas.push({
+        id: `cliente-${clave}-${cliente.id}-${tickets[0].fechaVencimiento}`, prioridad, vista: 'clientes', clienteId: cliente.id, movimientoId: tickets[0].id || '', titulo,
+        detalle: `${cliente.nombre} · ${formatearDinero(tickets.reduce((acc, ticket) => acc + Number(ticket.pendiente || 0), 0))} · vence el ${formatearFechaInputLocal(tickets[0].fechaVencimiento)}`
+      });
+      avisar(porVencer.filter((ticket) => ticket.diasHastaVencer === 0), 'vencehoy', 'urgente', 'Factura de cliente: vence hoy');
+      const proximos = porVencer.filter((ticket) => ticket.diasHastaVencer > 0);
+      if (proximos.length) avisar(proximos.filter((ticket) => ticket.fechaVencimiento === proximos[0].fechaVencimiento), 'porvencer', 'atencion', `Factura de cliente: vence en ${formatearTextoDias(proximos[0].diasHastaVencer)}`);
+    });
+    if (usuarioPuedeVerModulo('proveedores', usuarioActual)) Object.values(estadosCuentaProveedores || {}).forEach((estadoProveedor) => {
+      (estadoProveedor?.cargosProcesados || []).forEach((cargo) => {
+        if (!(Number(cargo?.pendiente || 0) > 0.009) || !esFechaInputValida(cargo?.vencimientoPago)) return;
+        const dias = diasEntreFechasInput(hoy, cargo.vencimientoPago);
+        if (dias > DIAS_AVISO_VENCIMIENTO) return;
+        const etapa = dias > 0 ? 'porvencer' : dias === 0 ? 'vencehoy' : 'vencida';
+        alertas.push({
+          id: `proveedor-${etapa}-${cargo.pedidoId}-${cargo.vencimientoPago}`, prioridad: dias > 0 ? 'atencion' : 'urgente', vista: 'proveedores', proveedorNombre: cargo.proveedor,
+          titulo: `Pago a proveedor: ${textoVencimiento(cargo.vencimientoPago)}`,
+          detalle: `${cargo.proveedor} · PC-${cargo.numero} · ${formatearDinero(cargo.pendiente)} · vencimiento ${formatearFechaInputLocal(cargo.vencimientoPago)}`
+        });
+      });
+    });
+    const productosVencidosPorProveedor = {};
+    if (configuracion?.alertaActualizacionPreciosActiva) productos.forEach((producto) => {
+      const diasLimite = Math.max(1, parseNumeroBasico(configuracion?.alertaActualizacionPreciosDias) || 30);
+      const fechas = [producto?.fechaActualizacionPrecio, producto?.fechaActualizacionCostoProveedor, ...(Array.isArray(producto?.proveedoresCostos) ? producto.proveedoresCostos.map((costo) => costo?.actualizado) : [])].map((fecha) => obtenerDiasDesdeFecha(fecha || '')).filter((dias) => dias !== null);
+      if (!fechas.length || Math.min(...fechas) > diasLimite) {
+        const nombresProveedor = Array.isArray(producto?.proveedoresCostos) && producto.proveedoresCostos.length ? producto.proveedoresCostos.map((costo) => textoSeguroTrim(costo?.proveedor, 'Sin proveedor')) : [textoSeguroTrim(producto?.proveedor, 'Sin proveedor')];
+        nombresProveedor.forEach((proveedor) => { if (!productosVencidosPorProveedor[proveedor]) productosVencidosPorProveedor[proveedor] = []; productosVencidosPorProveedor[proveedor].push(producto); });
+      }
+    });
+    Object.entries(productosVencidosPorProveedor).forEach(([proveedor, items]) => alertas.push({ id: `precio-proveedor-${normalizarTextoBusqueda(proveedor)}`, prioridad: 'atencion', vista: 'inventario', busquedaProducto: proveedor, titulo: `Lista de ${proveedor} sin actualizar`, detalle: `${items.length} producto(s) sin actualización de precios durante más de 30 días.` }));
+    if (usuarioPuedeVerModulo('presupuestos', usuarioActual)) {
+      (presupuestos || []).forEach((p) => {
+        const dias = obtenerDiasDesdeFecha(p?.fecha || p?.fechaCreacion || '');
+        if (p?.estado === 'enviado' && dias !== null && dias >= 7) alertas.push({ id: `presupuesto-seguimiento-${p.id}`, prioridad: 'atencion', vista: 'presupuestos', titulo: 'Presupuesto sin respuesta', detalle: `${textoSeguroTrim(p.clienteNombre, 'Cliente')} · ${formatearDinero(p.total || 0)} · enviado hace ${dias} días` });
+        if (p?.estado === 'pendiente_entrega') alertas.push({ id: `presupuesto-entrega-${p.id}`, prioridad: 'atencion', vista: 'presupuestos', titulo: 'Entrega parcial pendiente', detalle: `${textoSeguroTrim(p.clienteNombre, 'Cliente')} · ${formatearDinero(p.total || 0)}` });
+      });
+    }
+    return alertas.sort((a, b) => (a.prioridad === 'urgente' ? -1 : 1) - (b.prioridad === 'urgente' ? -1 : 1));
+  }, [configuracion?.notificacionesActivas, configuracion?.alertaActualizacionPreciosActiva, configuracion?.alertaActualizacionPreciosDias, obtenerRegistrosRastreoCheques, productosStockBajo, clientes, estadoCuentaClientes, productos, presupuestos, usuarioActual, estadosCuentaProveedores, diaHoy]);
+  const notificacionesSistema = useMemo(
+    () => notificacionesBase.filter((alerta) => !notificacionesDescartadas.includes(alerta.id) && !(Number(notificacionesPospuestas[alerta.id]) > Date.now())),
+    [notificacionesBase, notificacionesDescartadas, notificacionesPospuestas]
+  );
+
+  const notificacionesNoLeidas = notificacionesSistema.filter((alerta) => !notificacionesLeidas.includes(alerta.id));
 
   // Lo que falta pagar de cada compra, tomado de la cuenta corriente real del
   // proveedor (no del monto que se tipeó al recibirla), así contempla los pagos
@@ -22084,6 +22191,38 @@ const abrirPuntoVenta = () => {
     setModalActivo('proveedor_form');
   };
 
+  const abrirVencimientoCompra = (cargo = {}) => {
+    const base = [cargo.fechaRecepcion, cargo.fechaPedido, cargo.fecha].map((f) => textoSeguroTrim(f, '')).find(Boolean) || '';
+    setEditorVencimiento({
+      tipo: 'compra', id: cargo.pedidoId, titulo: `Vencimiento de PC-${cargo.numero}`, detalle: `${cargo.proveedor} · falta pagar ${formatearDinero(cargo.pendiente || 0)}`,
+      base: esFechaInputValida(base) ? base : obtenerFechaInputLocal(base || new Date()), valor: textoSeguroTrim(cargo.vencimientoPago, '')
+    });
+  };
+  const abrirPlazoCliente = (cliente = null) => {
+    if (!cliente?.id) return;
+    const plazo = Math.max(0, Math.floor(Number(cliente.plazoCuentaCorrienteDias || 0)));
+    setEditorVencimiento({ tipo: 'cliente', id: cliente.id, titulo: 'Días de vencimiento', detalle: cliente.nombre || 'Cliente', valor: plazo > 0 ? String(plazo) : '' });
+  };
+  const guardarEditorVencimiento = async (valor = editorVencimiento?.valor) => {
+    if (!editorVencimiento?.id || guardandoVencimiento) return;
+    setGuardandoVencimiento(true);
+    try {
+      if (editorVencimiento.tipo === 'compra') {
+        await updateDoc(doc(db, 'pedidos_compra', editorVencimiento.id), { vencimientoPago: esFechaInputValida(valor) ? valor : '', fechaActualizacion: new Date().toISOString() });
+      } else {
+        const plazoCuentaCorrienteDias = Math.max(0, Math.floor(Number(valor) || 0));
+        await updateDoc(doc(db, 'clientes', editorVencimiento.id), { plazoCuentaCorrienteDias });
+        setClienteSeleccionado((actual) => (actual?.id === editorVencimiento.id ? { ...actual, plazoCuentaCorrienteDias } : actual));
+      }
+      setEditorVencimiento(null);
+    } catch (error) {
+      console.error('No se pudo guardar el vencimiento.', error);
+      await notificarSistema('No se pudo guardar el vencimiento. Revisá la conexión e intentá de nuevo.', { tipo: 'error', titulo: 'Vencimiento' });
+    } finally {
+      setGuardandoVencimiento(false);
+    }
+  };
+
   const abrirCuentaProveedor = (proveedor = null) => {
     if (!proveedor) return;
     setProveedorCuentaSeleccionado(proveedor);
@@ -28457,6 +28596,7 @@ function obtenerCategoriaProducto(producto) {
     setPedidoCompraRemitoProveedor('');
     setPedidoCompraTransporte('');
     setCompraImpactaInventario(true);
+    setPedidoCompraVencimiento('');
     setCompraActualizaCostoProveedor(true);
     setModoActualizacionPrecioCompra('siempre');
     setMostrarTransportePedidoCompraPdf(false);
@@ -28494,6 +28634,7 @@ function obtenerCategoriaProducto(producto) {
     setPedidoCompraRemitoProveedor('');
     setPedidoCompraTransporte('');
     setCompraImpactaInventario(true);
+    setPedidoCompraVencimiento('');
     setCompraActualizaCostoProveedor(true);
     setModoActualizacionPrecioCompra('siempre');
     setMostrarTransportePedidoCompraPdf(false);
@@ -28528,6 +28669,7 @@ function obtenerCategoriaProducto(producto) {
     setProveedorCompraSeleccionado(obtenerProveedorPrincipalPedidoCompra(pedido));
     setPedidoCompraTransporte(textoSeguroTrim(pedido?.transporte, ''));
     setCompraImpactaInventario(pedido?.actualizarStock !== false);
+    setPedidoCompraVencimiento(textoSeguroTrim(pedido?.vencimientoPago, ''));
     setCompraActualizaCostoProveedor(pedido?.actualizarCostos !== false);
     setModoActualizacionPrecioCompra(textoSeguroTrim(pedido?.modoActualizacionPrecio, 'siempre'));
     setMostrarTransportePedidoCompraPdf(Boolean(pedido?.mostrarTransporte));
@@ -28617,6 +28759,7 @@ function obtenerCategoriaProducto(producto) {
     setPedidoCompraRemitoProveedor(textoSeguroTrim(pedido?.numeroComprobanteProveedor, textoSeguroTrim(pedido?.remitoProveedor, '')));
     setPedidoCompraTransporte(textoSeguroTrim(pedido?.transporte, ''));
     setCompraImpactaInventario(pedido?.actualizarStock !== false);
+    setPedidoCompraVencimiento(textoSeguroTrim(pedido?.vencimientoPago, ''));
     setCompraActualizaCostoProveedor(true);
     setModoActualizacionPrecioCompra('siempre');
     setMostrarTransportePedidoCompraPdf(false);
@@ -28840,6 +28983,7 @@ function obtenerCategoriaProducto(producto) {
     setPedidoCompraRemitoProveedor('');
     setPedidoCompraTransporte('');
     setCompraImpactaInventario(true);
+    setPedidoCompraVencimiento('');
     setCompraActualizaCostoProveedor(true);
     setModoActualizacionPrecioCompra('siempre');
     setMostrarTransportePedidoCompraPdf(false);
@@ -28951,6 +29095,7 @@ function obtenerCategoriaProducto(producto) {
     setPedidoCompraRemitoProveedor('');
     setPedidoCompraTransporte('');
     setCompraImpactaInventario(true);
+    setPedidoCompraVencimiento('');
     setCompraActualizaCostoProveedor(true);
     setModoActualizacionPrecioCompra('siempre');
     setMostrarTransportePedidoCompraPdf(false);
@@ -29523,6 +29668,7 @@ function obtenerCategoriaProducto(producto) {
         temporal: Boolean(item.temporal)
       })),
       notas: textoSeguroTrim(pedidoCompraNotas, ''),
+      vencimientoPago: esFechaInputValida(pedidoCompraVencimiento) ? pedidoCompraVencimiento : '',
       subtotalBase,
       subtotalBruto,
       descuentoPorcentaje,
@@ -32281,7 +32427,7 @@ function obtenerCategoriaProducto(producto) {
 
     const estadoDetallado = calcularEstadoCuentaCliente(cliente);
     const saldoPendienteTickets = (estadoDetallado.ticketsPendientes || []).reduce((acc, ticket) => acc + Number(ticket.pendiente || 0), 0);
-    const dias = Number.isFinite(estado?.diasDeuda) ? estado.diasDeuda : (estadoDetallado?.diasDeuda ?? 0);
+    const dias = estadoDetallado?.diasDeuda ?? 0;
     const saldoPendiente = Math.max(0, Number(estado?.saldoPendiente ?? cliente.saldo ?? 0), saldoPendienteTickets);
     const nombreCliente = textoSeguroTrim(cliente?.nombre, 'Cliente');
     const aliasPago = textoSeguroTrim(configuracion?.pagoAlias, '');
@@ -32296,12 +32442,24 @@ function obtenerCategoriaProducto(producto) {
       titularPago ? `*Titular:* ${titularPago}` : '',
       detallePago || ''
     ].filter(Boolean);
+    // Con plazo, el mensaje habla del vencimiento; sin plazo, de los días desde la venta.
+    const sumarPendiente = (tickets) => formatearDinero(Math.min(saldoPendiente, tickets.reduce((acc, ticket) => acc + Number(ticket.pendiente || 0), 0)));
+    const lineasVencimiento = [];
+    if (estadoDetallado.conPlazo) {
+      const vencidos = estadoDetallado.ticketsVencidos || [];
+      const porVencer = estadoDetallado.ticketsPorVencer || [];
+      const deHoy = porVencer.filter((ticket) => ticket.diasHastaVencer === 0);
+      const proximos = porVencer.filter((ticket) => ticket.diasHastaVencer > 0);
+      if (vencidos.length) lineasVencimiento.push(`Tenés *${sumarPendiente(vencidos)}* con el plazo vencido${estadoDetallado.diasAtraso > 0 ? ` hace ${formatearTextoDias(estadoDetallado.diasAtraso)}` : ''}.`);
+      if (deHoy.length) lineasVencimiento.push(`Hoy *vence* un importe de *${sumarPendiente(deHoy)}*.`);
+      if (proximos.length) lineasVencimiento.push(`El *${formatearFechaInputLocal(proximos[0].fechaVencimiento)}* vence un importe de *${sumarPendiente(proximos.filter((ticket) => ticket.fechaVencimiento === proximos[0].fechaVencimiento))}*.`);
+    } else if (dias > 0) lineasVencimiento.push(`Ya pasaron *${formatearTextoDias(dias)}* desde la venta pendiente más antigua.`);
     const lineasMensaje = [
       `Hola *${nombreCliente}*, ¿cómo estás?`,
       '',
       `Te escribimos desde *${configuracion.nombre || NOMBRE_EMPRESA_FALLBACK}* para acompañarte con tu cuenta.`,
       `Tu saldo pendiente actual es de *${formatearDinero(saldoPendiente)}*.`,
-      dias > 0 ? `Ya pasaron *${formatearTextoDias(dias)}* desde la venta pendiente más antigua.` : '',
+      ...lineasVencimiento,
       '',
       `Si te resulta cómodo, podés abonarlo por ${bancoPago}:`,
       ...lineasPago,
@@ -35243,13 +35401,14 @@ function obtenerCategoriaProducto(producto) {
                             const debe = Boolean(estado.tieneDeuda && saldo > 0.009);
                             const recargos = debe ? Math.max(0, Number(estado.recargosAplicados || 0)) : 0;
                             const avisos = Number(cliente.recordatoriosWhatsappEnviados || 0);
-                            const dias = debe && Number.isFinite(estado?.diasDeuda) ? estado.diasDeuda : null;
+                            const dias = debe && Number.isFinite(estado?.diasAtraso) && !(estado.conPlazo && estado.diasAtraso <= 0) ? estado.diasAtraso : null;
+                            const porVencer = debe ? estado.ticketsPorVencer?.[0] : null;
                             const extras = [avisos > 0 ? `${avisos} ${avisos === 1 ? 'aviso' : 'avisos'}` : '', recargos > 0 ? `${recargos} ${recargos === 1 ? 'recargo' : 'recargos'}` : ''].filter(Boolean).join(' · ');
                             const esAdmin = (usuarioActual?.rol || '').toLowerCase() === 'admin';
                             return (
                               <tr key={cliente.id} onClick={() => abrirDetalleCliente(cliente)}>
                                 <td><button type="button" className="sf-w-nombre" onClick={(e) => { e.stopPropagation(); abrirDetalleCliente(cliente); }}>{cliente.nombre}</button><small>{obtenerNumeroClienteTexto(cliente)}{cliente.whatsapp ? ` · ${cliente.whatsapp}` : ''}</small></td>
-                                <td>{dias === null ? <span className="sf-w-nota">Sin atraso</span> : <span className={`sf-w-tag ${dias > 60 ? 'is-rojo' : dias > 30 ? 'is-ambar' : ''}`}>{formatearTextoDias(dias)}</span>}</td>
+                                <td>{dias === null ? (porVencer ? <span className="sf-w-tag is-ambar">{textoVencimiento(porVencer.fechaVencimiento).replace(/^v/, 'V')}</span> : <span className="sf-w-nota">Sin atraso</span>) : <span className={`sf-w-tag ${dias > 60 ? 'is-rojo' : dias > 30 ? 'is-ambar' : ''}`}>{formatearTextoDias(dias)}</span>}</td>
                                 <td className="sf-w-nota" title={recargos > 0 && estado?.ultimaFechaRecargo ? `Último recargo: ${formatearFecha(estado.ultimaFechaRecargo)}` : undefined}>{extras || '—'}</td>
                                 <td className="is-num"><b>{formatearDinero(saldo)}</b></td>
                                 <td className="is-acc" onClick={(e) => e.stopPropagation()}>
@@ -35257,6 +35416,7 @@ function obtenerCategoriaProducto(producto) {
                                   <MenuFilaSF>
                                     <button type="button" role="menuitem" onClick={() => abrirDetalleCliente(cliente)}><ArrowRight size={16} /> Ver cuenta</button>
                                     <button type="button" role="menuitem" disabled={!estado.tieneDeuda} onClick={() => enviarRecordatorioCliente(cliente, estado)}><Send size={16} /> Enviar recordatorio</button>
+                                    <button type="button" role="menuitem" onClick={() => abrirPlazoCliente(cliente)}><Clock size={16} /> Días de vencimiento</button>
                                     <button type="button" role="menuitem" onClick={() => abrirFormularioCliente(cliente)}><Edit2 size={16} /> Editar cliente</button>
                                     {esAdmin && <button type="button" role="menuitem" onClick={() => limpiarCuentaCliente(cliente)}><XCircle size={16} /> Limpiar cuenta</button>}
                                     {esAdmin && <button type="button" role="menuitem" className="is-peligro" onClick={() => eliminarClienteDirectorio(cliente)}><Trash2 size={16} /> Eliminar cliente</button>}
@@ -35378,6 +35538,7 @@ function obtenerCategoriaProducto(producto) {
                     <button type="button" className="sf-w-btn" onClick={() => setAvisoRecordatoriosVisible(true)} disabled={avisoRecordatoriosVisible || !recordatoriosPendientesHoy.length}>Probar aviso</button>
                   </div>
                 </details>
+                <p className="sf-w-nota sf-vto-nota">A los clientes con días de vencimiento les toca {DIAS_AVISO_VENCIMIENTO} días antes y el día que vence la factura. Después siguen esta regla, contando el atraso desde el vencimiento.</p>
                 <section className="sf-w-panel is-lista">
                   <div className="sf-w-barra">
                     <h3>{recordatoriosPendientesHoy.length > 0 ? `Hoy le toca a ${recordatoriosPendientesHoy.length} de ${recordatoriosCandidatos.length} clientes con deuda` : 'Hoy no hay recordatorios pendientes'}</h3>
@@ -35391,14 +35552,14 @@ function obtenerCategoriaProducto(producto) {
                   <div className="sf-w-scroll">
                     {!recordatoriosCandidatos.length ? <p className="sf-w-vacio">Ningún cliente debe.</p> : (
                       <table key="recordatorios" className="sf-w-tabla">
-                        <thead><tr><th>Cliente</th><th>Atraso</th><th>Último aviso</th><th>Hoy</th><th className="is-num">Saldo pendiente</th><th aria-label="Acciones" /></tr></thead>
+                        <thead><tr><th>Cliente</th><th>Vencimiento o atraso</th><th>Último aviso</th><th>Hoy</th><th className="is-num">Saldo pendiente</th><th aria-label="Acciones" /></tr></thead>
                         <tbody>
                           {recordatoriosOrdenados.map((fila) => {
                             const activo = fila.pendiente && !fila.salteado;
                             return (
                               <tr key={fila.cliente.id} className={activo && recordatoriosPendientesHoy[0]?.cliente?.id === fila.cliente.id ? 'is-sig' : ''} onClick={() => abrirDetalleCliente(fila.cliente)}>
                                 <td><button type="button" className="sf-w-nombre" onClick={(e) => { e.stopPropagation(); abrirDetalleCliente(fila.cliente); }}>{textoSeguroTrim(fila.cliente?.nombre, 'Cliente')}</button><small>{obtenerNumeroClienteTexto(fila.cliente)}</small></td>
-                                <td className="is-corta">{fila.dias > 0 ? formatearTextoDias(fila.dias) : 'Sin atraso'}</td>
+                                <td className="is-corta">{fila.textoPlazo || (fila.dias > 0 ? formatearTextoDias(fila.dias) : 'Sin atraso')}</td>
                                 <td className="is-corta">{[fila.ultimo ? formatearFecha(fila.ultimo) : '', fila.avisos > 0 ? `${fila.avisos} ${fila.avisos === 1 ? 'aviso' : 'avisos'}` : ''].filter(Boolean).join(' · ') || 'Sin avisos'}</td>
                                 <td>{activo ? <span className="sf-w-tag is-ambar">Le toca</span> : <span className="sf-w-nota">{fila.salteado ? 'Salteado por hoy' : fila.motivo}</span>}</td>
                                 <td className="is-num"><b>{formatearDinero(fila.saldo)}</b></td>
@@ -35514,7 +35675,7 @@ function obtenerCategoriaProducto(producto) {
                             const mostrarIndicadoresDeudaCliente = Boolean(estado.tieneDeuda && saldoPendiente > 0.009);
                             const recordatorios = Number(cliente.recordatoriosWhatsappEnviados || 0);
                             const recargosAplicados = mostrarIndicadoresDeudaCliente ? Math.max(0, Number(estado.recargosAplicados || 0)) : 0;
-                            const diasDeudaCliente = Number.isFinite(Number(estado?.diasDeuda)) ? Number(estado.diasDeuda) : null;
+                            const diasDeudaCliente = Number.isFinite(estado?.diasAtraso) ? estado.diasAtraso : null;
                             const ultimaFechaRecargoCliente = estado?.ultimaFechaRecargo ? new Date(estado.ultimaFechaRecargo) : null;
                             const ultimaFechaRecargoValida = ultimaFechaRecargoCliente && !Number.isNaN(ultimaFechaRecargoCliente.getTime());
                             const esAdmin = (usuarioActual?.rol || '').toLowerCase() === 'admin';
@@ -37046,7 +37207,16 @@ function obtenerCategoriaProducto(producto) {
 	                                          </td>
                                           <td className="px-3 py-2 text-right font-black text-red-700">{esPago ? '-' : formatearDinero(mov.monto || 0)}</td>
                                           <td className="px-3 py-2 text-right font-black text-emerald-700">{esPago ? formatearDinero(mov.monto || 0) : '-'}</td>
-                                          <td className="px-3 py-2 text-right font-black text-amber-700">{esPago ? '-' : formatearDinero(mov.pendiente || 0)}</td>
+                                          <td className="px-3 py-2 text-right font-black text-amber-700">{esPago ? '-' : formatearDinero(mov.pendiente || 0)}
+                                            {!esPago && (Number(mov.pendiente || 0) > 0.009 || mov.vencimientoPago) && (() => {
+                                              const dias = Number(mov.pendiente || 0) > 0.009 ? diasEntreFechasInput(obtenerFechaInputLocal(), mov.vencimientoPago) : null;
+                                              return (
+                                                <button type="button" className={`sf-vto-link ${dias === null ? '' : dias <= 0 ? 'is-rojo' : dias <= DIAS_AVISO_VENCIMIENTO ? 'is-ambar' : ''}`} title="Cambiar el vencimiento de esta compra" onClick={(e) => { e.stopPropagation(); abrirVencimientoCompra(mov); }}>
+                                                  {mov.vencimientoPago ? <><b>{formatearFechaInputLocal(mov.vencimientoPago)}</b>{dias !== null ? ` · ${textoVencimiento(mov.vencimientoPago)}` : ''}</> : 'Poner vencimiento'}
+                                                </button>
+                                              );
+                                            })()}
+                                          </td>
                                           <td className="px-3 py-2 text-right">
                                             {esPago ? (
                                               <div className="sf-row-actions">
@@ -42751,6 +42921,12 @@ function obtenerCategoriaProducto(producto) {
                     </div>
                     {compraDirectaActiva && (
                       <div className="sf-pu-field">
+                        <label>Vencimiento del pago</label>
+                        <CampoVencimientoSF base={pedidoCompraFechaRecepcion || pedidoCompraFechaPedido} valor={pedidoCompraVencimiento} onChange={setPedidoCompraVencimiento} />
+                      </div>
+                    )}
+                    {compraDirectaActiva && (
+                      <div className="sf-pu-field">
                         <label>Precio producto</label>
                         <SelectSF value={modoActualizacionPrecioCompra} onChange={(e) => setModoActualizacionPrecioCompra(e.target.value)} className="w-full px-2 py-1.5 rounded-lg border border-emerald-200 bg-white text-[11px] font-black text-emerald-800">
                           <option value="siempre">Actualizar siempre</option>
@@ -42887,7 +43063,7 @@ function obtenerCategoriaProducto(producto) {
                   // (minmax, decimales), así que se fija acá como valor plano.
                   // La referencia "Pedida" no es una columna aparte: se ve como
                   // tooltip y resaltado ámbar sobre "Recibida" cuando difiere.
-                  const colsGridTemplate = '64px minmax(170px,1.4fr) 92px 58px 54px 100px 58px 70px 140px 32px';
+                  const colsGridTemplate = '64px minmax(170px,1.4fr) 92px 58px 108px 100px 58px 70px 140px 32px';
                   return (
                   <div className="sf-purchase-items-scroll flex-1 min-h-0 overflow-y-auto overflow-x-auto bg-slate-50/70" style={{ '--sf-pu-cols': colsGridTemplate }}>
                     <div className="sf-pu-thead hidden lg:grid sticky top-0 z-10 gap-1 items-center px-2 py-1.5 bg-slate-900 text-white text-[9px] font-black uppercase tracking-wider">
@@ -45138,7 +45314,7 @@ function obtenerCategoriaProducto(producto) {
                   <span>Vencimiento en días</span>
                   <input type="number" min="0" step="1" value={formCliente.plazoCuentaCorrienteDias} onChange={(e) => actualizarFormCliente({ plazoCuentaCorrienteDias: e.target.value })} placeholder="0 = sin vencimiento" />
                 </label>
-                <p className="sf-cf-hint sf-cf-span-2">El monto bloquea nuevas ventas a crédito cuando se supera. El plazo calcula la fecha de vencimiento de cada remito.</p>
+                <p className="sf-cf-hint sf-cf-span-2">El monto bloquea nuevas ventas a crédito cuando se supera. El plazo se cuenta desde la fecha de cada factura o remito: con él se calculan el atraso, las notificaciones y los recordatorios de WhatsApp.</p>
                 {(usuarioActual?.rol || '').toLowerCase() === 'admin' && (
                   <label className="sf-cf-switch sf-cf-span-2">
                     <input type="checkbox" checked={Boolean(formCliente.esEspecial)} onChange={(e) => actualizarFormCliente({ esEspecial: e.target.checked })} />
@@ -45183,7 +45359,7 @@ function obtenerCategoriaProducto(producto) {
               return (
                 <>
                   <div className="sf-w-ident">
-                    <p>{obtenerNumeroClienteTexto(clienteSeleccionado)} · {clienteSeleccionado.whatsapp || 'Sin WhatsApp'} · {textoCondicionFiscalCliente(clienteSeleccionado)}</p>
+                    <p>{obtenerNumeroClienteTexto(clienteSeleccionado)} · {clienteSeleccionado.whatsapp || 'Sin WhatsApp'} · {textoCondicionFiscalCliente(clienteSeleccionado)} · {plazo > 0 ? `Vence a los ${formatearTextoDias(plazo)}` : 'Sin vencimiento'}<button type="button" className="sf-w-enlace" onClick={() => abrirPlazoCliente(clienteSeleccionado)}>Cambiar vencimiento</button></p>
                     <div className="sf-w-head-acciones">
                       <MenuFilaSF texto="Más">
                         <button type="button" role="menuitem" onClick={() => setMostrarSeguimientoCuenta((actual) => !actual)}><MessageSquare size={16} /> Seguimiento ({seguimientos})</button>
@@ -45201,7 +45377,7 @@ function obtenerCategoriaProducto(producto) {
                   </div>
                   <TotalesSF items={[
                     estado.tieneDeuda
-                      ? { etiqueta: 'Saldo pendiente', valor: formatearDinero(saldoPendiente), nota: Number(estado.diasDeuda) > 0 ? `${formatearTextoDias(estado.diasDeuda)} de atraso` : 'Sin atraso' }
+                      ? { etiqueta: 'Saldo pendiente', valor: formatearDinero(saldoPendiente), nota: Number(estado.diasAtraso) > 0 ? `${formatearTextoDias(estado.diasAtraso)} de atraso` : estado.proximoVencimiento ? `El próximo ${textoVencimiento(estado.proximoVencimiento)}` : 'Sin atraso' }
                       : (saldoFavor > 0.009 ? { etiqueta: 'Saldo a favor', valor: formatearDinero(saldoFavor), tono: 'ok' } : { etiqueta: 'Saldo pendiente', valor: formatearDinero(0), nota: 'Al día' }),
                     { etiqueta: 'Remitos vencidos', valor: vencidos, tono: vencidos > 0 ? 'rojo' : '', nota: plazo > 0 ? `Plazo de ${formatearTextoDias(plazo)}` : 'Sin plazo asignado' },
                     { etiqueta: 'Límite de cuenta', valor: limite > 0 ? formatearDinero(limite) : 'Sin límite', nota: limite > 0 ? `Disponible ${formatearDinero(Math.max(0, limite - saldoPendiente))}` : '' }
@@ -48143,6 +48319,42 @@ function obtenerCategoriaProducto(producto) {
               </div>
             </div>
             <p className="text-[11px] font-bold text-slate-500">No cierres esta ventana hasta que indique “Completado”.</p>
+          </div>
+        </Modal>
+      )}
+
+      {editorVencimiento && (
+        <Modal
+          titulo={editorVencimiento.titulo}
+          onClose={() => setEditorVencimiento(null)}
+          customWidth="max-w-md"
+          extraClases="z-[130]"
+          footer={(
+            <PieVentanaSF onCancelar={() => setEditorVencimiento(null)}>
+              <button type="button" className="sf-bud-new" disabled={guardandoVencimiento} onClick={() => guardarEditorVencimiento()}>{guardandoVencimiento ? 'Guardando…' : 'Guardar'}</button>
+            </PieVentanaSF>
+          )}
+        >
+          <div className="sf-vto">
+            <p className="sf-vto-detalle">{editorVencimiento.detalle}</p>
+            <div className="sf-vto-chips">
+              {[7, 15, 30, 45, 60].map((n) => {
+                const valor = editorVencimiento.tipo === 'compra' ? sumarDiasFechaInputLocal(editorVencimiento.base, n) : String(n);
+                return <button key={n} type="button" aria-pressed={editorVencimiento.valor === valor} onClick={() => setEditorVencimiento((actual) => ({ ...actual, valor }))}>{n} días</button>;
+              })}
+              <button type="button" aria-pressed={!editorVencimiento.valor} onClick={() => setEditorVencimiento((actual) => ({ ...actual, valor: '' }))}>Sin vencimiento</button>
+            </div>
+            {editorVencimiento.tipo === 'compra' ? (
+              <>
+                <CampoVencimientoSF base={editorVencimiento.base} valor={editorVencimiento.valor} onChange={(valor) => setEditorVencimiento((actual) => ({ ...actual, valor }))} />
+                <p className="sf-vto-ayuda">Los días se cuentan desde el {formatearFechaInputLocal(editorVencimiento.base)}. Aparece en Notificaciones {DIAS_AVISO_VENCIMIENTO} días antes y el día que vence.</p>
+              </>
+            ) : (
+              <>
+                <div className="sf-vto-campo"><input type="text" inputMode="numeric" aria-label="Días de vencimiento" placeholder="0" value={editorVencimiento.valor} onChange={(e) => setEditorVencimiento((actual) => ({ ...actual, valor: e.target.value.replace(/\D/g, '').slice(0, 3) }))} /><span>días desde cada factura</span></div>
+                <p className="sf-vto-ayuda">Vale para las facturas pendientes y las próximas. Te avisa en Notificaciones y pone al cliente en Recordatorios de WhatsApp {DIAS_AVISO_VENCIMIENTO} días antes y el día que vence.</p>
+              </>
+            )}
           </div>
         </Modal>
       )}

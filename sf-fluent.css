@@ -5450,3 +5450,21 @@ html body .sf-app-shell .sf-vp-limpiar { display: flex; align-items: center; jus
 html body .sf-app-shell .sf-vp-limpiar select { min-width: 220px; height: 32px; padding: 0 10px; border: 1px solid var(--sfw-border-strong); border-radius: 4px; background: #fff; font-size: 14px; }
 html body .sf-app-shell .sf-vp-reporte { display: flex; flex-direction: column; gap: 12px; }
 html body .sf-app-shell .sf-vp .sf-vp-ayuda { flex: 1 1 100%; font-size: 14px; line-height: 20px; color: var(--sfw-text-2); }
+
+/* v270: vencimientos */
+html body .sf-app-shell .sf-vto-campo { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-vto-campo > input:not(#_a) { height: 32px !important; min-width: 0; padding: 0 8px !important; border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background: var(--sfw-surface) !important; font-size: 14px !important; font-weight: 400 !important; color: var(--sfw-text); }
+html body .sf-app-shell .sf-vto-campo > input[inputmode="numeric"]:not(#_a) { flex: 0 0 56px; width: 56px !important; text-align: right; }
+html body .sf-app-shell .sf-vto-campo > input[type="date"]:not(#_a) { flex: 1 1 130px; width: auto !important; }
+html body .sf-app-shell .sf-vto { display: flex; flex-direction: column; gap: 14px; font-size: 14px; }
+html body .sf-app-shell .sf-vto-detalle { color: var(--sfw-text); }
+html body .sf-app-shell .sf-vto-ayuda { font-size: 13px; line-height: 19px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-vto-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+html body .sf-app-shell .sf-vto-chips > button:not(#_a) { width: auto !important; height: 32px; min-height: 32px; padding: 0 12px !important; border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background: transparent !important; font-size: 14px !important; font-weight: 400 !important; color: var(--sfw-text) !important; }
+html body .sf-app-shell .sf-vto-chips > button[aria-pressed="true"]:not(#_a) { border-color: var(--sfw-accent) !important; box-shadow: inset 0 0 0 1px var(--sfw-accent) !important; color: var(--sfw-accent) !important; }
+html body .sf-app-shell button.sf-vto-link:not(#_a) { display: block; width: auto !important; min-height: 0 !important; height: auto !important; margin: 2px 0 0 auto; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; font-size: 12px !important; line-height: 16px; font-weight: 400 !important; color: var(--sfw-text-2) !important; white-space: nowrap; }
+html body .sf-app-shell button.sf-vto-link b { font-weight: 400; }
+html body .sf-app-shell button.sf-vto-link:not(#_a):hover { text-decoration: underline; }
+html body .sf-app-shell button.sf-vto-link.is-ambar:not(#_a) { color: #b45309 !important; }
+html body .sf-app-shell button.sf-vto-link.is-rojo:not(#_a) { color: #c42b1c !important; }
+html body .sf-app-shell .sf-vto-nota { flex: none; margin: 0; }
