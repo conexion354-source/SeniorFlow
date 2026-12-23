@@ -865,6 +865,80 @@ const escaparHtmlPantallaCliente = (valor = '') => (valor ?? '').toString()
   .replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;')
   .replace(/'/g, '&#39;');
+// Pantalla del cliente (segundo monitor). Ventas, inventario y cuenta corriente
+// usan la misma base: a la izquierda el contenido y a la derecha el importe.
+// Todo se mide en rem y la base sigue al tamaño del monitor.
+const ESTILOS_PANTALLA_CLIENTE = `
+  * { box-sizing: border-box; margin: 0; }
+  html { font-size: min(1.1713vw, 2.0833vh); height: 100%; }
+  body { height: 100%; overflow: hidden; font-family: "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; background: #f6f7f7; color: #14201f; -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none; cursor: none; }
+  body.con-mouse { cursor: default; }
+  #pantalla { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 32.2%; }
+  #iz { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 2rem 2.75rem; }
+  #de { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 2.75rem 2.5rem 2rem; background: var(--panel); color: #fff; overflow: hidden; }
+  #de small { display: block; font-size: 1.25rem; line-height: 1.35; color: rgba(255, 255, 255, .76); }
+  .cab { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 2rem; height: 3rem; margin-bottom: 1.75rem; }
+  .cab img { max-height: 3rem; max-width: 16rem; object-fit: contain; }
+  .cab b { font-size: 1.65rem; font-weight: 700; }
+  .cab span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.2rem; color: #5b6968; }
+  h1 { flex: none; font-size: 2.875rem; line-height: 1.12; font-weight: 650; letter-spacing: -.015em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .bajada { flex: none; margin-top: .5rem; font-size: 1.35rem; line-height: 1.4; color: #5b6968; }
+  .monto { margin-top: .3rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.05; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .sep { flex: none; height: 1px; margin: 1.75rem 0; background: rgba(255, 255, 255, .18); }
+  .dato { flex: none; margin-bottom: 1.25rem; }
+  .dato strong { display: block; margin-top: .15rem; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .pie { margin-top: auto; padding-top: 1rem; font-size: 1.2rem; line-height: 1.4; color: rgba(255, 255, 255, .76); }
+  .lista { flex: 1; min-height: 0; margin: 1.1rem -1.25rem 0; overflow: hidden auto; scrollbar-width: none; }
+  .lista::-webkit-scrollbar { display: none; }
+  .fila { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr) auto minmax(10.5rem, max-content); gap: 1.25rem; align-items: center; padding: .85rem 1.25rem; border-bottom: 1px solid #dfe4e3; }
+  .fila.es-ultima { border-radius: .65rem; border-bottom-color: transparent; background: var(--suave); }
+  .fila p { font-size: 1.45rem; line-height: 1.2; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .fila em { display: block; margin-top: .2rem; font-style: normal; font-size: 1.1rem; color: #5b6968; }
+  .fila em b { font-weight: 600; color: #14201f; }
+  .fila .cant { font-size: 1.35rem; color: #3b4a49; white-space: nowrap; text-align: right; }
+  .fila .sub { font-size: 1.55rem; font-weight: 650; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .img { display: grid; place-items: center; background: #fff; overflow: hidden; min-width: 0; min-height: 0; }
+  .img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .img i { font-style: normal; font-weight: 700; color: #9aa6a5; }
+  .fila .img { width: 4.75rem; height: 4.75rem; border-radius: .65rem; padding: .3rem; }
+  .foto { position: relative; flex: 1; margin-bottom: 1.6rem; border-radius: 1rem; padding: 1.75rem; }
+  .foto i { font-size: 6rem; }
+  .foto .marca { position: absolute; top: 1.25rem; right: 1.5rem; max-width: 9rem; max-height: 3.5rem; }
+  .comparar { flex: 1; min-height: 0; display: grid; gap: 1.25rem; }
+  .comparar article { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 1rem; background: #fff; overflow: hidden; }
+  .comparar .img { flex: 1; padding: 1.5rem; }
+  .comparar .img i { font-size: 4rem; }
+  .comparar div + div { padding: 0 1.5rem 1.5rem; }
+  .comparar p { font-size: 1.45rem; line-height: 1.25; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .comparar em { display: block; margin-top: .3rem; font-style: normal; font-size: 1.1rem; color: #5b6968; }
+  .comparar strong { display: block; margin-top: .7rem; font-size: 2.3rem; line-height: 1.05; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .sin-panel { grid-template-columns: minmax(0, 1fr) !important; }
+  .sin-panel #de { display: none; }
+  .centro { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
+  .centro.es-logo { align-items: center; }
+  .centro.es-logo img { max-width: 34rem; max-height: 18rem; object-fit: contain; }
+  .centro.es-logo b { font-size: 5rem; font-weight: 700; letter-spacing: -.02em; text-align: center; }
+  .pago { margin-top: 2.25rem; }
+  .pago div { padding: 1.35rem 0; border-top: 1px solid #dfe4e3; }
+  .pago small { font-size: 1.25rem; color: #5b6968; }
+  .pago strong { display: block; margin-top: .25rem; line-height: 1.1; font-weight: 650; white-space: nowrap; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+  .pago .es-falta strong { color: #8a5a00; }
+  .pago .es-ok strong { color: #0e700e; }
+  .tilde { width: 5.5rem; height: 5.5rem; margin-bottom: 1.75rem; border-radius: 50%; display: grid; place-items: center; background: #dff3dd; color: #0e700e; }
+  .tilde svg { width: 3rem; height: 3rem; }
+  .plan { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .45rem .9rem; margin: 0 -.9rem; border-radius: .5rem; font-size: 1.15rem; }
+  .plan span { min-width: 0; color: rgba(255, 255, 255, .8); }
+  .plan strong { white-space: nowrap; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .plan em { display: block; margin-top: .1rem; font-style: normal; font-weight: 400; font-size: 1rem; text-align: right; color: rgba(255, 255, 255, .76); }
+  .plan.es-elegido { background: rgba(255, 255, 255, .16); }
+  .plan.es-elegido span { color: #fff; }
+  @media (max-aspect-ratio: 1/1) {
+    html { font-size: min(2vw, 1.5vh); }
+    #pantalla { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  }
+`;
+// Letra más grande que entra en una línea, según el largo del texto.
+const letraQueEntra = (texto = '', anchoRem = 22.4, maximo = 5) => `${Math.min(maximo, anchoRem / Math.max(1, String(texto).length * 0.57)).toFixed(2)}rem`;
 const tokenizarBusquedaCompuesta = (busqueda = '') => normalizarTextoBusqueda(busqueda).split(/\s+/).filter(Boolean);
 const coincideBusquedaCompuesta = (campos = [], busqueda = '') => {
   const tokens = tokenizarBusquedaCompuesta(busqueda);
@@ -1449,6 +1523,18 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-272',
+    fecha: '2026-12-23',
+    titulo: 'Nueva pantalla del cliente',
+    cambios: [
+      'Ventas, inventario y cuenta corriente usan el mismo diseño en el segundo monitor: el contenido a la izquierda y el importe grande a la derecha. El color sigue al de Apariencia.',
+      'Cuenta corriente: la deuda aparece al primer clic, ya no se corta el importe ni el alias, y al cerrar la cuenta la pantalla vuelve a la bienvenida.',
+      'Ventas: no parpadea al escribir, baja sola al último producto agregado y cuenta productos en lugar de sumar metros con unidades.',
+      'Inventario: se abre en el segundo monitor, como las otras.',
+      'Doble clic sobre la pantalla del cliente la pone en pantalla completa.'
+    ]
+  },
   {
     version: '2026.12.22-271',
     fecha: '2026-12-23',
@@ -6911,7 +6997,8 @@ function AppInterna() {
   }, [mostrarFotosInventario]);
   const [displayInventarioActivo, setDisplayInventarioActivo] = useState(false);
   const [productoDisplayInventario, setProductoDisplayInventario] = useState(null);
-  const displayInventarioRef = useRef(null);
+  // Cliente cuya cuenta se está mostrando en la pantalla del cliente.
+  const [cuentaEnDisplay, setCuentaEnDisplay] = useState('');
   const [busquedaProveedores, setBusquedaProveedores] = useState('');
   const [busquedaCuentaProveedor, setBusquedaCuentaProveedor] = useState('');
   const [mostrarSugerenciasCuentaProveedor, setMostrarSugerenciasCuentaProveedor] = useState(false);
@@ -7165,7 +7252,7 @@ function AppInterna() {
   const [cierrePantallaClientePuntoVenta, setCierrePantallaClientePuntoVenta] = useState(null);
   const pantallaClientePuntoVentaRef = useRef(null);
   const pantallaClientePuntoVentaActivaRef = useRef(false);
-  const generarHtmlPantallaClientePuntoVentaRef = useRef(null);
+  const generarPantallaClienteRef = useRef(null);
   const scrollCarritoPantallaClienteRatioRef = useRef(0);
   const scrollCarritoPantallaClienteRafRef = useRef(null);
   const cierrePantallaClienteTimerRef = useRef(null);
@@ -12335,476 +12422,130 @@ function AppInterna() {
     };
   };
 
-  const generarHtmlPantallaClientePuntoVenta = () => {
+  // Devuelve lo que tiene que ver el cliente en este momento: { iz, de, panel }.
+  const generarPantallaCliente = () => {
+    const esc = escaparHtmlPantallaCliente;
     const negocio = textoSeguroTrim(configuracion?.nombre, 'Mi negocio');
     const logo = textoSeguroTrim(configuracion?.logo || configuracion?.logoCorporativo || configuracion?.empresaLogo, LOGO_EMPRESA_FALLBACK_URL);
-    const items = itemsPantallaClientePuntoVenta;
-    const destacado = itemDestacadoPantallaClientePuntoVenta || items[0] || null;
-    const modoCarrito = modoPantallaClientePuntoVenta === 'carrito';
-    const modoProducto = modoPantallaClientePuntoVenta === 'producto';
-    const modoComparar = modoPantallaClientePuntoVenta === 'comparar';
-    const ventaActivaDisplay = !cierrePantallaClientePuntoVenta && (
-      modalActivo === 'punto_venta'
-      || modalActivo === 'seleccionar_stock'
-      || Boolean(itemIdPuntoVentaParaStock)
-      || Boolean(items.length)
-      || totalFormularioPuntoVenta > 0
-    );
-    const pagoPendienteDisplay = ventaActivaDisplay && pagoPendientePuntoVenta;
-    const cantidadItems = items.reduce((acc, item) => acc + (Number(item.cantidad) || 0), 0);
-    const itemsCarritoVisibles = items;
-    const itemsComparacion = items.slice(0, 4);
-    const restantesCarrito = Math.max(0, items.length - itemsCarritoVisibles.length);
-    const resumenPago = cierrePantallaClientePuntoVenta || obtenerResumenPagoPantallaClientePuntoVenta();
-    const abreviarUnidadPantallaCliente = (unidad = 'unid') => {
-      const valor = textoSeguroTrim(unidad, 'unid').toLowerCase().replace(/\./g, '');
-      if (['unidad', 'unidades', 'uni', 'unid', 'uds', 'ud'].includes(valor)) return 'unid.';
-      if (['metro', 'metros', 'mts', 'mt', 'm'].includes(valor)) return 'mts';
-      if (['litro', 'litros', 'lts', 'lt', 'l'].includes(valor)) return 'lts';
-      if (['kilo', 'kilos', 'kg', 'kgs'].includes(valor)) return 'kg';
-      return textoSeguroTrim(unidad, 'unid').slice(0, 6);
+    const iniciales = esc(negocio.slice(0, 2).toUpperCase());
+    // Si el logo no carga queda el nombre, no un hueco.
+    const marcaHtml = logo ? `<img src="${esc(logo)}" alt="${esc(negocio)}" onerror="const b=document.createElement('b');b.textContent=this.alt;this.replaceWith(b)">` : `<b>${esc(negocio)}</b>`;
+    const cabecera = (texto = '') => `<div class="cab">${marcaHtml}<span>${esc(texto)}</span></div>`;
+    const foto = (src, clase = '', extra = '') => `<div class="img ${clase}">${src ? `<img src="${esc(src)}" alt="">` : `<i>${iniciales}</i>`}${extra}</div>`;
+    const monto = (texto, maximo = 5) => `<div class="monto" style="font-size:${letraQueEntra(texto, 22.4, maximo)}">${esc(texto)}</div>`;
+    const dato = (etiqueta, valor, maximo = 1.7) => (textoSeguroTrim(valor, '') ? `<div class="dato"><small>${esc(etiqueta)}</small><strong style="font-size:${maximo}rem">${esc(valor)}</strong></div>` : '');
+    const linea = (etiqueta, valor, maximo = 3.6, clase = '') => (textoSeguroTrim(valor, '') ? `<div class="${clase}"><small>${esc(etiqueta)}</small><strong style="font-size:${letraQueEntra(valor, 50, maximo)}">${esc(valor)}</strong></div>` : '');
+    const unidadDe = (unidad = '') => {
+      const u = textoSeguroTrim(unidad, 'unid').toLowerCase().replace(/\./g, '');
+      if (['metro', 'metros', 'mts', 'mt', 'm'].includes(u)) return ['m', 'por metro'];
+      if (['litro', 'litros', 'lts', 'lt', 'l'].includes(u)) return ['l', 'por litro'];
+      if (['kilo', 'kilos', 'kg', 'kgs'].includes(u)) return ['kg', 'por kilo'];
+      if (['unidad', 'unidades', 'uni', 'unid', 'uds', 'ud', 'u'].includes(u)) return ['u.', 'por unidad'];
+      return [u.slice(0, 8), `por ${u}`];
     };
-    const obtenerMarcaHtml = (item = {}, clases = '') => (
-      item.logoMarca
-        ? `<div class="brand-chip ${clases}"><img src="${escaparHtmlPantallaCliente(item.logoMarca)}" alt=""></div>`
-        : (item.marca ? `<div class="brand-chip brand-text ${clases}">${escaparHtmlPantallaCliente(item.marca)}</div>` : '')
-    );
-    const filasCarrito = items.length
-      ? `${itemsCarritoVisibles.map((item) => `
-          <div class="cart-row">
-            <div class="cart-media">
-              ${item.imagen ? `<img src="${escaparHtmlPantallaCliente(item.imagen)}" alt="">` : `<div class="no-img">${escaparHtmlPantallaCliente(negocio.slice(0, 2).toUpperCase())}</div>`}
-            </div>
-            <div class="cart-info">
-              <div class="cart-title">${escaparHtmlPantallaCliente(item.descripcion || item.codigo || 'Producto')}</div>
-              <div class="cart-meta"><span>${escaparHtmlPantallaCliente(item.codigo || 'Sin código')}</span>${item.descuento > 0 ? `<em class="cart-disc">-${formatearPorcentaje(item.descuento)}%</em>` : ''}${item.logoMarca ? `<img class="cart-brand-img" src="${escaparHtmlPantallaCliente(item.logoMarca)}" alt="">` : (item.marca ? `<span class="cart-brand-txt">${escaparHtmlPantallaCliente(item.marca)}</span>` : '')}</div>
-            </div>
-            <div class="cart-qty">
-              <strong>${formatearCantidad(item.cantidad)}</strong>
-              <span>${escaparHtmlPantallaCliente(abreviarUnidadPantallaCliente(item.unidad || 'unid'))}</span>
-            </div>
-            <div class="cart-unit">${formatearDinero(item.precio)}</div>
-            <div class="cart-price"><strong>${formatearDinero(item.subtotal)}</strong></div>
-          </div>
-        `).join('')}${restantesCarrito > 0 ? `<div class="more-row">+ ${restantesCarrito} producto${restantesCarrito === 1 ? '' : 's'} más en el carrito</div>` : ''}`
-      : '<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2.5 3.5h2.6l2.1 11.1a1.6 1.6 0 0 0 1.6 1.3h8.1a1.6 1.6 0 0 0 1.6-1.2l1.5-7.4H6.1"/></svg><strong>Tu compra aparecerá acá</strong><span>Los productos se van a mostrar a medida que se agregan.</span></div>';
-    const tarjetasComparacion = itemsComparacion.length
-      ? itemsComparacion.map((item) => `
-          <article class="compare-card">
-            <div class="compare-image">
-              ${item.imagen ? `<img src="${escaparHtmlPantallaCliente(item.imagen)}" alt="">` : '<div class="feature-empty small">LED</div>'}
-              ${obtenerMarcaHtml(item, 'compare-brand')}
-            </div>
-            <div class="compare-body">
-              <p>${escaparHtmlPantallaCliente(item.codigo || item.marca || 'Producto')}</p>
-              <h2>${escaparHtmlPantallaCliente(item.descripcion || 'Producto')}</h2>
-              <strong>${formatearDinero(item.precio)}</strong>
-            </div>
-          </article>
-        `).join('')
-      : '<div class="empty compare-empty">Agregá hasta 4 productos para compararlos.</div>';
+    const alias = textoSeguroTrim(configuracion?.pagoAlias, '');
+    const cbu = textoSeguroTrim(configuracion?.pagoCbu, '');
+    const banco = textoSeguroTrim(configuracion?.pagoBanco, '');
+    const titular = textoSeguroTrim(configuracion?.pagoTitular, '');
+    const datosTransferencia = `<div class="pago">${linea('Alias', alias, 4.2)}${linea('CBU / CVU', cbu, 2.6)}${linea(banco || 'Titular', titular || banco, 1.9)}</div>`;
 
-    const opcionesTarjetaPantallaCliente = esTarjetaPuntoVenta && totalFormularioPuntoVenta > 0.009
+    const bienvenida = { iz: `<div class="centro es-logo">${marcaHtml}</div>`, de: `<div class="centro"><h1 style="font-size:3.6rem">Bienvenidos</h1><p class="pie" style="margin:0;padding-top:.8rem;font-size:1.5rem">Gracias por visitarnos.</p></div>` };
+
+    // 1) Cuenta corriente: solo mientras la cuenta está abierta en la caja.
+    const cliente = cuentaEnDisplay ? (clientes || []).find((item) => item.id === cuentaEnDisplay) : null;
+    if (cliente) {
+      const saldo = Math.max(0, Number(estadoCuentaClientes[cliente.id]?.saldoPendiente ?? cliente.saldo ?? 0));
+      return {
+        iz: `${cabecera('Cuenta corriente')}<h1>${esc(cliente.nombre || 'Cliente')}</h1>${alias || cbu ? `<p class="bajada">Podés pagar por transferencia con estos datos.</p>${datosTransferencia}` : ''}`,
+        de: `<small>${saldo > 0.009 ? 'Saldo de tu cuenta' : 'Tu cuenta está al día'}</small>${monto(formatearDinero(saldo))}${textoSeguroTrim(configuracion?.pagoDetalle, '') ? `<p class="pie">${esc(configuracion.pagoDetalle)}</p>` : ''}`
+      };
+    }
+
+    // 2) Consulta de precio desde Inventario.
+    if (displayInventarioActivo) {
+      const producto = productoDisplayInventario;
+      if (!producto) return bienvenida;
+      const codigo = textoSeguroTrim(producto.codigo || producto.codigoInterno || producto.codigoBarras, '');
+      const logoMarca = textoSeguroTrim(producto.logoMarca, '');
+      return {
+        iz: `${cabecera('Consulta de precio')}${foto(producto.imagen, 'foto', logoMarca ? `<img class="marca" src="${esc(logoMarca)}" alt="">` : '')}<h1>${esc(producto.descripcion || 'Producto')}</h1><p class="bajada">${esc([textoSeguroTrim(producto.marca, ''), codigo ? `Código ${codigo}` : ''].filter(Boolean).join(' · '))}</p>`,
+        de: `<small>Precio ${esc(unidadDe(producto.unidad)[1])}</small>${monto(formatearDinero(obtenerPrecioVentaProductoActualizado(producto)))}<p class="pie">Precio final</p>`
+      };
+    }
+
+    // 3) Venta terminada.
+    if (cierrePantallaClientePuntoVenta) {
+      const pago = cierrePantallaClientePuntoVenta;
+      const enCuenta = pago.metodo === 'cuenta_corriente';
+      return {
+        iz: `${cabecera('')}<div class="centro"><div class="tilde"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></svg></div><h1 style="font-size:4rem">Gracias por tu compra</h1><p class="bajada" style="font-size:1.7rem">${esc(enCuenta ? 'Quedó registrada en tu cuenta corriente.' : 'La compra se registró correctamente.')}</p></div>`,
+        de: `<small>Total</small>${monto(formatearDinero(pago.total))}<div class="sep"></div>${dato('Forma de pago', obtenerEtiquetaMetodoPago(pago.metodo))}${pago.metodo === 'efectivo' && pago.recibido > 0 ? `${dato('Recibido', formatearDinero(pago.recibido))}${dato('Vuelto', formatearDinero(pago.vuelto), 2.6)}` : ''}${pago.cuotas > 1 ? dato('Cuotas', `${pago.cuotas} × ${formatearDinero(pago.cuota)}`) : ''}`
+      };
+    }
+
+    // 4) Venta en curso.
+    const items = itemsPantallaClientePuntoVenta;
+    if (!items.length) return bienvenida;
+    const nombreCliente = formPuntoVenta.clienteId ? textoSeguroTrim(formPuntoVenta.clienteNombre, '') : '';
+    const cantidadTexto = (item) => `${formatearCantidad(item.cantidad)} ${unidadDe(item.unidad)[0]}`;
+    const precioTexto = (item) => `${esc(formatearDinero(item.precio))} ${esc(unidadDe(item.unidad)[1])}${item.descuento > 0 ? ` · <b>${formatearPorcentaje(item.descuento)}% de descuento</b>` : ''}`;
+
+    if (modoPantallaClientePuntoVenta === 'comparar') {
+      const comparados = items.slice(0, 4);
+      return {
+        panel: false, de: '',
+        iz: `${cabecera(nombreCliente)}<div class="comparar" style="grid-template-columns:repeat(${comparados.length},minmax(0,1fr))">${comparados.map((item) => `<article>${foto(item.imagen)}<div><p>${esc(item.descripcion || item.codigo || 'Producto')}</p><em>${esc([item.marca, item.codigo].filter(Boolean).join(' · '))}</em><strong>${esc(formatearDinero(item.precio))}</strong><em>${esc(unidadDe(item.unidad)[1])}</em></div></article>`).join('')}</div>`
+      };
+    }
+
+    const pago = obtenerResumenPagoPantallaClientePuntoVenta(pagoPendientePuntoVenta ? { metodoPago: pagoPendientePuntoVenta } : {});
+    const totalTexto = formatearDinero(totalCobroPuntoVentaVisible);
+    const falta = Math.max(0, Number(pago.total || 0) - Number(pago.recibido || 0));
+    const planes = esTarjetaPuntoVenta && totalFormularioPuntoVenta > 0.009
       ? planesTarjetaActivos.slice(0, 8).map((plan) => {
         const simulacion = calcularFinanciacionTarjeta(totalFormularioPuntoVenta, plan);
-        const seleccionado = planTarjetaPuntoVenta?.id === plan.id;
-        return `
-          <article class="card-plan-option ${seleccionado ? 'selected' : ''}">
-            <div class="card-plan-name"><span>${plan.tipo === 'debito' ? 'DÉBITO' : 'CRÉDITO'}</span><strong>${escaparHtmlPantallaCliente(plan.tarjeta)} · ${escaparHtmlPantallaCliente(plan.plan)}</strong></div>
-            <div class="card-plan-installment"><strong>${simulacion.cuotas} × ${formatearDinero(simulacion.cuota)}</strong><span>Total con tarjeta ${formatearDinero(simulacion.totalPosnet)}</span></div>
-          </article>`;
+        return `<div class="plan ${planTarjetaPuntoVenta?.id === plan.id ? 'es-elegido' : ''}"><span>${esc([plan.tarjeta, plan.plan].filter(Boolean).join(' · '))}</span><strong>${simulacion.cuotas} × ${esc(formatearDinero(simulacion.cuota))}<em>Total ${esc(formatearDinero(simulacion.totalPosnet))}</em></strong></div>`;
       }).join('')
       : '';
-    const planesTarjetaPantallaClienteHtml = opcionesTarjetaPantallaCliente
-      ? `<div class="card-plans-display"><div class="card-plans-head"><p>Opciones con tarjeta</p><strong>${tipoTarjetaPuntoVenta === 'debito' ? 'Débito' : 'Crédito'}</strong></div><div class="card-plan-options">${opcionesTarjetaPantallaCliente}</div></div>`
-      : '';
-    const alternativasDisplay = items
-      .filter((item) => item.id !== destacado?.id)
-      .slice(0, 4);
-    const tarjetasAlternativasDisplay = alternativasDisplay.length
-      ? alternativasDisplay.map((item) => `
-          <article class="alternative-card">
-            <div class="alternative-image">
-              ${item.imagen ? `<img src="${escaparHtmlPantallaCliente(item.imagen)}" alt="">` : '<div class="alternative-empty">LED</div>'}
-            </div>
-            <div class="alternative-info">
-              <p class="alternative-title">${escaparHtmlPantallaCliente(item.descripcion || 'Producto')}</p>
-              <p class="alternative-code">${escaparHtmlPantallaCliente(item.codigo || item.marca || 'Sin código')}</p>
-              <strong>${formatearDinero(item.precio)}</strong>
-            </div>
-          </article>
-        `).join('')
-      : '';
-    const cantidadDestacada = destacado ? `${formatearCantidad(destacado.cantidad)} ${escaparHtmlPantallaCliente(abreviarUnidadPantallaCliente(destacado.unidad || 'unid'))}` : '0 unid.';
-    const subtotalDestacado = destacado ? formatearDinero(destacado.subtotal) : formatearDinero(0);
-    const detallePagoHtml = (() => {
-      if (resumenPago.metodo === 'efectivo') {
-        const falta = Math.max(0, Number(resumenPago.total || 0) - Number(resumenPago.recibido || 0));
-        return `
-          <div class="pay-lines">
-            <div><span>Total</span><strong>${formatearDinero(resumenPago.total)}</strong></div>
-            ${resumenPago.recibido > 0 ? `<div><span>Recibido</span><strong>${formatearDinero(resumenPago.recibido)}</strong></div>` : ''}
-            ${resumenPago.recibido > 0 ? `<div class="${falta > 0 ? 'pay-alert' : 'pay-ok'}"><span>${falta > 0 ? 'Falta' : 'Vuelto'}</span><strong>${formatearDinero(falta > 0 ? falta : resumenPago.vuelto)}</strong></div>` : ''}
-          </div>`;
-      }
-      if (resumenPago.metodo === 'transferencia') {
-        return `
-          <div class="pay-lines">
-            <div><span>Total</span><strong>${formatearDinero(resumenPago.total)}</strong></div>
-            <div><span>Alias</span><strong>${escaparHtmlPantallaCliente(resumenPago.alias || '-')}</strong></div>
-            ${resumenPago.cbu ? `<div class="pay-compact"><span>CBU/CVU</span><strong>${escaparHtmlPantallaCliente(resumenPago.cbu)}</strong></div>` : ''}
-            ${resumenPago.banco ? `<div><span>Cuenta</span><strong>${escaparHtmlPantallaCliente(resumenPago.banco)}</strong></div>` : ''}
-          </div>`;
-      }
-      if (['tarjeta', 'tarjeta_credito', 'tarjeta_debito'].includes(resumenPago.metodo)) {
-        return `
-          <div class="pay-lines">
-            <div><span>Total a pagar</span><strong>${formatearDinero(resumenPago.total)}</strong></div>
-            <div class="pay-compact"><span>Tarjeta / plan</span><strong>${escaparHtmlPantallaCliente(`${resumenPago.tarjeta || 'Tarjeta'}${resumenPago.plan ? ` · ${resumenPago.plan}` : ''}`)}</strong></div>
-            <div class="pay-ok"><span>Cuotas</span><strong>${resumenPago.cuotas} × ${formatearDinero(resumenPago.cuota)}</strong></div>
-            <div><span>Precio contado</span><strong>${formatearDinero(resumenPago.contado)}</strong></div>
-          </div>`;
-      }
-      return `
-        <div class="pay-lines">
-          <div><span>Total</span><strong>${formatearDinero(resumenPago.total)}</strong></div>
-          <div><span>Medio</span><strong>${escaparHtmlPantallaCliente(obtenerEtiquetaMetodoPago(resumenPago.metodo))}</strong></div>
-        </div>`;
-    })();
-    const cierreHtml = cierrePantallaClientePuntoVenta ? `
-      <section class="close-screen">
-        <div class="close-card">
-          <div class="close-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></svg></div>
-          <p class="close-kicker">${escaparHtmlPantallaCliente(obtenerEtiquetaMetodoPago(resumenPago.metodo))}</p>
-          <h1>${escaparHtmlPantallaCliente(resumenPago.titulo)}</h1>
-          <p>${escaparHtmlPantallaCliente(resumenPago.detalle)}</p>
-          ${detallePagoHtml}
-        </div>
-      </section>
-    ` : '';
-    const pagoPendienteResumen = pagoPendienteDisplay
-      ? obtenerResumenPagoPantallaClientePuntoVenta({ metodoPago: pagoPendientePuntoVenta })
-      : null;
-    const pagoPendienteHtml = pagoPendienteResumen ? `
-      <section class="payment-overlay">
-        <div class="payment-card ${pagoPendienteResumen.metodo === 'transferencia' ? 'transfer-card' : ''}">
-          <p class="close-kicker">${escaparHtmlPantallaCliente(obtenerEtiquetaMetodoPago(pagoPendienteResumen.metodo))}</p>
-          <h1>${escaparHtmlPantallaCliente(pagoPendienteResumen.titulo)}</h1>
-          <p>${escaparHtmlPantallaCliente(pagoPendienteResumen.detalle)}</p>
-          ${(() => {
-            if (pagoPendienteResumen.metodo === 'efectivo') {
-              const falta = Math.max(0, Number(pagoPendienteResumen.total || 0) - Number(pagoPendienteResumen.recibido || 0));
-              return `
-                <div class="pay-lines">
-                  <div><span>Total</span><strong>${formatearDinero(pagoPendienteResumen.total)}</strong></div>
-                  <div><span>Recibido</span><strong>${formatearDinero(pagoPendienteResumen.recibido || 0)}</strong></div>
-                  <div class="${falta > 0 ? 'pay-alert' : 'pay-ok'}"><span>${falta > 0 ? 'Falta' : 'Vuelto'}</span><strong>${formatearDinero(falta > 0 ? falta : pagoPendienteResumen.vuelto)}</strong></div>
-                </div>`;
-            }
-            if (pagoPendienteResumen.metodo === 'transferencia') {
-              return `
-                <div class="transfer-display-lines">
-                  <div class="transfer-line total-line"><span>Total</span><strong>${formatearDinero(pagoPendienteResumen.total)}</strong></div>
-                  <div class="transfer-line alias-line"><span>Alias</span><strong>${escaparHtmlPantallaCliente(pagoPendienteResumen.alias || '-')}</strong></div>
-                  ${pagoPendienteResumen.cbu ? `<div class="transfer-line cbu-line"><span>CBU / CVU</span><strong>${escaparHtmlPantallaCliente(pagoPendienteResumen.cbu)}</strong></div>` : ''}
-                  ${pagoPendienteResumen.banco ? `<div class="transfer-line account-line"><span>Cuenta</span><strong>${escaparHtmlPantallaCliente(pagoPendienteResumen.banco)}</strong></div>` : ''}
-                </div>`;
-            }
-            return '';
-          })()}
-        </div>
-      </section>
-    ` : '';
-    const bienvenidaHtml = !ventaActivaDisplay && !cierrePantallaClientePuntoVenta ? `
-      <section class="welcome-screen">
-        <div class="welcome-card">
-          <h1>Bienvenidos</h1>
-          ${logo ? `<img src="${escaparHtmlPantallaCliente(logo)}" alt="${escaparHtmlPantallaCliente(negocio)}">` : `<div class="brand-fallback welcome-fallback">${escaparHtmlPantallaCliente(negocio.slice(0, 2).toUpperCase())}</div>`}
-        </div>
-      </section>
-    ` : '';
+    const detallePago = planes ? `<div class="sep"></div><small style="margin-bottom:.5rem">Opciones con tarjeta</small>${planes}`
+      : pago.metodo === 'transferencia' ? `<div class="sep"></div>${dato('Pago por transferencia · Alias', alias)}${dato('CBU / CVU', cbu, 1.4)}${dato('Titular', titular || banco, 1.4)}`
+        : pago.metodo === 'efectivo' && pago.recibido > 0 ? `<div class="sep"></div>${dato('Recibido', formatearDinero(pago.recibido))}${dato(falta > 0 ? 'Falta' : 'Vuelto', formatearDinero(falta > 0 ? falta : pago.vuelto), 2.6)}`
+          : pago.metodo === 'cuenta_corriente' && nombreCliente ? `<div class="sep"></div>${dato('Forma de pago', 'Cuenta corriente')}` : '';
+    const cantidadProductos = `${items.length} ${items.length === 1 ? 'producto' : 'productos'}`;
+    const total = `<small>Total a pagar</small>${monto(totalTexto)}`;
 
-    return `<!doctype html>
-<html lang="es">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pantalla cliente · ${escaparHtmlPantallaCliente(negocio)}</title>
-  <style>
-    :root { --acc: #0067c0; --acc-soft: #eaf2fb; --acc-line: #cfe3f6; --tx: #1a1a1a; --mu: #5d5d5d; --bd: #e5e5e5; --ok: #0e700e; --ok-soft: #dff6dd; --bad: #a4262c; }
-    * { box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-    body { font-family: "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; background: #f3f3f3; color: var(--tx); -webkit-font-smoothing: antialiased; }
-    .screen { position: relative; width: calc(100*var(--sf-1vw,1vw)); height: calc(100*var(--sf-1vh,1vh)); display: flex; flex-direction: column; overflow: hidden; background: #f3f3f3; }
-    .topbar { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px clamp(18px, calc(2.2*var(--sf-1vw,1vw)), 32px); background: #fff; border-bottom: 1px solid var(--bd); }
-    .brand { display: flex; align-items: center; min-width: 0; }
-    .brand-logo { height: clamp(30px, calc(4.4*var(--sf-1vh,1vh)), 46px); width: auto; max-width: 240px; object-fit: contain; }
-    .brand-fallback { height: 36px; min-width: 64px; padding: 0 12px; border-radius: 6px; display: grid; place-items: center; background: var(--acc); color: #fff; font-weight: 700; font-size: 16px; }
-    .top-client { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; min-width: 0; }
-    .top-client small { color: var(--mu); font-size: 12px; }
-    .top-client strong { font-size: clamp(14px, calc(1.5*var(--sf-1vw,1vw)), 19px); font-weight: 600; max-width: calc(42*var(--sf-1vw,1vw)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .customer-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-    .brand-chip { position: absolute; width: 96px; height: 56px; display: grid; place-items: center; overflow: visible; }
-    .brand-chip img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
-    .brand-text { font-size: 12px; font-weight: 700; text-align: center; color: var(--tx); text-transform: uppercase; line-height: 1.05; }
-    .feature-empty { width: min(240px, calc(42*var(--sf-1vw,1vw))); aspect-ratio: 1; border-radius: 16px; display: grid; place-items: center; background: var(--acc-soft); color: var(--acc); font-size: 56px; font-weight: 700; }
-    .feature-empty.small { width: 84px; font-size: 24px; border-radius: 12px; }
-
-    /* ---------- Carrito ---------- */
-    .cart-display-layout { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(320px, .8fr); gap: clamp(12px, calc(1.5*var(--sf-1vw,1vw)), 20px); padding: clamp(12px, calc(1.8*var(--sf-1vw,1vw)), 24px); overflow: hidden; }
-    .cart-display-card { min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--bd); border-radius: 8px; background: #fff; overflow: hidden; box-shadow: 0 2px 10px rgba(0, 0, 0, .04); }
-    .cart-display-head { flex: 0 0 auto; padding: 14px 20px; display: flex; align-items: baseline; justify-content: space-between; gap: 18px; border-bottom: 1px solid var(--bd); }
-    .cart-display-head h2 { margin: 0; font-size: clamp(20px, calc(2.2*var(--sf-1vw,1vw)), 30px); line-height: 1.1; font-weight: 600; }
-    .cart-display-head span { color: var(--mu); font-size: clamp(13px, calc(1.2*var(--sf-1vw,1vw)), 16px); white-space: nowrap; }
-    .cart-cols, .cart-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 92px 132px 156px; gap: 14px; align-items: center; }
-    .cart-cols { flex: 0 0 auto; padding: 8px 20px; background: #fafafa; border-bottom: 1px solid var(--bd); color: var(--mu); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
-    .cart-cols span:nth-child(n+3) { text-align: right; }
-    .cart-cols span:nth-child(3) { text-align: center; }
-    .cart-display-list { flex: 1 1 auto; min-height: 0; max-height: 100%; display: block; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; }
-    .cart-display-list::-webkit-scrollbar { width: 10px; }
-    .cart-display-list::-webkit-scrollbar-thumb { background: #c8c8c8; border-radius: 999px; border: 2px solid #fff; }
-    .cart-row { padding: 10px 20px; min-height: 78px; border-bottom: 1px solid #f0f0f0; }
-    .cart-row:nth-child(even) { background: #fcfcfc; }
-    .cart-media { position: relative; width: 64px; height: 64px; border-radius: 6px; overflow: hidden; background: #fff; border: 1px solid var(--bd); display: grid; place-items: center; }
-    .cart-media > img { max-width: calc(100% - 8px); max-height: calc(100% - 8px); width: auto; height: auto; object-fit: contain; }
-    .no-img { color: var(--acc); font-size: 14px; font-weight: 700; }
-    .cart-info { min-width: 0; }
-    .cart-title { font-size: clamp(15px, calc(1.35*var(--sf-1vw,1vw)), 19px); line-height: 1.2; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .cart-meta { margin-top: 4px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; color: var(--mu); font-size: 12px; }
-    .cart-disc { font-style: normal; font-weight: 600; color: var(--ok); background: var(--ok-soft); border-radius: 9px; padding: 0 7px; }
-    .cart-brand-img { height: 16px; width: auto; max-width: 64px; object-fit: contain; }
-    .cart-brand-txt { text-transform: uppercase; font-weight: 600; letter-spacing: .03em; }
-    .cart-qty { text-align: center; line-height: 1.1; }
-    .cart-qty strong { display: block; font-size: clamp(18px, calc(1.7*var(--sf-1vw,1vw)), 24px); font-weight: 600; }
-    .cart-qty span { color: var(--mu); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-    .cart-unit { text-align: right; color: var(--mu); font-size: clamp(14px, calc(1.3*var(--sf-1vw,1vw)), 17px); font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .cart-price { text-align: right; white-space: nowrap; }
-    .cart-price strong { font-size: clamp(18px, calc(1.7*var(--sf-1vw,1vw)), 24px); font-weight: 700; font-variant-numeric: tabular-nums; }
-    .more-row { margin: 8px 20px; padding: 8px 10px; border-radius: 6px; background: var(--acc-soft); color: var(--acc); font-size: 13px; font-weight: 600; text-align: center; }
-    .empty { min-height: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; color: var(--mu); padding: 32px; }
-    .empty svg { width: 64px; height: 64px; color: #c2c2c2; }
-    .empty strong { color: var(--tx); font-size: clamp(20px, calc(2*var(--sf-1vw,1vw)), 28px); font-weight: 600; }
-    .empty span { font-size: clamp(14px, calc(1.3*var(--sf-1vw,1vw)), 18px); }
-    .cart-display-total { flex: 0 0 auto; padding: 14px 20px; border-top: 1px solid var(--bd); background: #fafafa; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-    .cart-display-total span { color: var(--mu); font-size: clamp(13px, calc(1.2*var(--sf-1vw,1vw)), 16px); font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
-    .cart-display-total strong { color: var(--tx); font-size: clamp(34px, calc(4.4*var(--sf-1vw,1vw)), 64px); line-height: 1; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .cart-summary-panel { min-height: 0; border-radius: 8px; background: #fff; border: 1px solid var(--bd); box-shadow: 0 2px 10px rgba(0, 0, 0, .04); padding: clamp(14px, calc(1.6*var(--sf-1vw,1vw)), 22px); display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
-    .sum-kicker { margin: 0; flex: 0 0 auto; color: var(--mu); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
-    .cart-summary-image { flex: 1 1 0; min-height: 100px; border-radius: 8px; background: #f7f7f7; display: grid; place-items: center; overflow: hidden; }
-    .cart-summary-image img { width: 100%; height: 100%; object-fit: contain; padding: 14px; }
-    .customer-empty-image { width: min(220px, 60%); aspect-ratio: 1; border-radius: 16px; display: grid; place-items: center; background: var(--acc-soft); color: var(--acc); font-size: clamp(40px, calc(5*var(--sf-1vw,1vw)), 68px); font-weight: 700; }
-    .cart-summary-info { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-    .cart-summary-info h3 { margin: 0; font-size: clamp(18px, calc(1.9*var(--sf-1vw,1vw)), 28px); line-height: 1.15; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-    .cart-summary-info small { color: var(--mu); font-size: 13px; }
-    .sum-price { display: flex; flex-direction: column; margin-top: 4px; }
-    .sum-price span { color: var(--mu); font-size: 13px; }
-    .sum-price strong { font-size: clamp(30px, calc(3.4*var(--sf-1vw,1vw)), 52px); line-height: 1.05; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .sum-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-top: 10px; margin-top: 4px; border-top: 1px solid var(--bd); color: var(--mu); font-size: 14px; }
-    .sum-line strong { color: var(--tx); font-size: clamp(18px, calc(1.8*var(--sf-1vw,1vw)), 24px); font-weight: 600; font-variant-numeric: tabular-nums; }
-    .card-plans-display { min-height: 0; display: flex; flex: 1 1 auto; flex-direction: column; gap: 12px; }
-    .card-plans-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    .card-plans-head p { margin: 0; font-size: 18px; font-weight: 600; }
-    .card-plans-head strong { border-radius: 999px; background: var(--acc); color: #fff; padding: 4px 12px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
-    .card-plan-options { min-height: 0; display: grid; align-content: start; gap: 8px; overflow-y: auto; }
-    .card-plan-option { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--bd); border-radius: 8px; background: #fff; padding: 10px 12px; }
-    .card-plan-option.selected { border: 2px solid var(--acc); background: var(--acc-soft); }
-    .card-plan-name { min-width: 0; display: grid; gap: 2px; }
-    .card-plan-name span { color: var(--acc); font-size: 10px; font-weight: 700; letter-spacing: .1em; }
-    .card-plan-name strong { font-size: 14px; line-height: 1.15; font-weight: 600; overflow-wrap: anywhere; }
-    .card-plan-installment { display: grid; gap: 2px; text-align: right; }
-    .card-plan-installment strong { color: var(--ok); font-size: 20px; line-height: 1; font-weight: 700; white-space: nowrap; }
-    .card-plan-installment span { color: var(--mu); font-size: 11px; }
-
-    /* ---------- Producto ---------- */
-    .customer-layout { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(12px, calc(1.5*var(--sf-1vw,1vw)), 20px); padding: clamp(12px, calc(1.8*var(--sf-1vw,1vw)), 24px); overflow: hidden; }
-    .product-image-panel { min-width: 0; min-height: 0; display: grid; place-items: center; background: #fff; border: 1px solid var(--bd); border-radius: 8px; padding: clamp(18px, calc(2.6*var(--sf-1vw,1vw)), 40px); }
-    .product-image-wrap { width: 100%; height: 100%; display: grid; place-items: center; }
-    .product-image-wrap img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
-    .product-info-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding: clamp(18px, calc(2.6*var(--sf-1vw,1vw)), 36px); background: #fff; border: 1px solid var(--bd); border-radius: 8px; overflow: hidden; }
-    .product-primary { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: clamp(12px, calc(2.2*var(--sf-1vh,1vh)), 24px); }
-    .product-code { margin: 0; color: var(--mu); font-size: 14px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
-    .product-title { margin: 6px 0 0; font-size: clamp(28px, calc(4.2*var(--sf-1vw,1vw)), 60px); line-height: 1.08; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-    .product-price-label { margin: 0 0 4px; color: var(--mu); font-size: 16px; }
-    .product-price { margin: 0; font-size: clamp(48px, calc(7*var(--sf-1vw,1vw)), 100px); line-height: .95; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .purchase-detail { border-radius: 8px; background: var(--acc-soft); border: 1px solid var(--acc-line); padding: clamp(14px, calc(1.8*var(--sf-1vw,1vw)), 22px); }
-    .purchase-detail-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
-    .purchase-detail-kicker { margin: 0 0 4px; color: var(--acc); font-size: 14px; font-weight: 600; }
-    .purchase-detail-qty { margin: 0; font-size: clamp(18px, calc(2*var(--sf-1vw,1vw)), 26px); font-weight: 600; }
-    .purchase-detail-total { margin: 0; font-size: clamp(30px, calc(4*var(--sf-1vw,1vw)), 56px); line-height: 1; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .alternatives-section { flex: 0 0 auto; }
-    .alternatives-head { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; margin-bottom: 10px; }
-    .alternatives-head h3 { margin: 0; font-size: clamp(18px, calc(1.9*var(--sf-1vw,1vw)), 26px); font-weight: 600; }
-    .alternatives-head span { color: var(--mu); font-size: 14px; white-space: nowrap; }
-    .alternatives-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-    .alternative-card { min-width: 0; display: flex; align-items: center; gap: 12px; border: 1px solid var(--bd); border-radius: 8px; padding: 10px; background: #fff; overflow: hidden; }
-    .alternative-image { width: 60px; height: 60px; flex: 0 0 60px; border-radius: 6px; background: #f7f7f7; display: grid; place-items: center; overflow: hidden; }
-    .alternative-image img { max-width: 52px; max-height: 52px; width: auto; height: auto; object-fit: contain; }
-    .alternative-empty { color: var(--acc); font-size: 14px; font-weight: 700; }
-    .alternative-info { min-width: 0; }
-    .alternative-title { margin: 0; font-size: 14px; line-height: 1.15; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .alternative-code { margin: 3px 0 0; color: var(--mu); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .alternative-info strong { display: block; margin-top: 4px; font-size: 22px; line-height: 1; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
-
-    /* ---------- Comparar ---------- */
-    .customer-compare-mode { padding: clamp(12px, calc(1.8*var(--sf-1vw,1vw)), 24px); }
-    .compare { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(12px, calc(1.5*var(--sf-1vw,1vw)), 20px); }
-    .compare-card { min-width: 0; min-height: 0; border: 1px solid var(--bd); border-radius: 8px; background: #fff; display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; }
-    .compare-image { position: relative; min-height: 0; display: grid; place-items: center; background: #fff; border-bottom: 1px solid var(--bd); }
-    .compare-image > img { max-width: calc(100% - 32px); max-height: calc(100% - 32px); width: auto; height: auto; object-fit: contain; }
-    .compare-brand { right: 10px; top: 10px; width: 80px; height: 48px; }
-    .compare-body { padding: clamp(12px, calc(1.4*var(--sf-1vw,1vw)), 18px); display: grid; gap: 6px; }
-    .compare-body p { margin: 0; color: var(--mu); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .compare-body h2 { margin: 0; font-size: clamp(15px, calc(1.6*var(--sf-1vw,1vw)), 22px); line-height: 1.15; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.3em; }
-    .compare-body strong { font-size: clamp(24px, calc(2.8*var(--sf-1vw,1vw)), 40px); line-height: 1; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .compare-empty { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; color: var(--mu); font-size: 20px; background: #fff; border: 1px solid var(--bd); border-radius: 8px; }
-
-    /* ---------- Cierre / pago / bienvenida ---------- */
-    .close-screen, .welcome-screen { flex: 1 1 auto; min-height: 0; display: grid; place-items: center; padding: 24px; }
-    .close-card, .payment-card, .welcome-card { background: #fff; border: 1px solid var(--bd); border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .10); text-align: center; }
-    .close-card { width: min(920px, calc(92*var(--sf-1vw,1vw))); padding: clamp(28px, calc(4.4*var(--sf-1vw,1vw)), 56px); display: grid; gap: 16px; }
-    .close-ico { width: 84px; height: 84px; margin: 0 auto; border-radius: 50%; background: var(--ok-soft); color: var(--ok); display: grid; place-items: center; }
-    .close-ico svg { width: 46px; height: 46px; }
-    .close-kicker { margin: 0; color: var(--acc); font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: .14em; }
-    .close-card h1, .payment-card h1 { margin: 0; color: var(--tx); font-size: clamp(38px, calc(5.4*var(--sf-1vw,1vw)), 76px); line-height: 1; font-weight: 600; }
-    .close-card > p:not(.close-kicker), .payment-card > p:not(.close-kicker) { margin: 0; color: var(--mu); font-size: clamp(18px, calc(2.1*var(--sf-1vw,1vw)), 28px); }
-    .pay-lines { margin-top: 8px; display: grid; gap: 10px; text-align: left; }
-    .pay-lines div { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 14px 18px; border-radius: 8px; background: #f7f7f7; border: 1px solid var(--bd); }
-    .pay-lines span { color: var(--mu); font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
-    .pay-lines strong { font-size: clamp(24px, calc(3.2*var(--sf-1vw,1vw)), 46px); line-height: 1; font-weight: 700; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-    .pay-lines .pay-ok { background: var(--ok-soft); border-color: #b7e4b4; } .pay-lines .pay-ok strong { color: var(--ok); }
-    .pay-lines .pay-alert { background: #fff4ce; border-color: #f2d97a; } .pay-lines .pay-alert strong { color: #7a5200; }
-    .pay-lines .pay-compact { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; }
-    .pay-lines .pay-compact strong { font-size: clamp(20px, calc(2.4*var(--sf-1vw,1vw)), 32px); line-height: 1.1; white-space: normal; word-break: break-word; }
-    .payment-active { filter: blur(6px); opacity: .35; pointer-events: none; }
-    .payment-overlay { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; padding: clamp(18px, calc(4*var(--sf-1vw,1vw)), 48px); background: rgba(243, 243, 243, .7); backdrop-filter: blur(8px); }
-    .payment-card { width: min(880px, calc(92*var(--sf-1vw,1vw))); max-height: calc(calc(100*var(--sf-1vh,1vh)) - 64px); overflow: hidden; padding: clamp(24px, calc(4*var(--sf-1vw,1vw)), 48px); display: grid; gap: 14px; }
-    .transfer-card { padding: 0; gap: 0; text-align: left; overflow: hidden; }
-    .transfer-card .close-kicker, .transfer-card h1, .transfer-card > p:not(.close-kicker) { background: var(--acc); color: #fff; padding-left: clamp(22px, calc(3*var(--sf-1vw,1vw)), 34px); padding-right: clamp(22px, calc(3*var(--sf-1vw,1vw)), 34px); }
-    .transfer-card .close-kicker { margin: 0; padding-top: clamp(20px, calc(2.6*var(--sf-1vw,1vw)), 28px); color: #cfe3f6; font-size: 13px; }
-    .transfer-card h1 { padding-top: 6px; padding-bottom: clamp(20px, calc(2.6*var(--sf-1vw,1vw)), 28px); font-size: clamp(30px, calc(3.8*var(--sf-1vw,1vw)), 46px); }
-    .transfer-card > p:not(.close-kicker) { display: none; }
-    .transfer-display-lines { padding: clamp(20px, calc(2.6*var(--sf-1vw,1vw)), 32px); display: grid; gap: 12px; background: #fff; }
-    .transfer-line { min-width: 0; display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 16px; padding: 16px 20px; border-radius: 8px; background: #f7f7f7; border: 1px solid var(--bd); }
-    .transfer-line span { color: var(--mu); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
-    .transfer-line strong { font-size: clamp(22px, calc(3*var(--sf-1vw,1vw)), 40px); line-height: 1.05; font-weight: 700; text-align: right; overflow-wrap: anywhere; word-break: break-word; font-variant-numeric: tabular-nums; }
-    .transfer-line.alias-line { background: var(--acc-soft); border-color: var(--acc-line); }
-    .transfer-line.alias-line span { color: var(--acc); }
-    .transfer-line.alias-line strong { font-size: clamp(32px, calc(4.2*var(--sf-1vw,1vw)), 56px); }
-    .transfer-line.cbu-line strong { font-size: clamp(20px, calc(2.6*var(--sf-1vw,1vw)), 34px); letter-spacing: .02em; }
-    .welcome-card { width: min(860px, calc(92*var(--sf-1vw,1vw))); min-height: min(480px, calc(66*var(--sf-1vh,1vh))); display: grid; place-items: center; align-content: center; gap: clamp(24px, calc(4*var(--sf-1vw,1vw)), 48px); padding: clamp(32px, calc(5*var(--sf-1vw,1vw)), 64px); }
-    .welcome-card h1 { margin: 0; font-size: clamp(52px, calc(7.4*var(--sf-1vw,1vw)), 112px); line-height: .95; font-weight: 600; }
-    .welcome-card img { width: min(400px, calc(62*var(--sf-1vw,1vw))); max-height: 150px; object-fit: contain; }
-    .welcome-fallback { width: 180px; height: 96px; font-size: 32px; }
-    @media (max-width: 960px) {
-      .cart-display-layout, .customer-layout { grid-template-columns: 1fr; }
-      .cart-summary-panel { display: none; }
-      .customer-layout { grid-template-rows: calc(34*var(--sf-1vh,1vh)) minmax(0, 1fr); }
-      .cart-cols, .cart-row { grid-template-columns: 52px minmax(0, 1fr) 64px 110px; }
-      .cart-cols span:nth-child(4), .cart-unit { display: none; }
-      .compare { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .alternatives-grid { grid-template-columns: 1fr; }
+    // Al confirmar el cobro, los datos del pago pasan a ocupar la pantalla.
+    if (pagoPendientePuntoVenta === 'transferencia') {
+      return { iz: `${cabecera(nombreCliente)}<h1>Pago por transferencia</h1>${datosTransferencia}`, de: `${total}<p class="pie">${cantidadProductos}</p>` };
     }
-  </style>
-</head>
-<body>
-  <main class="screen ${modoProducto ? 'solo-producto' : ''} ${modoComparar ? 'compare-mode' : ''}">
-    <header class="topbar">
-      <div class="brand">
-        ${logo ? `<img class="brand-logo" src="${escaparHtmlPantallaCliente(logo)}" alt="">` : `<div class="brand-fallback">${escaparHtmlPantallaCliente(negocio.slice(0, 2).toUpperCase())}</div>`}
-      </div>
-      ${ventaActivaDisplay && formPuntoVenta.clienteId && textoSeguroTrim(formPuntoVenta.clienteNombre, '') ? `<div class="top-client"><small>Cliente</small><strong>${escaparHtmlPantallaCliente(textoSeguroTrim(formPuntoVenta.clienteNombre, ''))}</strong></div>` : ''}
-    </header>
-    ${cierreHtml}
-    ${bienvenidaHtml}
-    ${ventaActivaDisplay ? `
-    <section class="customer-main ${modoComparar ? 'customer-compare-mode' : ''} ${pagoPendienteDisplay ? 'payment-active' : ''}">
-      ${modoComparar ? `
-        <section class="compare">${tarjetasComparacion}</section>
-      ` : (modoCarrito ? `
-        <section class="cart-display-layout">
-          <section class="cart-display-card">
-            <div class="cart-display-head">
-              <h2>Tu compra</h2>
-              <span>${formatearCantidad(cantidadItems)} unidades · ${items.length} línea${items.length === 1 ? '' : 's'}</span>
-            </div>
-            ${items.length ? '<div class="cart-cols"><span></span><span>Producto</span><span>Cant.</span><span>Precio</span><span>Subtotal</span></div>' : ''}
-            <div class="cart-display-list">${filasCarrito}</div>
-            <div class="cart-display-total">
-              <span>Total a pagar</span>
-              <strong>${formatearDinero(totalCobroPuntoVentaVisible)}</strong>
-            </div>
-          </section>
-          <aside class="cart-summary-panel">
-            ${planesTarjetaPantallaClienteHtml || `
-              <p class="sum-kicker">Último producto agregado</p>
-              <div class="cart-summary-image">
-                ${destacado?.imagen ? `<img src="${escaparHtmlPantallaCliente(destacado.imagen)}" alt="${escaparHtmlPantallaCliente(destacado.descripcion || 'Producto')}">` : `<div class="customer-empty-image">${escaparHtmlPantallaCliente(negocio.slice(0, 2).toUpperCase())}</div>`}
-              </div>
-              <div class="cart-summary-info">
-                <h3>${escaparHtmlPantallaCliente(destacado?.descripcion || 'Esperando producto')}</h3>
-                ${destacado ? `<small>${escaparHtmlPantallaCliente(destacado.codigo || '')}${destacado.marca ? ` · ${escaparHtmlPantallaCliente(destacado.marca)}` : ''}</small>
-                <div class="sum-price"><span>Precio unitario</span><strong>${formatearDinero(destacado.precio)}</strong></div>
-                <div class="sum-line"><span>${cantidadDestacada}</span><strong>${subtotalDestacado}</strong></div>` : ''}
-              </div>`}
-          </aside>
-        </section>
-      ` : `
-        <section class="customer-layout">
-          <div class="product-image-panel">
-            <div class="product-image-wrap">
-              ${destacado?.imagen ? `<img src="${escaparHtmlPantallaCliente(destacado.imagen)}" alt="${escaparHtmlPantallaCliente(destacado.descripcion || 'Producto')}">` : `<div class="customer-empty-image">${escaparHtmlPantallaCliente(negocio.slice(0, 2).toUpperCase())}</div>`}
-            </div>
-          </div>
-          <div class="product-info-panel">
-            <div class="product-primary">
-              <div class="product-heading">
-                <p class="product-code">${escaparHtmlPantallaCliente(destacado?.codigo || 'Producto seleccionado')}</p>
-                <h1 class="product-title">${escaparHtmlPantallaCliente(destacado?.descripcion || 'Esperando producto')}</h1>
-              </div>
-              <div class="product-price-block">
-                <p class="product-price-label">Precio unitario</p>
-                <p class="product-price">${destacado ? formatearDinero(destacado.precio) : formatearDinero(0)}</p>
-              </div>
-              <div class="purchase-detail">
-                <div class="purchase-detail-row">
-                  <div>
-                    <p class="purchase-detail-kicker">Detalle de compra</p>
-                    <p class="purchase-detail-qty">${cantidadDestacada}</p>
-                  </div>
-                  <p class="purchase-detail-total">${subtotalDestacado}</p>
-                </div>
-              </div>
-            </div>
-            ${tarjetasAlternativasDisplay ? `
-              <section class="alternatives-section">
-                <div class="alternatives-head">
-                  <h3>También en tu compra</h3>
-                  <span>${alternativasDisplay.length} producto${alternativasDisplay.length === 1 ? '' : 's'} más</span>
-                </div>
-                <div class="alternatives-grid">${tarjetasAlternativasDisplay}</div>
-              </section>
-            ` : ''}
-          </div>
-        </section>
-      `)}
-    </section>
-    ${pagoPendienteHtml}
-    ` : ''}
-  </main>
-</body>
-</html>`;
-  };
+    if (pagoPendientePuntoVenta === 'efectivo' && pago.recibido > 0) {
+      return {
+        iz: `${cabecera(nombreCliente)}<h1>Pago en efectivo</h1><div class="pago">${linea('Recibido', formatearDinero(pago.recibido), 4.2)}${linea(falta > 0 ? 'Falta' : 'Vuelto', formatearDinero(falta > 0 ? falta : pago.vuelto), 5.5, falta > 0 ? 'es-falta' : 'es-ok')}</div>`,
+        de: `${total}<p class="pie">${cantidadProductos}</p>`
+      };
+    }
 
-  generarHtmlPantallaClientePuntoVentaRef.current = generarHtmlPantallaClientePuntoVenta;
+    const destacado = itemDestacadoPantallaClientePuntoVenta || items[items.length - 1];
+    if (modoPantallaClientePuntoVenta === 'producto') {
+      return {
+        iz: `${cabecera(nombreCliente)}${foto(destacado.imagen, 'foto', destacado.logoMarca ? `<img class="marca" src="${esc(destacado.logoMarca)}" alt="">` : '')}<h1>${esc(destacado.descripcion || destacado.codigo || 'Producto')}</h1><p class="bajada">${esc([destacado.marca, destacado.codigo ? `Código ${destacado.codigo}` : ''].filter(Boolean).join(' · '))}</p>`,
+        de: `<small>Precio ${esc(unidadDe(destacado.unidad)[1])}</small>${monto(formatearDinero(destacado.precio))}<div class="sep"></div>${dato(`Llevás ${cantidadTexto(destacado)}`, formatearDinero(destacado.subtotal), 2.2)}${destacado.descuento > 0 ? dato('Descuento', `${formatearPorcentaje(destacado.descuento)}%`) : ''}${items.length > 1 ? `<p class="pie">Total de tu compra: ${esc(totalTexto)}<br>${cantidadProductos}</p>` : ''}`
+      };
+    }
+    return {
+      filas: items.length,
+      iz: `${cabecera(nombreCliente)}<h1>Tu compra</h1><div class="lista">${items.map((item) => `<div class="fila ${items.length > 1 && item.id === destacado.id ? 'es-ultima' : ''}">${foto(item.imagen)}<div><p>${esc(item.descripcion || item.codigo || 'Producto')}</p><em>${precioTexto(item)}</em></div><div class="cant">${esc(cantidadTexto(item))}</div><div class="sub">${esc(formatearDinero(item.subtotal))}</div></div>`).join('')}</div>`,
+      de: `${total}${detallePago}<p class="pie">${cantidadProductos}</p>`
+    };
+  };
+  generarPantallaClienteRef.current = generarPantallaCliente;
 
   const aplicarScrollCarritoPantallaCliente = (ratio = scrollCarritoPantallaClienteRatioRef.current) => {
     const ventana = pantallaClientePuntoVentaRef.current;
     if (!ventana || ventana.closed) return;
-    const lista = ventana.document?.querySelector?.('.cart-display-list');
+    const lista = ventana.document?.querySelector?.('.lista');
     if (!lista) return;
-    const maxScroll = Math.max(0, lista.scrollHeight - lista.clientHeight);
-    const ratioSeguro = Math.min(1, Math.max(0, Number(ratio) || 0));
-    lista.scrollTop = maxScroll * ratioSeguro;
+    lista.scrollTop = Math.max(0, lista.scrollHeight - lista.clientHeight) * Math.min(1, Math.max(0, Number(ratio) || 0));
   };
 
   const sincronizarScrollItemsPuntoVentaConPantallaCliente = (event) => {
@@ -12819,73 +12560,92 @@ function AppInterna() {
     });
   };
 
+  // Único lugar que escribe en la ventana del cliente. La página se arma una vez y
+  // después se cambia solo la mitad que cambió: no parpadea ni recarga las fotos.
   const actualizarPantallaClientePuntoVenta = () => {
     const ventana = pantallaClientePuntoVentaRef.current;
-    if (!ventana || ventana.closed) {
-      setPantallaClientePuntoVentaActiva(false);
+    if (!ventana) return;
+    if (ventana.closed) {
       pantallaClientePuntoVentaRef.current = null;
+      setPantallaClientePuntoVentaActiva(false);
+      setDisplayInventarioActivo(false);
+      setCuentaEnDisplay('');
       return;
     }
-    const generarHtmlActual = generarHtmlPantallaClientePuntoVentaRef.current || generarHtmlPantallaClientePuntoVenta;
-    const htmlNuevo = generarHtmlActual();
-    if (ventana.__sfUltimoHtmlPantalla === htmlNuevo) return;
-    ventana.__sfUltimoHtmlPantalla = htmlNuevo;
-    ventana.document.open();
-    ventana.document.write(htmlNuevo);
-    ventana.document.close();
-    requestAnimationFrame(() => aplicarScrollCarritoPantallaCliente());
+    const contenido = generarPantallaClienteRef.current();
+    const documento = ventana.document;
+    if (!documento.getElementById('pantalla')) {
+      documento.open();
+      documento.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pantalla del cliente</title><style>${ESTILOS_PANTALLA_CLIENTE}</style></head><body><main id="pantalla"><section id="iz"></section><aside id="de"></aside></main></body></html>`);
+      documento.close();
+      ventana.__sfPartes = {};
+      // Doble clic en la pantalla del cliente: pantalla completa.
+      documento.addEventListener('dblclick', () => { if (documento.fullscreenElement) documento.exitFullscreen?.(); else documento.documentElement.requestFullscreen?.().catch(() => {}); });
+      documento.addEventListener('contextmenu', (e) => e.preventDefault());
+      ventana.addEventListener('resize', () => { const lista = documento.querySelector('.lista'); if (lista) lista.scrollTop = lista.scrollHeight; });
+      let reloj = 0;
+      documento.addEventListener('mousemove', () => { documento.body.classList.add('con-mouse'); clearTimeout(reloj); reloj = setTimeout(() => documento.body?.classList.remove('con-mouse'), 2500); });
+    }
+    const partes = ventana.__sfPartes || (ventana.__sfPartes = {});
+    const acento = window.getComputedStyle(document.querySelector('.sf-app-shell') || document.documentElement).getPropertyValue('--sfw-accent').trim() || '#0f5c63';
+    if (partes.acento !== acento) {
+      partes.acento = acento;
+      documento.documentElement.style.setProperty('--panel', `color-mix(in srgb, ${acento} 45%, #0a191b)`);
+      documento.documentElement.style.setProperty('--suave', `color-mix(in srgb, ${acento} 12%, #f6f7f7)`);
+    }
+    documento.getElementById('pantalla').className = contenido.panel === false ? 'sin-panel' : '';
+    const cambioIzquierda = partes.iz !== contenido.iz;
+    ['iz', 'de'].forEach((lado) => {
+      if (partes[lado] === contenido[lado]) return;
+      partes[lado] = contenido[lado];
+      documento.getElementById(lado).innerHTML = contenido[lado];
+    });
+    // Al agregar un producto la lista baja hasta él; si no, sigue a la de la caja.
+    if (cambioIzquierda) aplicarScrollCarritoPantallaCliente(contenido.filas > (partes.filas || 0) ? 1 : undefined);
+    partes.filas = contenido.filas || 0;
   };
 
-  const abrirPantallaClientePuntoVenta = async () => {
-    if (typeof window === 'undefined') return;
-    let caracteristicas = 'popup=yes,width=980,height=720';
+  // Abre la ventana del cliente en el segundo monitor (o reutiliza la que ya está).
+  const abrirVentanaPantallaCliente = async () => {
+    if (typeof window === 'undefined') return false;
+    const abierta = pantallaClientePuntoVentaRef.current;
+    if (abierta && !abierta.closed) { setPantallaClientePuntoVentaActiva(true); return true; }
     let pantallaObjetivo = null;
     try {
       if (typeof window.getScreenDetails === 'function') {
         const detallesPantalla = await window.getScreenDetails();
         const pantallas = Array.from(detallesPantalla?.screens || []);
         const actual = detallesPantalla?.currentScreen || null;
-        pantallaObjetivo = pantallas.find((pantalla) => pantalla !== actual)
-          || pantallas.find((pantalla) => !pantalla.isInternal)
-          || null;
-        if (pantallaObjetivo) {
-          const left = Math.round(pantallaObjetivo.availLeft ?? pantallaObjetivo.left ?? 0);
-          const top = Math.round(pantallaObjetivo.availTop ?? pantallaObjetivo.top ?? 0);
-          const width = Math.round(pantallaObjetivo.availWidth ?? pantallaObjetivo.width ?? 980);
-          const height = Math.round(pantallaObjetivo.availHeight ?? pantallaObjetivo.height ?? 720);
-          caracteristicas = `popup=yes,left=${left},top=${top},width=${width},height=${height}`;
-        }
+        pantallaObjetivo = pantallas.find((pantalla) => pantalla !== actual) || null;
       }
     } catch (error) {
       console.warn('No se pudo detectar automáticamente la segunda pantalla', error);
     }
-    const ventana = window.open('', 'seniorflow_pantalla_cliente_pv', caracteristicas);
+    const lugar = pantallaObjetivo ? {
+      left: Math.round(pantallaObjetivo.availLeft ?? pantallaObjetivo.left ?? 0),
+      top: Math.round(pantallaObjetivo.availTop ?? pantallaObjetivo.top ?? 0),
+      width: Math.round(pantallaObjetivo.availWidth ?? pantallaObjetivo.width ?? 980),
+      height: Math.round(pantallaObjetivo.availHeight ?? pantallaObjetivo.height ?? 720)
+    } : null;
+    const ventana = window.open('', 'seniorflow_pantalla_cliente_pv', lugar ? `popup=yes,left=${lugar.left},top=${lugar.top},width=${lugar.width},height=${lugar.height}` : 'popup=yes,width=1100,height=680');
     if (!ventana) {
-      await notificarSistema('El navegador bloqueó la pantalla del cliente. Permití ventanas emergentes para SeniorFlow e intentá de nuevo.', {
-        tipo: 'warning',
-        titulo: 'Pantalla cliente bloqueada'
-      });
-      return;
+      await notificarSistema('El navegador bloqueó la pantalla del cliente. Permití ventanas emergentes para SeniorFlow e intentá de nuevo.', { tipo: 'warning', titulo: 'Pantalla cliente bloqueada' });
+      return false;
     }
-    if (pantallaObjetivo) {
-      try {
-        ventana.moveTo(
-          Math.round(pantallaObjetivo.availLeft ?? pantallaObjetivo.left ?? 0),
-          Math.round(pantallaObjetivo.availTop ?? pantallaObjetivo.top ?? 0)
-        );
-        ventana.resizeTo(
-          Math.round(pantallaObjetivo.availWidth ?? pantallaObjetivo.width ?? 980),
-          Math.round(pantallaObjetivo.availHeight ?? pantallaObjetivo.height ?? 720)
-        );
-      } catch (error) {
-        console.warn('No se pudo posicionar la pantalla cliente en el segundo monitor', error);
-      }
+    if (lugar) {
+      try { ventana.moveTo(lugar.left, lugar.top); ventana.resizeTo(lugar.width, lugar.height); }
+      catch (error) { console.warn('No se pudo posicionar la pantalla cliente en el segundo monitor', error); }
     }
     pantallaClientePuntoVentaRef.current = ventana;
     setPantallaClientePuntoVentaActiva(true);
-    pantallaClientePuntoVentaActivaRef.current = true;
     ventana.focus();
-    setTimeout(actualizarPantallaClientePuntoVenta, 0);
+    return true;
+  };
+
+  const abrirPantallaClientePuntoVenta = async () => {
+    setDisplayInventarioActivo(false);
+    setCuentaEnDisplay('');
+    if (await abrirVentanaPantallaCliente()) refrescarPantallaClientePuntoVentaPronto();
   };
 
   const cerrarPantallaClientePuntoVenta = () => {
@@ -12896,155 +12656,15 @@ function AppInterna() {
     pantallaClientePuntoVentaActivaRef.current = false;
   };
 
-  const generarHtmlDisplayCuentaCorriente = (cliente = null, estadoCuenta = null) => {
-    const negocio = textoSeguroTrim(configuracion?.nombre, 'Mi negocio');
-    const logo = textoSeguroTrim(configuracion?.logo || configuracion?.logoCorporativo || configuracion?.empresaLogo, LOGO_EMPRESA_FALLBACK_URL);
-    const clienteNombre = textoSeguroTrim(cliente?.nombre, 'Cliente');
-    const primerNombre = textoSeguroTrim(clienteNombre.split(/\s+/)[0], clienteNombre);
-    const saldo = Math.max(0, Number(estadoCuenta?.saldoPendiente ?? cliente?.saldo ?? 0));
-    const alias = textoSeguroTrim(configuracion?.pagoAlias, '');
-    const cbu = textoSeguroTrim(configuracion?.pagoCbu, '');
-    const banco = textoSeguroTrim(configuracion?.pagoBanco, '');
-    const titular = textoSeguroTrim(configuracion?.pagoTitular, '');
-    const detalle = textoSeguroTrim(configuracion?.pagoDetalle, '');
-
-    return `<!doctype html>
-<html lang="es">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cuenta corriente · ${escaparHtmlPantallaCliente(clienteNombre)}</title>
-  <style>
-    * { box-sizing: border-box; }
-    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; font-family: Manrope, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #eef4f8; color: #0f172a; }
-    body { display: grid; place-items: center; padding: clamp(20px, calc(4*var(--sf-1vw,1vw)), 54px); }
-    .stage { position: absolute; inset: 0; background:
-      radial-gradient(circle at 16% 18%, rgba(20,184,166,.20), transparent 28%),
-      radial-gradient(circle at 84% 78%, rgba(37,99,235,.18), transparent 30%),
-      linear-gradient(135deg, #f8fafc 0%, #eef7fb 48%, #ecfdf5 100%); }
-    .stage::before { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgba(15,23,42,.10) 1px, transparent 1px); background-size: 28px 28px; opacity: .45; }
-    .card { position: relative; width: min(1180px, calc(94*var(--sf-1vw,1vw))); min-height: min(680px, calc(86*var(--sf-1vh,1vh))); border-radius: 38px; background: rgba(255,255,255,.92); border: 1px solid rgba(203,213,225,.92); box-shadow: 0 34px 90px rgba(15,23,42,.16); padding: clamp(26px, calc(4*var(--sf-1vw,1vw)), 54px); display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(300px, .88fr); gap: clamp(28px, calc(5*var(--sf-1vw,1vw)), 64px); align-items: center; overflow: hidden; }
-    .brand { position: absolute; top: clamp(20px, calc(3*var(--sf-1vw,1vw)), 34px); left: clamp(24px, calc(4*var(--sf-1vw,1vw)), 54px); display: flex; align-items: center; gap: 14px; }
-    .brand img { width: min(190px, calc(22*var(--sf-1vw,1vw))); max-height: 76px; object-fit: contain; object-position: left center; }
-    .brand-fallback { font-size: clamp(26px, calc(3*var(--sf-1vw,1vw)), 42px); font-weight: 950; letter-spacing: -.04em; }
-    .content { padding-top: clamp(72px, calc(10*var(--sf-1vw,1vw)), 118px); min-width: 0; }
-    .kicker { margin: 0 0 12px; color: #0f766e; font-size: clamp(13px, calc(1.4*var(--sf-1vw,1vw)), 18px); line-height: 1; font-weight: 950; letter-spacing: .16em; text-transform: uppercase; }
-    h1 { margin: 0; color: #0f172a; font-size: clamp(42px, calc(6.6*var(--sf-1vw,1vw)), 86px); line-height: .96; font-weight: 950; letter-spacing: -.04em; }
-    .sub { margin: clamp(16px, calc(2.4*var(--sf-1vw,1vw)), 26px) 0 0; color: #475569; font-size: clamp(18px, calc(2*var(--sf-1vw,1vw)), 28px); line-height: 1.28; font-weight: 800; max-width: 720px; }
-    .total-box { margin-top: clamp(24px, calc(4*var(--sf-1vw,1vw)), 42px); padding: clamp(22px, calc(3.2*var(--sf-1vw,1vw)), 34px); border-radius: 30px; background: linear-gradient(135deg, #0f172a, #064e3b); color: white; box-shadow: 0 24px 60px rgba(15,23,42,.20); overflow: hidden; }
-    .total-box span { display: block; color: #a7f3d0; font-size: clamp(12px, calc(1.4*var(--sf-1vw,1vw)), 16px); font-weight: 950; letter-spacing: .18em; text-transform: uppercase; }
-    .total-box strong { display: block; margin-top: 10px; max-width: 100%; font-size: clamp(42px, calc(6.2*var(--sf-1vw,1vw)), 84px); line-height: .9; font-weight: 950; letter-spacing: -.055em; white-space: nowrap; transform-origin: left center; }
-    .qr-panel { align-self: stretch; display: grid; align-content: center; gap: clamp(14px, calc(2*var(--sf-1vw,1vw)), 24px); padding: clamp(22px, calc(3.4*var(--sf-1vw,1vw)), 42px); border-radius: 34px; background: #ffffff; border: 1px solid #dbe5ee; box-shadow: inset 0 0 0 1px rgba(255,255,255,.8), 0 22px 58px rgba(15,23,42,.08); text-align: center; }
-    .qr-title { margin: 0; color: #0f172a; font-size: clamp(20px, calc(2.2*var(--sf-1vw,1vw)), 30px); line-height: 1.05; font-weight: 950; }
-    .pay-block { border-radius: 28px; background: linear-gradient(135deg, #ecfdf5, #f8fafc); border: 1px solid #bbf7d0; padding: clamp(18px, calc(2.8*var(--sf-1vw,1vw)), 34px); box-shadow: 0 16px 42px rgba(15,23,42,.06); }
-    .pay-label { margin: 0 0 10px; color: #047857; font-size: clamp(12px, calc(1.25*var(--sf-1vw,1vw)), 15px); line-height: 1; font-weight: 950; letter-spacing: .18em; text-transform: uppercase; }
-    .alias { margin: 0; color: #065f46; font-size: clamp(24px, calc(3.2*var(--sf-1vw,1vw)), 48px); line-height: .98; font-weight: 950; letter-spacing: -.035em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .cbu-box { border-radius: 22px; background: #f8fafc; border: 1px solid #e2e8f0; padding: clamp(14px, calc(2*var(--sf-1vw,1vw)), 22px); }
-    .cbu-label { margin: 0 0 8px; color: #64748b; font-size: clamp(11px, calc(1.1*var(--sf-1vw,1vw)), 14px); line-height: 1; font-weight: 950; letter-spacing: .16em; text-transform: uppercase; }
-    .cbu-value { margin: 0; color: #0f172a; font-size: clamp(16px, calc(1.85*var(--sf-1vw,1vw)), 28px); line-height: 1.05; font-weight: 950; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .meta { margin: 0; color: #64748b; font-size: clamp(13px, calc(1.3*var(--sf-1vw,1vw)), 16px); font-weight: 850; line-height: 1.35; }
-    .detail { margin-top: 4px; color: #334155; font-size: clamp(13px, calc(1.3*var(--sf-1vw,1vw)), 16px); font-weight: 850; }
-    @media (max-width: 820px) {
-      body { overflow: auto; }
-      .card { min-height: auto; grid-template-columns: 1fr; }
-      .total-box strong { white-space: normal; }
-      .alias, .cbu-value { white-space: normal; overflow-wrap: anywhere; }
-    }
-  </style>
-</head>
-<body>
-  <div class="stage"></div>
-  <main class="card">
-    <div class="brand">
-      ${logo ? `<img src="${escaparHtmlPantallaCliente(logo)}" alt="${escaparHtmlPantallaCliente(negocio)}">` : `<div class="brand-fallback">${escaparHtmlPantallaCliente(negocio)}</div>`}
-    </div>
-    <section class="content">
-      <p class="kicker">Cuenta corriente</p>
-      <h1>Hola, ${escaparHtmlPantallaCliente(primerNombre)}</h1>
-      <p class="sub">Este es el total pendiente de tu cuenta. Podés transferir usando el alias o el CBU/CVU.</p>
-      <div class="total-box">
-        <span>Total de la deuda</span>
-        <strong>${formatearDinero(saldo)}</strong>
-      </div>
-    </section>
-    <aside class="qr-panel">
-      <h2 class="qr-title">Transferencia</h2>
-      <div class="pay-block">
-        <p class="pay-label">Alias</p>
-        ${alias ? `<p class="alias">${escaparHtmlPantallaCliente(alias)}</p>` : '<p class="alias">Sin alias</p>'}
-      </div>
-      <div class="cbu-box">
-        <p class="cbu-label">CBU / CVU</p>
-        ${cbu ? `<p class="cbu-value">${escaparHtmlPantallaCliente(cbu)}</p>` : '<p class="cbu-value">Sin CBU cargado</p>'}
-      </div>
-      <p class="meta">${banco ? escaparHtmlPantallaCliente(banco) : 'Cuenta de cobro'}${titular ? ` · ${escaparHtmlPantallaCliente(titular)}` : ''}</p>
-      ${detalle ? `<p class="detail">${escaparHtmlPantallaCliente(detalle)}</p>` : ''}
-    </aside>
-  </main>
-</body>
-</html>`;
+  // La deuda se ve solo mientras la cuenta está abierta acá: al cerrarla, la
+  // pantalla del cliente vuelve a la bienvenida.
+  const abrirWidgetCuentaCorrienteDisplay = async (cliente = null) => {
+    if (!cliente?.id) return;
+    if (await abrirVentanaPantallaCliente()) setCuentaEnDisplay(cliente.id);
   };
-
-  const abrirWidgetCuentaCorrienteDisplay = async (cliente = null, estadoCuenta = null) => {
-    if (!cliente || typeof window === 'undefined') return;
-    let caracteristicas = 'popup=yes,width=980,height=720';
-    let pantallaObjetivo = null;
-    try {
-      if (typeof window.getScreenDetails === 'function') {
-        const detallesPantalla = await window.getScreenDetails();
-        const pantallas = Array.from(detallesPantalla?.screens || []);
-        const actual = detallesPantalla?.currentScreen || null;
-        pantallaObjetivo = pantallas.find((pantalla) => pantalla !== actual)
-          || pantallas.find((pantalla) => !pantalla.isInternal)
-          || null;
-        if (pantallaObjetivo) {
-          const left = Math.round(pantallaObjetivo.availLeft ?? pantallaObjetivo.left ?? 0);
-          const top = Math.round(pantallaObjetivo.availTop ?? pantallaObjetivo.top ?? 0);
-          const width = Math.round(pantallaObjetivo.availWidth ?? pantallaObjetivo.width ?? 980);
-          const height = Math.round(pantallaObjetivo.availHeight ?? pantallaObjetivo.height ?? 720);
-          caracteristicas = `popup=yes,left=${left},top=${top},width=${width},height=${height}`;
-        }
-      }
-    } catch (error) {
-      console.warn('No se pudo detectar automáticamente la segunda pantalla para cuenta corriente', error);
-    }
-    const ventana = window.open('', 'seniorflow_pantalla_cliente_pv', caracteristicas);
-    if (!ventana) {
-      await notificarSistema('El navegador bloqueó la pantalla del cliente. Permití ventanas emergentes para SeniorFlow e intentá de nuevo.', {
-        tipo: 'warning',
-        titulo: 'Pantalla cliente bloqueada'
-      });
-      return;
-    }
-    if (pantallaObjetivo) {
-      try {
-        ventana.moveTo(
-          Math.round(pantallaObjetivo.availLeft ?? pantallaObjetivo.left ?? 0),
-          Math.round(pantallaObjetivo.availTop ?? pantallaObjetivo.top ?? 0)
-        );
-        ventana.resizeTo(
-          Math.round(pantallaObjetivo.availWidth ?? pantallaObjetivo.width ?? 980),
-          Math.round(pantallaObjetivo.availHeight ?? pantallaObjetivo.height ?? 720)
-        );
-      } catch (error) {
-        console.warn('No se pudo posicionar la pantalla cliente en el segundo monitor', error);
-      }
-    }
-    if (displayInventarioTimerRef.current) {
-      clearTimeout(displayInventarioTimerRef.current);
-      displayInventarioTimerRef.current = null;
-    }
-    setDisplayInventarioActivo(false);
-    setProductoDisplayInventario(null);
-    pantallaClientePuntoVentaRef.current = ventana;
-    setPantallaClientePuntoVentaActiva(true);
-    pantallaClientePuntoVentaActivaRef.current = true;
-    ventana.document.open();
-    ventana.document.write(generarHtmlDisplayCuentaCorriente(cliente, estadoCuenta));
-    ventana.document.close();
-    ventana.__sfUltimoHtmlPantalla = '';
-    ventana.focus();
-  };
+  useEffect(() => {
+    if (cuentaEnDisplay && clienteSeleccionado?.id !== cuentaEnDisplay) setCuentaEnDisplay('');
+  }, [cuentaEnDisplay, clienteSeleccionado?.id]);
 
   const cambiarModoPantallaClientePuntoVenta = (modo = 'carrito') => {
     setModoPantallaClientePuntoVenta(modo);
@@ -13059,7 +12679,7 @@ function AppInterna() {
   };
 
   const refrescarPantallaClientePuntoVentaPronto = () => {
-    if (!pantallaClientePuntoVentaActivaRef.current) return;
+    if (!pantallaClientePuntoVentaRef.current) return;
     requestAnimationFrame(() => {
       actualizarPantallaClientePuntoVenta();
       requestAnimationFrame(() => actualizarPantallaClientePuntoVenta());
@@ -13073,39 +12693,10 @@ function AppInterna() {
     refrescarPantallaClientePuntoVentaPronto();
   };
 
+  // Sigue a todo lo que pasa en la caja. Si el contenido no cambió no toca nada.
   useEffect(() => {
-    if (!pantallaClientePuntoVentaActiva) return;
-    if (displayInventarioActivo) return;
-    actualizarPantallaClientePuntoVenta();
-  }, [
-    pantallaClientePuntoVentaActiva,
-    displayInventarioActivo,
-    modoPantallaClientePuntoVenta,
-    itemsPantallaClientePuntoVenta,
-    itemDestacadoPantallaClientePuntoVenta,
-    totalFormularioPuntoVenta,
-    totalCobroPuntoVenta,
-    efectivoRecibidoPuntoVenta,
-    cierrePantallaClientePuntoVenta,
-    pagoPendientePuntoVenta,
-    modalActivo,
-    formPuntoVenta.metodoPago,
-    formPuntoVenta.clienteId,
-    formPuntoVenta.clienteNombre,
-    formPuntoVenta.busquedaCliente,
-    formPuntoVenta.whatsapp,
-    configuracion?.nombre,
-    configuracion?.logo,
-    configuracion?.logoCorporativo,
-    configuracion?.empresaLogo,
-    configuracion?.pagoAlias,
-    configuracion?.pagoCbu,
-    configuracion?.pagoBanco
-  ]);
-
-  useEffect(() => {
-    pantallaClientePuntoVentaActivaRef.current = pantallaClientePuntoVentaActiva;
-  }, [pantallaClientePuntoVentaActiva]);
+    if (pantallaClientePuntoVentaRef.current) actualizarPantallaClientePuntoVenta();
+  });
 
   useEffect(() => () => {
     if (scrollCarritoPantallaClienteRafRef.current) {
@@ -13138,172 +12729,29 @@ function AppInterna() {
     pantallaClientePuntoVentaRef.current = null;
   }, []);
 
-  const generarHtmlDisplayInventario = (producto = null) => {
-    const negocio = textoSeguroTrim(configuracion?.nombre, 'Mi negocio');
-    const logo = textoSeguroTrim(configuracion?.logo || configuracion?.logoCorporativo || configuracion?.empresaLogo, LOGO_EMPRESA_FALLBACK_URL);
-    const precio = producto ? obtenerPrecioVentaProductoActualizado(producto) : 0;
-    const codigo = textoSeguroTrim(producto?.codigo || producto?.codigoInterno || producto?.codigoBarras, 'Producto');
-    const descripcion = textoSeguroTrim(producto?.descripcion, 'Seleccioná un producto del inventario');
-    const marca = textoSeguroTrim(producto?.marca, '');
-    const unidad = textoSeguroTrim(producto?.unidad, 'unid');
-    const imagen = textoSeguroTrim(producto?.imagen, '');
-    const logoMarca = textoSeguroTrim(producto?.logoMarca, '');
-    const categoria = textoSeguroTrim(producto ? obtenerCategoriaProducto(producto) : '', '');
-    const iniciales = textoSeguroTrim(negocio, 'SF').slice(0, 2).toUpperCase();
-    return `<!doctype html>
-<html lang="es">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Display inventario · ${escaparHtmlPantallaCliente(negocio)}</title>
-  <style>
-    * { box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-    body { font-family: Manrope, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #eef4f8; color: #0f172a; }
-    .stage { position: relative; width: calc(100*var(--sf-1vw,1vw)); height: calc(100*var(--sf-1vh,1vh)); display: grid; place-items: center; overflow: hidden; padding: clamp(18px, calc(3*var(--sf-1vw,1vw)), 42px); }
-    .welcome-bg { position: absolute; inset: 0; display: grid; place-items: center; background:
-      radial-gradient(circle at 20% 10%, rgba(14,165,233,.16), transparent 34%),
-      radial-gradient(circle at 82% 18%, rgba(16,185,129,.16), transparent 32%),
-      linear-gradient(135deg, #f8fafc 0%, #eaf2f7 100%); }
-    .welcome-bg::before { content: ""; position: absolute; inset: 0; opacity: .38; background-image: radial-gradient(#94a3b8 1px, transparent 1px); background-size: 28px 28px; }
-    .welcome-card { position: relative; width: min(860px, calc(86*var(--sf-1vw,1vw))); min-height: min(470px, calc(62*var(--sf-1vh,1vh))); border-radius: 38px; background: rgba(255,255,255,.72); border: 1px solid rgba(203,213,225,.72); box-shadow: 0 34px 90px rgba(15,23,42,.12); display: grid; place-items: center; align-content: center; gap: 28px; filter: blur(${producto ? '7px' : '0'}); transform: scale(${producto ? '.98' : '1'}); transition: .25s ease; }
-    .welcome-card h1 { margin: 0; font-size: clamp(62px, calc(8*var(--sf-1vw,1vw)), 124px); line-height: .9; font-weight: 950; letter-spacing: 0; color: #0f172a; }
-    .welcome-card img { width: min(420px, calc(62*var(--sf-1vw,1vw))); max-height: 150px; object-fit: contain; }
-    .brand-fallback { width: 180px; height: 96px; border-radius: 24px; display: grid; place-items: center; background: #0f766e; color: white; font-size: 40px; font-weight: 950; }
-    .widget { position: relative; z-index: 2; width: min(1240px, calc(94*var(--sf-1vw,1vw))); height: min(620px, calc(80*var(--sf-1vh,1vh))); border-radius: 30px; background: rgba(255,255,255,.96); border: 1px solid rgba(226,232,240,.95); box-shadow: 0 34px 86px rgba(15,23,42,.20); backdrop-filter: blur(18px); overflow: hidden; display: ${producto ? 'grid' : 'none'}; grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); }
-    .media { position: relative; min-width: 0; min-height: 0; display: grid; place-items: center; background: #ffffff; border-right: 1px solid #e5e7eb; padding: clamp(34px, calc(4.2*var(--sf-1vw,1vw)), 64px); overflow: hidden; }
-    .media::after { content: ""; position: absolute; inset: 22px; border-radius: 26px; border: 1px solid #eef2f7; pointer-events: none; }
-    .product-img { position: relative; z-index: 1; max-width: 78%; max-height: 72%; width: auto; height: auto; object-fit: contain; }
-    .empty-img { position: relative; z-index: 1; width: min(250px, calc(42*var(--sf-1vw,1vw))); aspect-ratio: 1; border-radius: 30px; background: linear-gradient(135deg, #0f766e, #2563eb); color: white; display: grid; place-items: center; font-size: 72px; font-weight: 950; }
-    .brand-chip { position: absolute; top: 28px; left: 28px; z-index: 3; width: 142px; height: 62px; background: transparent; border: 0; box-shadow: none; display: grid; place-items: center; padding: 0; color: #0f172a; font-size: 16px; font-weight: 950; overflow: visible; text-shadow: 0 1px 0 rgba(255,255,255,.9); }
-    .brand-chip img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
-    .info { min-width: 0; min-height: 0; padding: clamp(30px, calc(3.4*var(--sf-1vw,1vw)), 50px); display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; align-content: center; gap: clamp(12px, calc(1.6*var(--sf-1vw,1vw)), 22px); overflow: hidden; }
-    .top-logo { width: min(250px, calc(32*var(--sf-1vw,1vw))); max-height: 64px; object-fit: contain; object-position: left center; }
-    .fallback-logo { width: 120px; height: 62px; border-radius: 18px; display: grid; place-items: center; background: #0f172a; color: white; font-size: 28px; font-weight: 950; }
-    .kicker { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
-    .pill { display: inline-flex; align-items: center; min-height: 28px; border-radius: 999px; padding: 6px 10px; background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; font-size: clamp(10px, .calc(9*var(--sf-1vw,1vw)), 12px); font-weight: 950; text-transform: uppercase; letter-spacing: .08em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    h2 { margin: 0; color: #0f172a; font-size: clamp(30px, calc(3.6*var(--sf-1vw,1vw)), 54px); line-height: 1.02; font-weight: 950; letter-spacing: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; align-self: center; }
-    .price-box { display: grid; gap: 6px; min-width: 0; overflow: hidden; }
-    .price-box span { color: #64748b; font-size: clamp(12px, calc(1*var(--sf-1vw,1vw)), 15px); font-weight: 900; text-transform: uppercase; letter-spacing: .12em; }
-    .price-box strong { color: #047857; font-size: clamp(46px, calc(5.4*var(--sf-1vw,1vw)), 82px); line-height: .92; font-weight: 950; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: clip; }
-    .meta { display: flex; flex-wrap: wrap; gap: 10px; color: #334155; font-size: 16px; font-weight: 850; }
-    .meta b { color: #0f172a; }
-    .hint { margin: 0; color: #94a3b8; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .14em; }
-    @media (max-width: 850px) {
-      .widget { grid-template-columns: 1fr; height: min(780px, calc(90*var(--sf-1vh,1vh))); }
-      .media { border-right: 0; border-bottom: 1px solid #e5e7eb; min-height: calc(42*var(--sf-1vh,1vh)); }
-      .info { padding: 26px; }
-      .price-box strong { white-space: normal; }
-    }
-  </style>
-</head>
-<body>
-  <main class="stage">
-    <section class="welcome-bg">
-      <div class="welcome-card">
-        <h1>Bienvenidos</h1>
-        ${logo ? `<img src="${escaparHtmlPantallaCliente(logo)}" alt="${escaparHtmlPantallaCliente(negocio)}">` : `<div class="brand-fallback">${escaparHtmlPantallaCliente(iniciales)}</div>`}
-      </div>
-    </section>
-    <section class="widget">
-      <div class="media">
-        ${logoMarca ? `<div class="brand-chip"><img src="${escaparHtmlPantallaCliente(logoMarca)}" alt=""></div>` : (marca ? `<div class="brand-chip">${escaparHtmlPantallaCliente(marca)}</div>` : '')}
-        ${imagen ? `<img class="product-img" src="${escaparHtmlPantallaCliente(imagen)}" alt="${escaparHtmlPantallaCliente(descripcion)}">` : `<div class="empty-img">${escaparHtmlPantallaCliente(iniciales)}</div>`}
-      </div>
-      <div class="info">
-        ${logo ? `<img class="top-logo" src="${escaparHtmlPantallaCliente(logo)}" alt="${escaparHtmlPantallaCliente(negocio)}">` : `<div class="fallback-logo">${escaparHtmlPantallaCliente(iniciales)}</div>`}
-        <p class="kicker">
-          <span class="pill">${escaparHtmlPantallaCliente(codigo)}</span>
-          ${categoria ? `<span class="pill">${escaparHtmlPantallaCliente(categoria)}</span>` : ''}
-          <span class="pill">${escaparHtmlPantallaCliente(unidad)}</span>
-        </p>
-        <h2>${escaparHtmlPantallaCliente(descripcion)}</h2>
-        <div class="price-box">
-          <span>Precio final</span>
-          <strong>${formatearDinero(precio)}</strong>
-        </div>
-        <p class="hint">Vista rápida desde inventario</p>
-      </div>
-    </section>
-  </main>
-</body>
-</html>`;
-  };
-
-  const actualizarDisplayInventario = (producto = productoDisplayInventario) => {
-    const ventana = pantallaClientePuntoVentaRef.current;
-    if (!ventana || ventana.closed) {
-      setDisplayInventarioActivo(false);
-      setPantallaClientePuntoVentaActiva(false);
-      pantallaClientePuntoVentaRef.current = null;
-      return;
-    }
-    ventana.document.open();
-    ventana.__sfUltimoHtmlPantalla = '';
-    ventana.document.write(generarHtmlDisplayInventario(producto));
-    ventana.document.close();
-  };
-
-  const abrirDisplayInventario = async (productoInicial = productoDisplayInventario) => {
-    if (typeof window === 'undefined') return;
-    let ventana = pantallaClientePuntoVentaRef.current;
-    if (!ventana || ventana.closed) {
-      ventana = window.open('', 'seniorflow_pantalla_cliente_pv', 'popup=yes,width=980,height=720');
-    }
-    if (!ventana) {
-      await notificarSistema('El navegador bloqueó la pantalla del cliente. Permití ventanas emergentes e intentá de nuevo.', {
-        tipo: 'warning',
-        titulo: 'Pantalla cliente bloqueada'
-      });
-      return;
-    }
-    pantallaClientePuntoVentaRef.current = ventana;
-    setPantallaClientePuntoVentaActiva(true);
+  const abrirDisplayInventario = async () => {
+    if (!(await abrirVentanaPantallaCliente())) return;
+    setCuentaEnDisplay('');
+    setProductoDisplayInventario(null);
     setDisplayInventarioActivo(true);
-    ventana.focus();
-    setTimeout(() => actualizarDisplayInventario(productoInicial), 0);
   };
 
   const cerrarDisplayInventario = () => {
-    if (displayInventarioTimerRef.current) {
-      clearTimeout(displayInventarioTimerRef.current);
-      displayInventarioTimerRef.current = null;
-    }
     setDisplayInventarioActivo(false);
     setProductoDisplayInventario(null);
-    setTimeout(() => actualizarPantallaClientePuntoVenta(), 0);
   };
 
-  const reiniciarTimerDisplayInventario = () => {
-    if (displayInventarioTimerRef.current) clearTimeout(displayInventarioTimerRef.current);
-    displayInventarioTimerRef.current = setTimeout(() => {
-      setProductoDisplayInventario(null);
-      actualizarDisplayInventario(null);
-    }, 60000);
-  };
-
+  // Muestra el producto por el que pasa el mouse; al minuto sin moverse vuelve a la
+  // bienvenida.
   const mostrarProductoEnDisplayInventario = (producto = null) => {
     if (!producto || !displayInventarioActivo) return;
     setProductoDisplayInventario(producto);
-    reiniciarTimerDisplayInventario();
-    setTimeout(() => actualizarDisplayInventario(producto), 0);
+    if (displayInventarioTimerRef.current) clearTimeout(displayInventarioTimerRef.current);
+    displayInventarioTimerRef.current = setTimeout(() => setProductoDisplayInventario(null), 60000);
   };
-
-  useEffect(() => {
-    if (!displayInventarioActivo) return;
-    actualizarDisplayInventario(productoDisplayInventario);
-  }, [
-    displayInventarioActivo,
-    productoDisplayInventario,
-    configuracion?.nombre,
-    configuracion?.logo,
-    configuracion?.logoCorporativo,
-    configuracion?.empresaLogo
-  ]);
 
   useEffect(() => () => {
     if (displayInventarioTimerRef.current) clearTimeout(displayInventarioTimerRef.current);
-    displayInventarioRef.current = null;
   }, []);
 
   const seleccionarClienteCuentaCorriente = (cliente) => {
@@ -13383,6 +12831,7 @@ const abrirPuntoVenta = () => {
     }
     setDisplayInventarioActivo(false);
     setProductoDisplayInventario(null);
+    setCuentaEnDisplay('');
     setItemIdPuntoVentaParaStock('');
     setMostrarSugerenciasClientePuntoVenta(false);
     setEfectivoRecibidoPuntoVenta('');
@@ -37835,7 +37284,7 @@ function obtenerCategoriaProducto(producto) {
                       cerrarDisplayInventario();
                       return;
                     }
-                    abrirDisplayInventario(productoDisplayInventario);
+                    abrirDisplayInventario();
                   }}
                   className={`h-10 w-full sm:w-10 shrink-0 rounded-xl shadow-sm transition-all active:scale-95 inline-flex items-center justify-center border ${
                     displayInventarioActivo
