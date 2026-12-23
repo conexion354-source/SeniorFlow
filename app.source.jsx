@@ -1401,6 +1401,17 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-256',
+    fecha: '2026-12-22',
+    titulo: 'Volver precios atrás y precio por rollo',
+    cambios: [
+      'Historial y volver atrás se rehizo: devuelve precio, costo, condiciones del proveedor y fecha de actualización. Antes perdía datos del proveedor y no devolvía las fechas.',
+      'Antes de aplicar muestra qué va a cambiar en cada producto, no pisa los que cambiaste después y guarda una copia para poder deshacerlo.',
+      'Con una unidad de compra elegida (rollo, caja, paquete), la lista del proveedor es siempre el precio de esa unidad y queda como la escribiste al volver a abrir el producto. Abajo se ve el costo por metro o unidad.',
+      'Se quitó el tilde «La lista es por rollo»: ahora depende solo de la unidad de compra.'
+    ]
+  },
+  {
     version: '2026.12.22-255',
     fecha: '2026-12-22',
     titulo: 'Paginador, orden de Inventario y doble clic',
@@ -4184,8 +4195,21 @@ const normalizarProveedorCosto = (costo = {}, index = 0) => ({
   origenDetalle: textoSeguroTrim(costo?.origenDetalle, ''),
   // Equivalencia de compra de este proveedor (null = usa la del producto).
   unidadCompra: textoSeguroTrim(costo?.unidadCompra, ''),
-  unidadesPorCompra: (costo?.unidadesPorCompra === null || costo?.unidadesPorCompra === undefined) ? null : costo.unidadesPorCompra
+  unidadesPorCompra: (costo?.unidadesPorCompra === null || costo?.unidadesPorCompra === undefined) ? null : costo.unidadesPorCompra,
+  // Precio de lista del rollo o paquete tal como se escribió. El costo que usa
+  // el sistema es siempre por unidad de venta (metro, unidad…).
+  listaCompra: parseNumeroBasico(costo?.listaCompra) > 0 ? parseNumeroBasico(costo.listaCompra) : ''
 });
+const etiquetaUnidadVentaSingular = (unidad = '') => ({ mts: 'metro', lts: 'litro', kg: 'kilo', cm: 'cm' }[unidad] || 'unidad');
+// Precio de lista por unidad de compra. Si el costo cambió por otro lado (una
+// compra, una importación), lo escrito ya no vale y se calcula del costo.
+const precioListaDeCompra = (fila = {}, factor = 1, factorIva = 1) => {
+  const costo = parseNumeroBasico(fila?.costo) * factorIva;
+  if (!(factor > 1)) return Number(costo.toFixed(2));
+  const escrito = parseNumeroBasico(fila?.listaCompra);
+  if (escrito > 0 && Math.abs(escrito / factor - costo) <= 0.006) return escrito;
+  return Number((costo * factor).toFixed(2));
+};
 const elegirProveedorVigente = (costos = []) => {
   const validos = (costos || []).filter((costo) => parseNumeroBasico(costo?.costo) > 0);
   if (!validos.length) return null;
@@ -6705,6 +6729,8 @@ function AppInterna() {
   const [modMasivaPreciosIndividuales, setModMasivaPreciosIndividuales] = useState({});
   const [modMasivaRecalcularPrecioCosto, setModMasivaRecalcularPrecioCosto] = useState(false);
   const [respaldosPrecios, setRespaldosPrecios] = useState([]);
+  const [limiteRespaldosPrecios, setLimiteRespaldosPrecios] = useState(30);
+  const [revisionRespaldo, setRevisionRespaldo] = useState(null);
   const [confirmacionMasiva, setConfirmacionMasiva] = useState(null);
   const [modMasivaFiltroEstado, setModMasivaFiltroEstado] = useState('');
   useEffect(() => {
@@ -23295,7 +23321,9 @@ const abrirPuntoVenta = () => {
       condicionCompra: condActual?.nombre || 'Contado',
       descuentos: overrideDesc ? fila.descuentosOverride : (condActual?.descuentos || ['', '', '', '', '']),
       gastos: overrideGastos ? fila.gastosOverride : (condActual?.gastos ?? ''),
-      lista: String(listaConIvaFila ? Number((costoFila * (1 + factorIvaLista(ivaListaFila))).toFixed(2)) : costoFila),
+      lista: String(precioListaDeCompra(fila, obtenerFactorCompraProducto({ ...formProducto, proveedoresCostos: [fila] }, fila.proveedor || ''), listaConIvaFila ? 1 + factorIvaLista(ivaListaFila) : 1)),
+      factorAlAbrir: obtenerFactorCompraProducto({ ...formProducto, proveedoresCostos: [fila] }, fila.proveedor || ''),
+      listaAlAbrir: costoFila,
       unidadCompra: (fila.unidadesPorCompra !== null && fila.unidadesPorCompra !== undefined) ? (fila.unidadCompra || '') : (formProducto.unidadCompra || ''),
       unidadesPorCompra: (fila.unidadesPorCompra !== null && fila.unidadesPorCompra !== undefined) ? String(fila.unidadesPorCompra || '') : (formProducto.unidadesPorCompra || ''),
       moneda: fila.moneda || 'ARS',
@@ -23323,7 +23351,12 @@ const abrirPuntoVenta = () => {
     }
     const unidadCompraGuardar = ed.unidadCompra !== undefined ? ed.unidadCompra : (formProducto.unidadCompra || '');
     const unidadesPorCompraGuardar = ed.unidadesPorCompra !== undefined ? ed.unidadesPorCompra : (formProducto.unidadesPorCompra || '');
-    const factorListaBulto = (ed.listaPorBulto && parseNumeroBasico(unidadesPorCompraGuardar) > 1) ? parseNumeroBasico(unidadesPorCompraGuardar) : 1;
+    if (textoSeguroTrim(unidadCompraGuardar, '') && !(parseNumeroBasico(unidadesPorCompraGuardar) > 0)) {
+      notificarSistema(`Completá cuántos ${etiquetaUnidadVentaPlural(formProducto.unidad)} trae cada ${textoSeguroTrim(unidadCompraGuardar, 'bulto').toLowerCase()}.`, { tipo: 'warning', titulo: 'Falta la cantidad' });
+      return;
+    }
+    // Con unidad de compra elegida, la lista es siempre el precio de esa unidad.
+    const factorListaBulto = parseNumeroBasico(unidadesPorCompraGuardar) > 1 ? parseNumeroBasico(unidadesPorCompraGuardar) : 1;
     const listaNum = parseNumeroBasico(ed.lista) / factorListaBulto;
     const aplicaIvaLista = Boolean(ed.listaConIva) && !ed.esCompra;
     const costoSinIva = aplicaIvaLista ? listaNum / (1 + factorIvaLista(ed.ivaLista)) : listaNum;
@@ -23333,7 +23366,8 @@ const abrirPuntoVenta = () => {
       id: filaPrev?.id,
       proveedor: maestro?.nombre || nombre,
       codigoProveedor: ed.codigoProveedor,
-      costo: costoSinIva > 0 ? costoSinIva.toFixed(2) : '',
+      costo: costoSinIva > 0 ? (factorListaBulto > 1 ? String(Number(costoSinIva.toFixed(4))) : costoSinIva.toFixed(2)) : '',
+      listaCompra: factorListaBulto > 1 ? parseNumeroBasico(ed.lista) : '',
       unidadCompra: parseNumeroBasico(unidadesPorCompraGuardar) > 1 ? textoSeguroTrim(unidadCompraGuardar, 'bulto') : '',
       unidadesPorCompra: parseNumeroBasico(unidadesPorCompraGuardar) > 1 ? parseNumeroBasico(unidadesPorCompraGuardar) : '',
       moneda: ed.moneda,
@@ -23346,7 +23380,7 @@ const abrirPuntoVenta = () => {
       ivaLista: aplicaIvaLista ? ed.ivaLista : '',
       actualizado: obtenerFechaInputLocal(),
       ...(() => {
-        const cambioCosto = !filaPrev || Math.abs(parseNumeroBasico(filaPrev?.costo) - (costoSinIva > 0 ? Number(costoSinIva.toFixed(2)) : 0)) > 0.004;
+        const cambioCosto = !filaPrev || Math.abs(parseNumeroBasico(filaPrev?.costo) - (costoSinIva > 0 ? Number(costoSinIva.toFixed(factorListaBulto > 1 ? 4 : 2)) : 0)) > (factorListaBulto > 1 ? 0.00005 : 0.004);
         return cambioCosto
           ? { origenActualizacion: 'manual', origenDetalle: `Carga manual${usuarioActual?.nombre ? ` (${usuarioActual.nombre})` : ''}` }
           : { origenActualizacion: filaPrev?.origenActualizacion || '', origenDetalle: filaPrev?.origenDetalle || '' };
@@ -24416,7 +24450,10 @@ const abrirPuntoVenta = () => {
     setOperacionPreciosEnCurso((prev) => ({ ...prev, activo: false }));
   };
 
+  // Copia previa de un producto (versión 2): guarda el proveedor completo y las
+  // fechas, para que restaurar lo deje exactamente como estaba.
   const construirDatosRespaldoPrecio = (producto = {}) => ({
+    version: 2,
     codigo: producto?.codigo || '',
     codigoInterno: producto?.codigoInterno || '',
     codigoBarras: producto?.codigoBarras || '',
@@ -24429,23 +24466,90 @@ const abrirPuntoVenta = () => {
     ganancia: producto?.ganancia ?? '',
     iva: producto?.iva || '',
     costoIvaIncluido: Boolean(producto?.costoIvaIncluido),
+    usarCostoPromedioProveedores: Boolean(producto?.usarCostoPromedioProveedores),
+    fechaActualizacionPrecio: producto?.fechaActualizacionPrecio || null,
+    fechaActualizacionCostoProveedor: producto?.fechaActualizacionCostoProveedor || null,
+    ultimoCambioCostoProveedor: producto?.ultimoCambioCostoProveedor || null,
     ...(producto?.descripcion !== undefined ? { descripcion: producto.descripcion } : {}),
     ...(producto?.marca !== undefined ? { marca: producto.marca } : {}),
     ...(producto?.logoMarca !== undefined ? { logoMarca: producto.logoMarca } : {}),
-    proveedoresCostos: (Array.isArray(producto?.proveedoresCostos) ? producto.proveedoresCostos : []).map((costo, index) => ({
-      proveedor: costo?.proveedor || '',
-      codigoProveedor: costo?.codigoProveedor || '',
-      costo: costo?.costo ?? '',
-      costoSinIva: costo?.costoSinIva ?? '',
-      gastoCosto: costo?.gastoCosto ?? '',
-      descuento: costo?.descuento ?? '',
-      moneda: costo?.moneda || 'ARS',
-      ivaIncluido: Boolean(costo?.ivaIncluido),
-      recomendado: Boolean(costo?.recomendado),
-      actualizado: costo?.actualizado || '',
-      orden: Number.isFinite(Number(costo?.orden)) ? Number(costo.orden) : index
-    }))
+    proveedoresCostos: (Array.isArray(producto?.proveedoresCostos) ? producto.proveedoresCostos : []).map((costo) => ({ ...costo }))
   });
+
+  // Datos con los que vuelve un producto. Los respaldos anteriores a la versión 2
+  // no guardaban las condiciones del proveedor ni las fechas: se toman del
+  // producto actual y se comprueba que el costo dé igual al que tenía.
+  const construirRestauracionPrecio = (data = {}, actual = {}, fechaRespaldo = '') => {
+    const { version, ...datos } = data || {};
+    if (Number(version) >= 2) return { datos, exacta: true };
+    const claveProveedor = (costo) => normalizarClaveProveedorFlexible(costo?.proveedor || '');
+    const actuales = Array.isArray(actual?.proveedoresCostos) ? actual.proveedoresCostos : [];
+    const filas = (Array.isArray(datos.proveedoresCostos) ? datos.proveedoresCostos : []).map((guardada, index) => {
+      const { orden, ...campos } = guardada || {};
+      const misma = actuales.find((costo) => claveProveedor(costo) && claveProveedor(costo) === claveProveedor(guardada)) || {};
+      return normalizarProveedorCosto({ ...misma, ...campos, origenActualizacion: '', origenDetalle: '' }, index);
+    });
+    const costoGuardado = parseNumeroBasico(datos.costo);
+    const principal = Math.max(0, filas.findIndex((fila) => fila.recomendado));
+    let exacta = true;
+    if (filas[principal] && costoGuardado > 0) {
+      const base = filas[principal];
+      const opciones = [
+        base,
+        { ...base, costoEsLista: true, costoConfirmadoCompra: false },
+        { ...base, costoEsLista: false, costoConfirmadoCompra: true },
+        { ...base, costoEsLista: false, costoConfirmadoCompra: false },
+        { ...base, costoEsLista: false, costoConfirmadoCompra: true, descuento: '', gastoCosto: '', costoSinIva: '', descuentosOverride: null, gastosOverride: null }
+      ].map((fila) => ({ fila, error: Math.abs(convertirCostoProveedorAPesos(fila, actual) - costoGuardado) }));
+      const mejor = opciones.reduce((a, b) => (b.error < a.error - 0.005 ? b : a));
+      filas[principal] = mejor.fila;
+      exacta = mejor.error <= Math.max(0.02, costoGuardado * 0.0005);
+    }
+    const fechas = filas.map((fila) => String(fila?.actualizado || '')).filter((f) => obtenerTimestampFechaProducto(f) > 0)
+      .sort((a, b) => obtenerTimestampFechaProducto(b) - obtenerTimestampFechaProducto(a));
+    const cambio = actual?.ultimoCambioCostoProveedor || null;
+    return {
+      exacta,
+      datos: {
+        ...datos,
+        proveedoresCostos: filas,
+        fechaActualizacionPrecio: fechas[0] || null,
+        fechaActualizacionCostoProveedor: fechas[0] || null,
+        ultimoCambioCostoProveedor: cambio && new Date(cambio.fecha || 0).getTime() < new Date(fechaRespaldo || 0).getTime() ? cambio : null
+      }
+    };
+  };
+
+  // Qué pasaría con cada producto del respaldo. No escribe nada.
+  const prepararRestauracionPrecios = async (respaldo = null) => {
+    const itemsSnapshot = await getDocs(collection(db, 'respaldos_precios', respaldo.id, 'productos'));
+    const porId = new Map((productos || []).map((producto) => [producto.id, producto]));
+    // La operación pudo tardar en terminar: recién después de este margen un
+    // cambio se considera hecho por otra persona u otra operación.
+    const limite = respaldo.fechaFin ? new Date(respaldo.fechaFin).getTime() + 1000 : new Date(respaldo.fecha || 0).getTime() + 15 * 60 * 1000;
+    return itemsSnapshot.docs.map((documento) => {
+      const item = documento.data() || {};
+      const id = item.productoId || documento.id;
+      const actual = porId.get(id) || null;
+      if (!actual || !item.data) return { id, codigo: item.codigo || '', descripcion: item.data?.descripcion || 'Producto eliminado', falta: true };
+      const { datos, exacta } = construirRestauracionPrecio(item.data, actual, respaldo.fecha);
+      const ultima = Math.max(0, ...[actual.fechaActualizacionPrecio, actual.fechaActualizacionCostoProveedor, actual.fechaRestauracionPrecio].map((f) => new Date(f || 0).getTime() || 0));
+      return {
+        id,
+        actual,
+        datos,
+        exacta,
+        codigo: actual.codigo || item.codigo || '',
+        descripcion: actual.descripcion || '',
+        precioHoy: parseNumeroBasico(actual.precio),
+        precioVuelve: parseNumeroBasico(datos.precio),
+        costoHoy: parseNumeroBasico(actual.costo),
+        costoVuelve: parseNumeroBasico(datos.costo),
+        fechaVuelve: datos.fechaActualizacionPrecio,
+        cambioDespues: ultima > limite
+      };
+    });
+  };
 
   const crearRespaldoPreciosPersistente = async ({
     productosObjetivo = [],
@@ -24514,7 +24618,7 @@ const abrirPuntoVenta = () => {
     };
 
     return {
-      finalizar: async () => { if (respaldoRef) await updateDoc(respaldoRef, { cantidad }); },
+      finalizar: async () => { if (respaldoRef) await cerrarRespaldoPrecios(respaldoRef.id, { cantidad }); },
       respaldar: async (producto = null) => {
         if (!producto?.id || idsRespaldados.has(producto.id)) return null;
         const refRespaldo = await asegurarCabecera();
@@ -24532,15 +24636,24 @@ const abrirPuntoVenta = () => {
     };
   };
 
+  // Marca cuándo terminó la operación: todo cambio posterior a este momento es
+  // ajeno a ella y no se pisa al volver atrás.
+  const cerrarRespaldoPrecios = async (respaldoId = '', extra = {}) => {
+    if (!respaldoId) return;
+    try { await updateDoc(doc(db, 'respaldos_precios', respaldoId), { ...extra, fechaFin: new Date().toISOString() }); }
+    catch (error) { console.error('No se pudo cerrar el respaldo de precios', error); }
+  };
+
   const abrirRespaldosPrecios = async () => {
+    setRevisionRespaldo(null);
     setModalActivo('respaldos_precios');
     setCargandoRespaldosPrecios(true);
     try {
       const snapshot = await getDocs(collection(db, 'respaldos_precios'));
       const respaldos = snapshot.docs
         .map((documento) => ({ id: documento.id, ...documento.data() }))
-        .sort((a, b) => new Date(b.fecha || 0).getTime() - new Date(a.fecha || 0).getTime())
-        .slice(0, 30);
+        .sort((a, b) => new Date(b.fecha || 0).getTime() - new Date(a.fecha || 0).getTime());
+      setLimiteRespaldosPrecios(30);
       setRespaldosPrecios(respaldos);
     } catch (error) {
       console.error('No se pudieron cargar respaldos de precios', error);
@@ -24553,76 +24666,77 @@ const abrirPuntoVenta = () => {
     }
   };
 
-  const restaurarRespaldoPrecios = async (respaldo = null) => {
-    if (!respaldo?.id) return;
-    if (respaldo.estado === 'restaurado') {
-      await notificarSistema('Este respaldo ya fue restaurado antes; no se vuelve a aplicar para no pisar cambios hechos desde entonces.', {
-        tipo: 'warning',
-        titulo: 'Respaldo ya restaurado'
-      });
-      return;
-    }
-    const confirmar = await confirmarSistema(`Se restaurarán ${respaldo.cantidad || 0} producto(s) al estado previo de este respaldo.\n\nEsto reemplaza precios, costos, proveedores, stock y datos guardados en esos productos. ¿Continuar?`, {
-      tipo: 'warning',
-      titulo: 'Restaurar respaldo',
-      textoAceptar: 'Restaurar respaldo'
-    });
-    if (!confirmar) return;
-    const idsCreadosRespaldo = Array.isArray(respaldo.idsCreados) ? respaldo.idsCreados : [];
-    if (idsCreadosRespaldo.length) {
-      const confirmarBorrado = await confirmarSistema(`Esta operación creó ${idsCreadosRespaldo.length} producto(s) nuevo(s).\n\nAl restaurar se eliminarán esos productos nuevos.`, {
-        tipo: 'warning',
-        titulo: 'Eliminar productos creados',
-        textoAceptar: 'Restaurar y eliminar'
-      });
-      if (!confirmarBorrado) return;
-    }
+  const nombreOperacionRespaldo = (respaldo = {}) => {
+    const texto = textoSeguroTrim(respaldo?.titulo, 'Cambio de precios').replace(/^antes de /i, '');
+    return texto.charAt(0).toUpperCase() + texto.slice(1);
+  };
 
+  const revisarRespaldoPrecios = async (respaldo = null) => {
+    if (!respaldo?.id || respaldo.estado === 'restaurado') return;
     setRestaurandoRespaldoPrecios(respaldo.id);
     try {
-      const itemsSnapshot = await getDocs(collection(db, 'respaldos_precios', respaldo.id, 'productos'));
-      const items = itemsSnapshot.docs.map((documento) => ({ id: documento.id, ...documento.data() }));
-      if (!items.length) {
-        await notificarSistema('Este respaldo no tiene productos guardados para restaurar.', {
-          tipo: 'warning',
-          titulo: 'Respaldo vacío'
-        });
+      const filas = await prepararRestauracionPrecios(respaldo);
+      if (!filas.length) {
+        await notificarSistema('Este respaldo no tiene productos guardados para restaurar.', { tipo: 'warning', titulo: 'Respaldo vacío' });
         return;
       }
+      setRevisionRespaldo({ respaldo, filas, incluirPosteriores: false, eliminarCreados: false });
+    } catch (error) {
+      console.error('No se pudo leer el respaldo', error);
+      await notificarSistema('No se pudo leer el respaldo. Revisá la conexión e intentá nuevamente.', { tipo: 'error', titulo: 'Respaldo no disponible' });
+    } finally {
+      setRestaurandoRespaldoPrecios('');
+    }
+  };
 
-      actualizarOperacionPrecios({ activo: true, titulo: 'Restaurando respaldo de precios', fase: 'Restaurando productos', total: items.length, procesadas: 0, detalle: `Preparando ${items.length} producto(s)` });
-
-      await ejecutarEnLotes(items, async (item) => {
-        const productoId = item.productoId || item.id;
-        if (!productoId || !item.data) return;
-        const dataRestaurar = construirDatosRespaldoPrecio(item.data);
-        await updateDoc(doc(db, 'productos', productoId), limpiarDatoFirestore({
-          ...dataRestaurar,
-          fechaRestauracionPrecio: new Date().toISOString()
-        }));
+  const restaurarRespaldoPrecios = async () => {
+    if (!revisionRespaldo || restaurandoRespaldoPrecios) return;
+    const { respaldo, incluirPosteriores, eliminarCreados } = revisionRespaldo;
+    setRestaurandoRespaldoPrecios(respaldo.id);
+    try {
+      // Se vuelve a leer: entre la revisión y el botón pudo cambiar algo.
+      const filas = (await prepararRestauracionPrecios(respaldo)).filter((fila) => !fila.falta && (incluirPosteriores || !fila.cambioDespues));
+      if (!filas.length) {
+        await notificarSistema('No quedó ningún producto para restaurar.', { tipo: 'warning', titulo: 'Sin cambios' });
+        return;
+      }
+      iniciarOperacionPrecios({ titulo: 'Volviendo precios atrás', fase: 'Guardando cómo están hoy', total: filas.length, detalle: `Preparando ${filas.length} producto(s)` });
+      const respaldoPrevio = await crearRespaldoPreciosPersistente({
+        productosObjetivo: filas.map((fila) => fila.actual),
+        tipo: 'restauracion',
+        titulo: `Antes de volver atrás: ${nombreOperacionRespaldo(respaldo)}`,
+        detalle: 'Sirve para deshacer esta restauración',
+        onProgreso: (procesadas, total) => actualizarOperacionPrecios({ procesadas, total })
+      });
+      actualizarOperacionPrecios({ fase: 'Restaurando productos', total: filas.length, procesadas: 0, detalle: `Restaurando ${filas.length} producto(s)` });
+      const fallos = await ejecutarEnLotesTolerante(filas, async (fila) => {
+        await updateDoc(doc(db, 'productos', fila.id), limpiarDatoFirestore({ ...fila.datos, fechaRestauracionPrecio: new Date().toISOString() }));
         actualizarOperacionPrecios((prev) => ({ procesadas: prev.procesadas + 1 }));
       });
-
-      for (const idCreado of idsCreadosRespaldo) {
-        try { await deleteDoc(doc(db, 'productos', idCreado)); } catch (errorBorrado) { console.error('No se pudo eliminar producto creado', errorBorrado); }
+      await cerrarRespaldoPrecios(respaldoPrevio?.id);
+      if (eliminarCreados) {
+        for (const idCreado of (Array.isArray(respaldo.idsCreados) ? respaldo.idsCreados : [])) {
+          try { await deleteDoc(doc(db, 'productos', idCreado)); } catch (errorBorrado) { console.error('No se pudo eliminar producto creado', errorBorrado); }
+        }
       }
-      await updateDoc(doc(db, 'respaldos_precios', respaldo.id), {
-        estado: 'restaurado',
-        fechaRestauracion: new Date().toISOString(),
-        restauradoPor: usuarioActual?.nombre || usuarioActual?.username || ''
-      });
-      await finalizarOperacionPrecios(`Se restauraron ${items.length} producto(s).`);
-      await notificarSistema(`Se restauraron ${items.length} producto(s) desde el respaldo.`, {
-        tipo: 'success',
-        titulo: 'Respaldo restaurado'
-      });
+      const correctos = filas.length - fallos.length;
+      // Con fallos queda disponible, para poder repetirlo.
+      if (!fallos.length) {
+        await updateDoc(doc(db, 'respaldos_precios', respaldo.id), {
+          estado: 'restaurado',
+          fechaRestauracion: new Date().toISOString(),
+          restauradoPor: usuarioActual?.nombre || usuarioActual?.username || ''
+        });
+      }
+      await finalizarOperacionPrecios(`Se restauraron ${correctos} producto(s).`);
+      setRevisionRespaldo(null);
+      await notificarSistema(fallos.length
+        ? `Se restauraron ${correctos} de ${filas.length} producto(s). Fallaron ${fallos.length}: revisá la conexión y volvé a intentarlo.`
+        : `${correctos} producto(s) volvieron a su precio, costo y fecha anteriores. Si te equivocaste, podés deshacerlo desde esta misma lista.`, { tipo: fallos.length ? 'warning' : 'success', titulo: fallos.length ? 'Restauración incompleta' : 'Precios restaurados' });
       await abrirRespaldosPrecios();
     } catch (error) {
       console.error('No se pudo restaurar respaldo de precios', error);
-      await notificarSistema('No se pudo restaurar el respaldo. Revisá la conexión y volvé a intentar.', {
-        tipo: 'error',
-        titulo: 'Error al restaurar'
-      });
+      await notificarSistema('No se pudo restaurar el respaldo. Revisá la conexión y volvé a intentar.', { tipo: 'error', titulo: 'Error al restaurar' });
     } finally {
       setRestaurandoRespaldoPrecios('');
       setOperacionPreciosEnCurso((prev) => prev.activo && prev.fase !== 'Completado' ? { ...prev, activo: false } : prev);
@@ -24641,20 +24755,14 @@ const abrirPuntoVenta = () => {
       const respaldo = { id: respaldoSnapshot.id, ...respaldoSnapshot.data() };
       if (respaldo.estado === 'restaurado') return { ok: false, cantidad: 0 };
       const idsCreadosRespaldo = Array.isArray(respaldo.idsCreados) ? respaldo.idsCreados : [];
-      const itemsSnapshot = await getDocs(collection(db, 'respaldos_precios', respaldoId, 'productos'));
-      const items = itemsSnapshot.docs.map((documento) => ({ id: documento.id, ...documento.data() }));
-      if (!items.length) return { ok: false, cantidad: 0 };
-      // Tolerante: si uno de los productos del respaldo ya no existe (se
-      // borró después de la compra), que falle solo ese y se sigan
-      // restaurando los demás, en vez de abortar todo el lote por uno solo.
-      const fallos = await ejecutarEnLotesTolerante(items, async (item) => {
-        const productoId = item.productoId || item.id;
-        if (!productoId || !item.data) return;
-        const dataRestaurar = construirDatosRespaldoPrecio(item.data);
-        await updateDoc(doc(db, 'productos', productoId), limpiarDatoFirestore({
-          ...dataRestaurar,
-          fechaRestauracionPrecio: new Date().toISOString()
-        }));
+      // Los productos que ya no existen, o que cambiaron de precio después de
+      // esta compra, no se tocan.
+      const preparadas = await prepararRestauracionPrecios(respaldo);
+      const items = preparadas.filter((fila) => !fila.falta && !fila.cambioDespues);
+      const posteriores = preparadas.filter((fila) => fila.cambioDespues).length;
+      if (!items.length && !posteriores) return { ok: false, cantidad: 0 };
+      const fallos = await ejecutarEnLotesTolerante(items, async (fila) => {
+        await updateDoc(doc(db, 'productos', fila.id), limpiarDatoFirestore({ ...fila.datos, fechaRestauracionPrecio: new Date().toISOString() }));
       });
       for (const idCreado of idsCreadosRespaldo) {
         try { await deleteDoc(doc(db, 'productos', idCreado)); } catch (errorBorrado) { console.error('No se pudo eliminar producto creado', errorBorrado); }
@@ -24666,7 +24774,7 @@ const abrirPuntoVenta = () => {
         restauradoPorEliminacionCompra: true,
         productosFallidos: fallos.length
       });
-      return { ok: true, cantidad: items.length - fallos.length };
+      return { ok: fallos.length === 0, cantidad: items.length - fallos.length, posteriores };
     } catch (error) {
       console.error('No se pudo restaurar el respaldo de precios al eliminar la compra', error);
       return { ok: false, cantidad: 0 };
@@ -24863,7 +24971,7 @@ const abrirPuntoVenta = () => {
 
     try {
       iniciarOperacionPrecios({ titulo: 'Actualización masiva de precios', fase: 'Generando respaldo previo', total: tareas.length, detalle: `Preparando ${tareas.length} producto(s)` });
-      await crearRespaldoPreciosPersistente({
+      const respaldoAjuste = await crearRespaldoPreciosPersistente({
         productosObjetivo: tareas.map((tarea) => tarea.producto),
         tipo: tipoRespaldo,
         titulo: tituloRespaldo,
@@ -24882,6 +24990,7 @@ const abrirPuntoVenta = () => {
         }
         actualizarOperacionPrecios((prev) => ({ procesadas: prev.procesadas + 1 }));
       });
+      await cerrarRespaldoPrecios(respaldoAjuste?.id);
       const correctos = tareas.length - fallos.length;
       await finalizarOperacionPrecios(`Se actualizaron ${correctos} de ${tareas.length} producto(s).`);
       const notaOmitidos = omitidos.length ? ` ${omitidos.length} se omitieron por no cumplir las condiciones (por ejemplo, quedarían en $0).` : '';
@@ -25163,14 +25272,14 @@ const abrirPuntoVenta = () => {
           }
         }
 
+        if (updatePayload.costo !== undefined) updatePayload.fechaActualizacionCostoProveedor = updatePayload.fechaActualizacion;
+        if (updatePayload.precio !== undefined) updatePayload.fechaActualizacionPrecio = updatePayload.fechaActualizacion;
         updates.push(() => updateDoc(doc(db, 'productos', producto.id), limpiarDatoFirestore(updatePayload)));
       }
     }
 
     const fallosMasivo = await ejecutarEnLotesTolerante(updates.map((hacer) => ({ hacer })), (tarea) => tarea.hacer());
-    if (respaldoMasivo?.id && idsProductosCreadosMasivo.length) {
-      try { await updateDoc(doc(db, 'respaldos_precios', respaldoMasivo.id), { idsCreados: idsProductosCreadosMasivo }); } catch (errorRespaldo) { console.error('No se pudo registrar los productos creados en el respaldo', errorRespaldo); }
-    }
+    await cerrarRespaldoPrecios(respaldoMasivo?.id, idsProductosCreadosMasivo.length ? { idsCreados: idsProductosCreadosMasivo } : {});
     if (fallosMasivo.length) {
       await notificarSistema(`Se procesaron ${updates.length - fallosMasivo.length} de ${updates.length} producto(s). Fallaron ${fallosMasivo.length}. Revisá la conexión; si hace falta, restaurá el respaldo desde Historial y deshacer.`, { tipo: 'warning', titulo: 'Operación incompleta' });
       return;
@@ -26302,6 +26411,7 @@ function obtenerCategoriaProducto(producto) {
         setProgresoCostosProveedor((prev) => ({ ...prev, procesadas: prev.procesadas + 1, actualizados }));
       }
 
+      await respaldoCostosProveedor.finalizar();
       setResumenCostosProveedor({
         total: filasCostosProveedor.length,
         actualizados,
@@ -28759,7 +28869,7 @@ function obtenerCategoriaProducto(producto) {
     const hizoPrecio = Boolean(pedido?.costoProveedorActualizado && pedido?.respaldoPreciosId);
     const avisos = [];
     if (hizoStock) avisos.push('- Se va a descontar del inventario el stock que había sumado esta compra (puede dejar algún producto en stock negativo si ya se vendió).');
-    if (hizoPrecio) avisos.push('- Se van a restaurar el costo y precio de venta de los productos al valor que tenían antes de esta compra. Si después volviste a cambiar el precio de alguno de esos productos (otra compra, un ajuste manual), ese cambio posterior se pierde.');
+    if (hizoPrecio) avisos.push('- El costo, el precio y la fecha de actualización de los productos vuelven a como estaban antes de esta compra. Los que cambiaron de precio después no se tocan.');
     else if (Boolean(pedido?.costoProveedorActualizado)) avisos.push('- Esta compra es de antes de que se pudiera revertir el precio al eliminar, así que el costo/precio actualizado por ella NO se va a revertir (solo el stock).');
     const mensaje = avisos.length
       ? `¿Eliminar la compra ${pedido?.numero || ''}?\n\n${avisos.join('\n')}`
@@ -28781,8 +28891,13 @@ function obtenerCategoriaProducto(producto) {
       return;
     }
     let precioRevertido = false;
+    let preciosPosteriores = 0;
     if (hizoPrecio) {
-      try { precioRevertido = Boolean((await restaurarRespaldoPreciosSilencioso(pedido.respaldoPreciosId)).ok); }
+      try {
+        const resultadoPrecios = await restaurarRespaldoPreciosSilencioso(pedido.respaldoPreciosId);
+        precioRevertido = Boolean(resultadoPrecios.ok);
+        preciosPosteriores = resultadoPrecios.posteriores || 0;
+      }
       catch (error) { console.error('No se pudo revertir el precio de la compra eliminada.', error); }
       if (!precioRevertido) {
         const seguir = await confirmarSistema('No se pudo restaurar el costo y precio de los productos. ¿Eliminar la compra igual? (el stock ya se descontó)', { tipo: 'danger', titulo: 'Restauración de precios fallida', textoAceptar: 'Eliminar igual' });
@@ -28804,7 +28919,7 @@ function obtenerCategoriaProducto(producto) {
     if (hizoStock || hizoPrecio) {
       const partes = [];
       if (hizoStock) partes.push(stockRevertido ? 'el stock se descontó' : 'no se pudo descontar el stock');
-      if (hizoPrecio) partes.push(precioRevertido ? 'el precio se restauró' : 'no se pudo restaurar el precio');
+      if (hizoPrecio) partes.push(!precioRevertido ? 'no se pudo restaurar el precio' : preciosPosteriores ? `el precio se restauró, salvo en ${preciosPosteriores} producto(s) que cambiaron después de esta compra` : 'el precio se restauró');
       await notificarSistema(`Compra eliminada: ${partes.join(' y ')}.`, {
         tipo: (stockRevertido || !hizoStock) && (precioRevertido || !hizoPrecio) ? 'success' : 'warning',
         titulo: 'Compra eliminada'
@@ -29095,6 +29210,7 @@ function obtenerCategoriaProducto(producto) {
       }
       await updateDoc(doc(db, 'productos', producto.id), limpiarDatoFirestore(datosProducto));
     }));
+    await cerrarRespaldoPrecios(respaldo?.id);
     return { ok: true, respaldoId: respaldo?.id || '' };
   };
 
@@ -40283,83 +40399,85 @@ function obtenerCategoriaProducto(producto) {
       )}
 
       {modalActivo === 'respaldos_precios' && (
-        <Modal titulo="Historial de cambios masivos y respaldos" onClose={() => setModalActivo(null)} customWidth="max-w-4xl">
-          <div className="space-y-4">
-            <div className="rounded-2xl border border-amber-100 bg-amber-50 p-4">
-              <p className="text-[10px] font-black uppercase tracking-wider text-amber-700">Vuelta atrás segura</p>
-              <p className="mt-1 text-sm font-bold text-amber-950">Cada importación o actualización masiva guarda una copia previa de los productos afectados. Restaurar un respaldo devuelve esos productos al estado anterior.</p>
-            </div>
-
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={abrirRespaldosPrecios}
-                disabled={cargandoRespaldosPrecios}
-                className="px-3 py-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-xs font-black uppercase tracking-wider text-gray-700 disabled:opacity-50"
-              >
-                {cargandoRespaldosPrecios ? 'Actualizando...' : 'Actualizar lista'}
-              </button>
-            </div>
-
-            {cargandoRespaldosPrecios ? (
-              <div className="p-10 text-center text-gray-400 font-bold">Cargando respaldos...</div>
-            ) : respaldosPrecios.length === 0 ? (
-              <div className="p-10 text-center bg-gray-50 border border-gray-100 rounded-2xl">
-                <History size={32} className="mx-auto text-gray-300 mb-2" />
-                <p className="font-black text-gray-600">Todavía no hay respaldos de precios.</p>
-                <p className="text-xs font-bold text-gray-400 mt-1">Se crearán automáticamente antes de importar o actualizar listas.</p>
-              </div>
-            ) : (
-              <div className="border border-gray-200 rounded-2xl overflow-hidden">
-                <table className="w-full text-sm">
-                  <thead className="bg-gray-50 text-gray-500 text-[10px] uppercase tracking-wider">
-                    <tr>
-                      <th className="px-4 py-3 text-left">Fecha</th>
-                      <th className="px-4 py-3 text-left">Operación</th>
-                      <th className="px-4 py-3 text-left">Detalle</th>
-                      <th className="px-4 py-3 text-right">Productos</th>
-                      <th className="px-4 py-3 text-right">Acción</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 bg-white">
-                    {respaldosPrecios.map((respaldo) => {
-                      const fecha = respaldo.fecha ? new Date(respaldo.fecha) : null;
-                      const fechaValida = fecha && !Number.isNaN(fecha.getTime());
+        <Modal titulo="Historial y volver atrás" onClose={() => setModalActivo(null)} customWidth="max-w-5xl" extraClases="sf-w-modal">
+          <div className="sf-w sf-w-historial">
+            <p className="sf-w-nota">Antes de cada importación, compra o cambio masivo se guarda cómo estaban los productos. Podés volver atrás el precio, el costo y la fecha de actualización. El stock no se toca.</p>
+            <section className="sf-w-panel">
+              {cargandoRespaldosPrecios ? <p className="sf-w-vacio">Cargando…</p> : respaldosPrecios.length === 0 ? <p className="sf-w-vacio">Todavía no hay cambios guardados.</p> : (
+                <table className="sf-w-tabla">
+                  <thead><tr><th>Operación</th><th>Fecha</th><th>Usuario</th><th className="is-num">Productos</th><th>Estado</th><th aria-label="Acciones" /></tr></thead>
+                  <tbody>
+                    {respaldosPrecios.slice(0, limiteRespaldosPrecios).map((respaldo) => {
+                      const restaurado = respaldo.estado === 'restaurado';
                       return (
-                        <tr key={respaldo.id} className="hover:bg-amber-50/30">
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            <p className="font-black text-gray-900">{fechaValida ? fecha.toLocaleDateString('es-AR') : '-'}</p>
-                            <p className="text-[11px] font-bold text-gray-500">{fechaValida ? fecha.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : ''}</p>
-                          </td>
-                          <td className="px-4 py-3">
-                            <p className="font-black text-gray-900">{respaldo.titulo || 'Respaldo de precios'}</p>
-                            <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700">{respaldo.estado === 'restaurado' ? 'Restaurado' : 'Disponible'}</p>
-                          </td>
-                          <td className="px-4 py-3">
-                            <p className="font-bold text-gray-600 line-clamp-2">{respaldo.detalle || respaldo.tipo || '-'}</p>
-                            {respaldo.usuarioNombre && <p className="text-[11px] font-bold text-gray-400 mt-0.5">Por {respaldo.usuarioNombre}</p>}
-                          </td>
-                          <td className="px-4 py-3 text-right font-black text-gray-800">{respaldo.cantidad || 0}</td>
-                          <td className="px-4 py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => restaurarRespaldoPrecios(respaldo)}
-                              disabled={Boolean(restaurandoRespaldoPrecios)}
-                              className="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:bg-gray-200 disabled:text-gray-400 text-white text-xs font-black uppercase tracking-wider"
-                            >
-                              {restaurandoRespaldoPrecios === respaldo.id ? 'Restaurando...' : 'Restaurar'}
-                            </button>
-                          </td>
+                        <tr key={respaldo.id}>
+                          <td>{nombreOperacionRespaldo(respaldo)}{respaldo.detalle && <small>{respaldo.detalle.replace(/^1 (línea\(s\) recibidas|producto\(s\))/, (t, u) => (u.startsWith('l') ? '1 producto recibido' : '1 producto')).replace('línea(s) recibidas', 'productos recibidos').replace('producto(s)', 'productos')}</small>}</td>
+                          <td className="is-corta">{respaldo.fecha ? formatearFecha(respaldo.fecha) : '—'}<small>{respaldo.fecha ? formatearHora(respaldo.fecha) : ''}</small></td>
+                          <td>{respaldo.usuarioNombre || '—'}</td>
+                          <td className="is-num">{respaldo.cantidad ?? '—'}</td>
+                          <td className="is-corta">{restaurado ? 'Ya se volvió atrás' : 'Disponible'}{restaurado && respaldo.fechaRestauracion && <small>{formatearFecha(respaldo.fechaRestauracion)}{respaldo.restauradoPor ? ` · ${respaldo.restauradoPor}` : ''}</small>}</td>
+                          <td className="is-acc">{!restaurado && <button type="button" className="sf-w-btn is-fila" disabled={Boolean(restaurandoRespaldoPrecios)} onClick={() => revisarRespaldoPrecios(respaldo)}>{restaurandoRespaldoPrecios === respaldo.id ? 'Leyendo…' : 'Volver atrás…'}</button>}</td>
                         </tr>
                       );
                     })}
                   </tbody>
                 </table>
-              </div>
-            )}
+              )}
+            </section>
+            {respaldosPrecios.length > limiteRespaldosPrecios && <button type="button" className="sf-w-btn" onClick={() => setLimiteRespaldosPrecios((n) => n + 30)}>Ver más antiguos ({respaldosPrecios.length - limiteRespaldosPrecios})</button>}
           </div>
         </Modal>
       )}
+      {modalActivo === 'respaldos_precios' && revisionRespaldo && (() => {
+        const { respaldo, filas, incluirPosteriores, eliminarCreados } = revisionRespaldo;
+        const posteriores = filas.filter((fila) => fila.cambioDespues);
+        const faltan = filas.filter((fila) => fila.falta).length;
+        const aRestaurar = filas.filter((fila) => !fila.falta && (incluirPosteriores || !fila.cambioDespues));
+        const dudosos = aRestaurar.filter((fila) => !fila.exacta).length;
+        const creados = Array.isArray(respaldo.idsCreados) ? respaldo.idsCreados.length : 0;
+        const ocupado = Boolean(restaurandoRespaldoPrecios);
+        const orden = [...aRestaurar].sort((a, b) => Math.abs(b.precioHoy - b.precioVuelve) - Math.abs(a.precioHoy - a.precioVuelve));
+        return (
+          <Modal titulo="Revisar antes de volver atrás" onClose={ocupado ? null : () => setRevisionRespaldo(null)} customWidth="max-w-5xl" extraClases="sf-w-modal" footer={(
+            <PieVentanaSF onCancelar={ocupado ? null : () => setRevisionRespaldo(null)}>
+              <button type="button" className="sf-bud-new" disabled={ocupado || !aRestaurar.length} onClick={restaurarRespaldoPrecios}>{ocupado ? 'Restaurando…' : `Volver atrás ${aRestaurar.length} ${aRestaurar.length === 1 ? 'producto' : 'productos'}`}</button>
+            </PieVentanaSF>
+          )}>
+            <div className="sf-w sf-w-historial">
+              <div>
+                <h3>{nombreOperacionRespaldo(respaldo)}</h3>
+                <p className="sf-w-nota">Los productos quedan como estaban antes de esta operación: {formatearFecha(respaldo.fecha)}, {formatearHora(respaldo.fecha)}</p>
+              </div>
+              {posteriores.length > 0 && (
+                <label className="sf-w-opcion"><input type="checkbox" checked={incluirPosteriores} onChange={(e) => setRevisionRespaldo((prev) => ({ ...prev, incluirPosteriores: e.target.checked }))} /><span>Incluir también {posteriores.length === 1 ? 'un producto que cambió' : `${posteriores.length} productos que cambiaron`} después de esta operación<small>Si lo tildás, se pierde ese cambio posterior.</small></span></label>
+              )}
+              {creados > 0 && (
+                <label className="sf-w-opcion"><input type="checkbox" checked={eliminarCreados} onChange={(e) => setRevisionRespaldo((prev) => ({ ...prev, eliminarCreados: e.target.checked }))} /><span>Eliminar {creados === 1 ? 'el producto que creó' : `los ${creados} productos que creó`} esta operación<small>Se borran del inventario y no se pueden recuperar.</small></span></label>
+              )}
+              {dudosos > 0 && <p className="sf-w-alerta">En {dudosos === 1 ? 'un producto' : `${dudosos} productos`} el respaldo es viejo y no guardó todas las condiciones del proveedor. El precio vuelve bien; revisá su costo por proveedor después (están marcados).</p>}
+              {faltan > 0 && <p className="sf-w-nota">{faltan === 1 ? 'Un producto ya no existe' : `${faltan} productos ya no existen`} y se {faltan === 1 ? 'omite' : 'omiten'}.</p>}
+              <section className="sf-w-panel">
+                <table className="sf-w-tabla">
+                  <thead><tr><th>Producto</th><th className="is-num">Costo hoy</th><th className="is-num">Costo anterior</th><th className="is-num">Precio hoy</th><th className="is-num">Precio anterior</th><th>Vuelve a la fecha</th></tr></thead>
+                  <tbody>
+                    {orden.slice(0, 200).map((fila) => (
+                      <tr key={fila.id}>
+                        <td>{fila.descripcion}<small className={fila.exacta ? '' : 'is-debe'}>{fila.codigo}{fila.exacta ? '' : ' · revisar costo del proveedor'}</small></td>
+                        <td className="is-num">{formatearDinero(fila.costoHoy)}</td>
+                        <td className="is-num">{formatearDinero(fila.costoVuelve)}</td>
+                        <td className="is-num">{formatearDinero(fila.precioHoy)}</td>
+                        <td className="is-num"><b>{formatearDinero(fila.precioVuelve)}</b></td>
+                        <td className="is-corta">{fila.fechaVuelve ? formatearFecha(fila.fechaVuelve) : 'Sin fecha'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {orden.length > 200 && <p className="sf-w-nota sf-w-mas">Se muestran los 200 que más cambian, de {orden.length}.</p>}
+              </section>
+            </div>
+          </Modal>
+        );
+      })()}
 
       {/* Modal Actualizar Costos por Proveedor */}
       {modalActivo === 'actualizar_costos_proveedor' && (
@@ -41965,6 +42083,8 @@ function obtenerCategoriaProducto(producto) {
                   const esVigenteFila = Boolean(costo.id) && elegirProveedorVigente(formProducto.proveedoresCostos || [])?.id === costo.id;
                   const esLegadoFila = Boolean(costo.costoConfirmadoCompra) && !costo.costoEsLista;
                   const listaFila = parseNumeroBasico(costo.costo);
+                  const compraFila = obtenerEquivalenciaCompra({ ...formProducto, proveedoresCostos: [costo] }, costo?.proveedor || '');
+                  const listaCompraFila = precioListaDeCompra(costo, compraFila.factor, costo.listaConIva && !esLegadoFila ? 1 + factorIvaLista(costo.ivaLista) : 1);
                   const descPctFila = porcentajeDescuentoCascada(descFila);
                   const gastosPctFila = parseNumeroBasico(gastosFila);
                   const etiquetaCondicion = esLegadoFila ? 'Compra confirmada' : (condicionFila?.nombre || 'Contado');
@@ -42001,7 +42121,7 @@ function obtenerCategoriaProducto(producto) {
                             </span>
                             <span className="sf-prov-sep text-gray-300">·</span>
                             <span className="sf-prov-chip rounded-md bg-white px-1.5 py-0.5 text-[10px] font-bold text-gray-700 border border-gray-200">
-                              Lista {listaFila > 0 ? formatearDinero(listaFila) : '—'}{abreviarMonedaCosto(costo.moneda) ? ` ${abreviarMonedaCosto(costo.moneda)}` : ''}
+                              Lista {listaFila > 0 ? (compraFila.factor > 1 ? `${formatearDinero(listaCompraFila)} por ${compraFila.unidad.toLowerCase()} de ${formatearCantidad(compraFila.factor)}` : formatearDinero(listaFila)) : '—'}{abreviarMonedaCosto(costo.moneda) ? ` ${abreviarMonedaCosto(costo.moneda)}` : ''}
                             </span>
                             {!esLegadoFila && descPctFila > 0 && (
                               <>
@@ -42049,7 +42169,10 @@ function obtenerCategoriaProducto(producto) {
               const factorEquivalenciaEd = parseNumeroBasico(unidadesPorCompraEd) > 1 ? parseNumeroBasico(unidadesPorCompraEd) : 1;
               const esOtraUnidadCompraEd = Boolean(ed.unidadCompraOtra) || (Boolean(unidadCompraEd) && !UNIDADES_COMPRA_PRODUCTO.includes(unidadCompraEd));
               const nombreUnidadCompraEd = textoSeguroTrim(unidadCompraEd, 'bulto');
-              const factorBultoEd = (ed.listaPorBulto && factorEquivalenciaEd > 1) ? factorEquivalenciaEd : 1;
+              const factorBultoEd = factorEquivalenciaEd;
+              const unidadVentaEd = etiquetaUnidadVentaSingular(formProducto.unidad);
+              // Recién se eligió rollo y el precio sigue siendo el de antes, por metro.
+              const listaQuedoPorUnidad = factorEquivalenciaEd > 1 && ed.factorAlAbrir === 1 && parseNumeroBasico(ed.lista) > 0 && Math.abs(parseNumeroBasico(ed.lista) - parseNumeroBasico(ed.listaAlAbrir)) < 0.005;
               const listaEd = parseNumeroBasico(ed.lista) / factorBultoEd;
               const aplicaIvaListaEd = Boolean(ed.listaConIva) && !ed.esCompra;
               const costoSinIvaEd = aplicaIvaListaEd ? listaEd / (1 + factorIvaLista(ed.ivaLista)) : listaEd;
@@ -42100,7 +42223,7 @@ function obtenerCategoriaProducto(producto) {
                         </SelectSF>
                       </label>
                       <label className="block col-span-2">
-                        <span className="sf-prov-editor-label text-[10px] font-bold text-gray-500 uppercase">Lista del proveedor (sin descuento)</span>
+                        <span className="sf-prov-editor-label text-[10px] font-bold text-gray-500 uppercase">{factorEquivalenciaEd > 1 ? `Lista del proveedor por ${nombreUnidadCompraEd.toLowerCase()} (sin descuento)` : 'Lista del proveedor (sin descuento)'}</span>
                         <div className="flex items-stretch gap-2">
                           <input value={ed.lista ?? ''} inputMode="decimal" onChange={(e) => cambiarEd({ lista: e.target.value.replace(',', '.') })} className="flex-1 min-w-0 px-2 py-2 rounded-md border border-gray-200 font-black text-right" placeholder="0.00" />
                           {!ed.esCompra && (
@@ -42126,7 +42249,7 @@ function obtenerCategoriaProducto(producto) {
                             opciones={[{ valor: '', etiqueta: 'Sin unidad de compra' }, ...UNIDADES_COMPRA_PRODUCTO.map((u) => ({ valor: u, etiqueta: u })), { valor: '__otra', etiqueta: 'Otra…' }]}
                             onChange={(v) => {
                               if (v === '__otra') cambiarEd({ unidadCompraOtra: true, unidadCompra: UNIDADES_COMPRA_PRODUCTO.includes(unidadCompraEd) ? '' : unidadCompraEd });
-                              else cambiarEd({ unidadCompraOtra: false, unidadCompra: v, ...(v === '' ? { unidadesPorCompra: '', listaPorBulto: false } : {}) });
+                              else cambiarEd({ unidadCompraOtra: false, unidadCompra: v, ...(v === '' ? { unidadesPorCompra: '', ...(factorEquivalenciaEd > 1 && parseNumeroBasico(ed.lista) > 0 ? { lista: String(Number((parseNumeroBasico(ed.lista) / factorEquivalenciaEd).toFixed(4))) } : {}) } : {}) });
                             }}
                           />
                           {esOtraUnidadCompraEd && <input value={unidadCompraEd} onChange={(e) => cambiarEd({ unidadCompra: e.target.value })} placeholder="Escribí la unidad" className="mt-1 w-full px-2 py-2 rounded-md border border-gray-200 font-bold" />}
@@ -42135,19 +42258,15 @@ function obtenerCategoriaProducto(producto) {
                           <span className="sf-prov-editor-label block mb-1 text-[10px] font-bold text-gray-500 uppercase leading-none">Trae cuántos {etiquetaUnidadVentaPlural(formProducto.unidad)}</span>
                           <input value={unidadesPorCompraEd} inputMode="decimal" onChange={(e) => {
                             const nuevo = e.target.value.replace(/[^0-9.,]/g, '');
-                            const activa = parseNumeroBasico(nuevo) > 1 && !(parseNumeroBasico(unidadesPorCompraEd) > 1);
-                            cambiarEd({ unidadesPorCompra: nuevo, ...(activa ? { listaPorBulto: true } : {}), ...(parseNumeroBasico(nuevo) > 1 ? {} : { listaPorBulto: false }) });
+                            cambiarEd({ unidadesPorCompra: nuevo });
                           }} placeholder="Ej: 100" className="w-full h-[38px] px-2 rounded-md border border-gray-200 font-bold" />
                         </div>
                       </div>
-                      {factorEquivalenciaEd > 1 && (
-                        <label className="col-span-2 flex items-start gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 cursor-pointer">
-                          <input type="checkbox" checked={Boolean(ed.listaPorBulto)} onChange={(e) => cambiarEd({ listaPorBulto: e.target.checked })} className="mt-0.5 w-4 h-4" />
-                          <span className="text-[11px] font-bold text-sky-800">
-                            La lista es por {nombreUnidadCompraEd} (trae {formatearCantidad(factorEquivalenciaEd)} {etiquetaUnidadVentaPlural(formProducto.unidad)})
-                            {ed.listaPorBulto && parseNumeroBasico(ed.lista) > 0 ? <span className="block text-sky-700">Se guarda {formatearDinero(parseNumeroBasico(ed.lista) / factorEquivalenciaEd)} por {formProducto.unidad === 'mts' ? 'metro' : (formProducto.unidad === 'lts' ? 'litro' : (formProducto.unidad === 'kg' ? 'kilo' : 'unidad'))}.</span> : null}
-                          </span>
-                        </label>
+                      {listaQuedoPorUnidad && (
+                        <div className="sf-prov-aviso col-span-2">
+                          <span>{formatearDinero(parseNumeroBasico(ed.lista))} era el precio por {unidadVentaEd}. Escribí arriba el precio por {nombreUnidadCompraEd.toLowerCase()}.</span>
+                          <button type="button" onClick={() => cambiarEd({ lista: String(Number((parseNumeroBasico(ed.lista) * factorEquivalenciaEd).toFixed(2))) })}>Poner {formatearDinero(parseNumeroBasico(ed.lista) * factorEquivalenciaEd)}</button>
+                        </div>
                       )}
                     </div>
                     <div>
@@ -42170,9 +42289,15 @@ function obtenerCategoriaProducto(producto) {
                     </div>
                     <div className="sf-prov-editor-total rounded-lg bg-indigo-50 border border-indigo-100 p-3 text-xs">
                       <div className="flex justify-between gap-3">
-                        <span className="sf-prov-editor-total-label">Costo neto sin IVA{esDolarEd ? ` (${etiquetaMonedaEd})` : ''}</span>
+                        <span className="sf-prov-editor-total-label">Costo neto sin IVA{factorEquivalenciaEd > 1 ? ` por ${unidadVentaEd}` : ''}{esDolarEd ? ` (${etiquetaMonedaEd})` : ''}</span>
                         <b className="sf-prov-editor-total-valor">{formatearDinero(netoEd)}</b>
                       </div>
+                      {factorEquivalenciaEd > 1 && (
+                        <div className="mt-1 flex justify-between gap-3">
+                          <span className="sf-prov-editor-total-label">{nombreUnidadCompraEd} de {formatearCantidad(factorEquivalenciaEd)} {etiquetaUnidadVentaPlural(formProducto.unidad)}, neto</span>
+                          <span className="sf-prov-editor-total-label">{formatearDinero(netoEd * factorEquivalenciaEd)}</span>
+                        </div>
+                      )}
                       {esDolarEd && (
                         <div className="mt-1 flex justify-between gap-3">
                           <span className="sf-prov-editor-total-label">En pesos{cotizacionEd > 0 ? ` (${formatearDinero(cotizacionEd)})` : ''}</span>

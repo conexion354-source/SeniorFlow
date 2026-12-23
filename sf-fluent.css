@@ -5377,3 +5377,13 @@ html body .sf-app-shell .sf-w-menu-lista [aria-current] .sf-w-menu-ico { color: 
 /* El botón del chat flota en esa esquina */
 @media screen and (min-width: 768px) { html body .sf-app-shell .sf-main .sf-pagination { padding-right: 60px !important; } }
 @media screen and (max-width: 1250px) { html body .sf-app-shell .sf-inv-data-table .sf-inv-th-sort-ghost { display: none; } html body .sf-app-shell .sf-inv-data-table td .sf-row-actions { gap: 0 !important; } html body .sf-app-shell .sf-inv-data-table td .sf-icon-btn { width: 27px !important; min-width: 27px !important; } }
+
+html body .sf-app-shell .sf-prov-aviso { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px solid #f2d589; border-radius: 6px; background: #fff8e6; color: #5c4300; font-size: 12px; line-height: 16px; }
+html body .sf-app-shell .sf-prov-aviso button { min-height: 28px; padding: 3px 10px; border: 1px solid var(--sfw-border-strong); border-radius: 4px; background: #fff; color: var(--sfw-text); font-size: 12px; white-space: nowrap; }
+
+html body .sf-app-shell .sf-w-opcion { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border: 1px solid var(--sfw-border); border-radius: 8px; background: #fff; font-size: 14px; line-height: 20px; }
+html body .sf-app-shell .sf-w-opcion input { margin-top: 3px; }
+html body .sf-app-shell .sf-w-opcion small { display: block; font-size: 12px; line-height: 16px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-w-historial p.sf-w-alerta { padding: 10px 14px; border: 1px solid #f2d589; border-radius: 8px; background: #fff8e6; color: #5c4300; font-size: 14px; line-height: 20px; }
+html body .sf-app-shell .sf-w-historial p.sf-w-mas { padding: 10px 16px; }
+html body .sf-app-shell .sf-mmw-overlay:not(#_a) { margin: 0 !important; }
