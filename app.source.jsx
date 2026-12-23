@@ -1415,6 +1415,15 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-267',
+    fecha: '2026-12-23',
+    titulo: 'Variación de precio: limpiar y reporte en PDF',
+    cambios: [
+      'Limpiar: se elige qué borrar (una lista, un día o todo el período) y pide confirmación. Solo lo ve el administrador y no cambia costos ni precios.',
+      'Reporte PDF por proveedor o por marca: resumen con aumento promedio y mayor aumento, y el detalle de cada producto con precio anterior, nuevo, diferencia y porcentaje.'
+    ]
+  },
+  {
     version: '2026.12.22-266',
     fecha: '2026-12-23',
     titulo: 'Variación de precio: con gastos o sin gastos',
@@ -6674,6 +6683,8 @@ function AppInterna() {
   const [respaldosDeshechos, setRespaldosDeshechos] = useState([]);
   // 'lista': cuánto subió el proveedor. 'gastos': lo que cuesta con descuento y flete.
   const [medidaVariacion, setMedidaVariacion] = useState('lista');
+  const [limpiezaVariaciones, setLimpiezaVariaciones] = useState(null);
+  const [reporteVariaciones, setReporteVariaciones] = useState(null);
   const [busquedaVariacionPrecios, setBusquedaVariacionPrecios] = useState('');
   const [filtroDireccionVariacion, setFiltroDireccionVariacion] = useState('todas');
   const [proveedorVariacion, setProveedorVariacion] = useState('todos');
@@ -10312,6 +10323,140 @@ function AppInterna() {
       return { ...ultimo, id: clave, anterior: ultimo.nuevo / acumulado, porcentaje, cambios: orden.length, ajustada: orden.some((v) => v.ajustada), revisar: porcentaje > 100 || porcentaje < -50 };
     }).filter((grupo) => Math.abs(grupo.porcentaje) >= 0.05);
   }, [variacionesPreciosDelMes]);
+
+  const textoOrigenVariacion = (v) => (v?.archivo ? `Lista «${v.archivo}»` : { compra: 'Compra', edicion: 'Edición del producto', ajuste_masivo: 'Ajuste masivo' }[v?.origen] || 'Carga o ajuste');
+
+  // Registros agrupados por operación (día, origen y proveedor), para poder
+  // limpiar solo una lista mal cargada.
+  const operacionesVariaciones = useMemo(() => {
+    if (!limpiezaVariaciones) return [];
+    const grupos = new Map();
+    (variacionesPrecios || []).forEach((v) => {
+      const dia = v?.fecha ? obtenerFechaInputLocal(new Date(v.fecha)) : '';
+      if (!limpiezaVariaciones.todo && mesVariacionesPrecios && (dia.slice(0, 7) || v?.mes) !== mesVariacionesPrecios) return;
+      const origen = textoOrigenVariacion(v);
+      const proveedor = v?.proveedor || 'Sin proveedor informado';
+      const clave = `${dia}|${origen}|${proveedor}`;
+      const grupo = grupos.get(clave) || { clave, dia, origen, proveedor, ids: [] };
+      grupo.ids.push(v.id);
+      grupos.set(clave, grupo);
+    });
+    return Array.from(grupos.values()).sort((a, b) => b.dia.localeCompare(a.dia) || b.ids.length - a.ids.length);
+  }, [limpiezaVariaciones, variacionesPrecios, mesVariacionesPrecios]);
+
+  const nombreMesVariaciones = () => {
+    const [anio, mes] = String(mesVariacionesPrecios || '').split('-').map(Number);
+    return anio && mes ? new Date(anio, mes - 1, 1).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }) : 'Todo el historial';
+  };
+
+  const limpiarVariacionesElegidas = async () => {
+    if (!usuarioTieneRolAdministrador(usuarioActual) || limpiezaVariaciones?.ocupado) return;
+    const elegidas = operacionesVariaciones.filter((g) => limpiezaVariaciones.claves.includes(g.clave));
+    const ids = elegidas.flatMap((g) => g.ids);
+    if (!ids.length) return;
+    const acepta = await confirmarSistema(`Se ${ids.length === 1 ? 'va a borrar 1 registro' : `van a borrar ${ids.length} registros`} de Variación de precio. No se puede deshacer.\n\nLos costos y los precios de los productos no cambian.`, { tipo: 'warning', titulo: 'Limpiar variaciones', textoAceptar: 'Sí, borrar', textoCancelar: 'Cancelar' });
+    if (!acepta) return;
+    setLimpiezaVariaciones((prev) => (prev ? { ...prev, ocupado: true } : prev));
+    const fallos = await grabarPorTandas(ids.map((id) => ({ item: { id }, ops: [{ tipo: 'delete', ref: doc(db, 'variaciones_precios', id) }] })), { porTanda: 400 });
+    setLimpiezaVariaciones(null);
+    await notificarSistema(fallos.length ? `Se borraron ${ids.length - fallos.length} de ${ids.length} registros. Revisá la conexión y repetí la limpieza.` : ids.length === 1 ? 'Se borró 1 registro.' : `Se borraron ${ids.length} registros.`, { tipo: fallos.length ? 'warning' : 'success', titulo: 'Variación de precio' });
+  };
+
+  const filasReporteVariaciones = (cfg = {}) => variacionesPorProducto
+    .map((v) => ({ ...v, marca: textoSeguroTrim(v.producto?.marca, '') || 'Sin marca' }))
+    .filter((v) => (cfg.proveedor === 'todos' || v.proveedor === cfg.proveedor)
+      && (cfg.marca === 'todas' || v.marca === cfg.marca)
+      && (cfg.incluir === 'todos' || (cfg.incluir === 'subas' ? v.porcentaje > 0 : v.porcentaje < 0)));
+
+  const generarPdfVariaciones = async (cfg = {}) => {
+    const filas = filasReporteVariaciones(cfg);
+    if (!filas.length) {
+      await notificarSistema('No hay cambios con esos filtros.', { tipo: 'warning', titulo: 'Sin datos' });
+      return;
+    }
+    const porMarca = cfg.agrupar === 'marca';
+    const comparar = (a, b) => a.localeCompare(b, 'es', { sensitivity: 'base', numeric: true });
+    const grupos = new Map();
+    filas.forEach((v) => {
+      const clave = porMarca ? v.marca : v.proveedor;
+      if (!grupos.has(clave)) grupos.set(clave, []);
+      grupos.get(clave).push(v);
+    });
+    // Los cambios exagerados se listan, pero no entran en los promedios.
+    const resumen = (lista) => {
+      const buenas = lista.filter((v) => !v.revisar);
+      const suben = buenas.filter((v) => v.porcentaje > 0);
+      const bajan = buenas.filter((v) => v.porcentaje < 0);
+      const promedio = (x) => (x.length ? x.reduce((t, v) => t + v.porcentaje, 0) / x.length : 0);
+      return { total: lista.length, suben: suben.length, bajan: bajan.length, promSube: promedio(suben), promBaja: promedio(bajan), mayor: suben.reduce((m, v) => Math.max(m, v.porcentaje), 0), revisar: lista.length - buenas.length };
+    };
+    const porciento = (n) => `${n > 0 ? '+' : ''}${formatearPorcentaje(n)}%`;
+    const dinero = (n) => formatearDinero(n).replace(/\u00a0/g, ' ');
+    const orden = Array.from(grupos, ([nombre, lista]) => ({ nombre, lista: [...lista].sort((a, b) => (cfg.orden === 'nombre' ? comparar(a.descripcion || '', b.descripcion || '') : b.porcentaje - a.porcentaje)), datos: resumen(lista) })).sort((a, b) => comparar(a.nombre, b.nombre));
+    const medida = medidaVariacion === 'lista' ? 'Precio de lista, sin gastos ni IVA' : 'Costo final con descuento y gastos, sin IVA';
+    const titulo = porMarca ? 'Variación de precios por marca' : 'Variación de precios por proveedor';
+    const docPdf = crearPdfA4('portrait', { titulo });
+    dibujarEncabezadoDocumentoApp(docPdf, {
+      tipo: 'Variación de precios',
+      numero: '',
+      lineasDoc: [`Período: ${nombreMesVariaciones()}`, `Emitido: ${formatearFecha(new Date())} ${formatearHora(new Date())}`]
+    });
+    const margen = { left: 14, right: 14, bottom: 16 };
+    const estilos = { fontSize: 8, cellPadding: 1.8, overflow: 'linebreak' };
+    const filtros = [medida, cfg.proveedor !== 'todos' ? `Proveedor: ${cfg.proveedor}` : '', cfg.marca !== 'todas' ? `Marca: ${cfg.marca}` : '', cfg.incluir === 'subas' ? 'Solo aumentos' : cfg.incluir === 'bajas' ? 'Solo bajas' : '', textoSeguroTrim(busquedaVariacionPrecios, '') ? `Búsqueda: ${busquedaVariacionPrecios}` : ''].filter(Boolean).join('  ·  ');
+    docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(9); docPdf.setTextColor(75, 85, 99);
+    docPdf.text(docPdf.splitTextToSize(filtros, 182), 14, 42);
+    docPdf.setFont('helvetica', 'bold'); docPdf.setFontSize(11); docPdf.setTextColor(17, 24, 39);
+    docPdf.text(porMarca ? 'Resumen por marca' : 'Resumen por proveedor', 14, 52);
+    const general = resumen(filas);
+    const filaResumen = (nombre, d) => [nombre, d.total, d.suben || '-', d.suben ? porciento(d.promSube) : '-', d.mayor ? porciento(d.mayor) : '-', d.bajan || '-', d.bajan ? porciento(d.promBaja) : '-'];
+    const derecha = Object.fromEntries([1, 2, 3, 4, 5, 6].map((i) => [i, { halign: 'right' }]));
+    const alinear = (desde) => (dato) => { if (dato.section === 'head' && dato.column.index >= desde) dato.cell.styles.halign = 'right'; };
+    autoTable(docPdf, {
+      startY: 55,
+      head: [[porMarca ? 'Marca' : 'Proveedor', 'Productos', 'Aumentaron', 'Aumento promedio', 'Mayor aumento', 'Bajaron', 'Baja promedio']],
+      body: [...orden.map((g) => filaResumen(g.nombre, g.datos)), ...(orden.length > 1 ? [filaResumen('Total', general)] : [])],
+      styles: estilos,
+      columnStyles: derecha,
+      margin: margen,
+      didParseCell: (dato) => { alinear(1)(dato); if (dato.section === 'body' && orden.length > 1 && dato.row.index === orden.length) dato.cell.styles.fontStyle = 'bold'; }
+    });
+    let y = docPdf.lastAutoTable.finalY + 5;
+    if (general.revisar > 0) {
+      docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(8); docPdf.setTextColor(75, 85, 99);
+      docPdf.text(`(*) ${general.revisar === 1 ? '1 producto cambió' : `${general.revisar} productos cambiaron`} más del doble o menos de la mitad: conviene revisarlos. No entran en los promedios.`, 14, y);
+      y += 4;
+    }
+    orden.forEach((g) => {
+      if (y > 250) { docPdf.addPage(); y = 16; }
+      y += 6;
+      docPdf.setFont('helvetica', 'bold'); docPdf.setFontSize(11); docPdf.setTextColor(17, 24, 39);
+      docPdf.text(docPdf.splitTextToSize(g.nombre, 182)[0], 14, y);
+      docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(8.5); docPdf.setTextColor(75, 85, 99);
+      docPdf.text([g.datos.total === 1 ? '1 producto' : `${g.datos.total} productos`, g.datos.suben ? `${g.datos.suben} con aumento, promedio ${porciento(g.datos.promSube)}` : '', g.datos.bajan ? `${g.datos.bajan} con baja, promedio ${porciento(g.datos.promBaja)}` : ''].filter(Boolean).join('  ·  '), 14, y + 4.5);
+      autoTable(docPdf, {
+        startY: y + 7,
+        head: [['Código', 'Producto', porMarca ? 'Proveedor' : 'Marca', 'Fecha', 'Anterior', 'Nuevo', 'Diferencia', 'Variación']],
+        body: g.lista.map((v) => [v.codigo || '-', `${v.descripcion || ''}${v.factor > 1 || v.ajustada ? ` (por ${etiquetaUnidadVentaSingular(v.producto?.unidad)})` : ''}`, porMarca ? v.proveedor : v.marca, formatearFecha(v.fecha), dinero(v.anterior), dinero(v.nuevo), `${v.nuevo > v.anterior ? '+' : ''}${dinero(v.nuevo - v.anterior)}`, `${porciento(v.porcentaje)}${v.revisar ? ' *' : ''}`]),
+        styles: { ...estilos, fontSize: 7.5 },
+        columnStyles: { 0: { cellWidth: 16 }, 2: { cellWidth: 26 }, 3: { cellWidth: 18 }, 4: { cellWidth: 23, halign: 'right' }, 5: { cellWidth: 23, halign: 'right' }, 6: { cellWidth: 23, halign: 'right' }, 7: { cellWidth: 19, halign: 'right', fontStyle: 'bold' } },
+        margin: { ...margen, top: 14 },
+        didParseCell: (dato) => {
+          alinear(4)(dato);
+          if (dato.section === 'body' && dato.column.index === 7) dato.cell.styles.textColor = g.lista[dato.row.index]?.porcentaje > 0 ? [179, 38, 30] : [14, 112, 14];
+        }
+      });
+      y = docPdf.lastAutoTable.finalY + 4;
+    });
+    const paginas = docPdf.getNumberOfPages();
+    for (let pagina = 1; pagina <= paginas; pagina += 1) {
+      docPdf.setPage(pagina);
+      docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(8); docPdf.setTextColor(107, 114, 128);
+      docPdf.text(`Página ${pagina} de ${paginas}`, 196, 290, { align: 'right' });
+    }
+    setReporteVariaciones(null);
+    guardarPdfConPreview(docPdf, `variacion_precios_${porMarca ? 'marca' : 'proveedor'}_${mesVariacionesPrecios || 'historial'}.pdf`);
+  };
 
   function obtenerPrecioVentaComparativa(producto = {}) {
     const moneda = ['USD_BNA', 'USD_BLUE'].includes(producto?.monedaCosto) ? producto.monedaCosto : 'ARS';
@@ -24750,7 +24895,8 @@ const abrirPuntoVenta = () => {
     const grabar = (lista) => {
       const tanda = writeBatch(db);
       lista.forEach((grupo) => grupo.ops.forEach((op) => {
-        if (op.tipo === 'set') tanda.set(op.ref, limpiarDatoFirestore(op.datos));
+        if (op.tipo === 'delete') tanda.delete(op.ref);
+        else if (op.tipo === 'set') tanda.set(op.ref, limpiarDatoFirestore(op.datos));
         else tanda.update(op.ref, limpiarDatoFirestore(op.datos));
       }));
       return seguirOperacionUsuario(tanda.commit());
@@ -37029,7 +37175,7 @@ function obtenerCategoriaProducto(producto) {
             g.lista.push(v);
             return acc;
           }, {})).map((g) => ({ prov: g.prov, n: g.lista.length, suben: g.lista.filter((v) => v.porcentaje > 0).length, bajan: g.lista.filter((v) => v.porcentaje < 0).length, prom: promedio(g.lista), mayor: Math.max(...g.lista.map(pct)) })).sort((a, b) => b.prom - a.prom);
-          const textoOrigen = (v) => (v.archivo ? `Lista «${v.archivo}»` : { compra: 'Compra', edicion: 'Edición del producto', ajuste_masivo: 'Ajuste masivo' }[v.origen] || 'Carga o ajuste');
+          const textoOrigen = textoOrigenVariacion;
           const textoDescarte = { unidad: 'Cambió la unidad (rollo, paquete o metro)', iva: 'Se quitó el IVA del costo', deshecha: 'Se volvió atrás' };
           const unidadDe = (v) => etiquetaUnidadVentaSingular(v.producto?.unidad);
           const tituloMedida = medidaVariacion === 'lista' && !viendoDescartadas ? 'Precio' : 'Costo';
@@ -37060,7 +37206,9 @@ function obtenerCategoriaProducto(producto) {
                   <input type="month" value={mesVariacionesPrecios} onChange={(e) => setMesVariacionesPrecios(e.target.value)} />
                   <button type="button" className="sf-icon-btn" onClick={() => moverMes(1)} aria-label="Mes siguiente"><ChevronDown size={15} style={{ transform: 'rotate(-90deg)' }} /></button>
                 </div>
+                <button type="button" className="sf-bud-btn" disabled={!variacionesPorProducto.length} onClick={() => setReporteVariaciones({ agrupar: 'proveedor', proveedor: proveedorVariacion, marca: 'todas', incluir: filtroDireccionVariacion === 'subida' ? 'subas' : filtroDireccionVariacion === 'baja' ? 'bajas' : 'todos', orden: 'aumento' })}><FileText size={15} /> Reporte PDF</button>
                 <button type="button" className="sf-bud-btn" disabled={!visibles.length} onClick={exportar}><Download size={15} /> Exportar CSV</button>
+                {usuarioTieneRolAdministrador(usuarioActual) && <button type="button" className="sf-bud-btn" disabled={!variacionesPrecios.length} onClick={() => setLimpiezaVariaciones({ claves: [], todo: false, ocupado: false })}><Trash2 size={15} /> Limpiar</button>}
               </div>
             </div>
 
@@ -41293,6 +41441,75 @@ function obtenerCategoriaProducto(producto) {
         </Modal>
       )}
 
+      {limpiezaVariaciones && vista === 'variacion_precios' && !modalActivo && (() => {
+        const { claves, todo, ocupado } = limpiezaVariaciones;
+        const todas = operacionesVariaciones.length > 0 && operacionesVariaciones.every((g) => claves.includes(g.clave));
+        const cantidad = operacionesVariaciones.filter((g) => claves.includes(g.clave)).reduce((t, g) => t + g.ids.length, 0);
+        const cambiar = (cambios) => setLimpiezaVariaciones((prev) => (prev ? { ...prev, ...cambios } : prev));
+        return (
+          <Modal titulo="Limpiar variaciones" onClose={ocupado ? null : () => setLimpiezaVariaciones(null)} customWidth="max-w-4xl" extraClases="sf-w-modal" footer={(
+            <PieVentanaSF onCancelar={ocupado ? null : () => setLimpiezaVariaciones(null)}>
+              <button type="button" className="sf-bud-new" disabled={ocupado || !cantidad} onClick={limpiarVariacionesElegidas}>{ocupado ? 'Borrando…' : cantidad === 1 ? 'Borrar 1 registro' : `Borrar ${cantidad} registros`}</button>
+            </PieVentanaSF>
+          )}>
+            <div className="sf-w sf-w-historial">
+              <p className="sf-w-alerta">Limpiar borra solo este historial: los costos y precios quedan como están. Si una lista se cargó mal, primero volvela atrás y después limpiá e importá de nuevo.</p>
+              <div className="sf-vp-limpiar">
+                <SelectSF aria-label="Período a limpiar" value={todo ? 'todo' : 'mes'} onChange={(e) => cambiar({ todo: e.target.value === 'todo', claves: [] })}>
+                  <option value="mes">{nombreMesVariaciones()}</option>
+                  <option value="todo">Todo el historial</option>
+                </SelectSF>
+                <button type="button" className="sf-w-btn" disabled={ocupado} onClick={() => { setLimpiezaVariaciones(null); abrirRespaldosPrecios(); }}>Volver una lista atrás…</button>
+              </div>
+              <section className="sf-w-panel">
+                {operacionesVariaciones.length === 0 ? <p className="sf-w-vacio">No hay registros en este período.</p> : (
+                  <table className="sf-w-tabla">
+                    <thead><tr><th style={{ width: 40 }}><input type="checkbox" aria-label="Elegir todo" checked={todas} onChange={() => cambiar({ claves: todas ? [] : operacionesVariaciones.map((g) => g.clave) })} /></th><th>Fecha</th><th>Origen</th><th>Proveedor</th><th className="is-num">Registros</th></tr></thead>
+                    <tbody>
+                      {operacionesVariaciones.map((g) => (
+                        <tr key={g.clave}>
+                          <td><input type="checkbox" aria-label={`Elegir ${g.origen}`} checked={claves.includes(g.clave)} onChange={() => cambiar({ claves: claves.includes(g.clave) ? claves.filter((c) => c !== g.clave) : [...claves, g.clave] })} /></td>
+                          <td className="is-corta">{g.dia ? g.dia.split('-').reverse().join('/') : '—'}</td>
+                          <td>{g.origen}</td>
+                          <td>{g.proveedor}</td>
+                          <td className="is-num">{g.ids.length}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </section>
+            </div>
+          </Modal>
+        );
+      })()}
+      {reporteVariaciones && vista === 'variacion_precios' && !modalActivo && (() => {
+        const cfg = reporteVariaciones;
+        const cambiar = (cambios) => setReporteVariaciones((prev) => ({ ...prev, ...cambios }));
+        const cantidad = filasReporteVariaciones(cfg).length;
+        const unicos = (lista) => Array.from(new Set(lista)).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+        const proveedoresLista = unicos(variacionesPorProducto.map((v) => v.proveedor));
+        const marcasLista = unicos(variacionesPorProducto.map((v) => textoSeguroTrim(v.producto?.marca, '') || 'Sin marca'));
+        const campo = (etiqueta, valor, opciones, clave) => (
+          <div className="sf-imp-fila"><label>{etiqueta}</label><div><SelectSF aria-label={etiqueta} value={valor} onChange={(e) => cambiar({ [clave]: e.target.value })}>{opciones.map(([v, t]) => <option key={`${clave}-${v}`} value={v}>{t}</option>)}</SelectSF></div></div>
+        );
+        return (
+          <Modal titulo="Reporte de variación de precios" onClose={() => setReporteVariaciones(null)} customWidth="max-w-xl" extraClases="sf-w-modal" footer={(
+            <PieVentanaSF onCancelar={() => setReporteVariaciones(null)}>
+              <button type="button" className="sf-bud-new" disabled={!cantidad} onClick={() => generarPdfVariaciones(cfg)}>Ver PDF ({cantidad === 1 ? '1 producto' : `${cantidad} productos`})</button>
+            </PieVentanaSF>
+          )}>
+            <div className="sf-w sf-vp-reporte">
+              {campo('Agrupar por', cfg.agrupar, [['proveedor', 'Proveedor'], ['marca', 'Marca']], 'agrupar')}
+              {campo('Proveedor', cfg.proveedor, [['todos', 'Todos'], ...proveedoresLista.map((x) => [x, x])], 'proveedor')}
+              {campo('Marca', cfg.marca, [['todas', 'Todas'], ...marcasLista.map((x) => [x, x])], 'marca')}
+              {campo('Incluir', cfg.incluir, [['todos', 'Aumentos y bajas'], ['subas', 'Solo aumentos'], ['bajas', 'Solo bajas']], 'incluir')}
+              {campo('Ordenar', cfg.orden, [['aumento', 'Mayor aumento primero'], ['nombre', 'Por nombre']], 'orden')}
+              <p className="sf-w-nota">Período: {nombreMesVariaciones()}. Compara {medidaVariacion === 'lista' ? 'el precio de lista, sin gastos' : 'el costo final, con gastos'}, como está elegido en la pantalla.{textoSeguroTrim(busquedaVariacionPrecios, '') ? ` También se aplica la búsqueda «${busquedaVariacionPrecios}».` : ''}</p>
+            </div>
+          </Modal>
+        );
+      })()}
       {modalActivo === 'respaldos_precios' && (
         <Modal titulo="Historial y volver atrás" onClose={() => setModalActivo(null)} customWidth="max-w-5xl" extraClases="sf-w-modal">
           <div className="sf-w sf-w-historial">
