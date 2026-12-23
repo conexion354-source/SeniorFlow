@@ -1595,6 +1595,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-275',
+    fecha: '2026-12-23',
+    titulo: 'Descarga de PDF desde la cuenta corriente',
+    cambios: ['Corregido: al descargar el PDF de un remito o factura desde la cuenta de un cliente, la vista previa se abría detrás de la ventana y parecía que no pasaba nada.', 'En todo el sistema, la última ventana que se abre queda siempre adelante. También pasaba con «Asignar vendedor» desde la cuenta.']
+  },
+  {
     version: '2026.12.22-274',
     fecha: '2026-12-23',
     titulo: 'Pantalla del cliente renovada',
@@ -5539,10 +5545,18 @@ const useAltoEstable = (activo = true) => {
 const MARGEN_MODAL_PX = 16;
 // Ventanas abiertas, en orden: el teclado siempre le habla a la de arriba.
 const pilaVentanasSF = [];
+// Nivel de cada ventana abierta: la última que se abre queda siempre adelante.
+const nivelesVentanasSF = [];
 const Modal = ({ titulo, children, onClose, customWidth = 'max-w-md', extraClases = '', fullScreen = false, footer = null, headerIcon = null, modalVariant = '' }) => {
   const panelRef = useRef(null);
   const [anclaSuperior, setAnclaSuperior] = useState(null);
   const altoMaximoRef = useRef(0);
+  useLayoutEffect(() => {
+    const nivel = Math.max(99, ...nivelesVentanasSF) + 1;
+    nivelesVentanasSF.push(nivel);
+    panelRef.current?.parentElement?.style.setProperty('z-index', String(nivel), 'important');
+    return () => { nivelesVentanasSF.splice(nivelesVentanasSF.indexOf(nivel), 1); };
+  }, []);
   useLayoutEffect(() => {
     if (fullScreen) return undefined;
     const panel = panelRef.current;
