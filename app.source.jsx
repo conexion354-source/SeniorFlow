@@ -1415,6 +1415,19 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-269',
+    fecha: '2026-12-23',
+    titulo: 'Corregir y eliminar compras',
+    cambios: [
+      'Al corregir una compra solo se actualizan los costos que cambiaste. Si el producto tiene un precio más nuevo, pregunta antes de reemplazarlo.',
+      'Cambiar el código de un producto en la compra no suma ni resta stock. Si el código es de otro producto, pregunta si la mercadería pasa a ese.',
+      'Eliminar una compra corregida devuelve los precios de antes de comprarla.',
+      'Al eliminar una compra pagada se elige si el pago también se elimina o queda a favor.',
+      'Si cambiás cantidades sin «Actualizar stock», pregunta qué hacer con la diferencia.',
+      'Corregido: las compras por rollo, caja o paquete guardan cuántas unidades trae cada uno. Antes, al corregirlas, eliminarlas o recibirlas desde un pedido, el stock y el costo quedaban mal.'
+    ]
+  },
+  {
     version: '2026.12.22-268',
     fecha: '2026-12-23',
     titulo: 'La variación se recalcula al corregir un producto',
@@ -6994,6 +7007,7 @@ function AppInterna() {
   // dos veces para la misma compra.
   const pedidosCompraEliminandoRef = useRef(new Set());
   const guardandoPedidoCompraRef = useRef(false);
+  const decisionesCorreccionRef = useRef(null);
   const [guardandoPedidoCompra, setGuardandoPedidoCompra] = useState(false);
   const chatInternoScrollRef = useRef(null);
   const [combos, setCombos] = useState([]);
@@ -25111,7 +25125,8 @@ const abrirPuntoVenta = () => {
         costoHoy: parseNumeroBasico(actual.costo),
         costoVuelve: parseNumeroBasico(datos.costo),
         fechaVuelve: datos.fechaActualizacionPrecio,
-        cambioDespues: ultima > limite
+        // Una corrección de la misma compra no cuenta como cambio ajeno.
+        cambioDespues: ultima > Math.max(limite, (new Date(item.fechaPropia || 0).getTime() || 0) + 1000)
       };
     });
   };
@@ -25323,6 +25338,7 @@ const abrirPuntoVenta = () => {
       // Los productos que ya no existen, o que cambiaron de precio después de
       // esta compra, no se tocan.
       const preparadas = await prepararRestauracionPrecios(respaldo);
+      if (!preparadas.length) return { ok: true, cantidad: 0, posteriores: 0 };
       const items = preparadas.filter((fila) => !fila.falta && !fila.cambioDespues);
       const posteriores = preparadas.filter((fila) => fila.cambioDespues).length;
       if (!items.length && !posteriores) return { ok: false, cantidad: 0 };
@@ -28131,13 +28147,27 @@ function obtenerCategoriaProducto(producto) {
     }
   };
 
+  // Cuántas unidades de venta trae cada rollo/caja del ítem. Las compras
+  // anteriores a la 269 no lo guardaban: se deduce de la unidad del ítem y de la
+  // equivalencia del producto. Las que venían de un pedido se habían cargado sin
+  // multiplicar (tienen cantidadPedida), así que ahí vale 1.
+  const resolverFactorCompraItem = (item = null) => {
+    const guardado = Number(item?.factorCompra);
+    if (Number.isFinite(guardado) && guardado >= 1) return guardado;
+    if (item?.cantidadPedida) return 1;
+    const unidad = normalizarTextoBusqueda(item?.unidad || '');
+    if (!unidad || ['unid', 'mts', 'lts', 'kg', 'cm'].includes(unidad)) return 1;
+    const equivalencia = obtenerEquivalenciaCompra(obtenerProductoRelacionadoRecepcionCompra(item), item?.proveedor || '');
+    return equivalencia.factor > 1 && normalizarTextoBusqueda(equivalencia.unidad) === unidad ? equivalencia.factor : 1;
+  };
+
   const normalizarItemPedidoCompra = (item = {}, index = 0) => ({
     id: item?.id || `pedido-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`,
     productoId: item?.productoId || '',
     codigo: textoSeguroTrim(item?.codigo, ''),
     descripcion: textoSeguroTrim(item?.descripcion, ''),
     unidad: textoSeguroTrim(item?.unidad, 'unid'),
-    factorCompra: obtenerFactorCompraItem(item),
+    factorCompra: resolverFactorCompraItem(item),
     cantidad: item?.cantidad ?? 1,
     // Solo se completa al cargar una compra desde un pedido existente: es la
     // cantidad original del pedido, para comparar contra "cantidad" (lo
@@ -28558,6 +28588,7 @@ function obtenerCategoriaProducto(producto) {
       // para que se cargue a mano desde la factura/remito del proveedor.
       return normalizarItemPedidoCompra({
         ...item,
+        factorCompra: resolverFactorCompraItem(item),
         cantidad: pedida,
         cantidadPedida: pedida,
         costo: '',
@@ -28969,6 +29000,11 @@ function obtenerCategoriaProducto(producto) {
       // No recortes mientras se escribe: si se borra o agrega un espacio,
       // debe permanecer hasta que el usuario termine de editar la línea.
       if (['codigo', 'descripcion', 'codigoProveedor'].includes(campo)) return actualizado;
+      // En metros o unidades sueltas no hay nada que multiplicar.
+      if (campo === 'unidad') {
+        const equivalencia = obtenerEquivalenciaCompra(obtenerProductoParaPedidoCompra(item), item.proveedor || proveedorCompraSeleccionado || '');
+        actualizado.factorCompra = ['unid', 'mts', 'lts'].includes(valor) ? 1 : equivalencia.factor;
+      }
       if (campo === 'costoPesos') {
         const costoPesos = String(valor ?? '').replace(',', '.');
         actualizado.costoPesos = costoPesos;
@@ -29216,7 +29252,7 @@ function obtenerCategoriaProducto(producto) {
     }
     const filasIniciales = construirFilasPedidoCompra(itemsPedidoCompra || []);
     const proveedorPrincipalCompra = textoSeguroTrim(proveedorCompraSeleccionado, '');
-    const filas = compraDirectaActiva
+    let filas = compraDirectaActiva
       ? filasIniciales.map((item) => ({ ...item, proveedor: proveedorPrincipalCompra || item.proveedor || '' }))
       : filasIniciales;
     if (!filas.length) {
@@ -29244,6 +29280,15 @@ function obtenerCategoriaProducto(producto) {
       });
       return;
     }
+    // Corrección de una compra ya recibida: primero se resuelven las dudas y
+    // recién después se escribe. Al volver de «Revisar precios» no se repiten.
+    const compraAnterior = pedidoCompraEditandoId ? (pedidosCompra || []).find((p) => p.id === pedidoCompraEditandoId) || null : null;
+    const esCorreccionCompra = Boolean(compraAnterior) && (textoSeguroTrim(compraAnterior?.estado, '') === 'recibido' || Boolean(compraAnterior?.stockActualizado));
+    if (!opciones?.confirmarPrecios && !opciones?.gananciaMapa) decisionesCorreccionRef.current = null;
+    if (esCorreccionCompra && !decisionesCorreccionRef.current) decisionesCorreccionRef.current = await consultarCorreccionCompra(filas, compraAnterior);
+    const correccion = esCorreccionCompra ? decisionesCorreccionRef.current : null;
+    if (correccion) filas = aplicarProductosCorreccion(filas, correccion.productoPorItem);
+    const actualizaCostoItem = (item) => !correccion?.idsCosto || correccion.idsCosto.includes(item.id);
     const subtotalBase = filas.reduce((acc, item) => acc + (item.subtotal || 0), 0);
     const subtotalBruto = filas.reduce((acc, item) => acc + (item.subtotalBruto || item.subtotal || 0), 0);
     // The discount is now entered per item. Keep the legacy value at zero for old records.
@@ -29264,7 +29309,7 @@ function obtenerCategoriaProducto(producto) {
       return;
     }
     if (compraDirectaActiva && compraActualizaCostoProveedor && modoActualizacionPrecioCompra !== 'no_modificar' && !opciones?.confirmarPrecios) {
-      const filasParaPrevia = aplicarAjustesAFilasPedidoCompra(filas, descuentoPorcentaje, ajusteMonto);
+      const filasParaPrevia = aplicarAjustesAFilasPedidoCompra(filas, descuentoPorcentaje, ajusteMonto).filter(actualizaCostoItem);
       const cambios = filasParaPrevia.map((item) => {
         const producto = obtenerProductoRelacionadoRecepcionCompra(item);
         const costoFactura = obtenerCostoUnitarioConfirmadoCompra(item) / obtenerFactorCompraItem(item);
@@ -29377,7 +29422,8 @@ function obtenerCategoriaProducto(producto) {
         const confirmar = await confirmarSistema(`Esta compra tenía registrado un pago de ${formatearDinero(montoPagoAnterior)} (${obtenerEtiquetaMetodoPago(pagoAnteriorCompra?.metodoPago)}). Al pasarla a cuenta corriente se quita ese pago y el total queda como deuda con el proveedor. ¿Continuar?`, { tipo: 'warning', titulo: 'Quitar pago de la compra', textoAceptar: 'Quitar pago' });
         if (!confirmar) return;
         accionPagoEdicion = 'quitar';
-      } else if (Math.abs(montoPagoAnterior - totalEstimado) > 0.009 || normalizarMetodoPago(pagoAnteriorCompra?.metodoPago || '') !== normalizarMetodoPago(metodoPagoDirecto)) {
+      } else if (Math.abs(montoPagoAnterior - totalEstimado) > 0.009 || normalizarMetodoPago(pagoAnteriorCompra?.metodoPago || '') !== normalizarMetodoPago(metodoPagoDirecto)
+        || normalizarTextoBusqueda(pagoAnteriorCompra?.proveedor || '') !== normalizarTextoBusqueda(proveedorPrincipalCompra)) {
         accionPagoEdicion = 'actualizar';
       }
     }
@@ -29396,11 +29442,18 @@ function obtenerCategoriaProducto(producto) {
     // diferencia entre lo cargado antes y lo de ahora (cantidades cambiadas,
     // ítems agregados o quitados). Antes no se tocaba el stock al editar, así
     // que corregir una cantidad dejaba el inventario desfasado.
-    if (impactaInventario && yaEstabaRecibido && Boolean(pedidoAnterior?.stockActualizado) && estadoPedido === 'recibido') {
-      await ajustarStockPorEdicionPedidoCompra(pedidoAnterior?.items || [], itemsAjustados);
-    }
+    const stockAnteriorCompra = pedidoAnterior?.itemsStock || pedidoAnterior?.items || [];
+    const ajustaStockEdicion = yaEstabaRecibido && Boolean(pedidoAnterior?.stockActualizado)
+      && ((impactaInventario && estadoPedido === 'recibido') || Boolean(correccion?.ajustarStock));
+    const stockAjustados = ajustaStockEdicion ? await ajustarStockPorEdicionPedidoCompra(stockAnteriorCompra, itemsAjustados) : 0;
+    // Si se decidió no tocar el stock, se guarda lo que la compra tiene sumado de
+    // verdad: así una corrección o eliminación posterior descuenta lo correcto.
+    const itemsStock = yaEstabaRecibido && Boolean(pedidoAnterior?.stockActualizado) && !ajustaStockEdicion
+      && calcularDiferenciasStockCompra(stockAnteriorCompra, itemsAjustados).length
+      ? stockAnteriorCompra.map((item) => ({ id: item.id || '', productoId: obtenerProductoRelacionadoRecepcionCompra(item)?.id || item.productoId || '', codigo: item.codigo || '', cantidad: item.cantidad || 0, factorCompra: resolverFactorCompraItem(item), temporal: Boolean(item.temporal) }))
+      : null;
     const resultadoCostoActualizado = compraDirectaActiva && compraActualizaCostoProveedor && estadoPedido === 'recibido'
-      ? await actualizarCostosProveedorDesdeRecepcion(itemsAjustados.map((item) => ({
+      ? await actualizarCostosProveedorDesdeRecepcion(itemsAjustados.filter(actualizaCostoItem).map((item) => ({
         ...item,
         origenActualizacionCosto: 'compra_directa',
         origenDetalleCosto: `Compra N° ${pedidoCompraEditandoId ? textoSeguroTrim((pedidosCompra || []).find((p) => p.id === pedidoCompraEditandoId)?.numero, '') : generarNumeroPedidoCompra()}`,
@@ -29408,6 +29461,21 @@ function obtenerCategoriaProducto(producto) {
       })), modoActualizacionPrecioCompra, opciones?.productosSinActualizarPrecio || [])
       : { ok: false, respaldoId: '' };
     const costoActualizadoAhora = Boolean(resultadoCostoActualizado?.ok);
+    let respaldoCompraId = pedidoAnterior?.respaldoPreciosId || '';
+    let preciosDevueltos = 0;
+    if (correccion && respaldoCompraId && compraDirectaActiva) {
+      const idsDe = (items) => (items || []).filter((item) => !item?.temporal).map((item) => obtenerProductoRelacionadoRecepcionCompra(item)?.id).filter(Boolean);
+      const idsAhora = new Set(idsDe(itemsAjustados));
+      const idsQuitados = modoActualizacionPrecioCompra === 'no_modificar' ? [] : [...new Set(idsDe(pedidoAnterior?.items))].filter((id) => !idsAhora.has(id));
+      const idsActualizados = costoActualizadoAhora ? idsDe(itemsAjustados.filter(actualizaCostoItem)) : [];
+      if (idsQuitados.length || idsActualizados.length) {
+        try {
+          const resultado = await actualizarRespaldoPorCorreccion({ respaldoId: respaldoCompraId, idsActualizados, idsQuitados, masNuevos: correccion.masNuevos });
+          preciosDevueltos = resultado.devueltos;
+          if (!resultado.vigente) respaldoCompraId = '';
+        } catch (error) { console.error('No se pudo actualizar el respaldo de precios de la compra.', error); }
+      }
+    }
     const comprobanteProveedor = [
       textoSeguroTrim(compraDirectaTipoComprobante, ''),
       textoSeguroTrim(compraDirectaNumeroComprobante, '')
@@ -29427,6 +29495,7 @@ function obtenerCategoriaProducto(producto) {
         codigo: item.codigo || '',
         descripcion: item.descripcion || '',
         unidad: item.unidad || 'unid',
+        factorCompra: resolverFactorCompraItem(item),
         cantidad: item.cantidad || 0,
         // Se guarda solo si venía de un pedido (Cargar compra desde pedido);
         // deja constancia de lo pedido originalmente, distinto de lo recibido.
@@ -29487,7 +29556,8 @@ function obtenerCategoriaProducto(producto) {
       fechaRecepcion: pedidoCompraFechaRecepcion
         ? combinarFechaInputConHoraReferenciaISO(pedidoCompraFechaRecepcion, pedidoAnterior?.fechaRecepcion || new Date())
         : (pedidoAnterior?.fechaRecepcion || (compraDirectaActiva ? combinarFechaInputConHoraReferenciaISO(pedidoCompraFechaPedido || obtenerFechaInputLocal(), new Date()) : '')),
-      actualizarStock: Boolean(impactaInventario),
+      actualizarStock: Boolean(impactaInventario || correccion?.ajustarStock),
+      ...(esCorreccionCompra ? { itemsStock } : {}),
       actualizarCostos: Boolean(compraDirectaActiva && compraActualizaCostoProveedor),
       stockActualizado: Boolean(pedidoAnterior?.stockActualizado || stockActualizadoAhora),
       stockActualizadoEn: stockActualizadoAhora ? new Date().toISOString() : (pedidoAnterior?.stockActualizadoEn || ''),
@@ -29499,7 +29569,7 @@ function obtenerCategoriaProducto(producto) {
       // Al editar se conserva el respaldo original (precios de antes de la
       // compra): si se usara el nuevo, eliminar la compra después volvería a
       // los precios que dejó la propia compra en vez de a los de antes.
-      respaldoPreciosId: pedidoAnterior?.respaldoPreciosId || (costoActualizadoAhora ? (resultadoCostoActualizado?.respaldoId || '') : ''),
+      respaldoPreciosId: respaldoCompraId || (costoActualizadoAhora ? (resultadoCostoActualizado?.respaldoId || '') : ''),
       incluirImagenes: incluirImagenPedidoCompraPdf,
       mostrarTransporte: Boolean(mostrarTransportePedidoCompraPdf),
       mostrarPrecioUnitario: mostrarPrecioUnitarioPedidoCompraPdf,
@@ -29533,8 +29603,10 @@ function obtenerCategoriaProducto(producto) {
           await deleteDoc(doc(db, 'pagos_proveedores', pagoAnteriorCompra.id));
           await updateDoc(doc(db, 'pedidos_compra', pedidoGuardadoId), { pagoRegistradoProveedor: false, pagoRegistradoProveedorMonto: 0, pagoRegistradoProveedorMetodo: '' });
         } else {
-          const pagoActualizado = { ...pagoAnteriorCompra, monto: totalEstimado, totalFactura: totalEstimado, metodoPago: metodoPagoDirecto };
-          await updateDoc(doc(db, 'pagos_proveedores', pagoAnteriorCompra.id), { monto: totalEstimado, totalFactura: totalEstimado, metodoPago: metodoPagoDirecto });
+          const proveedorPago = (proveedores || []).find((prov) => normalizarTextoBusqueda(prov?.nombre || '') === normalizarTextoBusqueda(proveedorPrincipalCompra));
+          const cambiosPago = { monto: totalEstimado, totalFactura: totalEstimado, metodoPago: metodoPagoDirecto, ...(proveedorPrincipalCompra ? { proveedor: proveedorPrincipalCompra, proveedorId: proveedorPago?.id || '' } : {}) };
+          const pagoActualizado = { ...pagoAnteriorCompra, ...cambiosPago };
+          await updateDoc(doc(db, 'pagos_proveedores', pagoAnteriorCompra.id), cambiosPago);
           await sincronizarMovimientoPagoProveedor({ pagoId: pagoAnteriorCompra.id, pago: pagoActualizado });
           await updateDoc(doc(db, 'pedidos_compra', pedidoGuardadoId), { pagoRegistradoProveedorMonto: totalEstimado, pagoRegistradoProveedorMetodo: metodoPagoDirecto });
         }
@@ -29586,7 +29658,16 @@ function obtenerCategoriaProducto(producto) {
     setCompraActualizaCostoProveedor(true);
     setModoActualizacionPrecioCompra('siempre');
     setGananciaNuevosMapaConfirmado(null);
-    await notificarSistema(pedidoOrigenRecepcion
+    decisionesCorreccionRef.current = null;
+    const contar = (cantidad, uno, varios) => (cantidad === 1 ? `1 ${uno}` : `${cantidad} ${varios}`);
+    const resumenCorreccion = [
+      stockAjustados ? `Stock ajustado en ${contar(stockAjustados, 'producto', 'productos')}.` : (itemsStock ? 'El stock no se tocó.' : 'El stock no cambió.'),
+      costoActualizadoAhora ? `Costo actualizado en ${contar(itemsAjustados.filter((item) => !item.temporal && actualizaCostoItem(item)).length, 'producto', 'productos')}.` : 'Los costos no cambiaron.',
+      preciosDevueltos ? `${contar(preciosDevueltos, 'producto que salió de la compra volvió', 'productos que salieron de la compra volvieron')} a su precio anterior.` : ''
+    ].filter(Boolean).join('\n');
+    await notificarSistema(esCorreccionCompra && !pedidoOrigenRecepcion
+      ? `Los cambios de la compra quedaron guardados.\n\n${resumenCorreccion}`
+      : pedidoOrigenRecepcion
       ? 'Pedido recibido: stock y costos actualizados según lo cargado.'
       : (compraDirectaActiva
         ? (compraImpactaInventario
@@ -29594,7 +29675,7 @@ function obtenerCategoriaProducto(producto) {
           : 'Compra histórica registrada: se guardó como antecedente sin modificar stock ni costos.')
         : 'Pedido guardado correctamente.'), {
       tipo: 'success',
-      titulo: pedidoOrigenRecepcion ? 'Pedido recibido' : (compraDirectaActiva ? 'Compra registrada' : 'Compra guardada')
+      titulo: pedidoOrigenRecepcion ? 'Pedido recibido' : esCorreccionCompra ? 'Compra corregida' : (compraDirectaActiva ? 'Compra registrada' : 'Compra guardada')
     });
     setPedidoOrigenRecepcion(null);
     setModalActivo(null);
@@ -29736,6 +29817,25 @@ function obtenerCategoriaProducto(producto) {
     const hizoStock = Boolean(pedido?.stockActualizado);
     const hizoPrecio = Boolean(pedido?.costoProveedorActualizado && pedido?.respaldoPreciosId);
     const avisos = [];
+    // Pagos hechos solo para esta compra: se elige si se van con ella o quedan a
+    // favor. Los que cubren varias compras no se tocan.
+    const pagosDeCompra = (pagosProveedores || []).filter((pago) => {
+      if (!pago?.id || pago.pagoAnticipado) return false;
+      const ids = new Set([pago.pedidoCompraId, ...(pago.pedidoCompraIds || []), ...(pago.aplicacionesComprobantes || []).map((a) => a?.pedidoCompraId)].filter(Boolean));
+      return ids.has(pedido.id);
+    });
+    const esPagoExclusivo = (pago) => [pago.pedidoCompraId, ...(pago.pedidoCompraIds || []), ...(pago.aplicacionesComprobantes || []).map((a) => a?.pedidoCompraId)].filter(Boolean).every((id) => id === pedido.id);
+    const pagosExclusivos = pagosDeCompra.filter(esPagoExclusivo);
+    let eliminarPagos = false;
+    if (pagosExclusivos.length) {
+      const detallePagos = pagosExclusivos.map((pago) => `- ${formatearDinero(parseNumeroBasico(pago.monto))} (${obtenerEtiquetaMetodoPago(pago.metodoPago)}) del ${formatearFecha(pago.fecha || pago.fechaCreacion)}`).join('\n');
+      eliminarPagos = await confirmarSistema(`La compra ${pedido?.numero || ''} tiene pagos registrados:\n\n${detallePagos}\n\n- Eliminar también el pago: se borra y sale de la caja.\n- Dejarlo a favor: el pago queda y descuenta de otras compras del proveedor.\n\nTodavía no se elimina nada: después te pido la confirmación final.`, {
+        tipo: 'warning', titulo: 'Pago de la compra', textoAceptar: 'Eliminar también el pago', textoCancelar: 'Dejarlo a favor'
+      });
+      const totalPagos = formatearDinero(pagosExclusivos.reduce((acc, pago) => acc + parseNumeroBasico(pago.monto), 0));
+      avisos.push(eliminarPagos ? `- También se elimina el pago de ${totalPagos} y su movimiento de caja.` : `- El pago de ${totalPagos} queda a favor con el proveedor.`);
+    }
+    if (pagosDeCompra.length > pagosExclusivos.length) avisos.push('- Hay pagos que cubren esta y otras compras: no se tocan, y lo que cubría esta queda a favor.');
     if (hizoStock) avisos.push('- Se va a descontar del inventario el stock que había sumado esta compra (puede dejar algún producto en stock negativo si ya se vendió).');
     if (hizoPrecio) avisos.push('- El costo, el precio y la fecha de actualización de los productos vuelven a como estaban antes de esta compra. Los que cambiaron de precio después no se tocan.');
     else if (Boolean(pedido?.costoProveedorActualizado)) avisos.push('- Esta compra es de antes de que se pudiera revertir el precio al eliminar, así que el costo/precio actualizado por ella NO se va a revertir (solo el stock).');
@@ -29744,14 +29844,14 @@ function obtenerCategoriaProducto(producto) {
       : `¿Eliminar pedido ${pedido?.numero || ''}?`;
     const confirmar = await confirmarSistema(mensaje, {
       tipo: 'danger',
-      titulo: 'Eliminar pedido',
+      titulo: textoSeguroTrim(pedido?.estado, '') === 'recibido' ? 'Eliminar compra' : 'Eliminar pedido',
       textoAceptar: 'Eliminar'
     });
     if (!confirmar) return;
     let stockRevertido = false;
     let errorStock = false;
     if (hizoStock) {
-      try { stockRevertido = await revertirStockDesdePedidoCompra(pedido.items || []); }
+      try { stockRevertido = await revertirStockDesdePedidoCompra(pedido.itemsStock || pedido.items || []); }
       catch (error) { errorStock = true; console.error('No se pudo revertir el stock de la compra eliminada.', error); }
     }
     if (errorStock) {
@@ -29784,12 +29884,23 @@ function obtenerCategoriaProducto(producto) {
       } catch (error) { console.warn('No se pudo liberar el anticipo del pedido eliminado.', error); }
     }
     await deleteDoc(doc(db, 'pedidos_compra', pedido.id));
-    if (hizoStock || hizoPrecio) {
+    let pagosConError = 0;
+    if (eliminarPagos) {
+      for (const pago of pagosExclusivos) {
+        try {
+          await actualizarTrazabilidadChequesProveedor({ idsAnteriores: pago.chequesRecibidosIds || [] });
+          await deleteDoc(doc(db, 'pagos_proveedores', pago.id));
+          await sincronizarMovimientoPagoProveedor({ pagoId: pago.id, eliminar: true });
+        } catch (error) { pagosConError += 1; console.error('No se pudo eliminar el pago de la compra.', error); }
+      }
+    }
+    if (hizoStock || hizoPrecio || pagosExclusivos.length) {
       const partes = [];
+      if (pagosExclusivos.length) partes.push(pagosConError ? 'no se pudo eliminar el pago (revisalo en la cuenta corriente)' : eliminarPagos ? 'el pago se eliminó' : 'el pago quedó a favor');
       if (hizoStock) partes.push(stockRevertido ? 'el stock se descontó' : 'no se pudo descontar el stock');
       if (hizoPrecio) partes.push(!precioRevertido ? 'no se pudo restaurar el precio' : preciosPosteriores ? `el precio se restauró, salvo en ${preciosPosteriores} producto(s) que cambiaron después de esta compra` : 'el precio se restauró');
-      await notificarSistema(`Compra eliminada: ${partes.join(' y ')}.`, {
-        tipo: (stockRevertido || !hizoStock) && (precioRevertido || !hizoPrecio) ? 'success' : 'warning',
+      await notificarSistema(`Compra eliminada: ${partes.length > 2 ? `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}` : partes.join(' y ')}.`, {
+        tipo: !pagosConError && (stockRevertido || !hizoStock) && (precioRevertido || !hizoPrecio) ? 'success' : 'warning',
         titulo: 'Compra eliminada'
       });
     }
@@ -29892,7 +30003,7 @@ function obtenerCategoriaProducto(producto) {
     for (const item of filasConProducto) {
       const producto = item.productoRelacionado;
       productoPorId.set(producto.id, producto);
-      cantidadPorProducto.set(producto.id, (cantidadPorProducto.get(producto.id) || 0) + Number(item.cantidad || 0) * obtenerFactorCompraItem(item));
+      cantidadPorProducto.set(producto.id, (cantidadPorProducto.get(producto.id) || 0) + Number(item.cantidad || 0) * resolverFactorCompraItem(item));
     }
     for (const [productoId, cantidadTotal] of cantidadPorProducto.entries()) {
       const producto = productoPorId.get(productoId);
@@ -29925,7 +30036,7 @@ function obtenerCategoriaProducto(producto) {
     for (const item of itemsConProducto) {
       const producto = item.productoRelacionado;
       productoPorId.set(producto.id, producto);
-      cantidadPorProducto.set(producto.id, (cantidadPorProducto.get(producto.id) || 0) + Number(item.cantidad || 0) * obtenerFactorCompraItem(item));
+      cantidadPorProducto.set(producto.id, (cantidadPorProducto.get(producto.id) || 0) + Number(item.cantidad || 0) * resolverFactorCompraItem(item));
     }
     for (const [productoId, cantidadTotal] of cantidadPorProducto.entries()) {
       const producto = productoPorId.get(productoId);
@@ -29942,35 +30053,140 @@ function obtenerCategoriaProducto(producto) {
 
   // Diferencia de stock al editar una compra ya recibida: por producto,
   // cantidad nueva menos cantidad anterior (puede ser negativa).
+  const calcularDiferenciasStockCompra = (itemsAnteriores = [], itemsNuevos = []) => {
+    const mapa = new Map();
+    const sumar = (items, signo) => (items || []).forEach((item) => {
+      if (item?.temporal || item?.stockCargadoAlCrear) return;
+      const producto = obtenerProductoRelacionadoRecepcionCompra(item);
+      const cantidad = Number(parseNumeroBasico(item?.cantidad) || 0);
+      if (!producto?.id || !Number.isFinite(cantidad) || cantidad <= 0) return;
+      const fila = mapa.get(producto.id) || { producto, diferencia: 0 };
+      fila.diferencia += signo * cantidad * resolverFactorCompraItem(item);
+      mapa.set(producto.id, fila);
+    });
+    sumar(itemsAnteriores, -1);
+    sumar(itemsNuevos, 1);
+    return [...mapa.values()].filter((fila) => Math.abs(fila.diferencia) >= 0.000001);
+  };
+
   const ajustarStockPorEdicionPedidoCompra = async (itemsAnteriores = [], itemsNuevos = []) => {
-    const sumarPorProducto = (items, signo, mapa, productos) => {
-      (items || []).forEach((item) => {
-        if (item?.temporal || item?.stockCargadoAlCrear) return;
-        const producto = obtenerProductoRelacionadoRecepcionCompra(item);
-        const cantidad = Number(parseNumeroBasico(item?.cantidad) || 0);
-        if (!producto?.id || !Number.isFinite(cantidad) || cantidad <= 0) return;
-        productos.set(producto.id, producto);
-        mapa.set(producto.id, (mapa.get(producto.id) || 0) + signo * cantidad * obtenerFactorCompraItem(item));
-      });
-    };
-    const diferencias = new Map();
-    const productos = new Map();
-    sumarPorProducto(itemsAnteriores, -1, diferencias, productos);
-    sumarPorProducto(itemsNuevos, 1, diferencias, productos);
-    let cambio = false;
-    for (const [productoId, diferencia] of diferencias.entries()) {
-      if (Math.abs(diferencia) < 0.000001) continue;
-      const producto = productos.get(productoId);
+    const diferencias = calcularDiferenciasStockCompra(itemsAnteriores, itemsNuevos);
+    for (const { producto, diferencia } of diferencias) {
       const stockActual = parseNumeroBasico(producto?.cantidad ?? producto?.stock ?? producto?.stockDisponible ?? 0);
       const stockNuevo = stockActual + diferencia;
-      await updateDoc(doc(db, 'productos', productoId), {
+      await updateDoc(doc(db, 'productos', producto.id), {
         cantidad: stockNuevo,
         stock: stockNuevo,
         fechaActualizacionStock: new Date().toISOString()
       });
-      cambio = true;
     }
-    return cambio;
+    return diferencias.length;
+  };
+
+  // Último cambio de costo o precio de un producto.
+  const ultimoCambioPrecioProducto = (producto = null) => Math.max(0, ...[producto?.fechaActualizacionPrecio, producto?.fechaActualizacionCostoProveedor, producto?.fechaRestauracionPrecio].map((f) => new Date(f || 0).getTime() || 0));
+
+  // Preguntas previas a guardar la corrección de una compra ya recibida. No
+  // escribe nada: devuelve qué hacer con el producto, el stock y los costos.
+  const consultarCorreccionCompra = async (filasOriginales = [], anterior = {}) => {
+    const itemsAnteriores = anterior?.items || [];
+    const anteriorPorId = new Map(itemsAnteriores.map((item) => [item.id, item]));
+    // 1) Código cambiado. La mercadería sigue en el mismo producto salvo que el
+    // código nuevo sea de otro y el usuario pida pasarla: nunca se suma dos veces.
+    const productoPorItem = {};
+    for (const fila of filasOriginales) {
+      const antes = anteriorPorId.get(fila.id);
+      if (!antes || fila.temporal) continue;
+      const codigo = normalizarTextoBusqueda(fila.codigo || '');
+      const actual = obtenerProductoRelacionadoRecepcionCompra(antes);
+      if (actual?.id && !fila.productoId) productoPorItem[fila.id] = { id: actual.id };
+      if (!codigo || codigo === normalizarTextoBusqueda(antes.codigo || '')) continue;
+      const destino = (productos || []).find((p) => p.id !== actual?.id
+        && [p?.codigo, p?.codigoInterno, p?.codigoBarras].some((c) => normalizarTextoBusqueda(c || '') === codigo));
+      const esDelActual = [actual?.codigo, actual?.codigoInterno, actual?.codigoBarras].some((c) => normalizarTextoBusqueda(c || '') === codigo);
+      if (!destino || esDelActual || !actual?.id) continue;
+      const pasar = await confirmarSistema(
+        `El código ${fila.codigo} es de otro producto del inventario:\n${destino.descripcion || destino.codigo}\n\n¿La mercadería de esta línea (${actual.descripcion || antes.descripcion || antes.codigo}) era en realidad de ese producto?\n\n- Pasar a ese producto: el stock sale de uno y entra en el otro.\n- Solo el código: se cambia el texto en la compra y el stock no se mueve.`,
+        { tipo: 'warning', titulo: 'Cambiaste el código', textoAceptar: 'Pasar a ese producto', textoCancelar: 'Solo el código' }
+      );
+      if (pasar) productoPorItem[fila.id] = { id: destino.id, descripcion: destino.descripcion || '', imagen: destino.imagen || '', movido: true };
+    }
+    const filas = aplicarProductosCorreccion(filasOriginales, productoPorItem);
+
+    // 2) Cantidades cambiadas con «Actualizar stock» sin tildar.
+    let ajustarStock = false;
+    if (anterior?.stockActualizado && !(compraDirectaActiva && compraImpactaInventario)) {
+      const diferencias = calcularDiferenciasStockCompra(anterior.itemsStock || itemsAnteriores, filas);
+      if (diferencias.length) {
+        const detalle = diferencias.slice(0, 6).map(({ producto, diferencia }) => `- ${producto.descripcion || producto.codigo}: ${diferencia > 0 ? '+' : ''}${formatearCantidad(diferencia)}`).join('\n');
+        ajustarStock = await confirmarSistema(
+          `Cambiaste cantidades de una compra que ya había sumado stock, y «Actualizar stock» no está activo.\n\n${detalle}${diferencias.length > 6 ? `\n- y ${diferencias.length - 6} más` : ''}\n\n¿Ajusto el stock con esa diferencia?`,
+          { tipo: 'warning', titulo: 'Stock de la compra', textoAceptar: 'Ajustar stock', textoCancelar: 'No tocar el stock' }
+        );
+      }
+    }
+
+    // 3) Solo se actualizan los costos que cambiaron en esta corrección. Si el
+    // producto tiene un precio posterior a la compra, se pregunta.
+    let idsCosto = null;
+    let masNuevos = [];
+    if (compraDirectaActiva && compraActualizaCostoProveedor) {
+      const modoAnterior = textoSeguroTrim(anterior?.modoActualizacionPrecio, 'siempre');
+      const revisarTodos = !anterior?.costoProveedorActualizado || (modoActualizacionPrecioCompra !== modoAnterior && modoActualizacionPrecioCompra !== 'no_modificar');
+      const costoDe = (item) => obtenerCostoUnitarioConfirmadoCompra(item) / resolverFactorCompraItem(item);
+      const previos = itemsAnteriores.map((item) => ({ id: obtenerProductoRelacionadoRecepcionCompra(item)?.id || '', proveedor: normalizarTextoBusqueda(item.proveedor || ''), costo: costoDe(item) }));
+      const candidatas = aplicarAjustesAFilasPedidoCompra(filas, 0, parseNumeroConSigno(pedidoCompraAjusteMonto))
+        .map((item) => ({ item, producto: item.temporal ? null : obtenerProductoRelacionadoRecepcionCompra(item), costo: costoDe(item) }))
+        .filter(({ item, producto, costo }) => producto?.id && costo > 0 && (revisarTodos || !previos.some((previo) => (
+          previo.id === producto.id && previo.proveedor === normalizarTextoBusqueda(item.proveedor || '') && Math.abs(previo.costo - costo) <= Math.max(0.006, costo * 0.00001)
+        ))));
+      const referencia = new Date(anterior?.costoProveedorActualizadoEn || anterior?.fechaRecepcion || anterior?.fechaCreacion || 0).getTime() || 0;
+      const nuevas = candidatas.filter(({ producto }) => ultimoCambioPrecioProducto(producto) > referencia + 2000);
+      let excluidas = new Set();
+      if (nuevas.length) {
+        const detalle = nuevas.slice(0, 6).map(({ producto, costo }) => `- ${producto.descripcion || producto.codigo}: costo actual ${formatearDinero(parseNumeroBasico(producto.costo))}, en esta compra ${formatearDinero(costo)}`).join('\n');
+        const pisar = await confirmarSistema(
+          `${nuevas.length === 1 ? 'Este producto tiene' : 'Estos productos tienen'} un costo o precio cargado después de esta compra:\n\n${detalle}${nuevas.length > 6 ? `\n- y ${nuevas.length - 6} más` : ''}\n\n¿Lo reemplazo por el de la compra?`,
+          { tipo: 'warning', titulo: 'Hay un precio más nuevo', textoAceptar: 'Usar el de la compra', textoCancelar: 'Dejar el actual' }
+        );
+        if (pisar) masNuevos = nuevas.map(({ producto }) => producto.id);
+        else excluidas = new Set(nuevas.map(({ item }) => item.id));
+      }
+      idsCosto = candidatas.map(({ item }) => item.id).filter((id) => !excluidas.has(id));
+    }
+    return { productoPorItem, ajustarStock, idsCosto, masNuevos };
+  };
+
+  const aplicarProductosCorreccion = (filas = [], productoPorItem = {}) => (filas || []).map((fila) => {
+    const destino = productoPorItem?.[fila.id];
+    if (!destino) return fila;
+    return { ...fila, productoId: destino.id, ...(destino.movido ? { descripcion: destino.descripcion || fila.descripcion, imagen: destino.imagen, imagenPdf: destino.imagen } : {}) };
+  });
+
+  // Mantiene el respaldo original de la compra después de corregirla, para que
+  // eliminarla más adelante siga devolviendo los precios de antes de comprarla.
+  // Los productos que salieron de la compra recuperan su precio en el momento.
+  const actualizarRespaldoPorCorreccion = async ({ respaldoId = '', idsActualizados = [], idsQuitados = [], masNuevos = [] } = {}) => {
+    const cabecera = await getDoc(doc(db, 'respaldos_precios', respaldoId));
+    if (!cabecera.exists() || cabecera.data()?.estado === 'restaurado') return { vigente: false, devueltos: 0 };
+    let devueltos = 0;
+    if (idsQuitados.length) {
+      const preparadas = await prepararRestauracionPrecios({ id: respaldoId, ...cabecera.data() });
+      for (const fila of preparadas.filter((f) => idsQuitados.includes(f.id) && !f.falta && !f.cambioDespues)) {
+        await updateDoc(doc(db, 'productos', fila.id), limpiarDatoFirestore({ ...fila.datos, fechaRestauracionPrecio: new Date().toISOString() }));
+        await deleteDoc(doc(db, 'respaldos_precios', respaldoId, 'productos', fila.id));
+        devueltos += 1;
+      }
+    }
+    const fechaPropia = new Date().toISOString();
+    for (const id of new Set(idsActualizados)) {
+      const ref = doc(db, 'respaldos_precios', respaldoId, 'productos', id);
+      const guardado = masNuevos.includes(id) ? null : await getDoc(ref);
+      if (guardado?.exists()) { await updateDoc(ref, { fechaPropia }); continue; }
+      const producto = (productos || []).find((p) => p.id === id);
+      if (producto) await setDoc(ref, limpiarDatoFirestore({ productoId: id, codigo: producto.codigo || '', data: construirDatosRespaldoPrecio(producto), fechaPropia }));
+    }
+    return { vigente: true, devueltos };
   };
 
   const actualizarCostosProveedorDesdeRecepcion = async (filas = [], modoPrecio = 'siempre', productosSinActualizarPrecio = []) => {
@@ -42418,7 +42634,7 @@ function obtenerCategoriaProducto(producto) {
 
       {modalActivo === 'pedido_compra' && (
         <Modal
-          titulo={pedidoOrigenRecepcion ? 'Cargar compra desde pedido' : (compraDirectaActiva ? 'Cargar compra directa' : (pedidoCompraEditandoId ? 'Editar pedido' : 'Nuevo pedido de compra'))}
+          titulo={pedidoOrigenRecepcion ? 'Cargar compra desde pedido' : (compraDirectaActiva ? (pedidoCompraEditandoId ? 'Corregir compra' : 'Cargar compra directa') : (pedidoCompraEditandoId ? 'Editar pedido' : 'Nuevo pedido de compra'))}
           onClose={() => { setCompraDirectaActiva(false); setSelectorInventarioPedidoCompraAbierto(false); setLibroImportacionCompra(null); setAnticiposVincularCompra([]); setPedidoOrigenRecepcion(null); setGananciaNuevosMapaConfirmado(null); setVistaPreviaGananciaNuevos(null); setGananciaNuevosParaTodos(''); setCompraDirectaSinIva(false); setModalActivo(null); }}
           customWidth="max-w-7xl"
           modalVariant="sf-purchase-modal"
@@ -42758,6 +42974,14 @@ function obtenerCategoriaProducto(producto) {
                                   <option value="unid">U</option>
                                   <option value="mts">Mts</option>
                                   <option value="lts">Lts</option>
+                                  {(() => {
+                                    const bulto = Number(item.factorCompra) > 1
+                                      ? { factor: Number(item.factorCompra), unidad: item.unidad }
+                                      : obtenerEquivalenciaCompra(obtenerProductoParaPedidoCompra(item), item.proveedor || proveedorCompraSeleccionado || '');
+                                    const unidad = bulto.factor > 1 ? bulto.unidad : item.unidad;
+                                    if (!unidad || ['unid', 'mts', 'lts'].includes(unidad)) return null;
+                                    return <option value={unidad}>{bulto.factor > 1 ? `${unidad} x${formatearCantidad(bulto.factor)}` : unidad}</option>;
+                                  })()}
                                 </SelectSF>
                               </div>
                               <div>
@@ -42820,7 +43044,7 @@ function obtenerCategoriaProducto(producto) {
                     className="w-full h-10 min-h-10 px-3 py-0 rounded-lg border border-emerald-300 bg-white text-sm font-black text-right text-emerald-900 outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                   <button type="button" onClick={() => guardarPedidoCompra()} disabled={!itemsPedidoCompra.length || guardandoPedidoCompra} className="w-full sm:w-auto sm:min-w-[140px] h-10 min-h-10 px-4 py-0 bg-slate-800 hover:bg-black disabled:bg-slate-300 text-white font-black rounded-lg text-[10px] uppercase tracking-wider">
-                    Registrar
+                    {guardandoPedidoCompra ? 'Guardando…' : (pedidoCompraEditandoId && !pedidoOrigenRecepcion ? 'Guardar cambios' : 'Registrar')}
                   </button>
                 </div>
               )}
