@@ -33,7 +33,7 @@ import { ref as storageRef, uploadString as uploadStringStorage, getDownloadURL 
 // arranca por un clic o una tecla del usuario muestra un cartel de
 // "Guardando…" y bloquea la pantalla hasta que termina: así no se puede
 // volver a tocar el botón mientras la operación está en curso.
-const estadoCargaGlobal = { pendientes: 0, mensaje: '', contexto: '', ultimaInteraccion: 0, ultimoFin: 0, oyentes: new Set() };
+const estadoCargaGlobal = { pendientes: 0, mensaje: '', contexto: '', ultimaInteraccion: 0, ultimoFin: 0, conProgreso: 0, conProgresoLibre: 0, oyentes: new Set() };
 if (typeof window !== 'undefined') {
   ['pointerdown', 'keydown'].forEach((evento) => window.addEventListener(evento, () => { estadoCargaGlobal.ultimaInteraccion = Date.now(); }, true));
 }
@@ -89,6 +89,19 @@ const ejecutarConCarga = async (mensaje = '', tarea = null) => {
   }
 };
 
+// Se pone dentro de las ventanas que ya muestran su propia barra de progreso:
+// mientras están abiertas no aparece encima el cartel chico. Con «libre» tampoco
+// se bloquean los clics, para que se pueda usar su botón Detener.
+const SinCartelCarga = ({ libre = false }) => {
+  useLayoutEffect(() => {
+    const clave = libre ? 'conProgresoLibre' : 'conProgreso';
+    estadoCargaGlobal[clave] += 1;
+    avisarCargaGlobal();
+    return () => { estadoCargaGlobal[clave] -= 1; avisarCargaGlobal(); };
+  }, [libre]);
+  return null;
+};
+
 const CartelCargaGlobal = () => {
   const [, forzar] = useState(0);
   const [visible, setVisible] = useState(false);
@@ -111,11 +124,12 @@ const CartelCargaGlobal = () => {
     const temporizador = setTimeout(() => { setBloqueando(false); setVisible(false); }, 600);
     return () => clearTimeout(temporizador);
   }, [activo]);
-  if (!bloqueando) return null;
+  if (!bloqueando || estadoCargaGlobal.conProgresoLibre > 0) return null;
+  const mostrarCartel = visible && !estadoCargaGlobal.conProgreso;
   const texto = estadoCargaGlobal.mensaje || estadoCargaGlobal.contexto || 'Guardando…';
   return (
-    <div className="fixed inset-0 z-[400] print:hidden" style={{ cursor: 'wait', background: visible ? 'rgba(15,23,42,.18)' : 'transparent' }} role="status" aria-live="polite">
-      {visible && (
+    <div className="fixed inset-0 z-[400] print:hidden" style={{ cursor: 'wait', background: mostrarCartel ? 'rgba(15,23,42,.18)' : 'transparent' }} role="status" aria-live="polite">
+      {mostrarCartel && (
         <div className="absolute inset-0 flex items-center justify-center p-4">
           <div className="flex items-center gap-3 rounded-xl bg-white px-5 py-4 shadow-2xl border border-slate-200" style={{ minWidth: 260 }}>
             <Loader2 size={22} className="animate-spin text-blue-600 shrink-0" />
@@ -1400,6 +1414,15 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-258',
+    fecha: '2026-12-22',
+    titulo: 'Ventanas de carga sin cartel encima',
+    cambios: [
+      'Las ventanas con barra de progreso ya no muestran encima el cartel chico de «Guardando…».',
+      'Al importar una lista, el botón Detener vuelve a responder: el cartel lo tapaba.'
+    ]
+  },
   {
     version: '2026.12.22-257',
     fecha: '2026-12-22',
@@ -40322,6 +40345,7 @@ function obtenerCategoriaProducto(producto) {
 
             {paso === 4 && (
               <div className="sf-imp-pane">
+                {importandoInventario && <SinCartelCarga libre />}
                 {importandoInventario ? (
                   <div className="sf-imp-progress">
                     <Loader2 size={34} className="animate-spin" />
@@ -40659,6 +40683,7 @@ function obtenerCategoriaProducto(producto) {
               );
             })()}
 
+            {progresoCostosProveedor.activo && <SinCartelCarga />}
             {(progresoCostosProveedor.activo || progresoCostosProveedor.completo || progresoCostosProveedor.procesadas > 0) && (
               <div className={`rounded-xl border p-4 space-y-2 ${progresoCostosProveedor.completo ? 'border-emerald-200 bg-emerald-50' : 'border-indigo-200 bg-indigo-50'}`}>
                 <div className="flex items-center justify-between gap-3"><p className={`text-xs font-black uppercase tracking-wider ${progresoCostosProveedor.completo ? 'text-emerald-800' : 'text-indigo-800'}`}>{progresoCostosProveedor.completo ? 'Actualización terminada' : 'Actualizando costos'}</p><p className="text-xs font-black">{progresoCostosProveedor.procesadas} / {progresoCostosProveedor.total}</p></div>
@@ -46718,6 +46743,7 @@ function obtenerCategoriaProducto(producto) {
       {operacionPreciosEnCurso.activo && (
         <Modal titulo={operacionPreciosEnCurso.titulo || 'Procesando precios'} onClose={() => {}} customWidth="max-w-lg" extraClases="z-[120]">
           <div className="space-y-4">
+            <SinCartelCarga />
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 rounded-full border-4 border-fuchsia-100 border-t-fuchsia-600 animate-spin" />
               <div>
