@@ -5468,3 +5468,10 @@ html body .sf-app-shell button.sf-vto-link:not(#_a):hover { text-decoration: und
 html body .sf-app-shell button.sf-vto-link.is-ambar:not(#_a) { color: #b45309 !important; }
 html body .sf-app-shell button.sf-vto-link.is-rojo:not(#_a) { color: #c42b1c !important; }
 html body .sf-app-shell .sf-vto-nota { flex: none; margin: 0; }
+
+/* v271: flecha y sin selección de texto fuera de los campos y documentos */
+html body { -webkit-user-select: none; user-select: none; cursor: default; }
+html body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, .print-a4-sheet, .sf-hoja) { -webkit-user-select: text; user-select: text; }
+html body .print-a4-sheet { cursor: auto; }
+html body .sf-app-shell:not(#_a) :is(tr, td, th) { cursor: default; }
+html body .sf-app-shell .sf-w-menu-aviso { max-width: 260px; margin: 0; padding: 8px 12px; font-size: 14px; line-height: 20px; color: var(--sfw-text); }

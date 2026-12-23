@@ -339,14 +339,17 @@ const TotalesSF = ({ items = [] }) => (
 // Lista flotante que usan los menús de fila, el clic derecho y el menú lateral
 // compacto. Va fuera de las ventanas: adentro, el fondo difuminado le cambia
 // la posición. Se maneja con flechas, Enter y Escape.
-const ListaMenuSF = ({ lugar, onCerrar, ancla = null, etiqueta = 'Acciones', children }) => {
+const ListaMenuSF = ({ lugar, onCerrar, ancla = null, etiqueta = 'Acciones', sinFoco = false, children }) => {
   const menu = useRef(null);
   const cerrarRef = useRef(onCerrar);
   cerrarRef.current = onCerrar;
   useEffect(() => {
     const previo = document.activeElement;
     const cerrar = (e) => {
-      if (e.type === 'keydown') {
+      // Menú de un campo: el cursor sigue en el campo y cualquier tecla lo cierra.
+      if (e.type === 'keydown' && sinFoco) {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); }
+      } else if (e.type === 'keydown') {
         const items = Array.from(menu.current?.querySelectorAll('button:not(:disabled)') || []);
         const actual = items.indexOf(document.activeElement);
         const destino = { ArrowDown: (actual + 1) % items.length, ArrowUp: (Math.max(actual, 0) - 1 + items.length) % items.length, Home: 0, End: items.length - 1 }[e.key];
@@ -360,10 +363,10 @@ const ListaMenuSF = ({ lugar, onCerrar, ancla = null, etiqueta = 'Acciones', chi
     };
     const eventos = ['pointerdown', 'keydown', 'wheel'];
     eventos.forEach((ev) => document.addEventListener(ev, cerrar, true));
-    menu.current?.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+    if (!sinFoco) menu.current?.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
     return () => eventos.forEach((ev) => document.removeEventListener(ev, cerrar, true));
-  }, [ancla]);
-  return createPortal(<div ref={menu} role="menu" aria-label={etiqueta} className="sf-w-menu-lista" style={lugar} onClick={() => onCerrar()} onContextMenu={(e) => e.preventDefault()}>{children}</div>, document.querySelector('.sf-app-shell') || document.body);
+  }, [ancla, sinFoco]);
+  return createPortal(<div ref={menu} role="menu" onMouseDown={sinFoco ? (e) => e.preventDefault() : undefined} aria-label={etiqueta} className="sf-w-menu-lista" style={lugar} onClick={() => onCerrar()} onContextMenu={(e) => e.preventDefault()}>{children}</div>, document.querySelector('.sf-app-shell') || document.body);
 };
 const lugarMenuEnPuntero = (e) => {
   const arriba = e.clientY > window.innerHeight * 0.6;
@@ -476,26 +479,58 @@ const DobleClicTablas = () => {
   }, []);
   return null;
 };
-// Clic derecho en cualquier tabla: ofrece las mismas acciones que ya tiene la
-// fila en sus botones. No agrega permisos ni acciones nuevas.
+// Botón derecho en todo el sistema. En una fila ofrece las mismas acciones que ya
+// tiene en sus botones (no agrega permisos); en un campo de texto, cortar, copiar
+// y pegar; en cualquier otro lugar no aparece nada, tampoco el menú del navegador.
+const CAMPOS_DE_TEXTO = ['text', 'search', 'number', 'tel', 'email', 'url', 'password'];
 const MenuClicDerechoTablas = () => {
   const [menu, setMenu] = useState(null);
   useEffect(() => {
     const abrir = (e) => {
       if (e.defaultPrevented || !(e.target instanceof Element)) return;
-      if (e.target.closest('input, textarea, select, a[href], .print-a4-sheet, .print-modal-root')) return;
+      e.preventDefault();
+      const campo = e.target.closest('input, textarea');
+      if (campo) {
+        if (campo.disabled || (campo.tagName === 'INPUT' && !CAMPOS_DE_TEXTO.includes(campo.type))) return;
+        campo.focus({ preventScroll: true });
+        // En los campos numéricos el navegador no informa la selección.
+        const haySeleccion = campo.type !== 'password' && (campo.selectionStart === null || campo.selectionStart !== campo.selectionEnd);
+        setMenu({ n: Date.now(), lugar: lugarMenuEnPuntero(e), campo, haySeleccion });
+        return;
+      }
+      if (e.target.closest('select, a[href], .print-a4-sheet, .print-modal-root')) return;
       const fila = e.target.closest('.sf-app-shell tbody tr');
-      if (!fila || String(window.getSelection?.() || '').trim()) return;
+      if (!fila) return;
       const acciones = accionesDeFila(fila);
       const principal = accionPrincipalDeFila(acciones);
       if (!acciones.length) return;
-      e.preventDefault();
       const peligro = (a) => /eliminar|borrar|anular|quitar/i.test(a.texto);
       setMenu({ n: Date.now(), lugar: lugarMenuEnPuntero(e), acciones: [...acciones.filter((a) => !peligro(a)).map((a) => ({ ...a, principal: a === principal })), ...acciones.filter(peligro).map((a) => ({ ...a, peligro: true }))] });
     };
     document.addEventListener('contextmenu', abrir);
     return () => document.removeEventListener('contextmenu', abrir);
   }, []);
+  if (menu?.campo) {
+    const { campo } = menu;
+    const ejecutar = (orden, texto) => { campo.focus({ preventScroll: true }); document.execCommand(orden, false, texto); };
+    const pegar = async () => {
+      try { ejecutar('insertText', await navigator.clipboard.readText()); }
+      catch (error) { setMenu({ ...menu, n: Date.now(), aviso: /Mac/i.test(navigator.platform || '') ? 'El navegador no permitió pegar desde acá. Usá ⌘ V.' : 'El navegador no permitió pegar desde acá. Usá Ctrl + V.' }); }
+    };
+    const editable = !campo.readOnly;
+    return (
+      <ListaMenuSF key={menu.n} lugar={menu.lugar} etiqueta="Edición" sinFoco onCerrar={() => setMenu(null)}>
+        {menu.aviso ? <p className="sf-w-menu-aviso">{menu.aviso}</p> : (
+          <>
+            {editable && <button type="button" role="menuitem" disabled={!menu.haySeleccion} onClick={() => ejecutar('cut')}>Cortar</button>}
+            <button type="button" role="menuitem" disabled={!menu.haySeleccion} onClick={() => ejecutar('copy')}>Copiar</button>
+            {editable && <button type="button" role="menuitem" onClick={pegar}>Pegar</button>}
+            <button type="button" role="menuitem" disabled={!campo.value} onClick={() => { campo.focus({ preventScroll: true }); campo.select(); }}>Seleccionar todo</button>
+          </>
+        )}
+      </ListaMenuSF>
+    );
+  }
   if (!menu) return null;
   return (
     <ListaMenuSF key={menu.n} lugar={menu.lugar} onCerrar={() => setMenu(null)}>
@@ -1414,6 +1449,15 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-271',
+    fecha: '2026-12-23',
+    titulo: 'Puntero y botón secundario como en un programa',
+    cambios: [
+      'En los listados y ventanas el mouse muestra siempre la flecha y el doble clic ya no deja texto seleccionado. El cursor de texto aparece solo en los campos para escribir.',
+      'El menú del navegador ya no aparece con el botón secundario: en una fila se abren sus acciones, en un campo de texto Cortar, Copiar y Pegar, y en el resto no aparece nada.'
+    ]
+  },
   {
     version: '2026.12.22-270',
     fecha: '2026-12-23',
