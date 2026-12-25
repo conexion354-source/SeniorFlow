@@ -6171,3 +6171,27 @@ html body .sf-app-shell.sf-m-fuera:not(#_a) .recibo-a4-sheet table .text-right {
 .sf-m .sf-m-vuelto b { display: block; font-size: 34px; line-height: 40px; color: #0b6b3a; }
 .sf-m main:has(> .sf-m-pie-fijo) { display: flex; flex-direction: column; }
 .sf-m main:has(> .sf-m-pie-fijo) > .sf-m-cont { flex: 1 0 auto; }
+/* v292: facturación desde el celular */
+.sf-m-seg.is-clara { margin: 0; background: #e2e8ef; }
+.sf-m .sf-m-seg.is-clara button { min-width: 0; padding: 0 4px; font-weight: 400; }
+.sf-m .sf-m-seg.is-clara button[aria-pressed="true"] { font-weight: 600; }
+.sf-m-fiscal { display: flex; flex-direction: column; gap: 12px; }
+.sf-m .sf-m-fila select { flex: 1; min-width: 0; height: 44px; border: 0; background: transparent; color: var(--m-tinta); font: inherit; font-size: 16px; text-align: right; text-align-last: right; }
+.sf-m .sf-m-fila select:disabled { opacity: 1; color: var(--m-gris); }
+.sf-m .sf-m-fila .sf-m-texto { flex: none; }
+.sf-m .sf-m-fila > input[type="checkbox"] { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--m-azul); }
+.sf-m-cuit { display: flex; gap: 8px; }
+.sf-m .sf-m-cuit input { flex: 1; min-width: 0; height: 52px; padding: 0 14px; border: 1px solid #c9d2dd; border-radius: 12px; background: #fff; font-size: 16px; }
+.sf-m .sf-m-cuit .sf-m-btn { width: auto; min-width: 148px; font-size: 16px; }
+.sf-m .sf-m-campo-txt select { width: 100%; height: 52px; padding: 0 12px; border: 1px solid #c9d2dd; border-radius: 12px; background: #fff; color: var(--m-tinta); font: inherit; font-size: 16px; }
+.sf-m-item > span, .sf-m-item > small { display: block; overflow-wrap: anywhere; }
+.sf-m .sf-m-paso button:disabled { color: #a9b3bf; }
+.sf-m-tilde.is-izq { justify-content: flex-start; margin: 0; font-size: 16px; }
+.sf-m-visor footer > div { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.sf-m-agregar { display: flex; gap: 8px; }
+.sf-m .sf-m-agregar > button { height: 52px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.sf-m .sf-m-agregar > button:first-child { flex: 1; border: 1px solid var(--m-azul); background: #fff; color: var(--m-azul); font-weight: 600; }
+.sf-m .sf-m-agregar > button:last-child { width: 52px; flex: none; background: var(--m-marino); color: #fff; }
+.sf-m-buscar-fijo { position: sticky; top: calc(64px + env(safe-area-inset-top)); z-index: 2; margin: 0 -20px; padding: 4px 20px 8px; background: #f3f5f8; }
+.sf-m-foto.is-puesto { background: var(--m-azul); color: #fff; font-weight: 600; }
+.sf-m .sf-m-dos .sf-m-btn { padding: 0 8px; font-size: 16px; white-space: nowrap; }
