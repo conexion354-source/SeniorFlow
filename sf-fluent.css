@@ -6254,3 +6254,14 @@ html body .sf-app-shell .sf-fac-nota.is-pie { padding: 10px 16px; }
 .sf-m-tildada { flex: none; color: var(--m-azul); }
 /* Con una ventana abierta la barra de abajo no se dibuja (iPhone la ponía encima). */
 .sf-m:has(> .sf-m-velo) > nav { visibility: hidden; }
+
+/* App con el teclado abierto: todo entra en lo que el teclado deja libre. */
+html.sf-m-teclado .sf-m { top: var(--m-arriba, 0px); bottom: auto; height: var(--m-alto, 100%); }
+html.sf-m-teclado .sf-m > nav { display: none; }
+html.sf-m-teclado .sf-m main > .sf-m-pie-fijo { padding-bottom: 12px; }
+html.sf-m-teclado .sf-m-velo { padding-top: calc(8px + env(safe-area-inset-top)); padding-bottom: 12px; }
+html.sf-m-teclado .sf-m-velo.is-abajo { padding-bottom: 0; }
+html.sf-m-teclado .sf-m-velo.is-abajo .sf-m-dialogo { padding: 16px 20px 14px; gap: 6px; }
+html.sf-m-teclado .sf-m-velo.is-abajo .sf-m-dialogo h2 { font-size: 17px; line-height: 22px; }
+html.sf-m-teclado .sf-m-ingreso footer { display: none; }
+.sf-m .sf-m-cuit input:focus { outline: 2px solid var(--m-azul); outline-offset: -1px; }

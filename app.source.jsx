@@ -1598,6 +1598,15 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-299',
+    fecha: '2026-12-25',
+    titulo: 'App: el teclado ya no tapa las ventanas',
+    cambios: [
+      'App: al escribir, la pantalla se acomoda al espacio que deja el teclado. El campo, el subtotal y los botones quedan a la vista.',
+      'Vale para toda la app: cantidades, precios, compras, clientes, productos, pagos, cobros, avisos e ingreso.'
+    ]
+  },
+  {
     version: '2026.12.22-298',
     fecha: '2026-12-25',
     titulo: 'Facturas de cuenta corriente: sin repetir',
@@ -7113,6 +7122,63 @@ const LectorCodigoMovil = ({ onLeer, onCerrar }) => {
   );
 };
 
+// En el iPhone el teclado se dibuja encima de la página y no la achica: se mide lo
+// que queda libre y la app entera se acomoda ahí (ver «html.sf-m-teclado» en el CSS).
+const escribeMovil = (el) => Boolean(el && el.closest?.('.sf-m') && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(checkbox|radio|file|button|submit|range|date|time|month|color)$/.test(el.type))) && !el.readOnly && !el.disabled);
+const useTecladoMovil = () => {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const raiz = document.documentElement;
+    if (!vv) return undefined;
+    const iphone = /iPhone|iPod/.test(navigator.userAgent);
+    const instalada = window.navigator.standalone === true;
+    let ancho = vv.width; let base = vv.height; let desde = 0; let reloj = 0; let cuadro = 0; let ultimo = null;
+    const acomodar = () => {
+      cancelAnimationFrame(cuadro);
+      cuadro = requestAnimationFrame(() => {
+        if (Math.abs((vv.scale || 1) - 1) > 0.05) return;
+        const campo = document.activeElement;
+        const escribe = escribeMovil(campo);
+        if (Math.abs(vv.width - ancho) > 40) { ancho = vv.width; base = vv.height; }
+        if (!escribe || vv.height > base) base = Math.max(vv.height, escribe ? base : 0);
+        const medido = base - vv.height > 120;
+        // Algunas versiones de iPhone no avisan: pasado un momento se da por abierto.
+        const supuesto = !medido && iphone && escribe && Date.now() - desde > 650;
+        if (!escribe || (!medido && !supuesto)) {
+          ultimo = null;
+          if (raiz.classList.contains('sf-m-teclado')) { raiz.classList.remove('sf-m-teclado'); window.scrollTo(0, 0); }
+          return;
+        }
+        let alto = medido ? vv.height : base * 0.56;
+        // La barrita con las flechas y el tilde no siempre viene descontada.
+        if (iphone && instalada) alto = Math.min(alto, base * 0.59);
+        raiz.style.setProperty('--m-alto', `${Math.round(alto)}px`);
+        raiz.style.setProperty('--m-arriba', `${Math.round(vv.offsetTop || 0)}px`);
+        raiz.classList.add('sf-m-teclado');
+        if (ultimo === campo) return;
+        ultimo = campo;
+        const c = campo.getBoundingClientRect();
+        const marco = campo.closest('.sf-m-dialogo') || campo.closest('.sf-m').querySelector('main') || campo.closest('.sf-m');
+        const m = marco.getBoundingClientRect();
+        const pie = marco.querySelector('.sf-m-pie-fijo')?.offsetHeight || 0;
+        const cabeza = marco.querySelector('.sf-m-cab')?.offsetHeight || 0;
+        if (c.bottom > m.bottom - pie - 8 || c.top < m.top + cabeza + 24) campo.scrollIntoView({ block: 'center' });
+      });
+    };
+    const alEntrar = () => { desde = Date.now(); clearTimeout(reloj); acomodar(); reloj = setTimeout(acomodar, 700); };
+    // Con demora: si se tocó un botón, que no se corra justo debajo del dedo.
+    const alSalir = () => { clearTimeout(reloj); reloj = setTimeout(acomodar, 250); };
+    vv.addEventListener('resize', acomodar); vv.addEventListener('scroll', acomodar);
+    document.addEventListener('focusin', alEntrar); document.addEventListener('focusout', alSalir);
+    if (escribeMovil(document.activeElement)) alEntrar();
+    return () => {
+      clearTimeout(reloj); cancelAnimationFrame(cuadro); raiz.classList.remove('sf-m-teclado');
+      vv.removeEventListener('resize', acomodar); vv.removeEventListener('scroll', acomodar);
+      document.removeEventListener('focusin', alEntrar); document.removeEventListener('focusout', alSalir);
+    };
+  }, []);
+};
+
 const DialogoMovil = ({ dialogo, onResolver }) => {
   const [valor, setValor] = useState(dialogo.inputValue || '');
   const conCancelar = dialogo.confirmar || dialogo.prompt;
@@ -7138,6 +7204,7 @@ const MarcoIngresoMovil = ({ children }) => {
     color?.setAttribute('content', '#f3f5f8');
     return () => color?.setAttribute('content', '#0b2a4a');
   }, []);
+  useTecladoMovil();
   return <div className="sf-m sf-m-ingreso"><div><img src="./assets/sf-mark.png" alt="" />{children}<footer>SeniorFlow</footer></div></div>;
 };
 const PantallaIngresoMovil = ({ empresa, form, setForm, recordar, setRecordar, onIngresar }) => {
@@ -8868,6 +8935,7 @@ const CSS_SISTEMA = `
         }
 `;
 const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo, proveedores, puede, acciones, dialogo, onResolverDialogo, sinInternet, eventoInstalar }) => {
+  useTecladoMovil();
   const [pila, setPila] = useState([{ p: 'inicio' }]);
   const [visor, setVisor] = useState(null);
   const [trabajando, setTrabajando] = useState('');
