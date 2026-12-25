@@ -6210,3 +6210,15 @@ html body .sf-app-shell.sf-m-fuera:not(#_a) .recibo-a4-sheet table .text-right {
 .sf-m .sf-m-pie-par .sf-m-btn.is-suave { flex: 0 1 auto; }
 .sf-m-cab .sf-m-texto { display: inline-flex; align-items: center; gap: 4px; }
 .sf-m .sf-m-campo-txt input:disabled { background: #eef1f5; color: var(--m-gris); opacity: 1; }
+/* v295: proveedor del producto */
+.sf-m-cinco { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.sf-m .sf-m-cinco input { width: 100%; height: 48px; padding: 0 4px; border: 1px solid #c9d2dd; border-radius: 12px; background: #fff; color: var(--m-tinta); font-size: 16px; text-align: center; }
+.sf-m .sf-m-cinco input:focus { outline: 2px solid var(--m-azul); outline-offset: -1px; }
+.sf-m .sf-m-dos > .sf-m-campo-txt { justify-content: flex-end; }
+.sf-m-cantidad { display: flex; align-items: center; gap: 8px; }
+.sf-m-cantidad .sf-m-paso > b { align-self: center; min-width: 44px; text-align: center; font-weight: 600; }
+.sf-m .sf-m-tacho { width: 44px; height: 44px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 10px; color: #a8271c; }
+.sf-m-elegido { background: #eef5fc; border-top: 1px solid var(--m-linea); }
+.sf-m-elegido:first-child { border-top: 0; }
+.sf-m .sf-m-elegido > .sf-m-fila { border-top: 0; background: transparent; }
+.sf-m-elegido > div { padding: 0 16px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }

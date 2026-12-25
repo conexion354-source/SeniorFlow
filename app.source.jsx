@@ -1598,6 +1598,13 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-295',
+    fecha: '2026-12-25',
+    titulo: 'App para el celular: proveedor del producto',
+    cambios: ['Al crear o clonar un producto se asigna el proveedor como en la computadora: condición de compra, código, lista con o sin IVA, descuentos en cascada, flete, moneda y unidad de compra. Admite más de un proveedor.',
+      'En la venta y en los presupuestos cada producto tiene su tacho siempre a la vista. En «Agregar producto» se puede restar o sacar lo que ya se eligió.']
+  },
+  {
     version: '2026.12.22-294',
     fecha: '2026-12-25',
     titulo: 'App para el celular: clonar productos',
@@ -7162,6 +7169,13 @@ const subtotalItemVenta = (item = {}) => {
   const bruto = Math.max(0, parseNumeroBasico(item.cantidad) || 0) * Math.max(0, parseNumeroBasico(item.precio) || 0);
   return Math.max(0, bruto * (1 - Math.min(100, Math.max(0, parseNumeroBasico(item.descuento) || 0)) / 100));
 };
+// Cantidad con su tacho siempre a la vista: no hace falta bajar hasta 1 para sacar algo.
+const CantidadMovil = ({ cantidad, onCambio, onQuitar, onEditar = null }) => (
+  <span className="sf-m-cantidad">
+    <span className="sf-m-paso"><button type="button" aria-label="Quitar uno" disabled={cantidad <= 1} onClick={() => onCambio(Number((cantidad - 1).toFixed(3)))}><Minus size={20} /></button>{onEditar ? <button type="button" aria-label="Cambiar cantidad" onClick={onEditar}>{formatearCantidad(cantidad)}</button> : <b>{formatearCantidad(cantidad)}</b>}<button type="button" aria-label="Agregar uno" onClick={() => onCambio(Number((cantidad + 1).toFixed(3)))}><Plus size={20} /></button></span>
+    <button type="button" className="sf-m-tacho" aria-label="Sacar de la lista" onClick={onQuitar}><Trash2 size={19} /></button>
+  </span>
+);
 const EditorItemMovil = ({ item, onGuardar, onQuitar, onCerrar, manual = false }) => {
   const [nombre, setNombre] = useState('');
   const [cantidad, setCantidad] = useState(importeCampo(parseNumeroBasico(item.cantidad)));
@@ -7499,7 +7513,14 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             <div className="sf-m-buscar-fijo"><BuscadorMovil valor={textoVenta} onCambio={setTextoVenta} texto="Buscar por nombre, código o marca" /></div>
             <ListaMovil key={textoVenta} items={encontrados} vacio="No hay productos que coincidan.">{(p) => {
               const puesto = puestos.find((item) => item.productoId === p.id);
-              return <FilaMovil key={p.id} foto={puesto ? <span className="sf-m-foto is-puesto" aria-label="Ya agregado">{formatearCantidad(parseNumeroBasico(puesto.cantidad))}</span> : <FotoMovil producto={p} />} titulo={p.descripcion} detalle={[p.codigo, p.marca].filter(Boolean).join(' · ')} importe={formatearDinero(acciones.precio(p))} nota={obtenerStockActualProducto(p) <= 0 ? 'Sin stock' : `Quedan ${formatearCantidad(obtenerStockActualProducto(p))}`} tono={nivelStock(p)} onClick={() => (alPresupuesto ? acciones.presupuestoAgregar : acciones.ventaAgregar)(p)} />;
+              const fila = <FilaMovil key={p.id} foto={<FotoMovil producto={p} />} titulo={p.descripcion} detalle={[p.codigo, p.marca].filter(Boolean).join(' · ')} importe={formatearDinero(acciones.precio(p))} nota={obtenerStockActualProducto(p) <= 0 ? 'Sin stock' : `Quedan ${formatearCantidad(obtenerStockActualProducto(p))}`} tono={nivelStock(p)} onClick={() => (alPresupuesto ? acciones.presupuestoAgregar : acciones.ventaAgregar)(p)} />;
+              if (!puesto) return fila;
+              return (
+                <div key={p.id} className="sf-m-elegido">
+                  {fila}
+                  <div><CantidadMovil cantidad={parseNumeroBasico(puesto.cantidad) || 0} onCambio={(n) => (alPresupuesto ? acciones.presupuestoCambiar({ items: presupuesto.form.items.map((item) => (item.id === puesto.id ? { ...item, cantidad: n } : item)) }) : acciones.ventaItem(puesto.id, { cantidad: n }))} onQuitar={() => (alPresupuesto ? acciones.presupuestoCambiar({ items: presupuesto.form.items.filter((item) => item.id !== puesto.id) }) : acciones.ventaQuitar(puesto.id))} /><b>{formatearDinero(subtotalItemVenta(puesto))}</b></div>
+                </div>
+              );
             }}</ListaMovil>
           </div>
           <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn is-total" onClick={volver}><span>{puestos.length ? `Listo · ${puestos.length} ${puestos.length === 1 ? 'producto' : 'productos'}` : 'Volver'}</span>{puestos.length > 0 && <span>{formatearDinero(total)}</span>}</button></div>
@@ -7525,7 +7546,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
                         return (
                           <div key={item.id} className="sf-m-item">
                             <button type="button" onClick={() => setItemEditado(item.id)}><span>{item.descripcion}</span><small>{formatearDinero(parseNumeroBasico(item.precio))} c/u{descuento > 0 ? ` − ${formatearPorcentaje(descuento)}%` : ''}</small>{falta && <small className="is-aviso">En stock hay {formatearCantidad(Math.max(0, obtenerStockActualProducto(producto)))}</small>}</button>
-                            <div><span className="sf-m-paso"><button type="button" aria-label={cantidad > 1 ? 'Quitar uno' : 'Quitar de la venta'} onClick={() => (cantidad > 1 ? acciones.ventaItem(item.id, { cantidad: Number((cantidad - 1).toFixed(3)) }) : acciones.ventaQuitar(item.id))}>{cantidad > 1 ? <Minus size={20} /> : <Trash2 size={19} />}</button><button type="button" aria-label="Cambiar cantidad" onClick={() => setItemEditado(item.id)}>{formatearCantidad(cantidad)}</button><button type="button" aria-label="Agregar uno" onClick={() => acciones.ventaItem(item.id, { cantidad: Number((cantidad + 1).toFixed(3)) })}><Plus size={20} /></button></span><b>{formatearDinero(subtotalItemVenta(item))}</b></div>
+                            <div><CantidadMovil cantidad={cantidad} onCambio={(n) => acciones.ventaItem(item.id, { cantidad: n })} onQuitar={() => acciones.ventaQuitar(item.id)} onEditar={() => setItemEditado(item.id)} /><b>{formatearDinero(subtotalItemVenta(item))}</b></div>
                           </div>
                         );
                       })}</div>
@@ -7779,9 +7800,44 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
         </div>
       </>
     ),
+    // La misma ficha de proveedor de la computadora: comparte el estado, el cálculo y el guardado.
+    productoProveedor: () => {
+      const e = productoNuevo.edicion;
+      if (!e) return <>{cab('Proveedor')}<p className="sf-m-vacio">Volvé al producto y tocá el proveedor.</p></>;
+      const ed = e.form;
+      const cambiar = acciones.proveedorCambiar;
+      const quitar = async () => { if (await acciones.confirmar(`Se saca a ${ed.proveedor} de este producto.`, { titulo: '¿Quitar el proveedor?', textoAceptar: 'Quitar' })) { acciones.proveedorQuitar(ed.index); volver(); } };
+      return (
+        <>
+          {cab(ed.index < 0 ? 'Agregar proveedor' : 'Editar proveedor', ed.index >= 0 && <button type="button" className="sf-m-texto" onClick={quitar}>Quitar</button>)}
+          <div className="sf-m-cont">
+            <label className="sf-m-campo-txt">Proveedor<select value={ed.proveedor || ''} onChange={(x) => acciones.proveedorElegir(x.target.value)}><option value="">Elegir</option>{productoNuevo.proveedores.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+            <label className="sf-m-campo-txt">Código del proveedor (opcional)<input type="text" autoComplete="off" value={ed.codigoProveedor || ''} onChange={(x) => cambiar({ codigoProveedor: x.target.value })} /></label>
+            <div className="sf-m-dos">
+              <label className="sf-m-campo-txt">Condición<select value={e.condicion} onChange={(x) => acciones.proveedorCondicion(x.target.value)}>{e.condiciones.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+              <label className="sf-m-campo-txt">Moneda<select value={e.moneda} onChange={(x) => acciones.proveedorMoneda(x.target.value)}><option value="ARS">Pesos</option><option value="USD_BNA">Dólar oficial</option><option value="USD_BLUE">Dólar blue</option></select></label>
+            </div>
+            <div className="sf-m-dos">
+              <label className="sf-m-campo-txt">Lo comprás por<select value={e.otraUnidad ? '__otra' : e.unidadCompra} onChange={(x) => acciones.proveedorUnidad(x.target.value)}><option value="">{e.unidadVenta.charAt(0).toUpperCase() + e.unidadVenta.slice(1)}</option>{UNIDADES_COMPRA_PRODUCTO.map((x) => <option key={x} value={x}>{x}</option>)}<option value="__otra">Otra</option></select></label>
+              <label className="sf-m-campo-txt">Trae ({e.unidadPlural})<NumeroMovil placeholder={e.unidadCompra ? 'Ej: 100' : '—'} disabled={!e.unidadCompra && !e.otraUnidad} valor={e.unidadesPorCompra} onCambio={(v) => cambiar({ unidadesPorCompra: v })} /></label>
+            </div>
+            {e.otraUnidad && <label className="sf-m-campo-txt">Nombre de la unidad<input type="text" autoComplete="off" value={e.unidadCompra} onChange={(x) => cambiar({ unidadCompra: x.target.value })} /></label>}
+            <label className="sf-m-campo-txt">Precio de lista{e.factor > 1 ? ` por ${e.nombreCompra}` : ''}, sin descuentos<NumeroMovil className="is-grande" placeholder="0,00" valor={parseNumeroBasico(ed.lista) > 0 ? ed.lista : ''} onCambio={(v) => cambiar({ lista: v })} /></label>
+            {e.quedoPorUnidad && <div className="sf-m-nota">{formatearDinero(parseNumeroBasico(ed.lista))} era el precio por {e.unidadVenta}. <button type="button" className="sf-m-texto" onClick={() => cambiar({ lista: String(Number((parseNumeroBasico(ed.lista) * e.factor).toFixed(2))) })}>Poner {formatearDinero(parseNumeroBasico(ed.lista) * e.factor)}</button></div>}
+            {!ed.esCompra && <label className="sf-m-campo-txt">Esa lista<select value={ed.listaConIva ? (ed.ivaLista || '21') : ''} onChange={(x) => cambiar(x.target.value ? { listaConIva: true, ivaLista: x.target.value } : { listaConIva: false })}><option value="">No tiene IVA</option><option value="21">Tiene IVA 21% incluido</option><option value="10.5">Tiene IVA 10,5% incluido</option></select></label>}
+            <section><h2>Descuentos en cascada %</h2><div className="sf-m-cinco">{[0, 1, 2, 3, 4].map((k) => <NumeroMovil key={k} aria-label={`Descuento ${k + 1}`} placeholder="0" valor={e.descuentos[k] ?? ''} onCambio={(v) => cambiar({ overrideDesc: true, descuentos: [0, 1, 2, 3, 4].map((x) => (x === k ? v : (e.descuentos[x] ?? ''))) })} />)}</div>{ed.overrideDesc && <button type="button" className="sf-m-texto" onClick={() => cambiar({ overrideDesc: false, descuentos: e.descuentosCondicion })}>Usar los de la condición</button>}</section>
+            <label className="sf-m-campo-txt">Gastos o flete %<NumeroMovil placeholder="0" valor={e.gastos ?? ''} onCambio={(v) => cambiar({ overrideGastos: true, gastos: v })} /></label>
+            {ed.overrideGastos && <button type="button" className="sf-m-texto is-solo" onClick={() => cambiar({ overrideGastos: false, gastos: e.gastosCondicion })}>Usar el de la condición</button>}
+            {datosPares([[`Costo neto sin IVA${e.factor > 1 ? ` por ${e.unidadVenta}` : ''}${e.esDolar ? ' (dólares)' : ''}`, formatearDinero(e.neto), true], e.factor > 1 && [`Neto por ${e.nombreCompra}`, formatearDinero(e.neto * e.factor)], e.esDolar && [e.cotizacion > 0 ? `En pesos (dólar a ${formatearDinero(e.cotizacion)})` : 'En pesos', e.cotizacion > 0 ? formatearDinero(e.neto * e.cotizacion) : 'Buscando cotización…']])}
+          </div>
+          <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn" disabled={!ed.proveedor || (e.esDolar && !(e.cotizacion > 0))} onClick={() => { if (acciones.proveedorGuardar()) volver(); }}>Guardar proveedor</button></div>
+        </>
+      );
+    },
     productoNuevo: () => {
       const f = productoNuevo.form;
-      // Con costo de proveedor o en dólares el precio sale de ahí: se cambia en la computadora.
+      // Con costo de proveedor el precio sale de ahí: se cambia tocando el proveedor.
+      const proveedoresPuestos = (f.proveedoresCostos || []).map((c, index) => ({ c, index })).filter(({ c }) => textoSeguroTrim(c.proveedor, ''));
       const costoFijo = (f.monedaCosto && f.monedaCosto !== 'ARS') || (f.proveedoresCostos || []).some((c) => textoSeguroTrim(c.proveedor, '') && (parseNumeroBasico(c.costo) || 0) > 0);
       const cambiar = acciones.productoCambiar;
       const guardar = async () => {
@@ -7801,8 +7857,12 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             <label className="sf-m-subir">{f.imagen ? <img src={f.imagen} alt="Foto del producto" /> : <Camera size={26} />}<span>{f.imagen ? 'Cambiar la foto' : 'Agregar foto'}</span><input type="file" accept="image/*" onChange={(e) => { acciones.productoFoto(e); e.target.value = ''; }} /></label>
             <label className="sf-m-campo-txt">Descripción<input type="text" autoComplete="off" value={f.descripcion} onChange={(e) => cambiar({ descripcion: e.target.value })} /></label>
             <div className="sf-m-campo-txt"><label htmlFor="sf-m-barras">Código de barras (opcional)</label><div className="sf-m-cuit"><input id="sf-m-barras" type="text" inputMode="numeric" autoComplete="off" value={f.codigoBarras} onChange={(e) => cambiar({ codigoBarras: e.target.value })} /><button type="button" className="sf-m-lente" aria-label="Escanear código" onClick={() => ir('escanear', { para: 'productoNuevo' })}><ScanBarcode size={24} /></button></div></div>
+            <section><h2>Proveedor</h2><div className="sf-m-tarjeta">
+              {proveedoresPuestos.map(({ c, index }) => <FilaMovil key={c.id || index} titulo={c.proveedor} detalle={[c.costoConfirmadoCompra && !c.costoEsLista ? 'Compra confirmada' : c.condicionCompra, c.codigoProveedor && `Cód. ${c.codigoProveedor}`, productoNuevo.vigente === c.id && proveedoresPuestos.length > 1 && 'Define el precio'].filter(Boolean).join(' · ')} importe={productoNuevo.netos[index] > 0 ? formatearDinero(productoNuevo.netos[index]) : 'Sin costo'} nota="Editar" tono="link" onClick={() => { acciones.proveedorEditar(index); ir('productoProveedor'); }} />)}
+              <FilaMovil titulo={proveedoresPuestos.length ? 'Agregar otro proveedor' : 'Agregar proveedor'} detalle={proveedoresPuestos.length ? '' : 'Con su lista, descuentos y moneda'} onClick={() => { acciones.proveedorEditar(-1); ir('productoProveedor'); }} />
+            </div></section>
             <div className="sf-m-dos">
-              <label className="sf-m-campo-txt">{costoFijo ? 'Costo del proveedor' : 'Costo sin IVA'}<NumeroMovil placeholder="Opcional" disabled={Boolean(costoFijo)} valor={f.costo} onCambio={(v) => cambiar({ costo: v, costoOriginal: v }, 'costo')} /></label>
+              <label className="sf-m-campo-txt">{f.monedaCosto && f.monedaCosto !== 'ARS' ? 'Costo en dólares' : 'Costo sin IVA'}<NumeroMovil placeholder="Opcional" disabled={Boolean(costoFijo)} valor={f.costo} onCambio={(v) => cambiar({ costo: v, costoOriginal: v }, 'costo')} /></label>
               <label className="sf-m-campo-txt">Ganancia %<NumeroMovil placeholder="0" valor={f.ganancia} onCambio={(v) => cambiar({ ganancia: v }, 'ganancia')} /></label>
             </div>
             <div className="sf-m-dos">
@@ -7818,7 +7878,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             <label className="sf-m-campo-txt">Categoría (opcional)<input type="text" autoComplete="off" list="sf-m-categorias" value={f.categoria} onChange={(e) => cambiar({ categoria: e.target.value })} /></label>
             <datalist id="sf-m-marcas">{productoNuevo.marcas.map((x) => <option key={x} value={x} />)}</datalist>
             <datalist id="sf-m-categorias">{productoNuevo.categorias.map((x) => <option key={x} value={x} />)}</datalist>
-            <p className="sf-m-pie">El código interno se asigna solo. El proveedor y los costos en dólares se cargan desde la versión completa.</p>
+            <p className="sf-m-pie">El código interno se asigna solo.</p>
           </div>
           <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn" disabled={!textoSeguroTrim(f.descripcion, '') || !((parseNumeroBasico(f.precio) || 0) > 0)} onClick={guardar}>Guardar producto</button></div>
         </>
@@ -7933,7 +7993,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               return (
                 <div key={item.id} className="sf-m-item">
                   <button type="button" onClick={() => setItemPresupuesto(item.id)}><span>{item.descripcion}</span><small>{formatearDinero(parseNumeroBasico(item.precio))} c/u{descuento > 0 ? ` − ${formatearPorcentaje(descuento)}%` : ''}</small></button>
-                  <div><span className="sf-m-paso"><button type="button" aria-label={cantidad > 1 ? 'Quitar uno' : 'Quitar del presupuesto'} onClick={() => (cantidad > 1 ? cambiarItem(item.id, { cantidad: Number((cantidad - 1).toFixed(3)) }) : quitarItem(item.id))}>{cantidad > 1 ? <Minus size={20} /> : <Trash2 size={19} />}</button><button type="button" aria-label="Cambiar cantidad" onClick={() => setItemPresupuesto(item.id)}>{formatearCantidad(cantidad)}</button><button type="button" aria-label="Agregar uno" onClick={() => cambiarItem(item.id, { cantidad: Number((cantidad + 1).toFixed(3)) })}><Plus size={20} /></button></span><b>{formatearDinero(subtotalItemVenta(item))}</b></div>
+                  <div><CantidadMovil cantidad={cantidad} onCambio={(n) => cambiarItem(item.id, { cantidad: n })} onQuitar={() => quitarItem(item.id)} onEditar={() => setItemPresupuesto(item.id)} /><b>{formatearDinero(subtotalItemVenta(item))}</b></div>
                 </div>
               );
             })}</div>}
@@ -8024,7 +8084,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
           {sinInternet && pantalla.p !== 'visor' && <p className="sf-m-sinred" role="status">Sin señal. Ves los últimos datos guardados.</p>}
           <main ref={cuerpo} key={pila.length}>{(pantallas[pantalla.p] || pantallas.inicio)()}</main>
           {pantalla.p === 'vender' && itemsVenta.length > 0 && datos.caja.abierta && <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn is-total" onClick={() => { if (venta.form.metodoPago === 'cuenta_corriente' && nombreClienteVenta === 'Consumidor final') acciones.ventaCambiar({ metodoPago: 'efectivo' }); ir('cobrar'); }}><span>Cobrar</span><span>{formatearDinero(venta.contado)}</span></button></div>}
-          {!['visor', 'cobrar', 'listo', 'elegirCliente', 'agregar', 'presupuestoNuevo', 'productoNuevo', 'abrirCaja', 'facturar', 'nota', 'notaDetalle'].includes(pantalla.p) && <nav aria-label="Principal">{pestanas.map(([clave, texto, Icono]) => <button key={clave} type="button" aria-current={activa === clave ? 'page' : undefined} onClick={() => ir(clave)}><Icono size={24} strokeWidth={1.8} />{clave === 'vender' && !esNota && itemsVenta.length > 0 && <i>{itemsVenta.length}</i>}{texto}</button>)}</nav>}
+          {!['visor', 'cobrar', 'listo', 'elegirCliente', 'agregar', 'presupuestoNuevo', 'productoNuevo', 'productoProveedor', 'abrirCaja', 'facturar', 'nota', 'notaDetalle'].includes(pantalla.p) && <nav aria-label="Principal">{pestanas.map(([clave, texto, Icono]) => <button key={clave} type="button" aria-current={activa === clave ? 'page' : undefined} onClick={() => ir(clave)}><Icono size={24} strokeWidth={1.8} />{clave === 'vender' && !esNota && itemsVenta.length > 0 && <i>{itemsVenta.length}</i>}{texto}</button>)}</nav>}
         </>
       )}
       {trabajando && <div className="sf-m-velo" role="status"><div className="sf-m-trabajo"><Loader2 size={30} className="animate-spin" />{trabajando}</div></div>}
@@ -25899,6 +25959,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       return sincronizarCostoNetoFormularioProducto({ ...prev, proveedoresCostos: nuevos });
     });
     setProveedorProductoEditor(null);
+    return true;
   };
 
   const eliminarCostoProveedorProducto = (idOrIndex = '') => {
@@ -35227,7 +35288,31 @@ function obtenerCategoriaProducto(producto) {
             return { remitos, recargos: conceptosFacturables.filter((c) => c.grupo === 'recargos').reduce((acc, c) => acc + c.monto, 0), total: redondearDosDecimales(Object.keys(seleccion).reduce((acc, id) => acc + sumar(id), 0)) };
           })() }}
           presupuesto={{ form: formPresupuesto, resumen: calcularResumenPresupuesto(formPresupuesto.items || [], formPresupuesto.descuentoGeneral) }}
-          productoNuevo={{ form: formProducto, clonado: modoFormularioProducto === 'duplicado', marcas: marcasInventario, categorias: categoriasInventario }}
+          productoNuevo={{ form: formProducto, clonado: modoFormularioProducto === 'duplicado', proveedores: proveedoresInventario,
+            netos: (formProducto.proveedoresCostos || []).map((c) => convertirCostoProveedorAPesos(c, formProducto)),
+            vigente: elegirProveedorVigente(formProducto.proveedoresCostos || [])?.id || '',
+            edicion: (() => {
+              const ed = proveedorProductoEditor;
+              if (!ed) return null;
+              const condiciones = normalizarCondicionesCompra(obtenerProveedorMaestroPorNombre(ed.proveedor || ''));
+              const condicion = condiciones.find((c) => normalizarTextoBusqueda(c.nombre) === normalizarTextoBusqueda(ed.condicionCompra || 'Contado')) || condiciones[0];
+              const unidadCompra = ed.unidadCompra !== undefined ? ed.unidadCompra : (formProducto.unidadCompra || '');
+              const unidadesPorCompra = ed.unidadesPorCompra !== undefined ? ed.unidadesPorCompra : (formProducto.unidadesPorCompra || '');
+              const factor = parseNumeroBasico(unidadesPorCompra) > 1 ? parseNumeroBasico(unidadesPorCompra) : 1;
+              const lista = parseNumeroBasico(ed.lista) / factor;
+              const sinIva = ed.listaConIva && !ed.esCompra ? lista / (1 + factorIvaLista(ed.ivaLista)) : lista;
+              const descuentos = (ed.overrideDesc ? ed.descuentos : condicion?.descuentos) || [];
+              const gastos = ed.overrideGastos ? ed.gastos : (condicion?.gastos ?? '');
+              const moneda = ['USD_BNA', 'USD_BLUE'].includes(ed.moneda) ? ed.moneda : 'ARS';
+              return {
+                form: ed, condiciones: condiciones.map((c) => c.nombre), condicion: condicion?.nombre || '', descuentosCondicion: condicion?.descuentos || ['', '', '', '', ''], gastosCondicion: condicion?.gastos ?? '',
+                descuentos, gastos, moneda, esDolar: moneda !== 'ARS', cotizacion: moneda === 'ARS' ? 1 : obtenerCotizacionParaMoneda(moneda, formProducto),
+                unidadCompra, unidadesPorCompra, factor, otraUnidad: Boolean(ed.unidadCompraOtra) || (Boolean(unidadCompra) && !UNIDADES_COMPRA_PRODUCTO.includes(unidadCompra)),
+                nombreCompra: textoSeguroTrim(unidadCompra, 'bulto').toLowerCase(), unidadVenta: etiquetaUnidadVentaSingular(formProducto.unidad), unidadPlural: etiquetaUnidadVentaPlural(formProducto.unidad),
+                quedoPorUnidad: factor > 1 && ed.factorAlAbrir === 1 && parseNumeroBasico(ed.lista) > 0 && Math.abs(parseNumeroBasico(ed.lista) - parseNumeroBasico(ed.listaAlAbrir)) < 0.005,
+                neto: ed.esCompra ? sinIva : costoCondicionCompra(sinIva, { descuentos, gastos })
+              };
+            })(), marcas: marcasInventario, categorias: categoriasInventario }}
           puede={{ crearProductos: puedeVerInventario, vender: puedeVerVentas, productos: puedeVerInventario || puedeVerVentas, costos: puedeVerInventario, stockBajo: puedeVerStockBajo, clientes: verCuentas, comprobantes: puedeVerVentas, presupuestos: puedeVerPresupuestos, caja: puedeVerCaja, resumenes: usuarioPuedeVerResumenes(), avisos: puedeVerNotificaciones }}
           acciones={{
             // La venta usa el mismo formulario y el mismo guardado que la computadora. El
@@ -35278,6 +35363,31 @@ function obtenerCategoriaProducto(producto) {
               // Sin proveedor, el costo cargado en su lugar pisaría al que se escriba.
               setFormProducto((prev) => ({ ...prev, proveedoresCostos: (prev.proveedoresCostos || []).map((c) => (textoSeguroTrim(c.proveedor, '') || (prev.monedaCosto && prev.monedaCosto !== 'ARS') ? c : { ...c, costo: '' })) }));
             },
+            proveedorEditar: (index) => { consultarCotizacionDolarBna({ silencioso: true }); consultarCotizacionDolarBlue({ silencioso: true }); abrirEditorProveedorProducto(index);
+              // El costo escrito a mano pasa a la lista: al guardar manda el del proveedor.
+              if (index < 0 && parseNumeroBasico(formProducto.costo) > 0 && !(formProducto.proveedoresCostos || []).some((c) => textoSeguroTrim(c.proveedor, ''))) setProveedorProductoEditor((prev) => ({ ...prev, lista: String(parseNumeroBasico(formProducto.costo)) }));
+            },
+            // Igual que en la computadora: tocar la condición o los descuentos deja de tratarlo como costo de una compra.
+            proveedorCambiar: (cambios) => setProveedorProductoEditor((prev) => ({ ...prev, ...cambios, ...(Object.keys(cambios).some((k) => ['proveedor', 'condicionCompra', 'descuentos', 'gastos', 'overrideDesc', 'overrideGastos'].includes(k)) ? { esCompra: false } : {}) })),
+            proveedorElegir: (nombre) => {
+              const maestro = obtenerProveedorMaestroPorNombre(nombre);
+              const primera = normalizarCondicionesCompra(maestro)[0];
+              setProveedorProductoEditor((prev) => ({ ...prev, proveedor: nombre, condicionCompra: primera?.nombre || 'Contado', descuentos: primera?.descuentos || ['', '', '', '', ''], gastos: primera?.gastos ?? '', overrideDesc: false, overrideGastos: false, conIva: Boolean(maestro?.preciosConIva), esCompra: false }));
+            },
+            proveedorCondicion: (nombre) => setProveedorProductoEditor((prev) => {
+              const c = normalizarCondicionesCompra(obtenerProveedorMaestroPorNombre(prev.proveedor || '')).find((x) => x.nombre === nombre);
+              return { ...prev, condicionCompra: nombre, descuentos: c?.descuentos || ['', '', '', '', ''], gastos: c?.gastos ?? '', overrideDesc: false, overrideGastos: false, esCompra: false };
+            }),
+            proveedorMoneda: (moneda) => { if (moneda === 'USD_BNA') consultarCotizacionDolarBna({ silencioso: true }); if (moneda === 'USD_BLUE') consultarCotizacionDolarBlue({ silencioso: true }); setProveedorProductoEditor((prev) => ({ ...prev, moneda })); },
+            proveedorUnidad: (unidad) => setProveedorProductoEditor((prev) => {
+              const actual = prev.unidadCompra !== undefined ? prev.unidadCompra : (formProducto.unidadCompra || '');
+              if (unidad === '__otra') return { ...prev, unidadCompraOtra: true, unidadCompra: UNIDADES_COMPRA_PRODUCTO.includes(actual) ? '' : actual };
+              if (unidad) return { ...prev, unidadCompraOtra: false, unidadCompra: unidad };
+              const factor = parseNumeroBasico(prev.unidadesPorCompra !== undefined ? prev.unidadesPorCompra : formProducto.unidadesPorCompra);
+              return { ...prev, unidadCompraOtra: false, unidadCompra: '', unidadesPorCompra: '', ...(factor > 1 && parseNumeroBasico(prev.lista) > 0 ? { lista: String(Number((parseNumeroBasico(prev.lista) / factor).toFixed(4))) } : {}) };
+            }),
+            proveedorGuardar: guardarEditorProveedorProducto,
+            proveedorQuitar: eliminarCostoProveedorProducto,
             productoFoto: (e) => procesarImagenProducto(e, { reemplazarPrincipal: true }),
             productoGuardar: () => guardarProducto({ preventDefault: () => {} }),
             // Guarda lo que informa ARCA en la ficha del cliente; si no existe, lo crea.
