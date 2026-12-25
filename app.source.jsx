@@ -1595,6 +1595,18 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-276',
+    fecha: '2026-12-25',
+    titulo: 'Reportes: PDF nuevo con gráficos',
+    cambios: [
+      'Los PDF de Reportes traen los números clave, gráfico de torta, barras o evolución, importes con signo pesos y miles, fila de total y número de página.',
+      'Gráficos de torta también en pantalla: ventas por medio de pago, en qué salió la plata, deuda, proveedores, vendedores, tarjetas e inventario.',
+      'Corregido: con «Todo el histórico» el PDF decía «31/12/1969» y el gráfico de evolución no aparecía si había un solo mes de datos.',
+      'Corregido: el PDF y el Excel del balance no listaban los pagos a proveedores que no pasaron por la caja, y no cerraban con los totales. La evolución tampoco los contaba.',
+      'Cuentas corrientes: la deuda vencida respeta los días de vencimiento de cada cliente.'
+    ]
+  },
+  {
     version: '2026.12.22-275',
     fecha: '2026-12-23',
     titulo: 'Descarga de PDF desde la cuenta corriente',
@@ -5302,6 +5314,55 @@ const SFBarras = ({ filas = [], formato = 'dinero', vacio = 'Sin datos en el per
   );
 };
 
+// Colores de los gráficos de torta, siempre en este orden; «Otros» va en gris.
+const COLORES_TORTA = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac'];
+const COLOR_TORTA_OTROS = '#8a9695';
+// Deja las 5 partes más grandes y junta el resto. Solo entran valores positivos.
+const armarPartesTorta = (filas = []) => {
+  const positivas = (filas || []).map((fila) => ({ ...fila, valor: Number(fila.valor) || 0 })).filter((fila) => fila.valor > 0.009).sort((a, b) => b.valor - a.valor);
+  const total = positivas.reduce((acc, fila) => acc + fila.valor, 0);
+  const corte = positivas.length > 6 ? 5 : positivas.length;
+  const partes = positivas.slice(0, corte).map((fila, i) => ({ ...fila, color: COLORES_TORTA[i] || COLOR_TORTA_OTROS }));
+  const resto = positivas.slice(corte);
+  if (resto.length) partes.push({ clave: 'otros', etiqueta: `Otros (${resto.length})`, valor: resto.reduce((acc, fila) => acc + fila.valor, 0), color: COLOR_TORTA_OTROS });
+  return { total, partes: partes.map((parte) => ({ ...parte, pct: total > 0 ? (parte.valor / total) * 100 : 0 })) };
+};
+const puntosAnillo = (desde, hasta, cx, cy, radio, interno) => {
+  const pasos = Math.max(2, Math.ceil((hasta - desde) * 90));
+  const punto = (t, rr) => { const a = t * 2 * Math.PI - Math.PI / 2; return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]; };
+  const afuera = Array.from({ length: pasos + 1 }, (_, i) => punto(desde + ((hasta - desde) * i) / pasos, radio));
+  const adentro = Array.from({ length: pasos + 1 }, (_, i) => punto(hasta - ((hasta - desde) * i) / pasos, interno));
+  return [...afuera, ...adentro];
+};
+const porcentajeTorta = (pct) => `${pct < 0.1 ? '<0,1' : pct.toFixed(1).replace('.', ',')}%`;
+const SFTorta = ({ filas = [], vacio = 'Sin datos en el período.' }) => {
+  const [activa, setActiva] = useState('');
+  const { total, partes } = armarPartesTorta(filas);
+  if (!partes.length) return <p className="sf-chart-empty">{vacio}</p>;
+  let acumulado = 0;
+  const elegida = partes.find((parte) => parte.clave === activa);
+  return (
+    <div className="sf-torta" onMouseLeave={() => setActiva('')}>
+      <div className="sf-torta-grafico">
+        <svg viewBox="0 0 100 100" role="img" aria-label={partes.map((parte) => `${parte.etiqueta} ${porcentajeTorta(parte.pct)}`).join(', ')}>
+          {partes.map((parte) => {
+            const desde = acumulado; acumulado += parte.valor / total;
+            return <polygon key={parte.clave} points={puntosAnillo(desde, acumulado, 50, 50, 48, 31).map((q) => q.map((n) => n.toFixed(2)).join(',')).join(' ')} fill={parte.color} opacity={elegida && elegida.clave !== parte.clave ? 0.3 : 1} onMouseEnter={() => setActiva(parte.clave)} />;
+          })}
+        </svg>
+        <div className="sf-torta-centro"><strong>{elegida ? porcentajeTorta(elegida.pct) : formatearDinero(total).replace(/,\d{2}$/, '')}</strong><span>{elegida ? elegida.etiqueta : 'Total'}</span></div>
+      </div>
+      <ul>
+        {partes.map((parte) => (
+          <li key={parte.clave} className={elegida?.clave === parte.clave ? 'is-activa' : ''} onMouseEnter={() => setActiva(parte.clave)}>
+            <i style={{ background: parte.color }} /><span title={parte.etiqueta}>{parte.etiqueta}</span><b>{porcentajeTorta(parte.pct)}</b><em>{formatearDinero(parte.valor)}</em>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+};
+
 // Evolución del período dibujada como SVG: una línea de ventas y una de egresos.
 const SFEvolucion = ({ serie = { puntos: [] } }) => {
   const puntos = serie?.puntos || [];
@@ -8382,7 +8443,9 @@ function AppInterna() {
 
     // Serie por día (o por mes si el rango es largo) para el gráfico de evolución.
     const serieEvolucion = (() => {
-      const dias = Math.max(1, Math.ceil((fin - inicio) / (24 * 60 * 60 * 1000)));
+      // Con «Todo el histórico» el rango arranca en 1970: se mide desde el primer movimiento.
+      const primera = movsFiltrados.reduce((min, m) => { const t = new Date(m?.fecha || 0).getTime(); return t > 0 && t < min ? t : min; }, fin.getTime());
+      const dias = Math.max(1, Math.ceil((fin - Math.max(inicio.getTime(), primera)) / (24 * 60 * 60 * 1000)));
       const agruparPorMes = dias > 92;
       const mapa = new Map();
       movsFiltrados.forEach((m) => {
@@ -8394,7 +8457,18 @@ function AppInterna() {
         const punto = mapa.get(clave) || { clave, ventas: 0, egresos: 0 };
         const monto = Math.max(0, parseNumeroBasico(m?.monto) || 0);
         if (m.tipo === 'venta') punto.ventas += obtenerSignoPuntoVenta(m) * monto;
-        if (m.tipo === 'gasto' || m.tipo === 'retiro_caja') punto.egresos += monto;
+        // El pago a proveedor se suma abajo, desde su registro: acá sería dos veces.
+        const pagoId = textoSeguroTrim(m?.pagoProveedorId || m?.detallesPago?.pagoProveedorId, '');
+        if ((m.tipo === 'gasto' || m.tipo === 'retiro_caja') && !(pagoId && pagosProveedorIdsReporte.has(pagoId))) punto.egresos += monto;
+        mapa.set(clave, punto);
+      });
+      pagosProveedoresReporte.forEach((pago) => {
+        const fecha = new Date(pago?.fecha || pago?.fechaCreacion || 0);
+        if (Number.isNaN(fecha.getTime())) return;
+        const mes = `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}`;
+        const clave = agruparPorMes ? mes : `${mes}-${String(fecha.getDate()).padStart(2, '0')}`;
+        const punto = mapa.get(clave) || { clave, ventas: 0, egresos: 0 };
+        punto.egresos += Math.max(0, parseNumeroBasico(pago?.monto) || 0);
         mapa.set(clave, punto);
       });
       return {
@@ -8731,7 +8805,7 @@ function AppInterna() {
   useEffect(() => { setReporteMovPagina(1); }, [reporteTipo, reporteTiempo, reporteMesSeleccionado, reporteFechaDesdeReporte, reporteFechaHastaReporte]);
 
   const construirDetalleIndicadorReporte = (clave) => {
-    const periodo = `Período: ${formatearFecha(datosReporte.inicio)} al ${formatearFecha(datosReporte.fin)}`;
+    const periodo = `Período: ${rangoReporteTexto()}`;
     const movimientosOrdenados = [...(datosReporte.movimientos || [])].sort((a, b) => new Date(a.fecha || 0) - new Date(b.fecha || 0));
     const tipoMovimiento = (mov) => {
       const esProveedor = mov?.tipo === 'gasto' && Boolean(mov?.pagoProveedorId || mov?.detallesPago?.origen === 'pago_proveedor' || normalizarTextoBusqueda(mov?.categoria || '').includes('pago a proveedor'));
@@ -9725,7 +9799,7 @@ function AppInterna() {
   // arrastra su comprobante más viejo sin cancelar.
   const reporteAntiguedadDeuda = useMemo(() => {
     const tramos = [
-      { clave: 'alDia', etiqueta: 'Por vencer (0 a 30 días)', desde: 0, hasta: 30, total: 0, clientes: 0 },
+      { clave: 'alDia', etiqueta: 'Hasta 30 días', desde: 0, hasta: 30, total: 0, clientes: 0 },
       { clave: 't31', etiqueta: '31 a 60 días', desde: 31, hasta: 60, total: 0, clientes: 0 },
       { clave: 't61', etiqueta: '61 a 90 días', desde: 61, hasta: 90, total: 0, clientes: 0 },
       { clave: 't90', etiqueta: 'Más de 90 días', desde: 91, hasta: Infinity, total: 0, clientes: 0 }
@@ -9738,9 +9812,12 @@ function AppInterna() {
       saldoAFavor += Math.max(0, Number(estado?.saldoFavor || 0));
       if (saldo <= 0.009) return;
       total += saldo;
-      const dias = Number.isFinite(Number(estado?.diasDeuda)) ? Number(estado.diasDeuda) : null;
+      // Con plazo se cuenta desde el vencimiento; sin plazo, desde la venta y se
+      // considera vencida a los 30 días.
+      const atraso = estado?.conPlazo ? estado?.diasAtraso : estado?.diasDeuda;
+      const dias = Number.isFinite(atraso) ? atraso : null;
       if (dias === null) { sinFecha += saldo; return; }
-      if (dias > 30) totalVencido += saldo;
+      if (estado?.conPlazo ? dias > 0 : dias > 30) totalVencido += saldo;
       const tramo = tramos.find((t) => dias >= t.desde && dias <= t.hasta) || tramos[tramos.length - 1];
       tramo.total += saldo; tramo.clientes += 1;
       filas.push({
@@ -19923,7 +20000,11 @@ const abrirPuntoVenta = () => {
     impuestos: 'Impuestos'
   })[reporteTipo] || 'Reporte';
 
-  const rangoReporteTexto = () => `${formatearFecha(datosReporte.inicio)} al ${formatearFecha(datosReporte.fin)}`;
+  const rangoReporteTexto = () => {
+    if (new Date(datosReporte.inicio).getFullYear() >= 2000) return `${formatearFecha(datosReporte.inicio)} al ${formatearFecha(datosReporte.fin)}`;
+    const primera = [...(datosReporte.movimientos || []), ...(datosReporte.pagosProveedoresDetalle || [])].reduce((min, m) => { const t = new Date(m?.fecha || 0).getTime(); return t > 0 && t < min ? t : min; }, Infinity);
+    return Number.isFinite(primera) ? `Todo, desde el ${formatearFecha(primera)}` : 'Todo el histórico';
+  };
 
   const numeroParaPlanilla = (valor) => {
     const numero = Number(valor);
@@ -19936,14 +20017,21 @@ const abrirPuntoVenta = () => {
   const construirFilasExportacionReporte = () => {
     const r = datosReporte;
     if (reporteTipo === 'general') {
+      const filaDe = (m) => {
+        const signo = m.tipo === 'venta' ? obtenerSignoPuntoVenta(m) : 1;
+        const salida = ['gasto', 'retiro_caja'].includes(m.tipo) || signo < 0;
+        const esProveedor = m.tipo === 'gasto' && Boolean(m?.pagoProveedorId || m?.detallesPago?.origen === 'pago_proveedor' || normalizarTextoBusqueda(m?.categoria || '').includes('pago a proveedor'));
+        const tipo = signo < 0 ? 'Nota de crédito' : esProveedor ? 'Pago a proveedor' : m?.detallesPago?.origen === 'retiro_vendedor' ? 'Pago a vendedor'
+          : ({ venta: 'Venta', cobro: 'Cobro', gasto: 'Gasto', ingreso_extra: 'Otro ingreso', retiro_caja: 'Retiro de caja' })[m.tipo] || textoSeguroTrim(m.tipo, '').replace(/_/g, ' ');
+        return [formatearFecha(m.fecha), formatearHora(m.fecha), tipo, textoSeguroTrim(m.descripcion, ''), obtenerEtiquetaMetodoPago(m?.metodoPago), textoSeguroTrim(m.usuario, '-'), numeroParaPlanilla(Math.max(0, Number(m?.monto || 0)) * (salida ? -1 : 1))];
+      };
+      // Los pagos a proveedores que no pasaron por la caja también restan arriba:
+      // sin ellos la lista no cierra con los totales.
+      const enCaja = new Set((r.movimientos || []).map((m) => textoSeguroTrim(m?.pagoProveedorId || m?.detallesPago?.pagoProveedorId, '')).filter(Boolean));
+      const pagosAparte = (r.pagosProveedoresDetalle || []).filter((pago) => !enCaja.has(pago.id)).map((pago) => ({ tipo: 'gasto', pagoProveedorId: pago.id, fecha: pago.fecha || pago.fechaCreacion, descripcion: `Pago a ${textoSeguroTrim(pago.proveedor, 'proveedor')}`, metodoPago: pago.metodoPago, usuario: pago.usuario || pago.usuarioNombre, monto: pago.monto }));
       return [
         ['Fecha', 'Hora', 'Tipo', 'Descripción', 'Medio de pago', 'Usuario', 'Importe'],
-        ...(r.movimientos || []).map((m) => {
-          const signo = m.tipo === 'venta' ? obtenerSignoPuntoVenta(m) : 1;
-          const salida = ['gasto', 'retiro_caja'].includes(m.tipo) || signo < 0;
-          const importe = Math.max(0, Number(m?.monto || 0)) * (salida ? -1 : 1);
-          return [formatearFecha(m.fecha), formatearHora(m.fecha), signo < 0 ? 'Nota de crédito' : textoSeguroTrim(m.tipo, '').replace('_', ' '), textoSeguroTrim(m.descripcion, ''), obtenerEtiquetaMetodoPago(m?.metodoPago), textoSeguroTrim(m.usuario, '-'), numeroParaPlanilla(importe)];
-        })
+        ...[...(r.movimientos || []), ...pagosAparte].sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0)).map(filaDe)
       ];
     }
     if (reporteTipo === 'rentabilidad') {
@@ -20004,8 +20092,63 @@ const abrirPuntoVenta = () => {
     }
     descargarCsvSimple(
       `reporte_${normalizarTextoArchivo(etiquetaReporteActivo())}_${obtenerFechaInputLocal()}.csv`,
-      [[etiquetaReporteActivo().toUpperCase()], [`Período: ${rangoReporteTexto()}`], [], ...filas]
+      [[etiquetaReporteActivo().toUpperCase()], [['clientes', 'inventario'].includes(reporteTipo) ? `Situación al ${formatearFecha(new Date())}` : `Período: ${rangoReporteTexto()}`], [], ...filas]
     );
+  };
+
+  // Números clave y gráficos de cada solapa. Los usan la pantalla y el PDF, así
+  // los dos muestran siempre lo mismo.
+  const construirGraficosReporte = (tipo = reporteTipo) => {
+    const r = datosReporte;
+    const pct = (n) => (n === null || n === undefined ? '' : `${Number(n).toFixed(1).replace('.', ',')}%`);
+    const fila = (etiqueta, valor, clave = etiqueta) => ({ clave, etiqueta, valor });
+    if (tipo === 'general') return {
+      kpis: [['Ventas', r.ventas, `${r.cantidadVentas} comprobantes`], ['Cobros de cuenta', r.cobros, 'De ventas anteriores'], ['Gastos y proveedores', r.egresos, 'Sin contar retiros'], ['Resultado', r.neto, 'Ventas + ingresos - egresos'], ['Flujo disponible', r.flujoNeto, 'Lo cobrado menos lo que salió']],
+      torta: { titulo: 'Ventas por medio de pago', filas: r.ventasPorMedio.map((f) => fila(f.etiqueta, f.total, f.clave)) },
+      torta2: { titulo: 'En qué salió la plata', filas: [fila('Proveedores', r.pagosProveedores), fila('Gastos', r.gastosOperativos), fila('Retiros de caja', r.retiros)] },
+      evolucion: r.serieEvolucion
+    };
+    if (tipo === 'rentabilidad') return {
+      kpis: [['Facturado', r.rentabilidad.ingreso, 'Mercadería, con IVA'], ['Costo de lo vendido', r.rentabilidad.costo, 'Con IVA, el costo del día de la venta'], ['Margen bruto', r.rentabilidad.margen, r.rentabilidad.margenPct === null ? '' : `${pct(r.rentabilidad.margenPct)} de lo facturado`]],
+      torta: { titulo: 'Margen por categoría', filas: r.rentabilidad.porCategoria.map((f) => fila(f.etiqueta, f.margen, f.clave)) },
+      barras: { titulo: 'Productos que más dejan', filas: r.rentabilidad.porProducto.map((f) => fila(f.etiqueta, f.margen, f.clave)) },
+      nota: r.rentabilidad.itemsSinCosto > 0 ? `${r.rentabilidad.itemsSinCosto} ítem(s) vendidos no tienen costo cargado: el margen real es más bajo.` : ''
+    };
+    if (tipo === 'clientes') return {
+      kpis: [['Deuda total', reporteAntiguedadDeuda.total, `${reporteAntiguedadDeuda.filas.length} clientes`], ['Vencida', reporteAntiguedadDeuda.totalVencido, `${pct(reporteAntiguedadDeuda.morosidadPct) || '0%'} de la deuda`], ['Saldo a favor de clientes', reporteAntiguedadDeuda.saldoAFavor, '']],
+      torta: { titulo: 'Deuda por antigüedad', filas: reporteAntiguedadDeuda.tramos.map((t) => fila(t.etiqueta, t.total, t.clave)) },
+      barras: { titulo: 'Clientes que más deben', filas: [...reporteAntiguedadDeuda.filas].sort((a, b) => b.saldo - a.saldo).map((f) => fila(f.nombre, f.saldo, f.id)) }
+    };
+    if (tipo === 'vendedores') return {
+      kpis: [['Ventas', r.vendedores.ventas, ''], ['Comisiones', r.vendedores.comisiones, ''], ['Pagado', r.vendedores.pagos, ''], ['Balance', r.vendedores.balancePeriodo, 'Comisiones menos pagos']],
+      torta: { titulo: 'Ventas por vendedor', filas: r.vendedores.filas.map((f) => fila(f.vendedorNombre, f.ventas, f.vendedorId)) },
+      barras: { titulo: 'Comisiones', filas: [...r.vendedores.filas].sort((a, b) => b.comisiones - a.comisiones).map((f) => fila(f.vendedorNombre, f.comisiones, f.vendedorId)) }
+    };
+    if (tipo === 'proveedores') {
+      const resumen = r.proveedoresResumen || {};
+      return {
+        kpis: [['Total pagado', r.pagosProveedores, `${(r.pagosProveedoresDetalle || []).length} pagos`], ['Anticipos', resumen.anticipos || 0, ''], ['Bonificaciones', resumen.bonificaciones || 0, '']],
+        torta: { titulo: 'Pagos por proveedor', filas: (resumen.filas || []).map((f) => fila(f.proveedor, f.total)) },
+        barras: { titulo: 'Por medio de pago', filas: (resumen.porMetodo || []).map(([clave, total]) => fila(clave === 'sin_especificar' ? 'Sin especificar' : obtenerEtiquetaMetodoPago(clave), total, clave)) }
+      };
+    }
+    if (tipo === 'tarjetas') return {
+      kpis: [['Cobrado con tarjeta', r.tarjetas.totalPosnet, `${r.tarjetas.operaciones} operaciones`], ['Neto estimado', r.tarjetas.netoEstimado, ''], ['Pendiente de acreditar', reporteAcreditacionTarjetas.totalPendiente, reporteAcreditacionTarjetas.sinPlazo > 0.009 ? 'Hay ventas sin plazo cargado' : ''], ['Acreditado', reporteAcreditacionTarjetas.totalAcreditado, '']],
+      torta: { titulo: 'Cobrado por tarjeta y plan', filas: r.tarjetas.filas.map((f) => fila([f.tarjeta, f.plan].filter(Boolean).join(' · '), f.totalPosnet, f.clave)) },
+      barras: { titulo: 'Próximas acreditaciones', filas: reporteAcreditacionTarjetas.calendario.map((f) => fila(formatearFecha(f.fecha), f.total, f.clave)) }
+    };
+    if (tipo === 'inventario') return {
+      kpis: [['Capital en mercadería', reporteInventario.costoTotal, 'Al costo, con IVA'], ['Valor de venta', reporteInventario.ventaTotal, 'A precio de venta, con IVA'], ['Productos con stock', reporteInventario.productosConStock, `${reporteInventario.bajoMinimo} bajo el mínimo`, 'numero'], ['Sin stock', reporteInventario.sinStock, reporteInventario.negativos ? `${reporteInventario.negativos} en negativo` : '', 'numero']],
+      torta: { titulo: 'Capital por categoría', filas: reporteInventario.porCategoria.map((f) => fila(f.etiqueta, f.costo, f.clave)) },
+      barras: { titulo: 'Productos con más capital', filas: reporteInventario.filas.map((f) => fila(f.descripcion, f.costo, f.id)) },
+      nota: reporteInventario.sinCosto > 0 ? `${reporteInventario.sinCosto} producto(s) con stock no tienen costo cargado: el capital real es mayor.` : ''
+    };
+    if (tipo === 'impuestos') return {
+      kpis: [['IVA ventas', r.impuestos.totalVentas, 'Débito fiscal'], ['IVA compras', r.impuestos.totalCompras, 'Crédito fiscal'], [r.impuestos.totalVentas >= r.impuestos.totalCompras ? 'IVA a pagar' : 'IVA a favor', Math.abs(r.impuestos.totalVentas - r.impuestos.totalCompras), 'Estimado']],
+      barras: { titulo: 'IVA de ventas y de compras', filas: [fila('Ventas (débito)', r.impuestos.totalVentas), fila('Compras (crédito)', r.impuestos.totalCompras)] },
+      nota: [r.impuestos.comprasExcluidas > 0 ? `${r.impuestos.comprasExcluidas} compra(s) quedaron afuera por no estar recibidas o no tener número o fecha de comprobante (${formatearDinero(r.impuestos.comprasExcluidasMonto)} de IVA).` : '', r.impuestos.ventasSinAlicuotaGuardada > 0 ? `${r.impuestos.ventasSinAlicuotaGuardada} ítem(s) vendidos no tenían alícuota guardada: se usó la del producto.` : '', 'Es una estimación para control interno.'].filter(Boolean).join(' ')
+    };
+    return { kpis: [] };
   };
 
   const exportarReportePdf = async () => {
@@ -20015,29 +20158,162 @@ const abrirPuntoVenta = () => {
       return;
     }
     const [encabezados, ...cuerpo] = filas;
-    const docPdf = crearPdfA4('landscape', { titulo: etiquetaReporteActivo() });
+    const esFoto = ['clientes', 'inventario'].includes(reporteTipo);
+    const titulo = reporteTipo === 'rentabilidad' ? `Rentabilidad por ${({ producto: 'producto', categoria: 'categoría', marca: 'marca', vendedor: 'vendedor' })[reporteRentabilidadVista]}` : etiquetaReporteActivo();
+    const graficos = construirGraficosReporte();
+    const docPdf = crearPdfA4('landscape', { titulo });
+    const limpio = (texto) => String(texto ?? '').replace(/\u00a0/g, ' ');
+    const dinero = (n) => limpio(formatearDinero(n));
+    const tinta = () => docPdf.setTextColor(17, 24, 39);
+    const gris = () => docPdf.setTextColor(90, 100, 112);
+    const rgb = (hex) => [1, 3, 5].map((n) => parseInt(hex.slice(n, n + 2), 16));
+    const recortar = (texto, ancho) => { let t = limpio(texto); if (docPdf.getTextWidth(t) <= ancho) return t; while (t && docPdf.getTextWidth(`${t}...`) > ancho) t = t.slice(0, -1); return `${t.trim()}...`; };
     dibujarEncabezadoDocumentoApp(docPdf, {
-      tipo: etiquetaReporteActivo(),
-      numero: '',
-      lineasDoc: [`Período: ${rangoReporteTexto()}`, `Emitido: ${formatearFecha(new Date())} ${formatearHora(new Date())} · ${usuarioActual?.nombre || ''}`]
+      tipo: '', numero: '',
+      lineasDoc: [esFoto ? `Situación al ${formatearFecha(new Date())}` : `Período: ${rangoReporteTexto()}`, `Emitido: ${formatearFecha(new Date())} ${formatearHora(new Date())} · ${usuarioActual?.nombre || ''}`].map(limpio),
+      reglaY: 31
     });
-    // Las columnas de importe se alinean a la derecha para que se puedan leer de un vistazo.
-    const columnStyles = {};
-    encabezados.forEach((titulo, indice) => {
-      if (/importe|total|saldo|costo|precio|margen|ventas|comisiones|pagado|balance|capital|valor|neto|cobrado|facturado|unidades|%/i.test(String(titulo))) {
-        columnStyles[indice] = { halign: 'right' };
+    docPdf.setFont('helvetica', 'bold'); docPdf.setFontSize(16); tinta();
+    docPdf.text(titulo, 283, 18, { align: 'right' });
+
+    // Números clave.
+    const x0 = 14; const ancho = 269; let y = 36;
+    const kpis = graficos.kpis || [];
+    if (kpis.length) {
+      const w = (ancho - (kpis.length - 1) * 4) / kpis.length;
+      kpis.forEach(([nombre, valor, detalle, formato], i) => {
+        const x = x0 + i * (w + 4);
+        docPdf.setFillColor(244, 246, 247); docPdf.roundedRect(x, y, w, 21, 1.6, 1.6, 'F');
+        docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(8.5); gris(); docPdf.text(recortar(nombre, w - 8), x + 4, y + 5.6);
+        docPdf.setFont('helvetica', 'bold'); docPdf.setFontSize(13.5);
+        if (formato !== 'numero' && valor < -0.009) docPdf.setTextColor(179, 38, 30); else tinta();
+        docPdf.text(formato === 'numero' ? formatearCantidad(valor) : dinero(valor), x + 4, y + 12.4);
+        if (detalle) { docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(7.5); gris(); docPdf.text(recortar(detalle, w - 8), x + 4, y + 17.4); }
+      });
+      y += 26;
+    }
+
+    // Gráficos.
+    const altoPanel = reporteTipo === 'impuestos' ? 28 : 56;
+    const marco = (x, w, nombre) => {
+      docPdf.setDrawColor(222, 227, 230); docPdf.setLineWidth(0.2); docPdf.roundedRect(x, y, w, altoPanel, 1.6, 1.6, 'S');
+      docPdf.setFont('helvetica', 'bold'); docPdf.setFontSize(9.5); tinta(); docPdf.text(recortar(nombre, w - 10), x + 5, y + 7);
+    };
+    const sinDatos = (x) => { docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(8.5); gris(); docPdf.text('Sin datos en el período.', x + 5, y + 16); };
+    const dibujarTorta = (x, w, { titulo: nombre, filas: datos }) => {
+      marco(x, w, nombre);
+      const { total, partes } = armarPartesTorta(datos);
+      if (!partes.length) { sinDatos(x); return; }
+      const radio = w < 100 ? 15 : 19; const cx = x + radio + 5; const cy = y + 32; const lx = x + radio * 2 + 10; let acumulado = 0;
+      docPdf.setDrawColor(255, 255, 255); docPdf.setLineWidth(partes.length > 1 ? 0.6 : 0.01);
+      partes.forEach((parte) => {
+        const puntos = puntosAnillo(acumulado, acumulado + parte.valor / total, cx, cy, radio, radio * 0.6); acumulado += parte.valor / total;
+        docPdf.setFillColor(...rgb(parte.color));
+        docPdf.lines(puntos.slice(1).map((q, k) => [q[0] - puntos[k][0], q[1] - puntos[k][1]]), puntos[0][0], puntos[0][1], [1, 1], partes.length > 1 ? 'FD' : 'F', true);
+      });
+      const altoFila = Math.min(8.2, 42 / partes.length); const ly = cy - (altoFila * partes.length) / 2 + altoFila / 2;
+      partes.forEach((parte, i) => {
+        const fy = ly + i * altoFila;
+        docPdf.setFillColor(...rgb(parte.color)); docPdf.roundedRect(lx, fy - 2.6, 2.6, 2.6, 0.5, 0.5, 'F');
+        docPdf.setFont('helvetica', 'bold'); docPdf.setFontSize(8); tinta();
+        docPdf.text(limpio(porcentajeTorta(parte.pct)), x + w - 5, fy - 0.3, { align: 'right' });
+        docPdf.setFont('helvetica', 'normal'); docPdf.text(recortar(parte.etiqueta, x + w - 17 - lx - 4.6), lx + 4.6, fy - 0.3);
+        docPdf.setFontSize(7); gris(); docPdf.text(dinero(parte.valor), lx + 4.6, fy + 2.8);
+      });
+    };
+    const dibujarBarras = (x, w, { titulo: nombre, filas: datos }) => {
+      marco(x, w, nombre);
+      const visibles = (datos || []).filter((f) => reporteTipo === 'impuestos' || Number(f.valor) > 0.009).slice(0, 7);
+      if (!visibles.length) { sinDatos(x); return; }
+      const maximo = Math.max(0.01, ...visibles.map((f) => f.valor));
+      const anchoTexto = Math.min(58, w * 0.4); const anchoBarra = w - anchoTexto - 40; const altoFila = Math.min(8, 42 / visibles.length);
+      visibles.forEach((f, i) => {
+        const fy = y + 15 + i * altoFila; const largo = Math.max(0.8, (f.valor / maximo) * anchoBarra);
+        docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(8); tinta(); docPdf.text(recortar(f.etiqueta, anchoTexto - 3), x + 5, fy);
+        docPdf.setFillColor(...rgb(COLORES_TORTA[0])); docPdf.roundedRect(x + 5 + anchoTexto, fy - 2.9, largo, 3.6, Math.min(0.8, largo / 2), 0.8, 'F');
+        docPdf.setFontSize(7.5); docPdf.text(dinero(f.valor), x + 5 + anchoTexto + largo + 1.8, fy);
+      });
+    };
+    const dibujarEvolucion = (x, w, serie) => {
+      marco(x, w, serie?.agrupadoPorMes ? 'Ventas por mes' : 'Ventas por día');
+      const puntos = (serie?.puntos || []).slice(-92);
+      const maximo = Math.max(0, ...puntos.map((q) => q.ventas));
+      if (maximo <= 0) { sinDatos(x); return; }
+      const base = y + altoPanel - 9; const alto = altoPanel - 25; const paso = (w - 12) / puntos.length; const grosor = Math.min(9, paso * 0.72);
+      docPdf.setDrawColor(222, 227, 230); docPdf.setLineWidth(0.2); docPdf.line(x + 5, base, x + w - 5, base);
+      const mejor = puntos.reduce((m, q, i) => (q.ventas > puntos[m].ventas ? i : m), 0);
+      const cada = Math.max(1, Math.ceil(puntos.length / 8));
+      puntos.forEach((q, i) => {
+        const bx = x + 6 + paso * i + (paso - grosor) / 2; const h = Math.max(0, (q.ventas / maximo) * alto);
+        docPdf.setFillColor(...rgb(COLORES_TORTA[0]));
+        if (h > 0.2) docPdf.rect(bx, base - h, grosor, h, 'F');
+        if (i % cada === 0) {
+          const [anio, mes, dia] = q.clave.split('-');
+          docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(6.8); gris(); docPdf.text(dia ? `${dia}/${mes}` : `${mes}/${anio.slice(2)}`, bx + grosor / 2, base + 4, { align: 'center' });
+        }
+      });
+      docPdf.setFont('helvetica', 'bold'); docPdf.setFontSize(7.5); tinta();
+      docPdf.text(dinero(maximo), Math.min(x + w - 18, Math.max(x + 18, x + 6 + paso * mejor + paso / 2)), base - alto - 1.8, { align: 'center' });
+    };
+    const paneles = [
+      graficos.torta && ((x, w) => dibujarTorta(x, w, graficos.torta)),
+      graficos.evolucion && ((x, w) => dibujarEvolucion(x, w, graficos.evolucion)),
+      graficos.barras && ((x, w) => dibujarBarras(x, w, graficos.barras)),
+      graficos.torta2 && ((x, w) => dibujarTorta(x, w, graficos.torta2))
+    ].filter(Boolean);
+    if (paneles.length) {
+      const w = (ancho - (paneles.length - 1) * 4) / paneles.length;
+      paneles.forEach((dibujar, i) => dibujar(x0 + i * (w + 4), w));
+      y += altoPanel + 5;
+    }
+    if (graficos.nota) {
+      docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(8); gris();
+      const lineas = docPdf.splitTextToSize(limpio(graficos.nota), ancho); docPdf.text(lineas, x0, y + 1); y += lineas.length * 3.6 + 2;
+    }
+
+    // Tabla: importes con signo pesos y miles, y fila de total donde sumar tiene sentido.
+    const tipoColumna = encabezados.map((nombre) => {
+      if (/%/.test(nombre)) return 'porcentaje';
+      if (/^(unidades|stock)$/i.test(nombre)) return 'cantidad';
+      if (/^(comprobantes|comprobantes vencidos|ítems sin costo|días|días de atraso)$/i.test(nombre)) return 'entero';
+      return /importe|saldo|costo|precio|margen|^ventas$|comisiones|pagado|balance|capital|valor|neto|cobrado|facturado/i.test(nombre) ? 'dinero' : 'texto';
+    });
+    const aNumero = (valor) => Number(String(valor).replace(',', '.'));
+    const mostrar = (valor, tipo) => {
+      if (tipo === 'texto' || String(valor).trim() === '' || !Number.isFinite(aNumero(valor))) return limpio(valor);
+      return tipo === 'dinero' ? dinero(aNumero(valor)) : tipo === 'porcentaje' ? `${aNumero(valor).toFixed(1).replace('.', ',')}%` : tipo === 'cantidad' ? formatearCantidad(aNumero(valor)) : String(valor);
+    };
+    const conTotal = !['general', 'impuestos'].includes(reporteTipo) && cuerpo.length > 1;
+    const totales = conTotal ? encabezados.map((nombre, i) => {
+      if (i === 0) return 'Total';
+      if (/%/.test(nombre)) return datosReporte.rentabilidad.margenPct === null ? '' : `${datosReporte.rentabilidad.margenPct.toFixed(1).replace('.', ',')}%`;
+      return tipoColumna[i] === 'dinero' && !/unitario/i.test(nombre) ? dinero(cuerpo.reduce((acc, f) => acc + (aNumero(f[i]) || 0), 0)) : '';
+    }) : null;
+    autoTable(docPdf, {
+      startY: y,
+      head: [encabezados],
+      body: cuerpo.map((f) => f.map((valor, i) => mostrar(valor, tipoColumna[i]))),
+      ...(totales ? { foot: [totales], showFoot: 'lastPage', footStyles: { fillColor: [244, 246, 247], textColor: [17, 24, 39], fontStyle: 'bold' } } : {}),
+      styles: { fontSize: 8, cellPadding: { top: 1.7, bottom: 1.7, left: 2, right: 2 }, overflow: 'linebreak' },
+      alternateRowStyles: { fillColor: [250, 251, 251] },
+      margin: { left: 14, right: 14, top: 14, bottom: 15 },
+      rowPageBreak: 'avoid',
+      didParseCell: (dato) => {
+        if (tipoColumna[dato.column.index] !== 'texto') dato.cell.styles.halign = 'right';
+        if (dato.section === 'body' && tipoColumna[dato.column.index] === 'dinero') {
+          dato.cell.styles.overflow = 'visible';
+          if (aNumero(cuerpo[dato.row.index]?.[dato.column.index]) < 0) dato.cell.styles.textColor = [179, 38, 30];
+        }
       }
     });
-    autoTable(docPdf, {
-      startY: 48,
-      head: [encabezados],
-      body: cuerpo,
-      styles: { fontSize: 7.5, cellPadding: 2, overflow: 'linebreak' },
-      headStyles: { fillColor: [15, 23, 42], textColor: 255, fontStyle: 'bold' },
-      columnStyles,
-      margin: { left: 14, right: 14 }
-    });
-    guardarPdfConPreview(docPdf, `reporte_${normalizarTextoArchivo(etiquetaReporteActivo())}_${obtenerFechaInputLocal()}.pdf`);
+    const paginas = docPdf.getNumberOfPages();
+    for (let pagina = 1; pagina <= paginas; pagina += 1) {
+      docPdf.setPage(pagina);
+      docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(8); gris();
+      docPdf.text(limpio(`${textoSeguroTrim(configuracion?.nombre, 'SeniorFlow')} · ${titulo}`), 14, 203);
+      docPdf.text(`Página ${pagina} de ${paginas}`, 283, 203, { align: 'right' });
+    }
+    guardarPdfConPreview(docPdf, `reporte_${normalizarTextoArchivo(titulo)}_${obtenerFechaInputLocal()}.pdf`);
   };
 
   const esperarFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
@@ -38431,6 +38707,16 @@ function obtenerCategoriaProducto(producto) {
                 </div>
               </div>
 
+              {['clientes', 'vendedores', 'proveedores', 'tarjetas', 'inventario'].includes(reporteTipo) && (() => {
+                const graficos = construirGraficosReporte();
+                return (
+                  <div className="sf-rep-charts print:hidden">
+                    <div className="sf-rep-card"><h3>{graficos.torta.titulo}</h3><div className="sf-rep-card-body"><SFTorta filas={graficos.torta.filas} vacio="Sin datos para mostrar." /></div></div>
+                    <div className="sf-rep-card"><h3>{graficos.barras.titulo}</h3><div className="sf-rep-card-body"><SFBarras filas={graficos.barras.filas.filter((f) => f.valor > 0.009)} vacio="Sin datos para mostrar." /></div></div>
+                  </div>
+                );
+              })()}
+
               {reporteTipo === 'general' && (
                 <>
                   <div className={`sf-rep-cajastate ${caja.estado === 'abierta' ? 'is-open' : 'is-closed'} mb-5 border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:mb-3 print:p-3`}>
@@ -38471,7 +38757,13 @@ function obtenerCategoriaProducto(producto) {
                     <div className="sf-rep-card">
                       <h3>Ventas por medio de pago</h3>
                       <div className="sf-rep-card-body">
-                        <SFBarras filas={datosReporte.ventasPorMedio.map((fila) => ({ clave: fila.clave, etiqueta: fila.etiqueta, valor: fila.total }))} vacio="Sin ventas en el período." />
+                        <SFTorta filas={construirGraficosReporte('general').torta.filas} vacio="Sin ventas en el período." />
+                      </div>
+                    </div>
+                    <div className="sf-rep-card">
+                      <h3>En qué salió la plata</h3>
+                      <div className="sf-rep-card-body">
+                        <SFTorta filas={construirGraficosReporte('general').torta2.filas} vacio="Sin salidas de dinero en el período." />
                       </div>
                     </div>
                   </div>
@@ -38722,13 +39014,6 @@ function obtenerCategoriaProducto(producto) {
                       </div>
                     </div>
                   )}
-
-                  <div className="sf-rep-card">
-                    <h3>Capital inmovilizado por categoría</h3>
-                    <div className="sf-rep-card-body">
-                      <SFBarras filas={reporteInventario.porCategoria.map((fila) => ({ clave: fila.clave, etiqueta: fila.etiqueta, valor: fila.costo }))} vacio="No hay productos con stock." />
-                    </div>
-                  </div>
 
                   <div className="sf-rep-clients-head">
                     <h3>Detalle por producto</h3>

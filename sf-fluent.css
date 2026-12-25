@@ -5475,3 +5475,19 @@ html body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"
 html body .print-a4-sheet { cursor: auto; }
 html body .sf-app-shell:not(#_a) :is(tr, td, th) { cursor: default; }
 html body .sf-app-shell .sf-w-menu-aviso { max-width: 260px; margin: 0; padding: 8px 12px; font-size: 14px; line-height: 20px; color: var(--sfw-text); }
+
+/* v276: gráficos de torta */
+html body .sf-app-shell .sf-torta { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+html body .sf-app-shell .sf-torta-grafico { position: relative; flex: 0 0 172px; width: 172px; height: 172px; }
+html body .sf-app-shell .sf-torta-grafico svg { width: 100%; height: 100%; display: block; }
+html body .sf-app-shell .sf-torta-grafico polygon { stroke: #fff; stroke-width: 1; transition: opacity .15s; }
+html body .sf-app-shell .sf-torta-centro { position: absolute; inset: 34px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; }
+html body .sf-app-shell .sf-torta-centro strong { font-size: 15px; font-weight: 600; color: var(--sfw-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+html body .sf-app-shell .sf-torta-centro span { max-width: 100%; font-size: 12px; line-height: 15px; color: var(--sfw-text-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+html body .sf-app-shell .sf-torta ul { flex: 1 1 240px; min-width: 0; list-style: none; margin: 0; padding: 0; }
+html body .sf-app-shell .sf-torta li { display: grid; grid-template-columns: 10px minmax(0, 1fr) 52px 118px; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 4px; font-size: 13px; color: var(--sfw-text); }
+html body .sf-app-shell .sf-torta li.is-activa { background: rgba(0, 0, 0, .05); }
+html body .sf-app-shell .sf-torta li i { width: 10px; height: 10px; border-radius: 2px; }
+html body .sf-app-shell .sf-torta li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body .sf-app-shell .sf-torta li b { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+html body .sf-app-shell .sf-torta li em { font-style: normal; text-align: right; color: var(--sfw-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
