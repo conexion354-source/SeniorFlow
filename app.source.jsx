@@ -1598,6 +1598,15 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-288',
+    fecha: '2026-12-25',
+    titulo: 'App para el celular: ícono corregido',
+    cambios: [
+      'Corregido: el ícono agregado a la pantalla de inicio abría la versión de computadora. Ahora abre siempre la app, también con los íconos que ya estaban creados.',
+      'Si desde el celular se abre la versión completa, en su menú «Más» hay un botón para volver a la app.'
+    ]
+  },
+  {
     version: '2026.12.22-287',
     fecha: '2026-12-25',
     titulo: 'App para el celular: primera parte',
@@ -6860,22 +6869,33 @@ const CLAVE_APP_MOVIL = 'seniorflow-app-movil';
 const CLAVE_SESION_MOVIL = 'seniorflow-app-sesion';
 const leerLocal = (clave) => { try { return window.localStorage.getItem(clave); } catch { return null; } };
 const guardarLocal = (clave, valor) => { try { if (valor === null) window.localStorage.removeItem(clave); else window.localStorage.setItem(clave, valor); } catch { /* sin almacenamiento */ } };
+const esTelefono = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches) && Math.min(window.screen.width, window.screen.height) <= 600;
+const estaInstalada = () => Boolean(window.matchMedia?.('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+const CLAVE_VERSION_COMPLETA = 'seniorflow-version-completa';
 const MODO_MOVIL = (() => {
   if (typeof window === 'undefined') return false;
   const pedido = new URLSearchParams(window.location.search).get('app');
-  if (pedido === 'movil') guardarLocal(CLAVE_APP_MOVIL, '1');
-  if (pedido === 'completa') guardarLocal(CLAVE_APP_MOVIL, null);
-  return pedido === 'movil' || (pedido !== 'completa' && leerLocal(CLAVE_APP_MOVIL) === '1');
+  const enEstaVisita = (valor) => { try { if (valor === undefined) return window.sessionStorage.getItem(CLAVE_VERSION_COMPLETA) === '1'; if (valor) window.sessionStorage.setItem(CLAVE_VERSION_COMPLETA, '1'); else window.sessionStorage.removeItem(CLAVE_VERSION_COMPLETA); } catch { /* sin almacenamiento */ } return false; };
+  if (pedido === 'movil') { guardarLocal(CLAVE_APP_MOVIL, '1'); enEstaVisita(false); return true; }
+  if (pedido === 'completa') {
+    // En el teléfono dura hasta cerrar la app; en una computadora se olvida del todo.
+    if (esTelefono()) enEstaVisita(true); else guardarLocal(CLAVE_APP_MOVIL, null);
+    return false;
+  }
+  if (enEstaVisita()) return false;
+  // El ícono de la pantalla de inicio puede abrir la dirección común, y en iPhone
+  // tiene su propia memoria: desde un ícono, un teléfono siempre abre la app.
+  return leerLocal(CLAVE_APP_MOVIL) === '1' || (esTelefono() && estaInstalada());
 })();
 const urlDeApp = (modo = 'movil') => new URL(`./index.html?app=${modo}`, window.location.href).href;
 const esAppleMovil = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const estaInstalada = () => window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
 if (MODO_MOVIL) {
   document.documentElement.classList.add('sf-m-activa');
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#0b2a4a');
   const manifiesto = document.querySelector('link[rel="manifest"]');
   // iPhone guarda la dirección abierta; Android usa el manifiesto de la app.
-  if (esAppleMovil()) manifiesto?.remove();
+  if (/manifest-movil/.test(manifiesto?.href || '')) { /* index.html ya puso el de la app */ }
+  else if (esAppleMovil()) manifiesto?.remove();
   else if (manifiesto) {
     fetch('./manifest-movil.json', { method: 'HEAD' }).then((r) => {
       if (r.ok) { manifiesto.href = './manifest-movil.json'; return; }
@@ -36136,6 +36156,7 @@ function obtenerCategoriaProducto(producto) {
                       ))}
                     </div>
                     <button type="button" className="sf-bottom-sheet-logout sf-bottom-sheet-apariencia" onClick={() => { setMenuMovilAbierto(false); setAparienciaAbierta(true); }}><Palette size={16} /> Apariencia</button>
+                    {esTelefono() && <button type="button" className="sf-bottom-sheet-logout sf-bottom-sheet-apariencia" onClick={() => { window.location.href = urlDeApp(); }}><Smartphone size={16} /> Volver a la app</button>}
                     <button type="button" className="sf-bottom-sheet-logout" onClick={cerrarSesion}><LogOut size={16} /> Cerrar sesión</button>
                   </div>
                 </div>
