@@ -377,7 +377,7 @@ const lugarMenuEnPuntero = (e) => {
     maxHeight: (arriba ? e.clientY : window.innerHeight - e.clientY) - 16
   };
 };
-const MenuFilaSF = ({ children, texto = '', icono: Icono = null }) => {
+const MenuFilaSF = ({ children, texto = '', icono: Icono = null, flecha = '' }) => {
   const [lugar, setLugar] = useState(null);
   const [sueltas, setSueltas] = useState([]);
   const caja = useRef(null);
@@ -403,8 +403,8 @@ const MenuFilaSF = ({ children, texto = '', icono: Icono = null }) => {
   };
   return (
     <span ref={caja} className="sf-w-menu">
-      <button type="button" className={texto ? 'sf-w-btn' : 'sf-w-icono'} aria-haspopup="menu" aria-expanded={Boolean(lugar)} title={texto ? undefined : 'Más acciones'} aria-label={texto ? undefined : 'Más acciones'} onClick={alternar}>
-        {texto ? <>{Icono && <Icono size={16} />} {texto} <ChevronDown size={14} /></> : <MoreVertical size={16} />}
+      <button type="button" className={texto ? 'sf-w-btn' : 'sf-w-icono'} aria-haspopup="menu" aria-expanded={Boolean(lugar)} title={texto ? undefined : (flecha || 'Más acciones')} aria-label={texto ? undefined : (flecha || 'Más acciones')} onClick={alternar}>
+        {texto ? <>{Icono && <Icono size={16} />} {texto} <ChevronDown size={14} /></> : flecha ? <ChevronDown size={16} /> : <MoreVertical size={16} />}
       </button>
       {lugar && <ListaMenuSF key={`${lugar.left ?? ''}-${lugar.right ?? ''}-${lugar.top ?? ''}`} lugar={lugar} ancla={caja} onCerrar={() => setLugar(null)}>{sueltas.map((a) => <button key={a.texto} type="button" role="menuitem" onClick={() => { if (a.boton.isConnected) a.boton.click(); }}><ChevronRight size={16} /> {a.texto}</button>)}{children}</ListaMenuSF>}
     </span>
@@ -1597,6 +1597,19 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-285',
+    fecha: '2026-12-25',
+    titulo: 'Listado de inventario más claro',
+    cambios: [
+      'El stock que llegó al mínimo ahora se ve en amarillo, con el mínimo al lado. Antes seguía en verde hasta llegar a cero.',
+      'Las columnas se reparten mejor en pantallas anchas: ya no queda un hueco entre el nombre y los datos.',
+      'Se sacó el texto «Precio sin actualización registrada» que se repetía en cada fila. Quedan a la vista solo las fechas reales.',
+      'Menos botones arriba: Importar, Costos de un proveedor y Respaldos están en «Más», y Producto compuesto en la flecha de «Nuevo producto». Limpiar filtros aparece cuando hay un filtro puesto.',
+      'Los productos sin foto muestran el logo de la marca o sus iniciales.',
+      'Corregido: en el celular los filtros quedaban estirados y tapaban el listado.'
+    ]
+  },
   {
     version: '2026.12.22-284',
     fecha: '2026-12-25',
@@ -6475,7 +6488,11 @@ const ModuloVendedores = ({ vendedores = [], retiros = [], movimientos = [], not
   );
 };
 
-const ImagenProductoPreview = ({ imagen = '', logoMarca = '', alt = 'Producto', placeholder = 'image' }) => {
+const inicialesDeProducto = (texto = '') => {
+  const palabras = String(texto || '').split(/[^\p{L}\d]+/u).filter((x) => /^\p{L}/u.test(x) && !/^(de|del|la|el|con|para|por|y|x)$/i.test(x));
+  return ((palabras[0]?.[0] || '') + (palabras[1]?.[0] || '')).toUpperCase() || '—';
+};
+const ImagenProductoPreview = ({ imagen = '', logoMarca = '', alt = 'Producto', placeholder = 'image', iniciales = '' }) => {
   const [previewPos, setPreviewPos] = useState(null);
   const actualizarPosicion = (event) => {
     if (!imagen) return;
@@ -6498,13 +6515,15 @@ const ImagenProductoPreview = ({ imagen = '', logoMarca = '', alt = 'Producto', 
       <div className="w-full h-full rounded-lg overflow-hidden bg-white">
         {imagen ? (
           <img src={imagen} alt={alt} className="w-full h-full object-cover" />
+        ) : iniciales ? (
+          <div className="sf-inv-sinfoto" title="Sin foto">{logoMarca ? <img src={logoMarca} alt="" /> : <span aria-hidden="true">{iniciales}</span>}</div>
         ) : (
           <div className="w-full h-full bg-gray-100 rounded-lg flex items-center justify-center border border-gray-200">
             <PlaceholderIcon size={16} className="text-gray-300" />
           </div>
         )}
       </div>
-      {logoMarca && (
+      {logoMarca && (imagen || !iniciales) && (
         <div className="absolute top-0.5 left-0.5 bg-white/95 rounded-[4px] border border-gray-200 p-[1px] shadow-sm">
           <img src={logoMarca} alt="Logo marca" className="w-3.5 h-3.5 object-contain" />
         </div>
@@ -38424,6 +38443,7 @@ function obtenerCategoriaProducto(producto) {
                 <h2 className="text-2xl font-black text-gray-900 tracking-tight">Inventario</h2>
               </div>
               <div className="w-full sm:w-auto flex flex-col sm:flex-row sm:flex-wrap sm:justify-end gap-2">
+                {(busquedaInventario.trim() || filtroCategoriaInventario || filtroProveedorInventario || filtroMarcaInventario) && <button type="button" className="sf-bud-btn" onClick={() => { setBusquedaInventario(''); setFiltroCategoriaInventario(''); setFiltroProveedorInventario(''); setFiltroMarcaInventario(''); }}><X size={15} /> Limpiar filtros</button>}
                 <button
                   type="button"
                   onClick={() => {
@@ -38443,13 +38463,18 @@ function obtenerCategoriaProducto(producto) {
                 >
                   <Monitor size={17} />
                 </button>
-                <button onClick={() => { setConfigExportInventario({ tipo: 'catalogo_pdf', alcance: 'general', categoria: '', incluirLogoMarca: true, mostrarPrecio: true, mostrarStock: true, modoStock: 'numero' }); setModalActivo('exportar_inventario'); }} className="bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 font-bold py-1.5 px-2.5 rounded-lg shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1 w-full sm:w-auto text-[10px] uppercase tracking-wide"><FileSpreadsheet size={14} /> Exportar</button>
-                <button onClick={() => { setBusquedaInventario(''); setFiltroCategoriaInventario(''); setFiltroProveedorInventario(''); setFiltroMarcaInventario(''); }} className="bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold py-1.5 px-2.5 rounded-lg shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1 w-full sm:w-auto text-[10px] uppercase tracking-wide"><XCircle size={14} /> Limpiar filtros</button>
-                <button onClick={abrirImportacionInventario} className="bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-50 font-bold py-1.5 px-2.5 rounded-lg shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1 w-full sm:w-auto text-[10px] uppercase tracking-wide"><ArrowDownCircle size={14} /> Importar</button>
-                <button onClick={abrirActualizacionCostosProveedor} className="bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 font-bold py-1.5 px-2.5 rounded-lg shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1 w-full sm:w-auto text-[10px] uppercase tracking-wide"><TrendingUp size={14} /> Costos proveedor</button>
-                <button onClick={abrirRespaldosPrecios} className="bg-white border border-amber-200 text-amber-700 hover:bg-amber-50 font-bold py-1.5 px-2.5 rounded-lg shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1 w-full sm:w-auto text-[10px] uppercase tracking-wide"><History size={14} /> Respaldos</button>
-                <button onClick={() => { setCampoPrecioProductoPreferido('ganancia'); setBusquedaComponenteCompuesto(''); setModoFormularioProducto('nuevo'); setFormProducto(crearFormularioProducto()); setProductoAEditar(null); limpiarEdicionTaxonomias(); setModalActivo('nuevo_producto'); }} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-1.5 px-2.5 rounded-lg shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1 w-full sm:w-auto text-[10px] uppercase tracking-wide"><Plus size={14} /> Nuevo Producto</button>
-                <button onClick={() => { setCampoPrecioProductoPreferido('precio'); setBusquedaComponenteCompuesto(''); setModoFormularioProducto('nuevo'); setFormProducto(crearFormularioProducto({ esProductoCompuesto: true, unidad: 'unid', cantidad: 0, ganancia: '' })); setProductoAEditar(null); limpiarEdicionTaxonomias(); setModalActivo('nuevo_producto'); }} className="bg-fuchsia-600 hover:bg-fuchsia-700 text-white font-bold py-1.5 px-2.5 rounded-lg shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1 w-full sm:w-auto text-[10px] uppercase tracking-wide"><Layers size={14} /> Producto compuesto</button>
+                <button type="button" className="sf-bud-btn" onClick={() => { setConfigExportInventario({ tipo: 'catalogo_pdf', alcance: 'general', categoria: '', incluirLogoMarca: true, mostrarPrecio: true, mostrarStock: true, modoStock: 'numero' }); setModalActivo('exportar_inventario'); }}><FileSpreadsheet size={15} /> Exportar</button>
+                <MenuFilaSF texto="Más">
+                  <button type="button" role="menuitem" onClick={abrirImportacionInventario}><ArrowDownCircle size={16} /> Importar desde Excel</button>
+                  <button type="button" role="menuitem" onClick={abrirActualizacionCostosProveedor}><TrendingUp size={16} /> Costos de un proveedor</button>
+                  <button type="button" role="menuitem" onClick={abrirRespaldosPrecios}><History size={16} /> Respaldos de precios</button>
+                </MenuFilaSF>
+                <span className="sf-inv-nuevo">
+                  <button type="button" className="sf-bud-new" onClick={() => { setCampoPrecioProductoPreferido('ganancia'); setBusquedaComponenteCompuesto(''); setModoFormularioProducto('nuevo'); setFormProducto(crearFormularioProducto()); setProductoAEditar(null); limpiarEdicionTaxonomias(); setModalActivo('nuevo_producto'); }}><Plus size={15} /> Nuevo producto</button>
+                  <MenuFilaSF flecha="Otras formas de crear un producto">
+                    <button type="button" role="menuitem" onClick={() => { setCampoPrecioProductoPreferido('precio'); setBusquedaComponenteCompuesto(''); setModoFormularioProducto('nuevo'); setFormProducto(crearFormularioProducto({ esProductoCompuesto: true, unidad: 'unid', cantidad: 0, ganancia: '' })); setProductoAEditar(null); limpiarEdicionTaxonomias(); setModalActivo('nuevo_producto'); }}><Layers size={16} /> Producto compuesto</button>
+                  </MenuFilaSF>
+                </span>
               </div>
             </div>
 
@@ -38540,8 +38565,14 @@ function obtenerCategoriaProducto(producto) {
                         const variacionCosto = obtenerVariacionCostoProveedorProducto(p);
                         const estadoActualizacionPrecio = obtenerEstadoActualizacionPrecioProducto(p);
                         const estadoControlStock = obtenerEstadoControlStockProducto(p);
-                        const textoPrecioCorto = estadoActualizacionPrecio ? String(estadoActualizacionPrecio.texto || '').replace(/^Precio actualizado\s*/i, 'Act. ') : '';
+                        // Sin fecha no se escribe nada: repetido en cada fila tapaba los precios viejos.
+                        const textoPrecioCorto = estadoActualizacionPrecio && estadoActualizacionPrecio.tono !== 'slate' ? String(estadoActualizacionPrecio.texto || '').replace(/^Precio actualizado\s*/i, 'Act. ') : '';
                         const textoStockCorto = estadoControlStock ? (((String(estadoControlStock.texto || '').match(/(hace\s.+)$/i) || [])[1]) ? `Stock ${String(estadoControlStock.texto).match(/(hace\s.+)$/i)[1]}` : String(estadoControlStock.texto || '')) : '';
+                        const stockActual = obtenerStockActualProducto(p);
+                        const stockMinimo = obtenerStockMinimoProducto(p);
+                        // La misma regla que Stock bajo.
+                        const nivelStock = stockActual <= 0 ? 'out' : stockMinimo !== null && stockActual <= stockMinimo ? 'low' : 'ok';
+                        const textoStock = [nivelStock === 'low' ? `Mín. ${formatearCantidad(stockMinimo)}` : '', textoStockCorto].filter(Boolean).join(' · ');
                         return (
                         <tr
                           key={p.id}
@@ -38552,7 +38583,7 @@ function obtenerCategoriaProducto(producto) {
                         >
                           {mostrarFotosInventario && (
                             <td className="sf-inv-col-photo">
-                              <ImagenProductoPreview imagen={p.imagen} logoMarca={p.logoMarca} alt={p.descripcion || 'Producto'} />
+                              <ImagenProductoPreview imagen={p.imagen} logoMarca={p.logoMarca} alt={p.descripcion || 'Producto'} iniciales={inicialesDeProducto(p.descripcion)} />
                             </td>
                           )}
                           <td className="sf-inv-col-flex">
@@ -38592,11 +38623,11 @@ function obtenerCategoriaProducto(producto) {
                           <td className="sf-inv-code"><span title={p.codigo || ''}>{p.codigo || '-'}</span></td>
                           <td className="sf-inv-brand-cell">{p.marca ? <span title={p.marca}>{p.marca}</span> : <span className="sf-inv-muted sf-inv-faint">—</span>}</td>
                           <td className="sf-inv-num">
-                            <span className={`sf-inv-stock ${p.cantidad <= 0 ? 'sf-inv-stock-out' : 'sf-inv-stock-ok'}`}>
+                            <span className={`sf-inv-stock sf-inv-stock-${nivelStock}`} title={{ out: 'Sin stock', low: `Stock bajo: el mínimo es ${formatearCantidad(stockMinimo || 0)}`, ok: undefined }[nivelStock]}>
                               {formatearCantidad(p.cantidad)} <small>{abreviarUnidadPdf(p.unidad || 'unid')}</small>
                             </span>
-                            {textoStockCorto && (
-                              <span title={estadoControlStock?.detalle} className={`sf-inv-sub ${estadoControlStock?.tono === 'amber' ? 'sf-inv-sub-warn' : ''}`}>{textoStockCorto}</span>
+                            {textoStock && (
+                              <span title={estadoControlStock?.detalle} className={`sf-inv-sub ${estadoControlStock?.tono === 'amber' ? 'sf-inv-sub-warn' : ''}`}>{textoStock}</span>
                             )}
                           </td>
                           <td className="sf-inv-num">
