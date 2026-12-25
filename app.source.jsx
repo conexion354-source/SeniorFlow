@@ -1598,6 +1598,18 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-286',
+    fecha: '2026-12-25',
+    titulo: 'Costos de un proveedor nuevo',
+    cambios: [
+      'Costos de un proveedor ahora sirve para cargar precios a mano: se ven todos sus productos y se escribe el precio nuevo uno debajo del otro, con Enter para bajar. Ideal para listas en papel o por WhatsApp.',
+      'Antes de guardar muestra el costo final, cuánto subió y el precio de venta nuevo. Avisa si un costo cambia más de 50%.',
+      'Muestra cuáles hace más de 60 días que no se actualizan y cuáles no tienen código del proveedor, y se completan ahí mismo.',
+      'La lista en Excel se carga solo desde «Importar lista de precios», que hacía lo mismo y mejor. Hay un botón directo con el proveedor ya elegido.',
+      'Corregido: la carga anterior podía confundir dos códigos con el mismo número y distintas letras, como LED-150 y TR-150, y poner el costo en el producto equivocado.'
+    ]
+  },
+  {
     version: '2026.12.22-285',
     fecha: '2026-12-25',
     titulo: 'Listado de inventario más claro',
@@ -6488,6 +6500,159 @@ const ModuloVendedores = ({ vendedores = [], retiros = [], movimientos = [], not
   );
 };
 
+// Costos de un proveedor, cargados a mano: para listas en papel, por WhatsApp o
+// unos pocos cambios. Con Excel se usa «Importar lista de precios».
+const DIAS_COSTO_VIEJO = 60;
+const VentanaCostosProveedor = ({ proveedores = [], productos = [], inicial = '', leerCostos, calcular, ivaDeLista, guardar, notificar, onCerrar, onExcel, onPorcentaje }) => {
+  const [proveedor, setProveedor] = useState(inicial);
+  const [conIva, setConIva] = useState(() => (inicial ? ivaDeLista(inicial) : false));
+  const [ediciones, setEdiciones] = useState({});
+  const [filtro, setFiltro] = useState('todos');
+  const [busqueda, setBusqueda] = useState('');
+  const [limite, setLimite] = useState(150);
+  const [guardando, setGuardando] = useState(false);
+  const tabla = useRef(null);
+
+  const filas = useMemo(() => {
+    const clave = normalizarTextoBusqueda(proveedor);
+    if (!clave) return [];
+    return (productos || []).flatMap((producto) => (producto?.esProductoCompuesto ? [] : leerCostos(producto).map((costo, index) => ({ costo, index })).filter(({ costo }) => normalizarTextoBusqueda(costo?.proveedor || '') === clave).map(({ costo, index }) => {
+      const compra = obtenerEquivalenciaCompra(producto, costo.proveedor);
+      return {
+        id: `${producto.id}:${index}`, producto, costo, index, compra,
+        codigo: textoSeguroTrim(costo.codigoProveedor, ''),
+        dias: costo.actualizado ? obtenerDiasDesdeFecha(`${String(costo.actualizado).slice(0, 10)}T12:00:00`) : null,
+        busqueda: prepararCamposBusqueda([producto.descripcion, producto.codigo, producto.marca, costo.codigoProveedor])
+      };
+    }))).sort((a, b) => textoSeguroTrim(a.producto.descripcion, '').localeCompare(textoSeguroTrim(b.producto.descripcion, ''), 'es', { sensitivity: 'base', numeric: true }));
+  }, [productos, proveedor]);
+
+  const edicionDe = (fila) => ({ precio: '', codigo: fila.codigo, porBulto: fila.compra.factor > 1 && Boolean(fila.costo.listaCompra), ...(ediciones[fila.id] || {}) });
+  const cambioPrecio = (fila) => parseNumeroBasico(ediciones[fila.id]?.precio) > 0;
+  const cambioCodigo = (fila) => ediciones[fila.id]?.codigo !== undefined && ediciones[fila.id].codigo.trim() !== fila.codigo;
+  const modificadas = filas.filter((fila) => cambioPrecio(fila) || cambioCodigo(fila));
+  const esVieja = (fila) => fila.dias === null || fila.dias > DIAS_COSTO_VIEJO;
+  const grupos = [
+    ['todos', 'Todos', filas],
+    ['viejos', `Más de ${DIAS_COSTO_VIEJO} días`, filas.filter(esVieja)],
+    ['sin_codigo', 'Sin código del proveedor', filas.filter((fila) => !fila.codigo)],
+    ['modificados', 'Modificados', modificadas]
+  ];
+  const tokens = tokenizarBusquedaCompuesta(busqueda);
+  const visibles = (grupos.find(([clave]) => clave === filtro)?.[2] || filas).filter((fila) => !tokens.length || coincidePreparado(fila.busqueda, tokens));
+
+  const editar = (fila, cambio) => setEdiciones((prev) => ({ ...prev, [fila.id]: { ...(prev[fila.id] || {}), ...cambio } }));
+  const descartar = async () => !modificadas.length || Boolean(await notificar(`Hay ${modificadas.length} cambio(s) sin guardar.`, { tipo: 'confirm', titulo: '¿Descartar los cambios?', textoAceptar: 'Descartar' }));
+  const cerrar = async () => { if (!guardando && await descartar()) onCerrar(); };
+  const elegirProveedor = async (nombre) => {
+    if (!await descartar()) return;
+    setProveedor(nombre); setConIva(nombre ? ivaDeLista(nombre) : false); setEdiciones({}); setFiltro('todos'); setBusqueda(''); setLimite(150);
+  };
+  const salirA = async (destino) => { if (await descartar()) destino(proveedor); };
+  const confirmar = async () => {
+    const grandes = modificadas.filter((fila) => cambioPrecio(fila) && Math.abs(calcular(fila.producto, fila.index, { ...edicionDe(fila), conIva })?.porcentaje || 0) > 50);
+    if (grandes.length) {
+      const seguir = await notificar(`${grandes.slice(0, 4).map((fila) => fila.producto.descripcion).join(', ')}${grandes.length > 4 ? ` y ${grandes.length - 4} más` : ''}: el costo cambia más de 50%. Revisá que no falte o sobre un número, y que el precio sea por la misma unidad.`, { tipo: 'confirm', titulo: `${grandes.length} cambio(s) muy grandes`, textoAceptar: 'Guardar igual' });
+      if (!seguir) return;
+    }
+    setGuardando(true);
+    const fallidos = await guardar(proveedor, modificadas.map((fila) => ({ productoId: fila.producto.id, index: fila.index, ...edicionDe(fila) })), conIva);
+    setGuardando(false);
+    if (!fallidos) return;
+    setEdiciones((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => fallidos.includes(id.slice(0, id.lastIndexOf(':'))))));
+    setFiltro('todos');
+  };
+  // Enter y las flechas bajan por la columna, como en una planilla.
+  const moverse = (e) => {
+    const paso = { Enter: e.shiftKey ? -1 : 1, ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!paso) return;
+    e.preventDefault();
+    const campos = Array.from(tabla.current?.querySelectorAll(`input[data-campo="${e.currentTarget.dataset.campo}"]`) || []);
+    const destino = campos[campos.indexOf(e.currentTarget) + paso];
+    destino?.focus(); destino?.select();
+  };
+  const importe = (valor, moneda) => (moneda && moneda !== 'ARS' ? formatearDinero(valor).replace('$', 'US$') : formatearDinero(valor));
+
+  const pie = (
+    <div className="sf-imp-foot">
+      <span className="sf-imp-hint">{modificadas.length ? `${modificadas.length} cambio(s) sin guardar. Se hace un respaldo para poder volver atrás.` : proveedor ? 'Escribí el precio nuevo. En gris está el de hoy: los que dejes sin escribir no cambian.' : ''}</span>
+      <div>
+        <button type="button" className="sf-imp-btn" disabled={guardando} onClick={cerrar}>{modificadas.length ? 'Cancelar' : 'Cerrar'}</button>
+        {proveedor && <button type="button" className="sf-imp-btn is-primary" disabled={!modificadas.length || guardando} onClick={confirmar}>{guardando ? <><Loader2 size={15} className="animate-spin" /> Guardando…</> : modificadas.length ? `Guardar ${modificadas.length} cambio${modificadas.length === 1 ? '' : 's'}` : 'Guardar'}</button>}
+      </div>
+    </div>
+  );
+  return (
+    <Modal titulo="Costos de un proveedor" onClose={cerrar} customWidth="max-w-6xl" footer={pie}>
+      <div className="sf-cp">
+        <div className="sf-cp-barra">
+          <div className="sf-cp-campo is-prov"><label>Proveedor</label>
+            <SelectSF aria-label="Proveedor" value={proveedor} disabled={guardando} onChange={(e) => elegirProveedor(e.target.value)}>
+              <option value="">Elegir proveedor</option>
+              {proveedores.map((nombre) => <option key={`cp-${nombre}`} value={nombre}>{nombre}</option>)}
+            </SelectSF>
+          </div>
+          {proveedor && <div className="sf-cp-campo"><label>Los precios que escribo</label>
+            <div className="sf-fac-seg">
+              <button type="button" className={conIva ? '' : 'is-on'} onClick={() => setConIva(false)}>Sin IVA</button>
+              <button type="button" className={conIva ? 'is-on' : ''} onClick={() => setConIva(true)}>Con IVA</button>
+            </div>
+          </div>}
+          {proveedor && <div className="sf-cp-otros">
+            <button type="button" className="sf-imp-btn" onClick={() => salirA(onExcel)}><FileSpreadsheet size={15} /> Tengo la lista en Excel</button>
+            {onPorcentaje && <button type="button" className="sf-imp-btn" onClick={() => salirA(onPorcentaje)}><TrendingUp size={15} /> Subir todo un %</button>}
+          </div>}
+        </div>
+        {!proveedor ? (
+          <div className="sf-cp-vacio"><Building2 size={28} /><b>Elegí un proveedor</b><p>Vas a ver todos sus productos con el costo actual, para cargar los precios nuevos uno debajo del otro.</p></div>
+        ) : !filas.length ? (
+          <div className="sf-cp-vacio"><Package size={28} /><b>Sin productos de {proveedor}</b><p>Ningún producto tiene un costo cargado con este proveedor.</p></div>
+        ) : (
+          <>
+            <div className="sf-cp-filtros">
+              <div className="sf-imp-chips">{grupos.map(([clave, texto, lista]) => <button key={clave} type="button" aria-pressed={filtro === clave} className={filtro === clave ? 'is-on' : ''} onClick={() => { setFiltro(clave); setLimite(150); }}>{texto} <em>{lista.length}</em></button>)}</div>
+              <div className="sf-cp-buscar"><Search size={15} /><input type="search" aria-label="Buscar producto" placeholder="Buscar producto o código" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} /></div>
+            </div>
+            <div className="sf-cp-tabla" ref={tabla}>
+              <table>
+                <thead><tr><th>Producto</th><th>Código del proveedor</th><th className="is-num">Costo actual</th><th className="is-num">Precio nuevo de lista</th><th className="is-num">Costo nuevo</th><th className="is-num">Precio de venta</th></tr></thead>
+                <tbody>
+                  {visibles.slice(0, limite).map((fila) => {
+                    const edicion = edicionDe(fila);
+                    const tocada = cambioPrecio(fila);
+                    const vista = tocada ? calcular(fila.producto, fila.index, { ...edicion, conIva }) : null;
+                    const actual = calcular(fila.producto, fila.index, { codigo: fila.codigo })?.antes || 0;
+                    const cambio = vista?.porcentaje;
+                    const unidad = etiquetaUnidadVentaSingular(fila.producto.unidad);
+                    // Precio de lista que está cargado hoy. Una compra guarda el costo ya
+                    // con descuento: ahí no hay precio de lista para mostrar.
+                    const listaHoy = parseNumeroBasico(fila.costo.costo) > 0 && !fila.costo.ivaIncluido && !(fila.costo.costoConfirmadoCompra && !fila.costo.costoEsLista)
+                      ? precioListaDeCompra(fila.costo, edicion.porBulto ? fila.compra.factor : 1, conIva ? 1 + factorIvaLista(fila.producto.iva || '21') : 1) : 0;
+                    return (
+                      <tr key={fila.id} className={tocada || cambioCodigo(fila) ? 'is-tocada' : ''}>
+                        <td className="is-prod" data-label="Producto"><span title={fila.producto.descripcion}>{fila.producto.descripcion}</span><small>{fila.producto.codigo || 'Sin código'}</small></td>
+                        <td data-label="Código del proveedor"><input type="text" data-campo="codigo" aria-label={`Código del proveedor de ${fila.producto.descripcion}`} placeholder="Sin código" value={edicion.codigo} disabled={guardando} onKeyDown={moverse} onChange={(e) => editar(fila, { codigo: e.target.value })} /></td>
+                        <td className="is-num" data-label="Costo actual"><span>{actual > 0 ? importe(actual, fila.costo.moneda) : 'Sin costo'}</span><small className={esVieja(fila) ? 'is-viejo' : ''}>{fila.dias === null ? 'Sin fecha' : fila.dias === 0 ? 'Hoy' : `Hace ${formatearTextoDias(fila.dias)}`}</small></td>
+                        <td className="is-num" data-label="Precio nuevo"><input type="text" inputMode="decimal" data-campo="precio" aria-label={`Precio nuevo de ${fila.producto.descripcion}`} title={listaHoy ? 'En gris, el precio de lista cargado hoy' : undefined} placeholder={listaHoy ? listaHoy.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''} value={edicion.precio} disabled={guardando} onKeyDown={moverse} onChange={(e) => editar(fila, { precio: e.target.value })} />
+                          {fila.compra.factor > 1 && <button type="button" className="sf-cp-unidad" title="Cambiar la unidad del precio" onClick={() => editar(fila, { porBulto: !edicion.porBulto })}>{edicion.porBulto ? `por ${fila.compra.unidad} de ${formatearCantidad(fila.compra.factor)}` : `por ${unidad}`}</button>}
+                        </td>
+                        <td className="is-num" data-label="Costo nuevo">{vista ? <><b>{importe(vista.despues, fila.costo.moneda)}</b>{cambio !== null && <small className={cambio > 0.005 ? 'is-sube' : cambio < -0.005 ? 'is-baja' : ''}>{Math.abs(cambio) < 0.005 ? 'Sin cambio' : `${cambio > 0 ? '+' : ''}${formatearPorcentaje(cambio)}%`}</small>}</> : <span className="is-nada">—</span>}</td>
+                        <td className="is-num" data-label="Precio de venta">{vista && Math.abs(vista.precioDespues - vista.precioAntes) >= 0.005 ? <><b>{formatearDinero(vista.precioDespues)}</b><small>Antes {formatearDinero(vista.precioAntes)}</small></> : <><span className="is-igual">{formatearDinero(parseNumeroBasico(fila.producto.precio))}</span>{vista && <small>No cambia</small>}</>}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {!visibles.length && <p className="sf-cp-nada">{filtro === 'modificados' && !busqueda ? 'Todavía no escribiste ningún precio.' : 'Ningún producto coincide.'}</p>}
+              {visibles.length > limite && <button type="button" className="sf-imp-link" onClick={() => setLimite(limite + 300)}>Mostrar más ({visibles.length - limite} restantes)</button>}
+            </div>
+            <p className="sf-cp-nota">El costo nuevo ya tiene restado el IVA y el descuento del proveedor, y sumados sus gastos. El precio de venta se recalcula con la ganancia de cada producto.</p>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+};
 const inicialesDeProducto = (texto = '') => {
   const palabras = String(texto || '').split(/[^\p{L}\d]+/u).filter((x) => /^\p{L}/u.test(x) && !/^(de|del|la|el|con|para|por|y|x)$/i.test(x));
   return ((palabras[0]?.[0] || '') + (palabras[1]?.[0] || '')).toUpperCase() || '—';
@@ -7311,15 +7476,7 @@ function AppInterna() {
   const [proveedorVariacion, setProveedorVariacion] = useState('todos');
   const [ordenVariacion, setOrdenVariacion] = useState('fecha');
   const [umbralVariacionPrecios, setUmbralVariacionPrecios] = useState('');
-  const [archivoCostosProveedor, setArchivoCostosProveedor] = useState(null);
-  const [filasCostosProveedor, setFilasCostosProveedor] = useState([]);
-  const [columnasArchivoCostosProveedor, setColumnasArchivoCostosProveedor] = useState([]);
-  const [configCostosProveedor, setConfigCostosProveedor] = useState({ proveedor: '', columnaCodigo: '', columnaCosto: '', ivaIncluido: false, costoPorBulto: false });
-  const [importandoCostosProveedor, setImportandoCostosProveedor] = useState(false);
-  const [resumenCostosProveedor, setResumenCostosProveedor] = useState(null);
-  const [vistaPreviaCostosProveedor, setVistaPreviaCostosProveedor] = useState(null);
-  const [filtroVistaPreviaCostosProveedor, setFiltroVistaPreviaCostosProveedor] = useState('todos');
-  const [progresoCostosProveedor, setProgresoCostosProveedor] = useState({ activo: false, total: 0, procesadas: 0, actualizados: 0, errores: 0, completo: false });
+  const [proveedorVentanaCostos, setProveedorVentanaCostos] = useState('');
   const [seguimientosCuentaCorriente, setSeguimientosCuentaCorriente] = useState([]);
   const [mostrarSeguimientoCuenta, setMostrarSeguimientoCuenta] = useState(false);
   const [guardandoSeguimientoCuenta, setGuardandoSeguimientoCuenta] = useState(false);
@@ -27482,71 +27639,9 @@ function obtenerCategoriaProducto(producto) {
     return Array.from(columnas);
   };
 
-  const detectarColumnaCostosProveedor = (columnas = [], tipo = 'codigo') => {
-    const patronesCodigo = ['codigo proveedor', 'código proveedor', 'cod proveedor', 'codigo prov', 'código prov', 'cod prov', 'cod. prov.', 'cod. prov', 'codigo de proveedor', 'código de proveedor', 'codigo articulo', 'código artículo', 'referencia', 'ref.', 'ref', 'sku proveedor', 'sku', 'articulo', 'artículo', 'codigo', 'código', 'cod'];
-    const patronesCosto = ['costo sin iva', 'precio costo sin iva', 'precio de costo sin iva', 'costo unitario', 'precio unitario', 'costo nuevo', 'nuevo costo', 'costo neto', 'precio neto', 'precio costo', 'precio de costo', 'costo', 'coste', 'neto', 'precio'];
-    const patrones = tipo === 'costo' ? patronesCosto : patronesCodigo;
-    const exacta = columnas.find((columna) => patrones.includes(normalizarTextoBusqueda(columna)));
-    if (exacta) return exacta;
-    return columnas.find((columna) => {
-      const normalizada = normalizarTextoBusqueda(columna);
-      return patrones.some((patron) => normalizada.includes(patron));
-    }) || '';
-  };
-
-  const limpiarCostosProveedorImportacion = () => {
-    setArchivoCostosProveedor(null);
-    setFilasCostosProveedor([]);
-    setColumnasArchivoCostosProveedor([]);
-    setConfigCostosProveedor({ proveedor: '', columnaCodigo: '', columnaCosto: '', ivaIncluido: false });
-    setResumenCostosProveedor(null);
-    setVistaPreviaCostosProveedor(null);
-    setFiltroVistaPreviaCostosProveedor('todos');
-    setProgresoCostosProveedor({ activo: false, total: 0, procesadas: 0, actualizados: 0, errores: 0, completo: false });
-  };
-
   const abrirActualizacionCostosProveedor = () => {
-    limpiarCostosProveedorImportacion();
-    setConfigCostosProveedor((prev) => ({ ...prev, proveedor: filtroProveedorInventario || '' }));
+    setProveedorVentanaCostos(filtroProveedorInventario || '');
     setModalActivo('actualizar_costos_proveedor');
-  };
-
-  const cargarArchivoCostosProveedor = async (file) => {
-    setArchivoCostosProveedor(file || null);
-    setFilasCostosProveedor([]);
-    setColumnasArchivoCostosProveedor([]);
-    setResumenCostosProveedor(null);
-    setVistaPreviaCostosProveedor(null);
-    setProgresoCostosProveedor({ activo: false, total: 0, procesadas: 0, actualizados: 0, errores: 0, completo: false });
-    setConfigCostosProveedor((prev) => ({ ...prev, columnaCodigo: '', columnaCosto: '' }));
-    if (!file) return;
-
-    try {
-      const nombre = file.name.toLowerCase();
-      const esCsv = nombre.endsWith('.csv') || nombre.endsWith('.txt');
-      const filas = esCsv ? await leerCSVInventario(file) : await leerExcelInventario(file);
-      const columnas = obtenerColumnasDesdeFilas(filas);
-      setFilasCostosProveedor(filas);
-      setColumnasArchivoCostosProveedor(columnas);
-      setConfigCostosProveedor((prev) => ({
-        ...prev,
-        columnaCodigo: detectarColumnaCostosProveedor(columnas, 'codigo'),
-        columnaCosto: detectarColumnaCostosProveedor(columnas, 'costo'),
-        ivaIncluido: detectarColumnasListaInventario(columnas, 'lista').ivaIncluido
-      }));
-      if (!filas.length) {
-        await notificarSistema('El archivo no contiene filas para analizar.', {
-          tipo: 'warning',
-          titulo: 'Archivo vacío'
-        });
-      }
-    } catch (error) {
-      console.error('Error leyendo lista de costos de proveedor', error);
-      await notificarSistema(`No se pudo leer el archivo. ${textoSeguroTrim(error?.message, 'Revisá si es un Excel o CSV válido y que no esté protegido con contraseña.')}`, {
-        tipo: 'error',
-        titulo: 'Archivo no válido'
-      });
-    }
   };
 
   const registrarProductoEnMapaProveedor = (mapa, codigoRaw, entrada) => {
@@ -27574,320 +27669,94 @@ function obtenerCategoriaProducto(producto) {
     };
   };
 
-  const analizarActualizacionCostosProveedor = async () => {
-    const proveedorNombre = textoSeguroTrim(configCostosProveedor.proveedor, '');
-    const columnaCodigo = configCostosProveedor.columnaCodigo;
-    const columnaCosto = configCostosProveedor.columnaCosto;
-    if (!proveedorNombre) {
-      await notificarSistema('Seleccioná el proveedor al que pertenece la lista.', { tipo: 'warning', titulo: 'Proveedor requerido' });
-      return;
-    }
-    if (!archivoCostosProveedor || !filasCostosProveedor.length) {
-      await notificarSistema('Cargá primero un Excel o CSV con códigos y costos.', { tipo: 'warning', titulo: 'Archivo requerido' });
-      return;
-    }
-    if (!columnaCodigo || !columnaCosto) {
-      await notificarSistema('Indicá cuál columna contiene el código de proveedor y cuál contiene el costo.', { tipo: 'warning', titulo: 'Columnas requeridas' });
-      return;
-    }
-
-    setImportandoCostosProveedor(true);
-    setResumenCostosProveedor(null);
-    setVistaPreviaCostosProveedor(null);
-    setProgresoCostosProveedor({ activo: false, total: 0, procesadas: 0, actualizados: 0, errores: 0, completo: false });
-    try {
-      const proveedorKey = normalizarTextoBusqueda(proveedorNombre);
-      const mapaCodigos = new Map();
-      (productos || []).forEach((producto) => {
-        obtenerCostosProveedorProducto(producto).forEach((costo, index) => {
-          if (normalizarTextoBusqueda(costo?.proveedor || '') !== proveedorKey) return;
-          if (!textoSeguroTrim(costo?.codigoProveedor, '')) return;
-          registrarProductoEnMapaProveedor(mapaCodigos, costo.codigoProveedor, { producto, costo, index });
-        });
-      });
-
-      const filasVista = [];
-      const productosYaIncluidos = new Set();
-      filasCostosProveedor.forEach((fila, filaIndex) => {
-        const codigoRaw = fila?.[columnaCodigo];
-        const codigo = normalizarCodigoProveedorImportacion(codigoRaw);
-        const codigoNumerico = normalizarCodigoNumerico(codigoRaw);
-        const costoNuevo = obtenerNumeroColumnaImportacion(fila, columnaCosto);
-        const base = { id: `lista-${filaIndex}`, fila, filaNumero: fila?.__fila || filaIndex + 2, codigo: textoSeguroTrim(codigoRaw, ''), costoNuevo };
-        if (!codigo) {
-          filasVista.push({ ...base, estado: 'sin_codigo', motivo: 'La fila no tiene código de proveedor.', seleccionado: false });
-          return;
+  // Qué queda en un producto al escribir el precio nuevo o el código de un
+  // proveedor. Lo usan la ventana (para mostrarlo) y el guardado: el mismo cálculo.
+  const calcularCostoProveedorEditado = (producto = {}, index = 0, { precio = '', codigo = '', porBulto = false, conIva = false } = {}) => {
+    const costos = obtenerCostosProveedorProducto(producto).map((costo, i) => normalizarProveedorCosto(costo, i));
+    const filaAnterior = costos[index];
+    if (!filaAnterior) return null;
+    const valor = parseNumeroBasico(precio);
+    const conPrecio = valor > 0;
+    const codigoNuevo = textoSeguroTrim(codigo, '');
+    const filaNueva = {
+      ...(conPrecio ? armarCostoDesdeLista({
+        base: filaAnterior,
+        proveedor: filaAnterior.proveedor,
+        precioLista: valor,
+        factor: porBulto ? obtenerFactorCompraProducto(producto, filaAnterior.proveedor) : 1,
+        conIva,
+        ivaLista: producto?.iva || '21',
+        moneda: filaAnterior.moneda || producto?.monedaCosto || 'ARS',
+        origen: 'costos_proveedor',
+        detalle: 'Costos por proveedor'
+      }, index) : filaAnterior),
+      recomendado: Boolean(filaAnterior.recomendado),
+      codigoProveedor: codigoNuevo
+    };
+    const siguientes = costos.map((costo, i) => (i === index ? filaNueva : costo));
+    const vigenteAntes = elegirProveedorVigente(costos);
+    const vigente = elegirProveedorVigente(siguientes) || siguientes[0];
+    const ahora = new Date().toISOString();
+    const updates = { proveedoresCostos: siguientes, proveedor: vigente?.proveedor || producto?.proveedor || '', codigoProveedor: vigente?.codigoProveedor || '', fechaActualizacion: ahora };
+    const antes = netoSinIvaDeCosto(filaAnterior, producto?.iva);
+    const despues = netoSinIvaDeCosto(filaNueva, producto?.iva);
+    const precioAntes = parseNumeroBasico(producto?.precio);
+    let precioDespues = precioAntes;
+    if (conPrecio) {
+      updates.fechaActualizacionPrecio = ahora;
+      updates.fechaActualizacionCostoProveedor = ahora;
+      if (Math.abs(antes - despues) >= 0.005) updates.ultimoCambioCostoProveedor = { proveedor: filaAnterior.proveedor, codigoProveedor: codigoNuevo, costoAnterior: antes, costoNuevo: despues, porcentaje: antes > 0 ? ((despues - antes) / antes) * 100 : null, fecha: ahora };
+      const pesos = convertirCostoProveedorAPesos(vigente);
+      if (pesos > 0) {
+        updates.costo = pesos;
+        updates.costoOriginal = obtenerCostoProveedorNetoMoneda(vigente);
+        updates.monedaCosto = vigente?.moneda || producto?.monedaCosto || 'ARS';
+        updates.costoIvaIncluido = Boolean(vigente?.ivaIncluido);
+        // El precio solo se recalcula si cambió el costo que manda: confirmar el
+        // mismo precio no pisa un precio de venta puesto a mano.
+        const pesosAntes = vigenteAntes ? convertirCostoProveedorAPesos(vigenteAntes) / (vigenteAntes.ivaIncluido ? 1 + obtenerFactorIvaProducto(producto?.iva) : 1) : 0;
+        const pesosAhora = pesos / (vigente?.ivaIncluido ? 1 + obtenerFactorIvaProducto(producto?.iva) : 1);
+        const ganancia = textoSeguroTrim(producto?.ganancia, '');
+        if (Math.abs(pesosAhora - pesosAntes) >= 0.005 && ganancia !== '' && Number.isFinite(parseNumeroBasico(ganancia))) {
+          const calculado = parseNumeroBasico(calcularPrecioVenta(pesos, producto.ganancia, producto?.iva || '21', 'ARS', 1, pesos, Boolean(vigente?.ivaIncluido)));
+          if (calculado > 0) { precioDespues = redondearPrecioProducto(calculado, producto?.redondeoPrecio || 'ninguno'); updates.precio = precioDespues; }
         }
-        if (costoNuevo === null || costoNuevo <= 0) {
-          filasVista.push({ ...base, estado: 'costo_invalido', motivo: 'El costo está vacío, en 0 o no es un número. El producto queda como estaba.', seleccionado: false });
-          return;
-        }
-        const coincidencias = mapaCodigos.get(codigo) || (codigoNumerico ? mapaCodigos.get(codigoNumerico) : null);
-        if (!coincidencias?.length) {
-          filasVista.push({ ...base, estado: 'sin_coincidencia', motivo: 'El código no existe para el proveedor seleccionado.', seleccionado: false });
-          return;
-        }
-        coincidencias.forEach((coincidencia, coincidenciaIndex) => {
-          const filaNueva = armarCostoDesdeLista({
-            base: normalizarProveedorCosto(coincidencia.costo),
-            proveedor: proveedorNombre,
-            precioLista: costoNuevo,
-            factor: configCostosProveedor.costoPorBulto ? obtenerFactorCompraProducto(coincidencia.producto, proveedorNombre) : 1,
-            conIva: Boolean(configCostosProveedor.ivaIncluido),
-            ivaLista: coincidencia.producto?.iva || '21',
-            moneda: coincidencia.costo?.moneda || coincidencia.producto?.monedaCosto || 'ARS'
-          });
-          const costoNuevoFila = netoSinIvaDeCosto(filaNueva, coincidencia.producto?.iva);
-          const costoAnterior = netoSinIvaDeCosto(coincidencia.costo, coincidencia.producto?.iva);
-          const cambioIvaIncluido = Boolean(coincidencia.costo?.ivaIncluido);
-          const porcentaje = costoAnterior > 0 ? ((costoNuevoFila - costoAnterior) / costoAnterior) * 100 : null;
-          const claveProducto = `${coincidencia.producto.id}:${coincidencia.index}`;
-          const duplicado = productosYaIncluidos.has(claveProducto);
-          productosYaIncluidos.add(claveProducto);
-          const sinCambios = Math.abs(costoAnterior - costoNuevoFila) < 0.005 && !cambioIvaIncluido;
-          filasVista.push({
-            ...base,
-            costoNuevo: costoNuevoFila,
-            id: `${base.id}-${coincidenciaIndex}-${coincidencia.producto.id}`,
-            productoId: coincidencia.producto.id,
-            costoIndex: coincidencia.index,
-            descripcion: coincidencia.producto.descripcion || 'Producto sin descripción',
-            codigoProducto: coincidencia.producto.codigo || coincidencia.producto.codigoInterno || '',
-            costoAnterior,
-            porcentaje,
-            estado: duplicado ? 'duplicado' : (sinCambios ? 'sin_cambios' : 'listo'),
-            motivo: duplicado ? 'Este producto ya apareció antes en la lista.' : (sinCambios ? 'El costo ya está actualizado.' : 'Coincidencia lista para actualizar.'),
-            seleccionado: !duplicado && !sinCambios
-          });
-        });
-      });
-      const resumen = {
-        total: filasCostosProveedor.length,
-        coincidencias: filasVista.filter((fila) => Boolean(fila.productoId)).length,
-        listos: filasVista.filter((fila) => fila.estado === 'listo').length,
-        sinCambios: filasVista.filter((fila) => fila.estado === 'sin_cambios').length,
-        sinCoincidencia: filasVista.filter((fila) => fila.estado === 'sin_coincidencia').length,
-        invalidos: filasVista.filter((fila) => ['sin_codigo', 'costo_invalido', 'duplicado'].includes(fila.estado)).length
-      };
-      setVistaPreviaCostosProveedor({ filas: filasVista, resumen, proveedor: proveedorNombre, archivo: archivoCostosProveedor.name });
-      setFiltroVistaPreviaCostosProveedor('todos');
-      if (!resumen.listos) {
-        await notificarSistema('El archivo se leyó correctamente, pero no hay costos nuevos listos para actualizar. Revisá los códigos y las columnas seleccionadas.', { tipo: 'warning', titulo: 'Sin cambios aplicables' });
       }
-    } catch (error) {
-      console.error('Error analizando lista de costos de proveedor', error);
-      await notificarSistema(`No se pudo analizar la lista. ${textoSeguroTrim(error?.message, 'Revisá el formato del archivo y volvé a intentar.')}`, { tipo: 'error', titulo: 'Error al procesar' });
-    } finally {
-      setImportandoCostosProveedor(false);
     }
+    return { filaAnterior, filaNueva, updates, conPrecio, antes, despues, porcentaje: conPrecio && antes > 0 ? ((despues - antes) / antes) * 100 : null, precioAntes, precioDespues };
   };
 
-  const alternarFilaVistaPreviaCosto = (filaId) => {
-    setVistaPreviaCostosProveedor((prev) => prev ? {
-      ...prev,
-      filas: prev.filas.map((fila) => fila.id === filaId && fila.estado === 'listo' ? { ...fila, seleccionado: !fila.seleccionado } : fila)
-    } : prev);
-  };
-
-  const aplicarActualizacionCostosProveedor = async () => {
-    const proveedorNombre = textoSeguroTrim(configCostosProveedor.proveedor, '');
-    const columnaCodigo = configCostosProveedor.columnaCodigo;
-    const columnaCosto = configCostosProveedor.columnaCosto;
-    const listaConIvaIncluido = Boolean(configCostosProveedor.ivaIncluido);
-
-    if (!proveedorNombre) {
-      await notificarSistema('Selecciona el proveedor al que pertenece la lista.', {
-        tipo: 'warning',
-        titulo: 'Proveedor requerido'
-      });
-      return;
-    }
-    if (!archivoCostosProveedor || !filasCostosProveedor.length) {
-      await notificarSistema('Carga primero un Excel o CSV con códigos y costos.', {
-        tipo: 'warning',
-        titulo: 'Archivo requerido'
-      });
-      return;
-    }
-    if (!columnaCodigo || !columnaCosto) {
-      await notificarSistema('Indica cuál columna contiene el código de proveedor y cuál contiene el costo.', {
-        tipo: 'warning',
-        titulo: 'Columnas requeridas'
-      });
-      return;
-    }
-    const filasSeleccionadas = (vistaPreviaCostosProveedor?.filas || []).filter((fila) => fila.estado === 'listo' && fila.seleccionado);
-    if (!vistaPreviaCostosProveedor) {
-      await notificarSistema('Primero analizá el archivo para revisar las coincidencias antes de actualizar.', { tipo: 'warning', titulo: 'Análisis requerido' });
-      return;
-    }
-    if (!filasSeleccionadas.length) {
-      await notificarSistema('No hay coincidencias seleccionadas para actualizar.', { tipo: 'warning', titulo: 'Sin selección' });
-      return;
-    }
-
-    setImportandoCostosProveedor(true);
-    setResumenCostosProveedor(null);
-    setProgresoCostosProveedor({ activo: true, total: filasSeleccionadas.length, procesadas: 0, actualizados: 0, errores: 0, completo: false });
+  const guardarCostosProveedorEditados = async (proveedor = '', ediciones = [], conIva = false) => {
+    const respaldo = crearControlRespaldoPreciosPersistente({ tipo: 'actualizacion_costos_proveedor', titulo: `Antes de actualizar costos ${proveedor}`, detalle: 'Cargados a mano', diferirCantidad: true });
+    const porProducto = new Map();
+    ediciones.forEach((edicion) => porProducto.set(edicion.productoId, [...(porProducto.get(edicion.productoId) || []), edicion]));
     try {
-      const proveedorKey = normalizarTextoBusqueda(proveedorNombre);
-      const proveedorMaestro = obtenerProveedorMaestroPorNombre(proveedorNombre);
-      const mapaCodigos = new Map();
-
-      (productos || []).forEach((producto) => {
-        obtenerCostosProveedorProducto(producto).forEach((costo, index) => {
-          if (normalizarTextoBusqueda(costo?.proveedor || '') !== proveedorKey) return;
-          if (!textoSeguroTrim(costo?.codigoProveedor, '')) return;
-          registrarProductoEnMapaProveedor(mapaCodigos, costo.codigoProveedor, { producto, costo, index });
+      const grupos = [];
+      for (const [productoId, lista] of porProducto) {
+        const producto = (productos || []).find((item) => item.id === productoId);
+        if (!producto) continue;
+        let actual = producto;
+        const variaciones = [];
+        lista.forEach((edicion) => {
+          const cambio = calcularCostoProveedorEditado(actual, edicion.index, { ...edicion, conIva });
+          if (!cambio) return;
+          if (cambio.conPrecio) variaciones.push(opVariacionPrecio({ producto: actual, filaAnterior: cambio.filaAnterior, filaNueva: cambio.filaNueva, proveedor }));
+          actual = { ...actual, ...cambio.updates };
         });
-      });
-
-      let actualizados = 0;
-      let productosCoincidentes = 0;
-      let sinCoincidencia = 0;
-      let sinCodigo = 0;
-      let costoInvalido = 0;
-      let sinCambios = 0;
-      const productosTocados = new Set();
-      const respaldoCostosProveedor = crearControlRespaldoPreciosPersistente({
-        tipo: 'actualizacion_costos_proveedor',
-        titulo: `Antes de actualizar costos ${proveedorNombre}`,
-        detalle: archivoCostosProveedor?.name || ''
-      });
-
-      for (const entradaVista of filasSeleccionadas) {
-        const fila = entradaVista.fila;
-        const codigoRaw = fila?.[columnaCodigo];
-        const codigo = normalizarCodigoProveedorImportacion(codigoRaw);
-        const codigoNumerico = normalizarCodigoNumerico(codigoRaw);
-        if (!codigo) { sinCodigo += 1; continue; }
-
-        const costoNuevoArchivo = obtenerNumeroColumnaImportacion(fila, columnaCosto);
-        if (costoNuevoArchivo === null || costoNuevoArchivo <= 0) { costoInvalido += 1; continue; }
-
-        const productoVista = (productos || []).find((producto) => producto.id === entradaVista.productoId);
-        const coincidencias = productoVista ? [{ producto: productoVista, index: entradaVista.costoIndex }] : null;
-        if (!coincidencias?.length) { sinCoincidencia += 1; continue; }
-        productosCoincidentes += coincidencias.length;
-
-        for (const coincidencia of coincidencias) {
-          const producto = coincidencia.producto;
-          const costosActuales = obtenerCostosProveedorProducto(producto).map((costo, index) => normalizarProveedorCosto(costo, index));
-          let idxCosto = costosActuales.findIndex((costo) => (
-            normalizarTextoBusqueda(costo?.proveedor || '') === proveedorKey
-            && (
-              normalizarCodigoProveedorImportacion(costo?.codigoProveedor) === codigo
-              || (codigoNumerico && normalizarCodigoNumerico(costo?.codigoProveedor) === codigoNumerico)
-            )
-          ));
-          if (idxCosto < 0 && coincidencia.index >= 0 && costosActuales[coincidencia.index]) {
-            idxCosto = coincidencia.index;
-          }
-          if (idxCosto < 0) continue;
-
-          const costoPrevio = costosActuales[idxCosto];
-          const costoAnterior = netoSinIvaDeCosto(costoPrevio, producto?.iva);
-          const costoActualizado = {
-            ...armarCostoDesdeLista({
-              base: costoPrevio,
-              proveedor: proveedorNombre,
-              codigoProveedor: costoPrevio?.codigoProveedor || textoSeguroTrim(codigoRaw, ''),
-              precioLista: costoNuevoArchivo,
-              factor: configCostosProveedor.costoPorBulto ? obtenerFactorCompraProducto(producto, proveedorNombre) : 1,
-              conIva: listaConIvaIncluido,
-              ivaLista: producto?.iva || '21',
-              moneda: costoPrevio?.moneda || producto?.monedaCosto || 'ARS',
-              origen: 'costos_proveedor',
-              detalle: `Costos proveedor${archivoCostosProveedor?.name ? ` «${archivoCostosProveedor.name}»` : ''}`
-            }, idxCosto),
-            recomendado: Boolean(costoPrevio?.recomendado)
-          };
-          const costoNuevo = netoSinIvaDeCosto(costoActualizado, producto?.iva);
-          const cambioIvaIncluido = Boolean(costoPrevio?.ivaIncluido);
-          if (Math.abs(costoAnterior - costoNuevo) < 0.005 && !cambioIvaIncluido) {
-            sinCambios += 1;
-            continue;
-          }
-          const costosSiguientes = costosActuales.map((costo, index) => (index === idxCosto ? costoActualizado : costo));
-          const proveedorPrincipal = elegirProveedorVigente(costosSiguientes) || costosSiguientes[0] || null;
-          const porcentaje = costoAnterior > 0 ? ((costoNuevo - costoAnterior) / costoAnterior) * 100 : null;
-          const payload = {
-            proveedoresCostos: costosSiguientes,
-            proveedor: proveedorPrincipal?.proveedor || producto?.proveedor || '',
-            codigoProveedor: proveedorPrincipal?.codigoProveedor || producto?.codigoProveedor || '',
-            costoIvaIncluido: Boolean(proveedorPrincipal?.ivaIncluido),
-            fechaActualizacion: new Date().toISOString(),
-            fechaActualizacionCostoProveedor: new Date().toISOString(),
-            fechaActualizacionPrecio: new Date().toISOString(),
-            ultimoCambioCostoProveedor: {
-              proveedor: proveedorNombre,
-              codigoProveedor: costoActualizado.codigoProveedor,
-              costoAnterior,
-              costoNuevo,
-              porcentaje,
-              fecha: new Date().toISOString()
-            }
-          };
-
-          if (proveedorPrincipal) {
-            const costoPrincipalPesos = convertirCostoProveedorAPesos(proveedorPrincipal);
-            if (costoPrincipalPesos > 0) {
-              payload.costo = costoPrincipalPesos;
-              payload.costoOriginal = obtenerCostoProveedorNetoMoneda(proveedorPrincipal);
-              payload.monedaCosto = proveedorPrincipal?.moneda || producto?.monedaCosto || 'ARS';
-              // Con ganancia vacía se conserva el precio actual (antes quedaba
-              // costo + IVA, sin margen).
-              const gananciaTexto = textoSeguroTrim(producto?.ganancia, '');
-              if (gananciaTexto !== '' && Number.isFinite(parseNumeroBasico(gananciaTexto))) {
-                payload.precio = redondearPrecioProducto(parseNumeroBasico(calcularPrecioVenta(
-                  costoPrincipalPesos,
-                  producto?.ganancia,
-                  producto?.iva || '21',
-                  'ARS',
-                  1,
-                  costoPrincipalPesos,
-                  Boolean(proveedorPrincipal?.ivaIncluido)
-                )) || parseNumeroBasico(producto?.precio), producto?.redondeoPrecio || 'ninguno');
-              }
-            }
-          }
-
-          await respaldoCostosProveedor.respaldar(producto);
-          await updateDoc(doc(db, 'productos', producto.id), payload);
-          actualizados += 1;
-          // Queda registrado en «Variación de precio», igual que al importar lista.
-          await registrarVariacionPrecio({ producto, filaAnterior: costoPrevio, filaNueva: costoActualizado, proveedor: proveedorNombre, origen: 'lista_proveedor', tipoVariacion: 'costo_proveedor', archivo: archivoCostosProveedor?.name || '' });
-          productosTocados.add(producto.id);
-        }
-        setProgresoCostosProveedor((prev) => ({ ...prev, procesadas: prev.procesadas + 1, actualizados }));
+        const datos = Object.fromEntries(Object.entries(actual).filter(([campo, valor]) => valor !== producto[campo]));
+        grupos.push({ item: producto, ops: [await respaldo.preparar(producto), { tipo: 'update', ref: doc(db, 'productos', producto.id), datos }, ...variaciones.filter(Boolean)] });
       }
-
-      await respaldoCostosProveedor.finalizar();
-      setResumenCostosProveedor({
-        total: filasCostosProveedor.length,
-        actualizados,
-        productosActualizados: productosTocados.size,
-        productosCoincidentes,
-        sinCoincidencia: vistaPreviaCostosProveedor?.resumen?.sinCoincidencia || sinCoincidencia,
-        sinCodigo: vistaPreviaCostosProveedor?.filas?.filter((fila) => fila.estado === 'sin_codigo').length || sinCodigo,
-        costoInvalido: vistaPreviaCostosProveedor?.filas?.filter((fila) => fila.estado === 'costo_invalido').length || costoInvalido,
-        sinCambios: vistaPreviaCostosProveedor?.resumen?.sinCambios || sinCambios
-      });
-      await notificarSistema(`Se actualizaron ${actualizados} costo(s) de ${productosTocados.size} producto(s).`, {
-        tipo: 'success',
-        titulo: 'Costos actualizados'
-      });
-      setProgresoCostosProveedor((prev) => ({ ...prev, activo: false, procesadas: prev.total, actualizados, completo: true }));
+      const fallos = await grabarPorTandas(grupos);
+      const listos = grupos.length - fallos.length;
+      await respaldo.finalizar(listos);
+      await notificarSistema(fallos.length
+        ? `Se guardaron ${listos} producto(s). No se pudieron guardar: ${fallos.slice(0, 5).map(({ grupo }) => grupo.item.descripcion).join(', ')}${fallos.length > 5 ? ` y ${fallos.length - 5} más` : ''}.`
+        : `${listos} producto(s) de ${proveedor} actualizados. Si algo quedó mal, se vuelve atrás desde Más → Respaldos de precios.`, { tipo: fallos.length ? 'warning' : 'success', titulo: fallos.length ? 'Quedaron productos sin guardar' : 'Costos actualizados' });
+      return fallos.map(({ grupo }) => grupo.item.id);
     } catch (error) {
-      console.error('Error actualizando costos de proveedor', error);
-      setProgresoCostosProveedor((prev) => ({ ...prev, activo: false, errores: prev.errores + 1 }));
-      await notificarSistema(`No se pudieron actualizar los costos. ${textoSeguroTrim(error?.message, 'Revisá el archivo e intentá nuevamente.')}`, {
-        tipo: 'error',
-        titulo: 'Error de actualización'
-      });
-    } finally {
-      setImportandoCostosProveedor(false);
-      setProgresoCostosProveedor((prev) => ({ ...prev, activo: false }));
+      console.error('No se pudieron guardar los costos', error);
+      await notificarSistema(`No se pudieron guardar los costos. ${textoSeguroTrim(error?.message, 'Revisá la conexión e intentá de nuevo.')}`, { tipo: 'error', titulo: 'Error al guardar' });
+      return null;
     }
   };
 
@@ -42564,204 +42433,26 @@ function obtenerCategoriaProducto(producto) {
 
       {/* Modal Actualizar Costos por Proveedor */}
       {modalActivo === 'actualizar_costos_proveedor' && (
-        <Modal titulo="Actualizar Costos por Proveedor" onClose={() => setModalActivo(null)} customWidth="max-w-6xl">
-          <div className="space-y-5">
-            <div className="bg-rose-50 border border-rose-100 rounded-xl p-3 space-y-2">
-              <p className="text-[10px] font-bold text-rose-700 uppercase tracking-wider">Lectura por código de proveedor</p>
-	              <p className="text-xs font-medium text-rose-900">El sistema compara la lista contra los códigos de proveedor ya cargados en cada producto y actualiza solamente el costo de las coincidencias.</p>
-	              <p className="text-[11px] text-rose-800 font-medium">Tu archivo puede tener muchas columnas: indicá cuál es el <b>código de proveedor</b>, cuál es el <b>costo</b> y si esa lista ya trae IVA incluido.</p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Proveedor</label>
-                <SelectSF
-                  value={configCostosProveedor.proveedor}
-                  onChange={(e) => { setConfigCostosProveedor((prev) => ({ ...prev, proveedor: e.target.value })); setVistaPreviaCostosProveedor(null); setResumenCostosProveedor(null); }}
-                  className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold outline-none focus:ring-2 focus:ring-rose-500"
-                >
-                  <option value="">Seleccionar proveedor</option>
-                  {proveedoresInventario.map((proveedor) => <option key={`costos-prov-${proveedor}`} value={proveedor}>{proveedor}</option>)}
-                </SelectSF>
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Archivo Excel o CSV</label>
-                <input
-                  type="file"
-                  accept=".xlsx,.xls,.csv,.txt"
-                  onChange={(e) => cargarArchivoCostosProveedor(e.target.files?.[0] || null)}
-                  className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold outline-none focus:ring-2 focus:ring-rose-500"
-                />
-                {archivoCostosProveedor && <p className="text-[11px] font-bold text-gray-600 mt-1">Seleccionado: {archivoCostosProveedor.name}</p>}
-              </div>
-            </div>
-
-	            {!!columnasArchivoCostosProveedor.length && (
-	              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Columna código de proveedor</label>
-                  <SelectSF
-                    value={configCostosProveedor.columnaCodigo}
-                    onChange={(e) => { setConfigCostosProveedor((prev) => ({ ...prev, columnaCodigo: e.target.value })); setVistaPreviaCostosProveedor(null); }}
-                    className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold outline-none focus:ring-2 focus:ring-rose-500"
-                  >
-                    <option value="">Seleccionar columna</option>
-                    {columnasArchivoCostosProveedor.map((columna) => <option key={`col-cod-${columna}`} value={columna}>{columna}</option>)}
-                  </SelectSF>
-                </div>
-                <div>
-	                  <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Columna costo</label>
-                  <SelectSF
-                    value={configCostosProveedor.columnaCosto}
-                    onChange={(e) => { setConfigCostosProveedor((prev) => ({ ...prev, columnaCosto: e.target.value })); setVistaPreviaCostosProveedor(null); }}
-                    className="w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold outline-none focus:ring-2 focus:ring-rose-500"
-                  >
-                    <option value="">Seleccionar columna</option>
-                    {columnasArchivoCostosProveedor.map((columna) => <option key={`col-costo-${columna}`} value={columna}>{columna}</option>)}
-                  </SelectSF>
-	                </div>
-	                <label className="md:col-span-2 flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2.5 cursor-pointer">
-	                  <input
-	                    type="checkbox"
-	                    checked={Boolean(configCostosProveedor.costoPorBulto)}
-	                    onChange={(e) => { setConfigCostosProveedor((prev) => ({ ...prev, costoPorBulto: e.target.checked })); setVistaPreviaCostosProveedor(null); }}
-	                    className="mt-0.5 w-4 h-4 text-sky-600 border-sky-300 rounded focus:ring-sky-500"
-	                  />
-	                  <span>
-	                    <span className="block text-[10px] font-black uppercase tracking-wider text-sky-800">El costo del archivo es por rollo/bulto</span>
-	                    <span className="block text-[11px] font-bold text-sky-700">Se divide por la equivalencia de cada producto (ej. rollo de 100 m ÷ 100). Sin equivalencia, queda igual.</span>
-	                  </span>
-	                </label>
-	                <label className="md:col-span-2 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 cursor-pointer">
-	                  <input
-	                    type="checkbox"
-	                    checked={Boolean(configCostosProveedor.ivaIncluido)}
-	                    onChange={(e) => { setConfigCostosProveedor((prev) => ({ ...prev, ivaIncluido: e.target.checked })); setVistaPreviaCostosProveedor(null); }}
-	                    className="mt-0.5 w-4 h-4 text-amber-600 border-amber-300 rounded focus:ring-amber-500"
-	                  />
-	                  <span>
-	                    <span className="block text-[10px] font-black uppercase tracking-wider text-amber-800">Esta lista ya trae IVA incluido</span>
-	                    <span className="block text-[11px] font-bold text-amber-700">Se quita antes de guardar: el costo queda siempre sin IVA.</span>
-	                  </span>
-	                </label>
-	              </div>
-	            )}
-
-            {!!filasCostosProveedor.length && !!columnasArchivoCostosProveedor.length && (
-              <div className="border border-gray-200 rounded-xl overflow-hidden">
-                <div className="px-3 py-2 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
-                  <p className="text-[10px] font-black uppercase tracking-wider text-gray-500">Previsualización</p>
-                  <p className="text-[11px] font-bold text-gray-500">{filasCostosProveedor.length} fila(s)</p>
-                </div>
-                <div className="overflow-x-auto max-h-52 custom-scrollbar">
-                  <table className="w-full text-xs">
-                    <thead className="bg-white text-gray-500 uppercase">
-                      <tr>
-                        {columnasArchivoCostosProveedor.slice(0, 6).map((columna) => <th key={`preview-head-${columna}`} className="text-left px-3 py-2 whitespace-nowrap">{columna}</th>)}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                      {filasCostosProveedor.slice(0, 5).map((fila, index) => (
-                        <tr key={`preview-costo-${index}`}>
-                          {columnasArchivoCostosProveedor.slice(0, 6).map((columna) => (
-                            <td key={`preview-cell-${index}-${columna}`} className="px-3 py-2 whitespace-nowrap text-gray-700 font-bold">{(fila?.[columna] ?? '').toString()}</td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-            {vistaPreviaCostosProveedor && (() => {
-              const filasFiltradas = vistaPreviaCostosProveedor.filas.filter((fila) => (
-                filtroVistaPreviaCostosProveedor === 'todos'
-                || (filtroVistaPreviaCostosProveedor === 'coincidencias' && Boolean(fila.productoId))
-                || (filtroVistaPreviaCostosProveedor === 'actualizar' && fila.estado === 'listo')
-                || (filtroVistaPreviaCostosProveedor === 'observaciones' && fila.estado !== 'listo')
-              ));
-              const cantidadSeleccionada = vistaPreviaCostosProveedor.filas.filter((fila) => fila.estado === 'listo' && fila.seleccionado).length;
-              const etiquetaEstado = (fila) => fila.estado === 'listo' ? 'Actualizar' : fila.estado === 'sin_cambios' ? 'Sin cambios' : fila.estado === 'sin_coincidencia' ? 'Sin coincidencia' : fila.estado === 'costo_invalido' ? 'Costo inválido' : fila.estado === 'sin_codigo' ? 'Sin código' : 'Duplicado';
-              return (
-                <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
-                  <div className="bg-slate-900 px-4 py-3 text-white flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-black uppercase tracking-wider">Resultado del análisis</p>
-                      <p className="text-[11px] font-bold text-slate-300 mt-0.5">Revisá costos y porcentajes. Todavía no se modificó ningún producto.</p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {[
-                        ['todos', `Todas (${vistaPreviaCostosProveedor.filas.length})`],
-                        ['coincidencias', `Coincidencias (${vistaPreviaCostosProveedor.resumen.coincidencias})`],
-                        ['actualizar', `A actualizar (${vistaPreviaCostosProveedor.resumen.listos})`],
-                        ['observaciones', 'Observaciones']
-                      ].map(([valor, label]) => <button key={valor} type="button" onClick={() => setFiltroVistaPreviaCostosProveedor(valor)} className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wide ${filtroVistaPreviaCostosProveedor === valor ? 'bg-white text-slate-900' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}`}>{label}</button>)}
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 md:grid-cols-5 gap-px bg-slate-200 border-b border-slate-200">
-                    {[
-                      ['Filas leídas', vistaPreviaCostosProveedor.resumen.total, 'text-slate-900'],
-                      ['Coincidencias', vistaPreviaCostosProveedor.resumen.coincidencias, 'text-indigo-700'],
-                      ['A actualizar', vistaPreviaCostosProveedor.resumen.listos, 'text-emerald-700'],
-                      ['Sin cambios', vistaPreviaCostosProveedor.resumen.sinCambios, 'text-slate-600'],
-                      ['Sin coincidencia', vistaPreviaCostosProveedor.resumen.sinCoincidencia, 'text-orange-700']
-                    ].map(([label, valor, color]) => <div key={label} className="bg-white px-3 py-2.5"><p className="text-[9px] font-black uppercase tracking-wider text-slate-500">{label}</p><p className={`text-xl font-black ${color}`}>{valor}</p></div>)}
-                  </div>
-                  <div className="overflow-auto max-h-[calc(42*var(--sf-1vh,1vh))] custom-scrollbar">
-                    <table className="w-full min-w-[920px] text-xs">
-                      <thead className="sticky top-0 z-10 bg-slate-50 text-[9px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
-                        <tr><th className="px-3 py-2 text-center w-10">Usar</th><th className="px-3 py-2 text-left">Cód. proveedor</th><th className="px-3 py-2 text-left">Producto encontrado</th><th className="px-3 py-2 text-right">Costo anterior</th><th className="px-3 py-2 text-right">Costo nuevo</th><th className="px-3 py-2 text-right">Variación</th><th className="px-3 py-2 text-left">Estado</th></tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {filasFiltradas.map((fila) => {
-                          const variacionPositiva = Number(fila.porcentaje) > 0;
-                          return <tr key={fila.id} className={fila.estado === 'listo' ? 'hover:bg-emerald-50/40' : 'bg-slate-50/50'}>
-                            <td className="px-3 py-2 text-center"><input type="checkbox" disabled={fila.estado !== 'listo' || importandoCostosProveedor} checked={Boolean(fila.seleccionado)} onChange={() => alternarFilaVistaPreviaCosto(fila.id)} className="w-4 h-4 rounded border-slate-300 text-emerald-600" /></td>
-                            <td className="px-3 py-2 font-black text-slate-800 whitespace-nowrap">{fila.codigo || '—'}<span className="block text-[9px] text-slate-400">Fila {fila.filaNumero}</span></td>
-                            <td className="px-3 py-2"><p className="font-black text-slate-900">{fila.descripcion || 'No encontrado'}</p><p className="text-[9px] font-bold text-slate-500">{fila.codigoProducto ? `Código interno: ${fila.codigoProducto}` : fila.motivo}</p></td>
-                            <td className="px-3 py-2 text-right font-bold text-slate-600">{fila.productoId ? formatearDinero(fila.costoAnterior) : '—'}</td>
-                            <td className="px-3 py-2 text-right font-black text-slate-900">{fila.costoNuevo === null ? 'Inválido' : formatearDinero(fila.costoNuevo)}</td>
-                            <td className={`px-3 py-2 text-right font-black ${variacionPositiva ? 'text-red-600' : Number(fila.porcentaje) < 0 ? 'text-emerald-600' : 'text-slate-500'}`}>{fila.porcentaje === null || fila.porcentaje === undefined ? (fila.productoId ? 'Costo inicial' : '—') : `${variacionPositiva ? '+' : ''}${formatearPorcentaje(fila.porcentaje)}%`}</td>
-                            <td className="px-3 py-2"><span className={`inline-flex rounded-full px-2 py-1 text-[9px] font-black uppercase ${fila.estado === 'listo' ? 'bg-emerald-100 text-emerald-800' : fila.estado === 'sin_cambios' ? 'bg-slate-200 text-slate-700' : 'bg-orange-100 text-orange-800'}`}>{etiquetaEstado(fila)}</span></td>
-                          </tr>;
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="px-4 py-2.5 border-t border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-600">Seleccionados para actualizar: <b className="text-slate-900">{cantidadSeleccionada}</b></div>
-                </div>
-              );
-            })()}
-
-            {progresoCostosProveedor.activo && <SinCartelCarga />}
-            {(progresoCostosProveedor.activo || progresoCostosProveedor.completo || progresoCostosProveedor.procesadas > 0) && (
-              <div className={`rounded-xl border p-4 space-y-2 ${progresoCostosProveedor.completo ? 'border-emerald-200 bg-emerald-50' : 'border-indigo-200 bg-indigo-50'}`}>
-                <div className="flex items-center justify-between gap-3"><p className={`text-xs font-black uppercase tracking-wider ${progresoCostosProveedor.completo ? 'text-emerald-800' : 'text-indigo-800'}`}>{progresoCostosProveedor.completo ? 'Actualización terminada' : 'Actualizando costos'}</p><p className="text-xs font-black">{progresoCostosProveedor.procesadas} / {progresoCostosProveedor.total}</p></div>
-                <div className="h-3 overflow-hidden rounded-full bg-white"><div className={`h-full rounded-full transition-all duration-300 ${progresoCostosProveedor.completo ? 'bg-emerald-600' : 'bg-indigo-600'}`} style={{ width: `${progresoCostosProveedor.total ? Math.min(100, (progresoCostosProveedor.procesadas / progresoCostosProveedor.total) * 100) : 0}%` }} /></div>
-                <p className="text-[11px] font-bold text-slate-700">Actualizados: {progresoCostosProveedor.actualizados}{progresoCostosProveedor.errores ? ` · Errores: ${progresoCostosProveedor.errores}` : ''}</p>
-              </div>
-            )}
-
-            {resumenCostosProveedor && (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3"><p className="text-[10px] font-bold text-gray-500 uppercase">Filas</p><p className="text-lg font-black text-gray-900">{resumenCostosProveedor.total}</p></div>
-                <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-3"><p className="text-[10px] font-bold text-emerald-700 uppercase">Actualizados</p><p className="text-lg font-black text-emerald-800">{resumenCostosProveedor.actualizados}</p></div>
-                <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-3"><p className="text-[10px] font-bold text-indigo-700 uppercase">Productos</p><p className="text-lg font-black text-indigo-800">{resumenCostosProveedor.productosActualizados}</p></div>
-                <div className="bg-orange-50 border border-orange-100 rounded-xl p-3"><p className="text-[10px] font-bold text-orange-700 uppercase">Sin match</p><p className="text-lg font-black text-orange-800">{resumenCostosProveedor.sinCoincidencia}</p></div>
-                <div className="bg-red-50 border border-red-100 rounded-xl p-3"><p className="text-[10px] font-bold text-red-700 uppercase">Sin código</p><p className="text-lg font-black text-red-800">{resumenCostosProveedor.sinCodigo}</p></div>
-                <div className="bg-red-50 border border-red-100 rounded-xl p-3"><p className="text-[10px] font-bold text-red-700 uppercase">Costo inválido</p><p className="text-lg font-black text-red-800">{resumenCostosProveedor.costoInvalido}</p></div>
-                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3"><p className="text-[10px] font-bold text-gray-500 uppercase">Sin cambios</p><p className="text-lg font-black text-gray-700">{resumenCostosProveedor.sinCambios}</p></div>
-                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3"><p className="text-[10px] font-bold text-gray-500 uppercase">Coincidencias</p><p className="text-lg font-black text-gray-700">{resumenCostosProveedor.productosCoincidentes}</p></div>
-              </div>
-            )}
-
-            <PieVentanaSF onCancelar={() => setModalActivo(null)}>
-              <button type="button" onClick={analizarActualizacionCostosProveedor} disabled={importandoCostosProveedor || !configCostosProveedor.proveedor || !filasCostosProveedor.length || !configCostosProveedor.columnaCodigo || !configCostosProveedor.columnaCosto} className="sf-bud-btn">{importandoCostosProveedor && !vistaPreviaCostosProveedor ? 'Analizando...' : (vistaPreviaCostosProveedor ? 'Volver a analizar' : 'Analizar coincidencias')}</button>
-              <button type="button" onClick={aplicarActualizacionCostosProveedor} disabled={importandoCostosProveedor || !(vistaPreviaCostosProveedor?.filas || []).some((fila) => fila.estado === 'listo' && fila.seleccionado)} className="sf-bud-new">{importandoCostosProveedor && vistaPreviaCostosProveedor ? 'Actualizando...' : `Confirmar y actualizar ${(vistaPreviaCostosProveedor?.filas || []).filter((fila) => fila.estado === 'listo' && fila.seleccionado).length} costo(s)`}</button>
-            </PieVentanaSF>
-          </div>
-        </Modal>
+        <VentanaCostosProveedor
+          proveedores={proveedoresInventario}
+          productos={productos}
+          inicial={proveedorVentanaCostos}
+          leerCostos={obtenerCostosProveedorProducto}
+          calcular={calcularCostoProveedorEditado}
+          ivaDeLista={(proveedor) => Boolean(obtenerImportacionGuardada(proveedor)?.ivaIncluido)}
+          guardar={guardarCostosProveedorEditados}
+          notificar={notificarSistema}
+          onCerrar={() => setModalActivo(null)}
+          onExcel={(proveedor) => { reiniciarImportacionInventario(proveedor); setModalActivo('importar_inventario'); }}
+          onPorcentaje={puedeVerModMasiva ? (proveedor) => {
+            setModalActivo(null);
+            abrirHerramientaMasiva('actualizar_precios');
+            setModMasivaTipoAjustePrecio('costo');
+            setModMasivaFiltroProveedorPrecio(proveedor);
+            setModMasivaRecalcularPrecioCosto(true);
+            setVista('mod_masiva');
+          } : null}
+        />
       )}
 
       {/* Modal Imprimir Catálogo */}

@@ -5898,3 +5898,39 @@ html body .sf-app-shell:not(#_a) .sf-inventory-hero > div:last-child .sf-inv-nue
   html body .sf-app-shell:not(#_a) .sf-inventory-hero > div:last-child > button { width: auto !important; flex: none !important; }
   html body .sf-app-shell:not(#_a) .sf-inventory-hero > div:last-child > button.w-full { width: 40px !important; }
 }
+
+/* v286: costos de un proveedor */
+html body .sf-app-shell:not(#_a) .sf-cp { display: flex; flex-direction: column; gap: 14px; }
+html body .sf-app-shell:not(#_a) .sf-cp-barra { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px 20px; }
+html body .sf-app-shell:not(#_a) .sf-cp-campo > label { display: block; margin-bottom: 4px; font-size: 14px; color: var(--sfw-text); }
+html body .sf-app-shell:not(#_a) .sf-cp-campo.is-prov { flex: 1 1 260px; max-width: 380px; }
+html body .sf-app-shell:not(#_a) .sf-cp-otros { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+html body .sf-app-shell:not(#_a) .sf-cp-filtros { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+html body .sf-app-shell:not(#_a) .sf-cp-buscar { position: relative; flex: 0 1 280px; min-width: 200px; }
+html body .sf-app-shell:not(#_a) .sf-cp-buscar svg { position: absolute; left: 10px; top: 9px; color: var(--sfw-text-2); pointer-events: none; }
+html body .sf-app-shell:not(#_a) .sf-cp-buscar input { width: 100% !important; height: 32px !important; padding: 0 10px 0 32px !important; }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla { height: calc(calc(100*var(--sf-1vh,1vh)) - 400px); min-height: 240px; overflow: auto; border: 1px solid var(--sfw-border); border-radius: 6px; background: #fff; }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla table { width: 100%; border-collapse: separate; border-spacing: 0; }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla th { position: sticky; top: 0; z-index: 2; padding: 8px 12px; background: #fafafa; border-bottom: 1px solid var(--sfw-border); text-align: left; font-size: 12px; color: var(--sfw-text-2); white-space: nowrap; }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla td { height: 52px; padding: 4px 12px; border-bottom: 1px solid #f0f0f0; font-size: 14px; color: var(--sfw-text); white-space: nowrap; }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla :is(th, td).is-num { text-align: right; font-variant-numeric: tabular-nums; }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla td.is-prod { width: 40%; max-width: 0; }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla td.is-prod span { display: block; overflow: hidden; text-overflow: ellipsis; }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla small { display: block; font-size: 12px; line-height: 15px; color: var(--sfw-text-2); }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla small.is-viejo { color: #a4400d; }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla small.is-sube { color: #c42b1c; }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla small.is-baja { color: #0e700e; }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla :is(.is-nada, .is-igual) { color: var(--sfw-text-2); }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla tr.is-tocada td { background: var(--sfw-accent-soft); }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla td input { width: 130px !important; height: 32px !important; padding: 0 10px !important; background: #fff !important; }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla td.is-num input { text-align: right !important; }
+html body .sf-app-shell:not(#_a) .sf-cp-unidad { display: block; margin: 2px 0 0 auto; height: auto !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; color: var(--sfw-accent) !important; font-size: 12px !important; line-height: 15px; }
+html body .sf-app-shell:not(#_a) .sf-cp-unidad:hover { text-decoration: underline; }
+html body .sf-app-shell:not(#_a) .sf-cp-nada { padding: 32px 12px; text-align: center; font-size: 14px; color: var(--sfw-text-2); }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla > .sf-imp-link { margin: 10px 12px; }
+html body .sf-app-shell:not(#_a) .sf-cp-nota { margin: 0; font-size: 12px; line-height: 16px; color: var(--sfw-text-2); }
+html body .sf-app-shell:not(#_a) .sf-cp-vacio { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 56px 20px; text-align: center; color: var(--sfw-text-2); }
+html body .sf-app-shell:not(#_a) .sf-cp-vacio b { font-size: 16px; font-weight: 600; color: var(--sfw-text); }
+html body .sf-app-shell:not(#_a) .sf-cp-vacio p { margin: 0; max-width: 420px; font-size: 14px; line-height: 20px; }
+html body .sf-app-shell:not(#_a) .sf-cp-campo.is-prov :is(select, .sf-select) { width: 100% !important; height: 32px !important; padding: 0 10px !important; }
+html body .sf-app-shell:not(#_a) .sf-cp-tabla td input::placeholder { color: #a6a6a6 !important; }
