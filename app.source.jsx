@@ -1595,6 +1595,19 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-278',
+    fecha: '2026-12-25',
+    titulo: 'Ajustes con diseño nuevo',
+    cambios: [
+      'Ajustes se rediseñó al estilo de una aplicación de escritorio: secciones agrupadas, un ajuste por renglón y los datos como texto hasta que tocás Editar.',
+      'Editar, Cancelar y Guardar en un solo lugar, con aviso de cambios sin guardar. Si salís sin guardar, el sistema pregunta.',
+      'Corregido en todo el sistema: en un formulario que quedaba abierto, el segundo «Guardar» no hacía nada y no avisaba.',
+      'Corregido: al borrar el alias, el CBU u otro dato de cobro, o el último plan de tarjeta, el dato volvía a aparecer después de guardar.',
+      'Corregido: eliminar un plan de tarjeta, un vendedor o un retiro no daba la opción de cancelar.',
+      'Corregido: si otra computadora guardaba ajustes mientras estabas editando, se perdía lo que habías escrito.'
+    ]
+  },
+  {
     version: '2026.12.22-277',
     fecha: '2026-12-25',
     titulo: 'Reportes: un solo formato para imprimir',
@@ -5320,6 +5333,61 @@ const SFBarras = ({ filas = [], formato = 'dinero', vacio = 'Sin datos en el per
   );
 };
 
+// Piezas de la pantalla de Ajustes. Van afuera del componente principal para que
+// los campos no pierdan el foco al escribir.
+const GrupoAjuste = ({ titulo = '', children }) => (
+  <section className="sf-aj-grupo">
+    {titulo && <h3>{titulo}</h3>}
+    <div className="sf-aj-tarjeta">{children}</div>
+  </section>
+);
+const FilaAjuste = ({ icono: Icono = null, titulo, detalle = '', children = null, ancha = false }) => (
+  <div className={`sf-aj-fila ${ancha ? 'is-ancha' : ''}`}>
+    <span className="sf-aj-fila-icono">{Icono && <Icono size={18} />}</span>
+    <div className="sf-aj-fila-texto"><strong>{titulo}</strong>{detalle && <small>{detalle}</small>}</div>
+    {children !== null && <div className="sf-aj-fila-control">{children}</div>}
+  </div>
+);
+// En lectura se ve el dato como texto; al editar aparece la caja para escribir.
+const CampoAjuste = ({ editando = false, valor = '', onCambio, tipo = 'text', etiqueta = '', sufijo = '', mostrar = null, vacio = 'Sin cargar', ...resto }) => {
+  if (!editando) {
+    const texto = mostrar !== null ? mostrar : (String(valor ?? '').trim() ? `${valor}${sufijo ? ` ${sufijo}` : ''}` : '');
+    return <span className={`sf-aj-valor ${texto ? '' : 'is-vacio'}`}>{texto || vacio}</span>;
+  }
+  return <span className={`sf-aj-campo ${sufijo ? 'con-sufijo' : ''}`}><input type={tipo} aria-label={etiqueta} value={valor ?? ''} onChange={(e) => onCambio(e.target.value)} {...resto} />{sufijo && <em>{sufijo}</em>}</span>;
+};
+// Mientras se escribe guarda el texto tal cual: así se puede borrar y poner otro número.
+const NumeroAjuste = ({ valor, onCambio, ...resto }) => {
+  const [texto, setTexto] = useState(null);
+  return <CampoAjuste {...resto} tipo="number" valor={texto ?? valor} onFocus={() => setTexto(String(valor ?? ''))} onBlur={() => setTexto(null)} onCambio={(v) => { setTexto(v); if (v !== '') onCambio(v); }} />;
+};
+const InterruptorAjuste = ({ activo = false, editando = true, onCambio, etiqueta = '' }) => (
+  <label className={`sf-aj-interruptor ${activo ? 'is-on' : ''} ${editando ? '' : 'is-lectura'}`}>
+    <span>{activo ? 'Activado' : 'Desactivado'}</span>
+    <input type="checkbox" role="switch" aria-label={etiqueta} checked={Boolean(activo)} disabled={!editando} onChange={(e) => onCambio(e.target.checked)} />
+    <i aria-hidden="true" />
+  </label>
+);
+const SECCIONES_AJUSTES = [
+  { grupo: 'Empresa', items: [
+    { clave: 'negocio', nombre: 'Negocio', icono: Store, detalle: 'Los datos que salen en comprobantes, presupuestos y mensajes.' },
+    { clave: 'cobro', nombre: 'Datos de cobro', icono: Banknote, detalle: 'Se agregan solos al recordatorio de WhatsApp de cuenta corriente.' },
+    { clave: 'tarjetas', nombre: 'Tarjetas y planes', icono: CreditCard, detalle: 'Tarjetas, cuotas y descuentos que se ofrecen en el punto de ventas.' },
+    { clave: 'recargos', nombre: 'Recargos por mora', icono: Percent, detalle: 'Qué pasa con los remitos que no se pagan a tiempo.' },
+    { clave: 'arca', nombre: 'Facturación ARCA', icono: Receipt, detalle: 'Facturas, notas de crédito y de débito electrónicas.' }
+  ] },
+  { grupo: 'Uso diario', items: [
+    { clave: 'inventario', nombre: 'Inventario', icono: Package, detalle: 'Avisos de costos viejos y app de stock para el celular.' },
+    { clave: 'historialCaja', nombre: 'Caja', icono: History, detalle: 'Quién puede ver el historial de caja.' },
+    { clave: 'accesos', nombre: 'Usuarios', icono: Users, detalle: 'Quién entra al sistema y con qué permisos.' }
+  ] },
+  { grupo: 'Sistema', items: [
+    { clave: 'backup', nombre: 'Copia de seguridad', icono: Download, detalle: 'Cuentas corrientes e inventario en archivos que se leen sin el sistema.' },
+    { clave: 'diagnostico', nombre: 'Diagnóstico', icono: Info, detalle: 'Datos técnicos para soporte.' },
+    { clave: 'actualizaciones', nombre: 'Novedades', icono: RefreshCw, detalle: '' }
+  ] }
+];
+
 // Colores de los gráficos de torta, siempre en este orden; «Otros» va en gris.
 const COLORES_TORTA = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac'];
 const COLOR_TORTA_OTROS = '#8a9695';
@@ -6495,6 +6563,7 @@ function AppInterna() {
   const [configuracion, setConfiguracion] = useState(CONFIG_DEFAULT);
   const [configuracionPersistida, setConfiguracionPersistida] = useState(CONFIG_DEFAULT);
   const [editandoConfiguracion, setEditandoConfiguracion] = useState(false);
+  const [guardadoConfiguracion, setGuardadoConfiguracion] = useState('');
   // Resultado visible de "Probar conexión" con ARCA: el cartel se va solo y no
   // deja ver qué contestó el servidor.
   const [pruebaArca, setPruebaArca] = useState({ estado: 'inicial' });
@@ -6579,7 +6648,6 @@ function AppInterna() {
 	        ], termino);
       });
   }, [busquedaPlanesTarjetaConfiguracion, tarjetasPlanesConfiguracion]);
-  const [gestionAccesosAbierta, setGestionAccesosAbierta] = useState(true);
   const [usuarios, setUsuarios] = useState([]);
   const [filtrosDevoluciones, setFiltrosDevoluciones] = useState({ busqueda: '', destino: 'todos', desde: '', hasta: '', buscarRemito: '' });
   const [caja, setCaja] = useState({ estado: 'cerrada', efectivoInicial: 0, chequesInicial: 0, fechaApertura: null });
@@ -7414,6 +7482,8 @@ function AppInterna() {
   const guardandoPuntoVentaRef = useRef(false);
   const operacionCajaRef = useRef(null);
   const configuracionSnapshotRef = useRef(false);
+  const edicionConfiguracionRef = useRef({ editando: false, base: CONFIG_DEFAULT });
+  edicionConfiguracionRef.current = { editando: editandoConfiguracion, base: configuracionPersistida };
   const cajaSnapshotRef = useRef(false);
   const ultimaCajaPersistidaRef = useRef(null);
   const proteccionAccionesRef = useRef({ elemento: null, formulario: null, instante: 0 });
@@ -7526,7 +7596,8 @@ function AppInterna() {
     tipo: opciones.tipo || 'info',
     titulo: opciones.titulo || 'Notificación',
     mensaje,
-    confirmar: false,
+    // Las preguntas llevan Cancelar siempre: sin él, «Eliminar» no tenía vuelta atrás.
+    confirmar: opciones.tipo === 'confirm',
     textoAceptar: opciones.textoAceptar || 'Aceptar'
   });
 
@@ -7733,7 +7804,11 @@ function AppInterna() {
         if (d.exists()) {
           if (d.metadata?.fromCache && configuracionSnapshotRef.current) return;
           const configDB = { ...CONFIG_DEFAULT, ...d.data() };
-          setConfiguracion(configDB);
+          // Si justo se está editando, entra lo nuevo pero se conserva lo que ya se escribió.
+          const { editando, base } = edicionConfiguracionRef.current;
+          setConfiguracion((prev) => (editando
+            ? { ...configDB, ...Object.fromEntries(Object.entries(prev || {}).filter(([clave, valor]) => JSON.stringify(valor) !== JSON.stringify(base?.[clave]))) }
+            : configDB));
           setConfiguracionPersistida(configDB);
           configuracionSnapshotRef.current = true;
         } else {
@@ -16930,10 +17005,8 @@ const abrirPuntoVenta = () => {
     }
     const porcentajeRecargo = obtenerPorcentajeRecargoConfigurado(configuracion);
     const configuracionAnterior = configuracionPersistida || {};
-    const conservarTexto = (actual, anterior, fallback = '') => {
-      const valorActual = textoSeguroTrim(actual, '');
-      return valorActual || textoSeguroTrim(anterior, '') || textoSeguroTrim(fallback, '');
-    };
+    // Un dato borrado a propósito queda borrado; solo se recupera el que no llegó a cargarse.
+    const conservarTexto = (actual, anterior) => textoSeguroTrim(actual === undefined || actual === null ? anterior : actual, '');
     const planesActuales = Array.isArray(configuracion?.tarjetasPlanes) ? configuracion.tarjetasPlanes : [];
     const planesAnteriores = Array.isArray(configuracionAnterior?.tarjetasPlanes) ? configuracionAnterior.tarjetasPlanes : [];
     const payloadConfiguracion = {
@@ -16944,7 +17017,7 @@ const abrirPuntoVenta = () => {
       pagoTitular: conservarTexto(configuracion?.pagoTitular, configuracionAnterior?.pagoTitular),
       pagoBanco: conservarTexto(configuracion?.pagoBanco, configuracionAnterior?.pagoBanco),
       pagoDetalle: conservarTexto(configuracion?.pagoDetalle, configuracionAnterior?.pagoDetalle),
-      tarjetasPlanes: (planesActuales.length ? planesActuales : planesAnteriores)
+      tarjetasPlanes: (Array.isArray(configuracion?.tarjetasPlanes) ? planesActuales : planesAnteriores)
         .map(normalizarPlanTarjeta)
         .filter((plan) => plan.tarjeta && plan.plan),
       recargosAutomaticosActivos: Boolean(configuracion?.recargosAutomaticosActivos),
@@ -16953,14 +17026,22 @@ const abrirPuntoVenta = () => {
       // Compatibilidad con versiones anteriores
       recargoMoraPorcentaje: porcentajeRecargo
     };
-    await setDoc(doc(db, 'sistema', 'configuracion'), payloadConfiguracion);
-    setConfiguracion(payloadConfiguracion);
-    setConfiguracionPersistida(payloadConfiguracion);
-    setEditandoConfiguracion(false);
-    await notificarSistema('Configuración guardada exitosamente.', {
-      tipo: 'success',
-      titulo: 'Cambios guardados'
-    });
+    setGuardadoConfiguracion('guardando');
+    try {
+      const guardado = setDoc(doc(db, 'sistema', 'configuracion'), payloadConfiguracion).then(() => 'ok');
+      guardado.catch(() => {});
+      const resultado = await Promise.race([guardado, new Promise((resolver) => setTimeout(() => resolver('demora'), 10000))]);
+      setConfiguracion(payloadConfiguracion);
+      setConfiguracionPersistida(payloadConfiguracion);
+      setEditandoConfiguracion(false);
+      setGuardadoConfiguracion(resultado === 'ok' ? 'ok' : '');
+      if (resultado === 'ok') setTimeout(() => setGuardadoConfiguracion((actual) => (actual === 'ok' ? '' : actual)), 4000);
+      else await notificarSistema('La nube todavía no confirmó el cambio. Si no hay internet, dejá el sistema abierto: se sube cuando vuelva la conexión.', { tipo: 'warning', titulo: 'Guardado sin confirmar' });
+    } catch (error) {
+      console.error('No se pudo guardar la configuración', error);
+      setGuardadoConfiguracion('');
+      await notificarSistema('No se pudieron guardar los cambios. Siguen en pantalla: volvé a intentar.', { tipo: 'error', titulo: 'No se guardó' });
+    }
   };
 
   const alternarEdicionConfiguracion = () => {
@@ -16971,6 +17052,18 @@ const abrirPuntoVenta = () => {
     }
     setEditandoConfiguracion(true);
   };
+
+  // Al salir de Ajustes con cambios sin guardar se pregunta: antes quedaban
+  // aplicados en la pantalla aunque nunca se hubieran guardado.
+  const vistaAjustesRef = useRef('ajustes');
+  useEffect(() => {
+    if (['ajustes', 'configuracion', 'usuarios', 'tarjetas_planes'].includes(vista)) { vistaAjustesRef.current = vista; return; }
+    if (!editandoConfiguracion) return;
+    const descartar = () => { setConfiguracion((prev) => ({ ...prev, ...edicionConfiguracionRef.current.base })); setEditandoConfiguracion(false); };
+    if (!configuracionEditada || !usuarioActual) { descartar(); return; }
+    confirmarSistema('Hiciste cambios en Ajustes y no los guardaste.', { titulo: 'Cambios sin guardar', textoAceptar: 'Descartar', textoCancelar: 'Volver a Ajustes' })
+      .then((descarta) => { if (descarta) descartar(); else setVista(vistaAjustesRef.current); });
+  }, [vista]);
 
   const alternarSeccionConfiguracion = (clave) => {
     setSeccionesConfiguracionAbiertas((prev) => ({ ...prev, [clave]: !prev[clave] }));
@@ -17294,7 +17387,7 @@ const abrirPuntoVenta = () => {
   };
 
   const estadoAvisoArchivo = () => {
-    if (!configuracionArchivo.habilitado) return { texto: 'El aviso está apagado. Tildá «Recordarme todos los días» para activarlo.', tono: 'off' };
+    if (!configuracionArchivo.habilitado) return { texto: 'El aviso está apagado. Activá «Recordarme todos los días» para recibirlo.', tono: 'off' };
     const ahora = new Date();
     const hoy = obtenerFechaInputLocal(ahora);
     const horaActual = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
@@ -33008,8 +33101,9 @@ function obtenerCategoriaProducto(producto) {
     const formulario = e.target;
     if (!(formulario instanceof HTMLFormElement)) return;
     const ahora = Date.now();
-    if (proteccionAccionesRef.current.formulario === formulario && ahora - proteccionAccionesRef.current.instante < 900) { e.preventDefault(); e.stopPropagation(); return; }
-    proteccionAccionesRef.current = { ...proteccionAccionesRef.current, formulario, instante: ahora };
+    if (proteccionAccionesRef.current.formulario === formulario && ahora - (proteccionAccionesRef.current.instanteEnvio || 0) < 900) { e.preventDefault(); e.stopPropagation(); return; }
+    // Hora propia: con la del clic, el segundo guardado de un formulario abierto se descartaba.
+    proteccionAccionesRef.current = { ...proteccionAccionesRef.current, formulario, instanteEnvio: ahora };
   };
 
   const proveedoresUnicosFormulario = new Set(
@@ -39387,189 +39481,91 @@ function obtenerCategoriaProducto(producto) {
 
         {/* --- VISTA: AJUSTES (Solo Admin) --- */}
         {(vista === 'ajustes' || vista === 'configuracion' || vista === 'usuarios' || vista === 'tarjetas_planes') && usuarioActual.rol === 'admin' && (
-          <div className="sf-settings-page space-y-6 animate-in fade-in duration-300 print:hidden">
-            <div className="sf-settings-page-header shrink-0">
-              <p className="sf-settings-breadcrumb">Inicio <span>›</span> {vista === 'tarjetas_planes' ? 'Ventas' : 'Ajustes'} <span>›</span> {({ negocio: 'Negocio', cobro: 'Cobro', tarjetas: 'Tarjetas y planes', recargos: 'Recargos', inventario: 'Inventario', historialCaja: 'Caja', diagnostico: 'Diagnóstico', backup: 'Backup', accesos: 'Accesos' })[seccionConfiguracionActiva] || 'Ajustes'}</p>
-              <h1>{vista === 'tarjetas_planes' ? 'Tarjetas y planes' : 'Ajustes'}</h1>
-              <p>{vista === 'tarjetas_planes' ? 'Configurá las tarjetas, cuotas y descuentos utilizados en el punto de ventas.' : 'Configurá los parámetros y preferencias del sistema.'}</p>
-            </div>
-            <div className={`sf-settings-nav sf-screen-header bg-slate-900 p-2 rounded-2xl shadow-lg border border-slate-700 ${vista === 'tarjetas_planes' ? 'hidden' : ''}`}>
-              <p className="px-2 pb-2 text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">Centro de configuración</p>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-11 gap-1.5">
-                <button type="button" onClick={() => setSeccionConfiguracionActiva('negocio')} className={`px-2 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wide flex flex-col items-center justify-center gap-1 transition-all ${seccionConfiguracionActiva === 'negocio' ? 'bg-white text-slate-900 shadow-md' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}><Store size={15} />Negocio</button>
-                <button type="button" onClick={() => setSeccionConfiguracionActiva('cobro')} className={`px-2 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wide flex flex-col items-center justify-center gap-1 transition-all ${seccionConfiguracionActiva === 'cobro' ? 'bg-emerald-500 text-white shadow-md' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}><CreditCard size={15} />Cobro</button>
-                <button type="button" onClick={() => setSeccionConfiguracionActiva('tarjetas')} className={`px-2 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wide flex flex-col items-center justify-center gap-1 transition-all ${seccionConfiguracionActiva === 'tarjetas' ? 'bg-emerald-500 text-white shadow-md' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}><CreditCard size={15} />Tarjetas</button>
-                <button type="button" onClick={() => setSeccionConfiguracionActiva('recargos')} className={`px-2 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wide flex flex-col items-center justify-center gap-1 transition-all ${seccionConfiguracionActiva === 'recargos' ? 'bg-amber-500 text-white shadow-md' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}><Clock size={15} />Recargos</button>
-                <button type="button" onClick={() => setSeccionConfiguracionActiva('arca')} className={`px-2 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wide flex flex-col items-center justify-center gap-1 transition-all ${seccionConfiguracionActiva === 'arca' ? 'bg-sky-600 text-white shadow-md' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}><Receipt size={15} />ARCA</button>
-                <button type="button" onClick={() => setSeccionConfiguracionActiva('inventario')} className={`px-2 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wide flex flex-col items-center justify-center gap-1 transition-all ${seccionConfiguracionActiva === 'inventario' ? 'bg-emerald-500 text-white shadow-md' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}><Package size={15} />Inventario</button>
-                <button type="button" onClick={() => setSeccionConfiguracionActiva('historialCaja')} className={`px-2 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wide flex flex-col items-center justify-center gap-1 transition-all ${seccionConfiguracionActiva === 'historialCaja' ? 'bg-violet-500 text-white shadow-md' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}><History size={15} />Caja</button>
-                <button type="button" onClick={() => setSeccionConfiguracionActiva('diagnostico')} className={`px-2 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wide flex flex-col items-center justify-center gap-1 transition-all ${seccionConfiguracionActiva === 'diagnostico' ? 'bg-blue-500 text-white shadow-md' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}><Settings size={15} />Diagnóstico</button>
-                <button type="button" onClick={() => setSeccionConfiguracionActiva('backup')} className={`px-2 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wide flex flex-col items-center justify-center gap-1 transition-all ${seccionConfiguracionActiva === 'backup' ? 'bg-slate-600 text-white shadow-md' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}><Download size={15} />Backup</button>
-                <button type="button" onClick={() => setSeccionConfiguracionActiva('accesos')} className={`px-2 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wide flex flex-col items-center justify-center gap-1 transition-all ${seccionConfiguracionActiva === 'accesos' ? 'bg-orange-500 text-white shadow-md' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}><ShieldCheck size={15} />Accesos</button>
-                <button type="button" onClick={() => setSeccionConfiguracionActiva('actualizaciones')} className={`px-2 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wide flex flex-col items-center justify-center gap-1 transition-all ${seccionConfiguracionActiva === 'actualizaciones' ? 'bg-orange-500 text-white shadow-md' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}><RefreshCw size={15} />Novedades</button>
-              </div>
-            </div>
+          (() => {
+          const activa = seccionConfiguracionActiva;
+          const seccion = SECCIONES_AJUSTES.flatMap((g) => g.items).find((item) => item.clave === activa) || SECCIONES_AJUSTES[0].items[0];
+          const conEdicion = !['backup', 'diagnostico', 'actualizaciones', 'accesos'].includes(activa);
+          const cambiar = (campo, valor) => setConfiguracion((prev) => ({ ...prev, [campo]: valor }));
+          const digitosCbu = String(configuracion.pagoCbu || '').replace(/\D/g, '').length;
+          const ultimaVersion = ACTUALIZACIONES_SISTEMA[0];
+          return (
+          <div className={`sf-aj print:hidden ${vista === 'tarjetas_planes' ? 'is-sola' : ''}`}>
+            {vista !== 'tarjetas_planes' && (
+              <nav className="sf-aj-nav" aria-label="Secciones de Ajustes">
+                {SECCIONES_AJUSTES.map((grupo) => (
+                  <div key={grupo.grupo}>
+                    <p>{grupo.grupo}</p>
+                    {grupo.items.map(({ clave, nombre, icono: Icono }) => (
+                      <button key={clave} type="button" aria-current={activa === clave ? 'page' : undefined} className={activa === clave ? 'is-activa' : ''} onClick={() => setSeccionConfiguracionActiva(clave)}><Icono size={17} /><span>{nombre}</span></button>
+                    ))}
+                  </div>
+                ))}
+              </nav>
+            )}
 
-            <div className={`sf-settings-content w-full ${['accesos', 'actualizaciones'].includes(seccionConfiguracionActiva) ? 'hidden' : ''}`}>
-            <div className="sf-settings-section bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200">
-              <form onSubmit={guardarConfiguracion} className="space-y-4">
-                <div className="sf-settings-section-header flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
-                  <div><p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Configuración</p><p className="text-sm font-black text-slate-800">{({ negocio: 'Datos del negocio', cobro: 'Medios de cobro', tarjetas: 'Tarjetas y planes', recargos: 'Recargos', inventario: 'Inventario', historialCaja: 'Caja', diagnostico: 'Diagnóstico', backup: 'Backup', actualizaciones: 'Actualizaciones' })[seccionConfiguracionActiva] || 'Ajustes'}</p></div>
-                  {/* Backup, Diagnóstico y Actualizaciones no tienen campos de
-                      esta configuración: sus controles se guardan solos, así que
-                      mostrar «Editar» ahí confundía. */}
-                  {!['backup', 'diagnostico', 'actualizaciones'].includes(seccionConfiguracionActiva) && (
-                    <div className="flex items-center gap-2">
-                      <button type="button" onClick={alternarEdicionConfiguracion} className="px-3 py-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-[11px] font-black uppercase tracking-wider">{editandoConfiguracion ? 'Cancelar edición' : 'Editar'}</button>
-                      <button type="submit" disabled={!editandoConfiguracion || !configuracionEditada} className="px-3 py-2 rounded-lg border border-slate-900 bg-slate-900 text-white disabled:opacity-50 disabled:cursor-not-allowed text-[11px] font-black uppercase tracking-wider">Guardar cambios</button>
-                    </div>
-                  )}
+            <form onSubmit={guardarConfiguracion} className={`sf-aj-cuerpo ${['tarjetas', 'accesos'].includes(activa) ? 'is-ancho' : ''}`}>
+              <header className={`sf-aj-cab ${editandoConfiguracion && conEdicion ? 'is-editando' : ''}`}>
+                <div>
+                  <h1>{seccion.nombre}</h1>
+                  <p>{activa === 'actualizaciones' ? `Versión ${ultimaVersion.version}, del ${formatearFecha(`${ultimaVersion.fecha}T12:00:00`)}` : seccion.detalle}</p>
                 </div>
-                <div className={`space-y-4 ${!editandoConfiguracion ? 'opacity-95' : ''}`}>
-<div className={`border border-gray-200 rounded-xl overflow-hidden ${seccionConfiguracionActiva === 'negocio' ? '' : 'hidden'}`}>
-                  <button type="button" onClick={() => alternarSeccionConfiguracion('negocio')} className="hidden">
-                    <span className="text-xs font-black text-gray-700 uppercase tracking-wider">Datos del negocio</span>
-                    <span className="text-base font-black text-gray-600">{seccionesConfiguracionAbiertas.negocio ? '-' : '+'}</span>
-                  </button>
-                  {seccionesConfiguracionAbiertas.negocio && (
-                    <div className="p-4 space-y-3">
-                      <div>
-                        <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wider">Nombre de Fantasía o Razón Social</label>
-                        <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"><Store size={18} /></span><input type="text" required disabled={!editandoConfiguracion} value={configuracion.nombre} onChange={(e) => setConfiguracion({...configuracion, nombre: e.target.value})} className="w-full pl-10 pr-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-slate-800 outline-none font-bold text-sm text-gray-900 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed disabled:border-slate-200" /></div>
-                      </div>
-                      <div>
-                        <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wider">Dirección del Negocio</label>
-                        <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"><MapPin size={18} /></span><input type="text" disabled={!editandoConfiguracion} value={configuracion.direccion || ''} onChange={(e) => setConfiguracion({...configuracion, direccion: e.target.value})} className="w-full pl-10 pr-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-slate-800 outline-none font-bold text-sm text-gray-900 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed disabled:border-slate-200" placeholder="Ej: Avenida San Martín 646" /></div>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wider">Sitio Web</label>
-                          <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"><Globe size={18} /></span><input type="text" disabled={!editandoConfiguracion} value={configuracion.web || ''} onChange={(e) => setConfiguracion({...configuracion, web: e.target.value})} className="w-full pl-10 pr-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-slate-800 outline-none font-bold text-sm text-gray-900 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed disabled:border-slate-200" placeholder="Ej: www.tunegocio.com" /></div>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wider">WhatsApp del Negocio</label>
-                          <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"><Phone size={18} /></span><input type="text" disabled={!editandoConfiguracion} value={configuracion.whatsapp || ''} onChange={(e) => setConfiguracion({...configuracion, whatsapp: e.target.value})} className="w-full pl-10 pr-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-slate-800 outline-none font-bold text-sm text-gray-900 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed disabled:border-slate-200" placeholder="Ej: +54 9 3624..." /></div>
-                        </div>
-                      </div>
-                      <div>
-                        <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wider">Correo del Negocio</label>
-                        <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"><Mail size={18} /></span><input type="email" disabled={!editandoConfiguracion} value={configuracion.correo || ''} onChange={(e) => setConfiguracion({...configuracion, correo: e.target.value})} className="w-full pl-10 pr-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-slate-800 outline-none font-bold text-sm text-gray-900 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed disabled:border-slate-200" placeholder="Ej: ventas@tunegocio.com" /></div>
-                      </div>
-                      <label className={`flex items-center justify-between gap-3 rounded-xl border p-3 ${editandoConfiguracion ? 'cursor-pointer border-rose-200 bg-rose-50' : 'border-slate-200 bg-slate-50 cursor-not-allowed'}`}>
-                        <span><span className="block text-xs font-black uppercase tracking-wider text-slate-800">Alertas y notificaciones</span><span className="mt-0.5 block text-[11px] font-bold text-slate-500">Cheques, stock, precios y cuentas pendientes.</span></span>
-                        <input type="checkbox" disabled={!editandoConfiguracion} checked={configuracion.notificacionesActivas !== false} onChange={(e) => setConfiguracion({ ...configuracion, notificacionesActivas: e.target.checked })} className="h-5 w-5 shrink-0 rounded border-rose-300 text-rose-600 focus:ring-rose-500" />
-                      </label>
-                      <div className="pt-2 border-t border-gray-200">
-                        <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wider">Logotipo Corporativo (PNG o JPG)</label><p className="mb-2 text-[10px] font-bold text-slate-500">Recomendado: PNG transparente 900×300 px, logo ocupando casi todo el ancho.</p>
-                        <div className="flex items-center gap-2">
-                          <label className={`flex-1 ${editandoConfiguracion ? 'cursor-pointer' : 'cursor-not-allowed'}`}>
-                            <span className={`w-full flex items-center gap-2 pl-3 pr-3 py-2.5 border rounded-xl transition-colors text-sm font-bold ${editandoConfiguracion ? 'bg-gray-50 border-gray-200 hover:bg-gray-100 text-gray-700' : 'bg-slate-100 border-slate-200 text-slate-500'}`}>
-                              <ImageIcon size={18} className="text-gray-400" />
-                              Seleccionar archivo
-                            </span>
-                            <input
-                              type="file"
-                              disabled={!editandoConfiguracion}
-                              accept=".png,.jpg,.jpeg,image/png,image/jpeg"
-                              onChange={procesarLogoNegocio}
-                              className="hidden"
-                            />
-                          </label>
-                          {configuracion.logo && (
-                            <button
-                              type="button"
-                              disabled={!editandoConfiguracion}
-                              onClick={() => setConfiguracion((prev) => ({ ...prev, logo: '' }))}
-                              className="px-3 py-2.5 rounded-xl border border-red-200 bg-red-50 text-red-600 text-xs font-bold uppercase tracking-wider hover:bg-red-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-red-50"
-                            >
-                              Quitar
-                            </button>
-                          )}
-                        </div>
-                        <p className="text-[11px] font-medium text-gray-500 mt-1">El logo se guarda en la nube al aplicar cambios.</p>
-                        {configuracion.logo && (
-                          <div className="mt-2 bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-col items-center gap-2"><p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Vista Previa</p><img src={configuracion.logo} alt="Logo" className="max-w-[120px] max-h-[120px] object-contain rounded-lg shadow-sm bg-white p-1 border" onError={(e) => { e.target.onerror = null; e.target.style.display = 'none'; }}/></div>
+                <div className="sf-aj-acciones">
+                  {conEdicion && !editandoConfiguracion && guardadoConfiguracion === 'ok' && <span className="sf-aj-estado is-ok" role="status"><CheckCircle size={15} /> Guardado</span>}
+                  {conEdicion && editandoConfiguracion && configuracionEditada && guardadoConfiguracion !== 'guardando' && <span className="sf-aj-estado is-pendiente" role="status">Cambios sin guardar</span>}
+                  {conEdicion && (editandoConfiguracion ? (
+                    <>
+                      <button key="cancelar" type="button" className="sf-aj-btn" onClick={alternarEdicionConfiguracion} disabled={guardadoConfiguracion === 'guardando'}>Cancelar</button>
+                      <button key="guardar" type="submit" className="sf-aj-btn is-primario" disabled={!configuracionEditada || guardadoConfiguracion === 'guardando'}>{guardadoConfiguracion === 'guardando' ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}{guardadoConfiguracion === 'guardando' ? 'Guardando…' : 'Guardar'}</button>
+                    </>
+                  ) : (
+                    <button key="editar" type="button" className="sf-aj-btn" onClick={alternarEdicionConfiguracion}><Pencil size={15} /> Editar</button>
+                  ))}
+                  {activa === 'accesos' && <button type="button" className="sf-aj-btn is-primario" onClick={() => abrirFormularioUsuario(null)}><UserPlus size={16} /> Nuevo usuario</button>}
+                  {activa === 'actualizaciones' && <span className="sf-aj-estado is-ok"><CheckCircle size={15} /> Sistema al día</span>}
+                </div>
+              </header>
+
+              {activa === 'negocio' && (
+                <>
+                  <GrupoAjuste titulo="Identidad">
+                    <FilaAjuste icono={Store} titulo="Nombre" detalle="Nombre de fantasía o razón social"><CampoAjuste editando={editandoConfiguracion} etiqueta="Nombre" tipo="text" valor={configuracion.nombre} onCambio={(v) => cambiar('nombre', v)} placeholder="" required /></FilaAjuste>
+                    <FilaAjuste icono={ImageIcon} titulo="Logo" detalle="PNG transparente de 900 × 300 px, ocupando casi todo el ancho.">
+                      <div className="sf-aj-logo">
+                        {configuracion.logo ? <img src={configuracion.logo} alt="Logo de la empresa" /> : <span className="sf-aj-valor is-vacio">Sin logo</span>}
+                        {editandoConfiguracion && (
+                          <div>
+                            <label className="sf-aj-btn"><Upload size={15} /> {configuracion.logo ? 'Cambiar' : 'Elegir archivo'}<input type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" onChange={procesarLogoNegocio} className="sr-only" /></label>
+                            {configuracion.logo && <button type="button" className="sf-aj-btn is-peligro" onClick={() => cambiar('logo', '')}>Quitar</button>}
+                          </div>
                         )}
                       </div>
-                    </div>
-                  )}
-                </div>
+                    </FilaAjuste>
+                  </GrupoAjuste>
+                  <GrupoAjuste titulo="Contacto">
+                    <FilaAjuste icono={MapPin} titulo="Dirección"><CampoAjuste editando={editandoConfiguracion} etiqueta="Dirección" tipo="text" valor={configuracion.direccion} onCambio={(v) => cambiar('direccion', v)} placeholder="" /></FilaAjuste>
+                    <FilaAjuste icono={Phone} titulo="WhatsApp"><CampoAjuste editando={editandoConfiguracion} etiqueta="WhatsApp" tipo="text" valor={configuracion.whatsapp} onCambio={(v) => cambiar('whatsapp', v)} placeholder="" /></FilaAjuste>
+                    <FilaAjuste icono={Mail} titulo="Correo"><CampoAjuste editando={editandoConfiguracion} etiqueta="Correo" tipo="email" valor={configuracion.correo} onCambio={(v) => cambiar('correo', v)} placeholder="" /></FilaAjuste>
+                    <FilaAjuste icono={Globe} titulo="Sitio web"><CampoAjuste editando={editandoConfiguracion} etiqueta="Sitio web" tipo="text" valor={configuracion.web} onCambio={(v) => cambiar('web', v)} placeholder="" /></FilaAjuste>
+                  </GrupoAjuste>
+                  <GrupoAjuste titulo="Avisos">
+                    <FilaAjuste icono={Bell} titulo="Alertas y notificaciones" detalle="Cheques, stock, precios y cuentas pendientes.">
+                      <InterruptorAjuste etiqueta="Alertas y notificaciones" editando={editandoConfiguracion} activo={configuracion.notificacionesActivas !== false} onCambio={(v) => cambiar('notificacionesActivas', v)} />
+                    </FilaAjuste>
+                  </GrupoAjuste>
+                </>
+              )}
 
-<div className={`border border-emerald-200 rounded-xl overflow-hidden ${seccionConfiguracionActiva === 'cobro' ? '' : 'hidden'}`}>
-                  <button type="button" onClick={() => alternarSeccionConfiguracion('cobro')} className="hidden">
-                    <span className="text-xs font-black text-emerald-800 uppercase tracking-wider">Datos de cobro</span>
-                    <span className="text-base font-black text-emerald-700">{seccionesConfiguracionAbiertas.cobro ? '-' : '+'}</span>
-                  </button>
-                  {seccionesConfiguracionAbiertas.cobro && (
-                    <div className="bg-emerald-50 border-t border-emerald-200 p-3 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-bold text-emerald-800 uppercase tracking-wider">Datos de cobro para recordatorios</p>
-                      <p className="text-[11px] font-bold text-emerald-700">Estos datos se usan automáticamente en el mensaje de WhatsApp de cuenta corriente.</p>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[10px] font-bold text-emerald-800 mb-1 uppercase tracking-wider">Alias</label>
-                      <input
-                        type="text"
-                        disabled={!editandoConfiguracion}
-                        value={configuracion.pagoAlias || ''}
-                        onChange={(e) => setConfiguracion({ ...configuracion, pagoAlias: e.target.value })}
-                        className="w-full px-3 py-2.5 bg-white border border-emerald-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-bold text-sm text-gray-900 disabled:bg-emerald-100 disabled:text-emerald-900 disabled:cursor-not-allowed disabled:border-emerald-200"
-                        placeholder="Ej: mi.alias.cobro"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-emerald-800 mb-1 uppercase tracking-wider">CBU</label>
-                      <input
-                        type="text"
-                        disabled={!editandoConfiguracion}
-                        value={configuracion.pagoCbu || ''}
-                        onChange={(e) => setConfiguracion({ ...configuracion, pagoCbu: e.target.value })}
-                        className="w-full px-3 py-2.5 bg-white border border-emerald-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-bold text-sm text-gray-900 disabled:bg-emerald-100 disabled:text-emerald-900 disabled:cursor-not-allowed disabled:border-emerald-200"
-                        placeholder="22 dígitos"
-                      />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[10px] font-bold text-emerald-800 mb-1 uppercase tracking-wider">Titular</label>
-                      <input
-                        type="text"
-                        disabled={!editandoConfiguracion}
-                        value={configuracion.pagoTitular || ''}
-                        onChange={(e) => setConfiguracion({ ...configuracion, pagoTitular: e.target.value })}
-                        className="w-full px-3 py-2.5 bg-white border border-emerald-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-bold text-sm text-gray-900 disabled:bg-emerald-100 disabled:text-emerald-900 disabled:cursor-not-allowed disabled:border-emerald-200"
-                        placeholder="Nombre del titular"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-emerald-800 mb-1 uppercase tracking-wider">Banco / Billetera</label>
-                      <input
-                        type="text"
-                        disabled={!editandoConfiguracion}
-                        value={configuracion.pagoBanco || ''}
-                        onChange={(e) => setConfiguracion({ ...configuracion, pagoBanco: e.target.value })}
-                        className="w-full px-3 py-2.5 bg-white border border-emerald-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-bold text-sm text-gray-900 disabled:bg-emerald-100 disabled:text-emerald-900 disabled:cursor-not-allowed disabled:border-emerald-200"
-                        placeholder="Ej: Mercado Pago / Banco Nación"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-emerald-800 mb-1 uppercase tracking-wider">Detalle extra (opcional)</label>
-                    <input
-                      type="text"
-                      disabled={!editandoConfiguracion}
-                      value={configuracion.pagoDetalle || ''}
-                      onChange={(e) => setConfiguracion({ ...configuracion, pagoDetalle: e.target.value })}
-                      className="w-full px-3 py-2.5 bg-white border border-emerald-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-bold text-sm text-gray-900 disabled:bg-emerald-100 disabled:text-emerald-900 disabled:cursor-not-allowed disabled:border-emerald-200"
-                      placeholder="Ej: enviar comprobante por WhatsApp"
-                    />
-                  </div>
-                    </div>
-                  )}
-</div>
+              {activa === 'cobro' && (
+                <GrupoAjuste titulo="Cuenta para transferencias">
+                    <FilaAjuste icono={Banknote} titulo="Alias"><CampoAjuste editando={editandoConfiguracion} etiqueta="Alias" tipo="text" valor={configuracion.pagoAlias} onCambio={(v) => cambiar('pagoAlias', v)} placeholder="mi.alias.cobro" /></FilaAjuste>
+                    <FilaAjuste icono={Landmark} titulo="CBU o CVU" detalle={digitosCbu > 0 && digitosCbu !== 22 ? `Tiene que tener 22 números y tiene ${digitosCbu}.` : ''}><CampoAjuste editando={editandoConfiguracion} etiqueta="CBU o CVU" valor={configuracion.pagoCbu} onCambio={(v) => cambiar('pagoCbu', v)} inputMode="numeric" placeholder="22 números" /></FilaAjuste>
+                    <FilaAjuste icono={User} titulo="Titular"><CampoAjuste editando={editandoConfiguracion} etiqueta="Titular" tipo="text" valor={configuracion.pagoTitular} onCambio={(v) => cambiar('pagoTitular', v)} placeholder="" /></FilaAjuste>
+                    <FilaAjuste icono={Building2} titulo="Banco o billetera"><CampoAjuste editando={editandoConfiguracion} etiqueta="Banco o billetera" tipo="text" valor={configuracion.pagoBanco} onCambio={(v) => cambiar('pagoBanco', v)} placeholder="Mercado Pago, Banco Nación…" /></FilaAjuste>
+                    <FilaAjuste icono={MessageSquare} titulo="Aclaración" detalle="Opcional. Va al final de los datos de cobro."><CampoAjuste editando={editandoConfiguracion} etiqueta="Aclaración" tipo="text" valor={configuracion.pagoDetalle} onCambio={(v) => cambiar('pagoDetalle', v)} placeholder="Enviar comprobante por WhatsApp" /></FilaAjuste>
+                </GrupoAjuste>
+              )}
+
+              {activa === 'tarjetas' && <div className="sf-settings-content sf-aj-tarjetas">
 <div className={`sf-tp ${seccionConfiguracionActiva === 'tarjetas' ? '' : 'hidden'}`}>
   {seccionesConfiguracionAbiertas.tarjetas && (() => {
     const planesNorm = tarjetasPlanesConfiguracion.map((p, i) => normalizarPlanTarjeta(p, i));
@@ -39597,7 +39593,7 @@ function obtenerCategoriaProducto(producto) {
       return { ...prev, tarjetasPlanes: lista };
     });
     const eliminarPlanTp = async (index, etiqueta) => {
-      const confirmar = await notificarSistema(`¿Eliminar el plan ${etiqueta}? Dejará de ofrecerse en el punto de ventas cuando guardes los cambios.`, { tipo: 'confirm', titulo: 'Eliminar plan', textoAceptar: 'Eliminar' });
+      const confirmar = await confirmarSistema(`¿Eliminar el plan ${etiqueta}? Dejará de ofrecerse en el punto de ventas cuando guardes los cambios.`, { titulo: 'Eliminar plan', textoAceptar: 'Eliminar' });
       if (!confirmar) return;
       setConfiguracion((prev) => ({ ...prev, tarjetasPlanes: (prev.tarjetasPlanes || []).filter((_, posicion) => posicion !== index) }));
     };
@@ -39623,9 +39619,8 @@ function obtenerCategoriaProducto(producto) {
       <div className="sf-tp-wrap">
         <div className="sf-tp-intro">
           <div>
-            <strong>Tarjetas y planes de pago</strong>
             <p>Cargá las tarjetas con las que pagan tus clientes y los planes de cuotas vigentes. El precio del inventario es el de contado: el sistema calcula cuánto cobrar en el POSNET para recuperar el costo financiero y la comisión.</p>
-            {!editandoConfiguracion && <span className="sf-tp-readonly">Modo lectura · tocá “Editar” arriba para modificar los planes</span>}
+            {!editandoConfiguracion && <span className="sf-tp-readonly">Para modificar los planes, tocá Editar</span>}
           </div>
           <button type="button" disabled={!editandoConfiguracion} onClick={() => agregarPlanTp()} className="sf-bud-new"><Plus size={15} /> Nueva tarjeta</button>
         </div>
@@ -39753,108 +39748,26 @@ function obtenerCategoriaProducto(producto) {
     );
   })()}
 </div>
-<div className={`border border-amber-200 rounded-xl overflow-hidden ${seccionConfiguracionActiva === 'recargos' ? '' : 'hidden'}`}>
-                  <button type="button" onClick={() => alternarSeccionConfiguracion('recargos')} className="hidden">
-                    <span className="text-xs font-black text-amber-800 uppercase tracking-wider">Recargos automáticos</span>
-                    <span className="text-base font-black text-amber-700">{seccionesConfiguracionAbiertas.recargos ? '-' : '+'}</span>
-                  </button>
-                  {seccionesConfiguracionAbiertas.recargos && (
-                    <div className="bg-amber-50 border-t border-amber-200 p-3 space-y-2.5">
-                  <label className="flex items-center justify-between gap-3 cursor-pointer">
-                    <div>
-                      <p className="text-xs font-bold text-amber-800 uppercase tracking-wider">Recargos automáticos por mora</p>
-                      <p className="text-[11px] font-bold text-amber-700 mt-0.5">Se aplican cada 30 días sobre remitos impagos.</p>
-                    </div>
-                    <span className="relative inline-flex items-center shrink-0">
-                      <input
-                        type="checkbox"
-                        disabled={!editandoConfiguracion}
-                        checked={Boolean(configuracion.recargosAutomaticosActivos)}
-                        onChange={(e) => setConfiguracion({
-                          ...configuracion,
-                          recargosAutomaticosActivos: e.target.checked
-                        })}
-                        className="sr-only peer"
-                      />
-                      <span className="w-11 h-6 bg-gray-300 rounded-full peer peer-checked:bg-amber-500 peer-disabled:opacity-60 peer-disabled:cursor-not-allowed after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"></span>
-                    </span>
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="number"
-                      disabled={!editandoConfiguracion}
-                      min="0"
-                      step="0.01"
-                      value={configuracion.recargoMoraPorcentajeGlobal ?? configuracion.recargoMoraPorcentaje ?? 0}
-                      onChange={(e) => {
-                        const valor = Math.max(0, parseNumeroBasico(e.target.value));
-                        setConfiguracion({
-                          ...configuracion,
-                          recargoMoraPorcentajeGlobal: valor,
-                          recargoMoraPorcentaje: valor
-                        });
-                      }}
-                      className="w-full pl-4 pr-9 py-2.5 bg-white border border-amber-200 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none font-black text-sm text-amber-900 disabled:bg-amber-100 disabled:cursor-not-allowed disabled:border-amber-200"
-                      placeholder="Ej: 10"
-                    />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-amber-500 font-black text-sm">%</span>
-                  </div>
-                  <p className="text-[11px] font-bold text-amber-700">
-                    El sistema crea un registro administrativo por cada tramo de 30 días impagos. Luego puedes editarlo o quitarlo desde el cliente.
-                  </p>
-                    </div>
-                  )}
-                </div>
-<div className={`border border-sky-200 rounded-xl overflow-hidden ${seccionConfiguracionActiva === 'arca' ? '' : 'hidden'}`}>
-                  {(() => {
-                    const arca = normalizarConfigArca(configuracion);
-                    // Los campos guardan lo escrito tal cual; se normaliza al usarlo y al guardar.
-                    const arcaCrudo = { ...CONFIG_DEFAULT.facturacionArca, ...(configuracion?.facturacionArca || {}) };
-                    const cambiarArca = (campo, valor) => setConfiguracion((prev) => ({ ...prev, facturacionArca: { ...CONFIG_DEFAULT.facturacionArca, ...(prev?.facturacionArca || {}), [campo]: valor } }));
-                    const campoClase = 'w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl focus:ring-2 focus:ring-sky-500 outline-none font-bold text-sm text-slate-900 disabled:bg-sky-100/60 disabled:cursor-not-allowed';
-                    return (
-                      <div className="bg-sky-50 p-3 space-y-3">
-                        <label className="flex items-center justify-between gap-3 cursor-pointer">
-                          <div>
-                            <p className="text-xs font-bold text-sky-900 uppercase tracking-wider">Facturación electrónica ARCA</p>
-                            <p className="text-[11px] font-bold text-sky-800 mt-0.5">Al guardar una venta como Factura A, B o C, Nota de Crédito o Nota de Débito, se pide el CAE a ARCA. Si ARCA no la autoriza, la venta no se guarda.</p>
-                          </div>
-                          <span className="relative inline-flex items-center shrink-0">
-                            <input type="checkbox" disabled={!editandoConfiguracion} checked={arca.activa} onChange={(e) => cambiarArca('activa', e.target.checked)} className="sr-only peer" />
-                            <span className="w-11 h-6 bg-gray-300 rounded-full peer peer-checked:bg-sky-600 peer-disabled:opacity-60 peer-disabled:cursor-not-allowed after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"></span>
-                          </span>
-                        </label>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <label className="block">
-                            <span className="text-[10px] font-black text-sky-800 uppercase tracking-wider">CUIT de la empresa</span>
-                            <input disabled={!editandoConfiguracion} value={arcaCrudo.cuit} onChange={(e) => cambiarArca('cuit', e.target.value)} inputMode="numeric" placeholder="20123456789" className={campoClase} />
-                          </label>
-                          <label className="block">
-                            <span className="text-[10px] font-black text-sky-800 uppercase tracking-wider">Condición frente al IVA</span>
-                            <SelectSF disabled={!editandoConfiguracion} value={arca.condicionIva} onChange={(e) => cambiarArca('condicionIva', e.target.value)} className={campoClase}>
-                              <option value="responsable_inscripto">Responsable Inscripto (Factura A y B)</option>
-                              <option value="monotributo">Monotributista (Factura C)</option>
-                            </SelectSF>
-                          </label>
-                          <label className="block">
-                            <span className="text-[10px] font-black text-sky-800 uppercase tracking-wider">Punto de venta (web services)</span>
-                            <input disabled={!editandoConfiguracion} value={arcaCrudo.puntoVenta} onChange={(e) => cambiarArca('puntoVenta', e.target.value)} inputMode="numeric" placeholder="Ej: 3" className={campoClase} />
-                          </label>
-                          <label className="block">
-                            <span className="text-[10px] font-black text-sky-800 uppercase tracking-wider">Ingresos Brutos (N° o «Convenio Multilateral»)</span>
-                            <input disabled={!editandoConfiguracion} value={arcaCrudo.ingresosBrutos || ''} onChange={(e) => cambiarArca('ingresosBrutos', e.target.value)} placeholder="Ej: 20-37070452-0 o Exento" className={campoClase} />
-                          </label>
-                          <label className="block">
-                            <span className="text-[10px] font-black text-sky-800 uppercase tracking-wider">Inicio de actividades</span>
-                            <input type="date" disabled={!editandoConfiguracion} value={arcaCrudo.inicioActividades || ''} onChange={(e) => cambiarArca('inicioActividades', e.target.value)} className={campoClase} />
-                          </label>
-                          <label className="block">
-                            <span className="text-[10px] font-black text-sky-800 uppercase tracking-wider">Servidor de facturación</span>
-                            <input disabled={!editandoConfiguracion} value={/:8790\/?$/.test(String(arcaCrudo.servidorUrl || '')) ? '' : arcaCrudo.servidorUrl} onChange={(e) => cambiarArca('servidorUrl', e.target.value)} placeholder="Vacío = esta computadora · o la dirección de la nube" className={campoClase} />
-                          </label>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button type="button" disabled={pruebaArca.estado === 'probando'} onClick={async () => {
+              </div>}
+
+              {activa === 'recargos' && (
+                <GrupoAjuste>
+                  <FilaAjuste icono={CalendarClock} titulo="Recargo automático" detalle="Suma un recargo cada 30 días a los remitos impagos. Después se puede corregir o quitar desde la cuenta del cliente.">
+                    <InterruptorAjuste etiqueta="Recargo automático" editando={editandoConfiguracion} activo={Boolean(configuracion.recargosAutomaticosActivos)} onCambio={(v) => cambiar('recargosAutomaticosActivos', v)} />
+                  </FilaAjuste>
+                  <FilaAjuste icono={Percent} titulo="Porcentaje" detalle="Por cada tramo de 30 días.">
+                    <NumeroAjuste editando={editandoConfiguracion} etiqueta="Porcentaje de recargo" min="0" step="0.01" sufijo="%" valor={configuracion.recargoMoraPorcentajeGlobal ?? configuracion.recargoMoraPorcentaje ?? 0} onCambio={(v) => { const valor = Math.max(0, parseNumeroBasico(v) || 0); setConfiguracion((prev) => ({ ...prev, recargoMoraPorcentajeGlobal: valor, recargoMoraPorcentaje: valor })); }} />
+                  </FilaAjuste>
+                </GrupoAjuste>
+              )}
+
+              {activa === 'arca' && (() => {
+                const arca = normalizarConfigArca(configuracion);
+                // Los campos guardan lo escrito tal cual; se normaliza al usarlo y al guardar.
+                const arcaCrudo = { ...CONFIG_DEFAULT.facturacionArca, ...(configuracion?.facturacionArca || {}) };
+                const cambiarArca = (campo, valor) => setConfiguracion((prev) => ({ ...prev, facturacionArca: { ...CONFIG_DEFAULT.facturacionArca, ...(prev?.facturacionArca || {}), [campo]: valor } }));
+                const servidorVisible = /:8790\/?$/.test(String(arcaCrudo.servidorUrl || '')) ? '' : arcaCrudo.servidorUrl;
+                const probarConexion = async () => {
                             const inicio = Date.now();
                             setPruebaArca({ estado: 'probando' });
                             try {
@@ -39885,14 +39798,35 @@ function obtenerCategoriaProducto(producto) {
                               setPruebaArca({ estado: 'error', fecha: new Date().toISOString(), demora: Date.now() - inicio, servidor: arca.servidorUrl, mensaje });
                               await notificarSistema(mensaje, { tipo: 'error', titulo: 'ARCA' });
                             }
-                          }} className="px-3 py-2 rounded-xl bg-sky-600 text-white text-[11px] font-black uppercase tracking-wider hover:bg-sky-700 disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center gap-2">
-                            {pruebaArca.estado === 'probando' && <Loader2 size={13} className="animate-spin" />}
-                            {pruebaArca.estado === 'probando' ? 'Probando…' : 'Probar conexión'}
-                          </button>
-                          <p className="text-[11px] font-bold text-sky-800">El certificado y la clave están en server/arca de esta computadora. Para facturar, abrí el sistema con «Abrir SeniorFlow (compilar y ver).command».</p>
-                        </div>
+                          };
+                return (
+                  <>
+                    <GrupoAjuste>
+                      <FilaAjuste icono={Receipt} titulo="Facturación electrónica" detalle="Al guardar una factura o una nota de crédito o débito, se pide el CAE a ARCA. Si ARCA no la autoriza, la venta no se guarda.">
+                        <InterruptorAjuste etiqueta="Facturación electrónica" editando={editandoConfiguracion} activo={arca.activa} onCambio={(v) => cambiarArca('activa', v)} />
+                      </FilaAjuste>
+                    </GrupoAjuste>
+                    <GrupoAjuste titulo="Datos fiscales">
+                      <FilaAjuste icono={Building2} titulo="CUIT"><CampoAjuste editando={editandoConfiguracion} etiqueta="CUIT" valor={arcaCrudo.cuit} onCambio={(v) => cambiarArca('cuit', v)} inputMode="numeric" placeholder="20123456789" /></FilaAjuste>
+                      <FilaAjuste icono={FileText} titulo="Condición frente al IVA">
+                        {editandoConfiguracion ? (
+                          <SelectSF value={arca.condicionIva} onChange={(e) => cambiarArca('condicionIva', e.target.value)} className="sf-aj-select">
+                            <option value="responsable_inscripto">Responsable Inscripto (Factura A y B)</option>
+                            <option value="monotributo">Monotributista (Factura C)</option>
+                          </SelectSF>
+                        ) : <span className="sf-aj-valor">{arca.condicionIva === 'monotributo' ? 'Monotributista (Factura C)' : 'Responsable Inscripto (Factura A y B)'}</span>}
+                      </FilaAjuste>
+                      <FilaAjuste icono={Monitor} titulo="Punto de venta" detalle="El habilitado en ARCA para web services."><CampoAjuste editando={editandoConfiguracion} etiqueta="Punto de venta" valor={arcaCrudo.puntoVenta} onCambio={(v) => cambiarArca('puntoVenta', v)} inputMode="numeric" placeholder="3" /></FilaAjuste>
+                      <FilaAjuste icono={ClipboardList} titulo="Ingresos Brutos" detalle="Número, Convenio Multilateral o Exento."><CampoAjuste editando={editandoConfiguracion} etiqueta="Ingresos Brutos" valor={arcaCrudo.ingresosBrutos} onCambio={(v) => cambiarArca('ingresosBrutos', v)} /></FilaAjuste>
+                      <FilaAjuste icono={Calendar} titulo="Inicio de actividades"><CampoAjuste editando={editandoConfiguracion} etiqueta="Inicio de actividades" tipo="date" valor={arcaCrudo.inicioActividades} mostrar={arcaCrudo.inicioActividades ? formatearFecha(`${arcaCrudo.inicioActividades}T12:00:00`) : ''} onCambio={(v) => cambiarArca('inicioActividades', v)} /></FilaAjuste>
+                    </GrupoAjuste>
+                    <GrupoAjuste titulo="Conexión">
+                      <FilaAjuste icono={Globe} titulo="Servidor de facturación" detalle="Vacío usa esta computadora. Para la nube, pegá su dirección."><CampoAjuste editando={editandoConfiguracion} etiqueta="Servidor de facturación" valor={servidorVisible} vacio="Esta computadora" onCambio={(v) => cambiarArca('servidorUrl', v)} placeholder="https://" /></FilaAjuste>
+                      <FilaAjuste icono={RefreshCw} titulo="Probar conexión" detalle={servidorVisible ? 'Consulta a ARCA y muestra los puntos de venta habilitados.' : 'Consulta a ARCA. Para facturar desde esta computadora, abrí el sistema con «Abrir SeniorFlow (compilar y ver).command».'}>
+                        <button type="button" className="sf-aj-btn" disabled={pruebaArca.estado === 'probando'} onClick={probarConexion}>{pruebaArca.estado === 'probando' && <Loader2 size={15} className="animate-spin" />}{pruebaArca.estado === 'probando' ? 'Probando…' : 'Probar'}</button>
+                      </FilaAjuste>
                         {pruebaArca.estado !== 'inicial' && (
-                          <div className={`mt-3 rounded-xl border p-3 ${pruebaArca.estado === 'error' ? 'border-red-200 bg-red-50' : pruebaArca.estado === 'probando' ? 'border-gray-200 bg-gray-50' : 'border-emerald-200 bg-emerald-50'}`}>
+                          <div className={`sf-aj-prueba is-${pruebaArca.estado}`}>
                             {pruebaArca.estado === 'probando' ? (
                               <p className="text-xs font-bold text-gray-700 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Consultando el servidor de facturación… (hasta 30 segundos)</p>
                             ) : pruebaArca.estado === 'error' ? (
@@ -39927,226 +39861,109 @@ function obtenerCategoriaProducto(producto) {
                             )}
                           </div>
                         )}
-                      </div>
-                    );
-                  })()}
-                </div>
-<div className={`border border-emerald-200 rounded-xl overflow-hidden ${seccionConfiguracionActiva === 'inventario' ? '' : 'hidden'}`}>
-                  <button type="button" onClick={() => alternarSeccionConfiguracion('inventario')} className="hidden">
-                    <span className="text-xs font-black text-emerald-800 uppercase tracking-wider">Alertas de inventario</span>
-                    <span className="text-base font-black text-emerald-700">{seccionesConfiguracionAbiertas.inventario ? '-' : '+'}</span>
-                  </button>
-                  {seccionesConfiguracionAbiertas.inventario && (
-                    <div className="bg-emerald-50 border-t border-emerald-200 p-3 space-y-2.5">
-                      <label className="flex items-center justify-between gap-3 cursor-pointer">
-                        <div>
-                          <p className="text-xs font-bold text-emerald-800 uppercase tracking-wider">Aviso por actualización de producto</p>
-                          <p className="text-[11px] font-bold text-emerald-700 mt-0.5">Muestra en cada fila hace cuántos días se actualizó por última vez el costo de alguno de sus proveedores.</p>
-                        </div>
-                        <span className="relative inline-flex items-center shrink-0">
-                          <input
-                            type="checkbox"
-                            disabled={!editandoConfiguracion}
-                            checked={Boolean(configuracion.alertaActualizacionPreciosActiva)}
-                            onChange={(e) => setConfiguracion({
-                              ...configuracion,
-                              alertaActualizacionPreciosActiva: e.target.checked
-                            })}
-                            className="sr-only peer"
-                          />
-                          <span className="w-11 h-6 bg-gray-300 rounded-full peer peer-checked:bg-emerald-500 peer-disabled:opacity-60 peer-disabled:cursor-not-allowed after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"></span>
-                        </span>
-                      </label>
-                      <div>
-                        <label className="block text-[10px] font-bold text-emerald-800 mb-1 uppercase tracking-wider">Umbral de aviso</label>
-                        <div className="relative">
-                          <input
-                            type="number"
-                            disabled={!editandoConfiguracion}
-                            min="1"
-                            step="1"
-                            value={configuracion.alertaActualizacionPreciosDias ?? 30}
-                            onChange={(e) => {
-                              const valor = Math.max(1, Math.round(parseNumeroBasico(e.target.value) || 30));
-                              setConfiguracion({
-                                ...configuracion,
-                                alertaActualizacionPreciosDias: valor
-                              });
-                            }}
-                            className="w-full px-3 py-2.5 pr-14 bg-white border border-emerald-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-black text-sm text-emerald-900 disabled:bg-emerald-100 disabled:text-emerald-900 disabled:cursor-not-allowed disabled:border-emerald-200"
-                            placeholder="30"
-                          />
-                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-emerald-500 font-black text-sm">días</span>
-                        </div>
-                      </div>
-                      <div className="rounded-xl border border-emerald-200 bg-white p-3 space-y-2">
-                        <label className="flex items-center justify-between gap-3 cursor-pointer">
-                          <span><span className="block text-xs font-black uppercase tracking-wider text-emerald-900">App móvil de stock</span><span className="block text-[11px] font-bold text-emerald-700">Permite buscar, escanear y actualizar existencias desde el celular.</span></span>
-                          <input type="checkbox" disabled={!editandoConfiguracion} checked={configuracion.stockAppActiva !== false} onChange={(e) => setConfiguracion({ ...configuracion, stockAppActiva: e.target.checked })} className="h-5 w-5 accent-emerald-600" />
-                        </label>
-                        <div>
-                          <label className="block text-[10px] font-black uppercase tracking-wider text-emerald-800 mb-1">Código de acceso para stock</label>
-                          <input type="password" disabled={!editandoConfiguracion} value={configuracion.codigoAccesoStock || ''} onChange={(e) => setConfiguracion({ ...configuracion, codigoAccesoStock: e.target.value })} className="w-full rounded-xl border border-emerald-200 px-3 py-2.5 text-sm font-black text-emerald-950 outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-emerald-100 disabled:cursor-not-allowed" placeholder="Definí una clave exclusiva para la app móvil" autoComplete="new-password" />
-                          <p className="mt-1 text-[10px] font-bold text-emerald-700">No es un usuario del sistema: es una clave exclusiva para abrir la app de stock.</p>
-                        </div>
-                        <div className="rounded-xl border border-cyan-200 bg-cyan-50 p-3">
-                          <p className="text-[10px] font-black uppercase tracking-wider text-cyan-800">Enlace para instalar en el celular</p>
-                          <p className="mt-1 break-all rounded-lg border border-cyan-100 bg-white px-2.5 py-2 text-xs font-bold text-slate-700">{obtenerEnlaceAppStockMovil()}</p>
-                          <div className="mt-2 flex flex-wrap gap-2">
-                            <button type="button" onClick={() => window.open(obtenerEnlaceAppStockMovil(), '_blank', 'noopener,noreferrer')} className="rounded-lg border border-cyan-200 bg-white px-3 py-2 text-[10px] font-black uppercase tracking-wider text-cyan-800 hover:bg-cyan-100">Abrir app móvil</button>
-                            <button type="button" onClick={async () => { const enlace = obtenerEnlaceAppStockMovil(); try { await navigator.clipboard?.writeText(enlace); await notificarSistema('Enlace de la app móvil copiado.', { tipo: 'success', titulo: 'Enlace copiado' }); } catch { window.prompt('Copiá este enlace:', enlace); } }} className="rounded-lg bg-cyan-600 px-3 py-2 text-[10px] font-black uppercase tracking-wider text-white hover:bg-cyan-700">Copiar enlace</button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-<div className={`border border-violet-200 rounded-xl overflow-hidden ${seccionConfiguracionActiva === 'historialCaja' ? '' : 'hidden'}`}>
-                  <button type="button" onClick={() => alternarSeccionConfiguracion('historialCaja')} className="hidden">
-                    <span className="text-xs font-black text-violet-800 uppercase tracking-wider">Historial de caja</span>
-                    <span className="text-base font-black text-violet-700">{seccionesConfiguracionAbiertas.historialCaja ? '-' : '+'}</span>
-                  </button>
-                  {seccionesConfiguracionAbiertas.historialCaja && (
-                    <div className="bg-violet-50 border-t border-violet-200 p-3 space-y-2.5">
-                      <label className="flex items-center justify-between gap-3 cursor-pointer">
-                        <div>
-                          <p className="text-xs font-bold text-violet-800 uppercase tracking-wider">Permitir historial a usuarios no administradores</p>
-                          <p className="text-[11px] font-bold text-violet-700 mt-0.5">El administrador siempre puede verlo. Esta opción solo puede modificarla un administrador.</p>
-                        </div>
-                        <span className="relative inline-flex items-center shrink-0">
-                          <input
-                            type="checkbox"
-                            disabled={!editandoConfiguracion}
-                            checked={Boolean(configuracion.mostrarHistorialCajaAUsuarios)}
-                            onChange={(e) => setConfiguracion({
-                              ...configuracion,
-                              mostrarHistorialCajaAUsuarios: e.target.checked
-                            })}
-                            className="sr-only peer"
-                          />
-                          <span className="w-11 h-6 bg-gray-300 rounded-full peer peer-checked:bg-violet-600 peer-disabled:opacity-60 peer-disabled:cursor-not-allowed after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"></span>
-                        </span>
-                      </label>
-                    </div>
-                  )}
-                </div>
-<div className={`border border-blue-200 rounded-xl overflow-hidden ${seccionConfiguracionActiva === 'diagnostico' ? '' : 'hidden'}`}>
-                  <button type="button" onClick={() => alternarSeccionConfiguracion('diagnostico')} className="hidden">
-                    <span className="text-xs font-black text-blue-800 uppercase tracking-wider">Diagnóstico Firebase</span>
-                    <span className="text-base font-black text-blue-700">{seccionesConfiguracionAbiertas.diagnostico ? '-' : '+'}</span>
-                  </button>
-                  {seccionesConfiguracionAbiertas.diagnostico && (
-                    <div className="bg-blue-50 border-t border-blue-200 p-3 space-y-1.5">
-                <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 space-y-1.5">
-                  <p className="text-[10px] font-black text-blue-800 uppercase tracking-widest">Diagnóstico Firebase</p>
-                  <p className="text-[11px] font-bold text-blue-900">Proyecto: {diagnosticoConfiguracion.projectId}</p>
-                  <p className="text-[11px] font-bold text-blue-900">Nombre cargado: {diagnosticoConfiguracion.nombre}</p>
-                  <p className={`text-[11px] font-bold ${diagnosticoConfiguracion.usaNombreDefault ? 'text-amber-700' : 'text-emerald-700'}`}>
-                    {diagnosticoConfiguracion.usaNombreDefault ? 'Usando valor por defecto "Mi Negocio"' : 'Nombre de empresa cargado desde base'}
-                  </p>
-                  <p className="text-[11px] font-bold text-blue-900">Logo guardado: {diagnosticoConfiguracion.logoGuardado ? 'Sí' : 'No'}</p>
-                  <p className="text-[11px] font-bold text-blue-900">Logo listo para PDF: {diagnosticoConfiguracion.logoRenderizado ? 'Sí' : 'No'}</p>
-                  <p className="text-[11px] font-bold text-blue-900">Tipo logo: {diagnosticoConfiguracion.tipoLogo}</p>
-                  <p className="text-[10px] font-medium text-blue-700 break-all">{diagnosticoConfiguracion.vistaLogo}</p>
-                </div>
-                    </div>
-                  )}
-                </div>
-                <div className={`border border-slate-300 rounded-xl overflow-hidden ${seccionConfiguracionActiva === 'backup' ? '' : 'hidden'}`}>
-                  <div className="w-full px-4 py-3 bg-slate-800 flex items-center justify-between">
-                    <span className="text-xs font-black text-white uppercase tracking-wider">Archivo de respaldo</span>
-                    <Download size={16} className="text-white" />
-                  </div>
-                  <div className="bg-slate-50 border-t border-slate-200 p-4 space-y-4">
+                    </GrupoAjuste>
+                  </>
+                );
+              })()}
 
-                    <div className="rounded-xl border border-slate-200 bg-white p-4">
-                      <p className="text-xs font-black uppercase tracking-wider text-slate-700">Archivo de cuentas corrientes e inventario</p>
-                      <p className="mt-1 text-[11px] font-bold leading-relaxed text-slate-500">
-                        Arma una carpeta por cada cliente que debe, con su resumen de cuenta, sus remitos impagos y los recibos de los pagos que hizo.
-                        Suma el inventario en PDF y una planilla de Excel con todo. Se lee sin el sistema y no ocupa nada en la base.
-                      </p>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => exportarArchivoClientesInventario({ soloCambios: true })}
-                          disabled={Boolean(exportacionArchivo?.activo)}
-                          className="inline-flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-white hover:bg-slate-900 disabled:opacity-60"
-                        >
-                          <FileDown size={15} /> Guardar cambios
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => exportarArchivoClientesInventario({ soloCambios: false })}
-                          disabled={Boolean(exportacionArchivo?.activo)}
-                          className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-[11px] font-black uppercase tracking-wider text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-                        >
-                          Rehacer todo
-                        </button>
-                      </div>
-                      <p className="mt-2 text-[10px] font-bold text-slate-400">
-                        «Guardar cambios» rehace solo las cuentas que se movieron desde la última copia; el inventario y la planilla se rehacen siempre.
-                        En Chrome recuerda la carpeta que elegiste; en Safari se descarga como un zip.
-                      </p>
-                      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_140px]">
-                        <label className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(configuracionArchivo.habilitado)}
-                            onChange={(e) => guardarConfiguracionArchivo({ habilitado: e.target.checked, avisoPospuesto: '' })}
-                            className="h-4 w-4"
-                          />
-                          <span className="text-[11px] font-black uppercase tracking-wider text-slate-600">Recordarme todos los días</span>
-                        </label>
-                        <label className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                          <span className="block text-[10px] font-black uppercase tracking-wider text-slate-500">Hora</span>
-                          <input
-                            type="time"
-                            value={configuracionArchivo.hora}
-                            onChange={(e) => guardarConfiguracionArchivo({ hora: e.target.value || '19:00', avisoPospuesto: '' })}
-                            className="mt-1 w-full bg-transparent text-sm font-bold text-slate-800 outline-none"
-                          />
-                        </label>
-                      </div>
-                      {(() => {
-                        const estado = estadoAvisoArchivo();
-                        return (
-                          <div className={`sf-aviso-estado is-${estado.tono}`}>
-                            <span>{estado.texto}</span>
-                            <button
-                              type="button"
-                              onClick={() => setAvisoArchivoVisible(true)}
-                              disabled={avisoArchivoVisible}
-                            >
-                              {avisoArchivoVisible ? 'Aviso en pantalla' : 'Probar aviso ahora'}
-                            </button>
-                          </div>
-                        );
-                      })()}
-                      <p className="mt-2 text-[10px] font-bold text-slate-400">
-                        Última copia: {configuracionArchivo.ultimo ? new Date(configuracionArchivo.ultimo).toLocaleString('es-AR') : 'todavía no se hizo'}.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-                </div>
-              </form>
-            </div>
-            </div>
+              {activa === 'inventario' && (
+                <>
+                  <GrupoAjuste titulo="Costos">
+                    <FilaAjuste icono={Clock} titulo="Avisar costos viejos" detalle="Muestra en cada producto hace cuántos días se actualizó el costo de alguno de sus proveedores.">
+                      <InterruptorAjuste etiqueta="Avisar costos viejos" editando={editandoConfiguracion} activo={Boolean(configuracion.alertaActualizacionPreciosActiva)} onCambio={(v) => cambiar('alertaActualizacionPreciosActiva', v)} />
+                    </FilaAjuste>
+                    <FilaAjuste icono={Calendar} titulo="Avisar después de">
+                      <NumeroAjuste editando={editandoConfiguracion} etiqueta="Días para avisar" min="1" step="1" sufijo="días" valor={configuracion.alertaActualizacionPreciosDias ?? 30} onCambio={(v) => cambiar('alertaActualizacionPreciosDias', Math.max(1, Math.round(parseNumeroBasico(v) || 1)))} />
+                    </FilaAjuste>
+                  </GrupoAjuste>
+                  <GrupoAjuste titulo="App de stock para el celular">
+                    <FilaAjuste icono={ScanBarcode} titulo="App de stock" detalle="Permite buscar, escanear y actualizar existencias desde el celular.">
+                      <InterruptorAjuste etiqueta="App de stock" editando={editandoConfiguracion} activo={configuracion.stockAppActiva !== false} onCambio={(v) => cambiar('stockAppActiva', v)} />
+                    </FilaAjuste>
+                    <FilaAjuste icono={Lock} titulo="Código de acceso" detalle="Solo abre la app de stock. No es un usuario del sistema.">
+                      <CampoAjuste editando={editandoConfiguracion} etiqueta="Código de acceso" tipo="password" valor={configuracion.codigoAccesoStock} mostrar={configuracion.codigoAccesoStock ? '••••••••' : ''} vacio="Sin definir" onCambio={(v) => cambiar('codigoAccesoStock', v)} autoComplete="new-password" />
+                    </FilaAjuste>
+                    <FilaAjuste icono={Phone} titulo="Enlace para instalarla" detalle={obtenerEnlaceAppStockMovil()}>
+                      <button type="button" className="sf-aj-btn" onClick={() => window.open(obtenerEnlaceAppStockMovil(), '_blank', 'noopener,noreferrer')}>Abrir</button>
+                      <button type="button" className="sf-aj-btn" onClick={async () => { const enlace = obtenerEnlaceAppStockMovil(); try { await navigator.clipboard.writeText(enlace); await notificarSistema('Enlace de la app móvil copiado.', { tipo: 'success', titulo: 'Enlace copiado' }); } catch { window.prompt('Copiá este enlace:', enlace); } }}><Copy size={15} /> Copiar</button>
+                    </FilaAjuste>
+                  </GrupoAjuste>
+                </>
+              )}
 
+              {activa === 'historialCaja' && (
+                <GrupoAjuste>
+                  <FilaAjuste icono={History} titulo="Historial visible para todos" detalle="Cajeros y vendedores también ven el historial de caja. El administrador lo ve siempre.">
+                    <InterruptorAjuste etiqueta="Historial visible para todos" editando={editandoConfiguracion} activo={Boolean(configuracion.mostrarHistorialCajaAUsuarios)} onCambio={(v) => cambiar('mostrarHistorialCajaAUsuarios', v)} />
+                  </FilaAjuste>
+                </GrupoAjuste>
+              )}
 
-            <div className={`sf-settings-section sf-act ${seccionConfiguracionActiva === 'actualizaciones' ? '' : 'hidden'}`}>
-              {(() => {
-                const ultima = ACTUALIZACIONES_SISTEMA[0];
-                return (
-                  <div className="sf-act-wrap">
-                    <div className="sf-act-hero">
-                      <span className="sf-act-ico"><RefreshCw size={20} /></span>
-                      <div>
-                        <strong>Novedades del sistema</strong>
-                        <small>Estás usando la versión {ultima.version} · actualizada el {formatearFecha(`${ultima.fecha}T12:00:00`)}</small>
-                      </div>
-                      <span className="sf-act-ok"><CheckCircle size={14} /> Sistema al día</span>
-                    </div>
+              {activa === 'accesos' && (
+                <div className="sf-aj-tarjeta sf-aj-usuarios">
+                  <table>
+                    <thead><tr><th>Nombre</th><th>Usuario</th><th>Contraseña</th><th>Permiso</th><th className="sf-r">Acciones</th></tr></thead>
+                    <tbody>
+                      {usuarios.map((u) => (
+                        <tr key={u.id}>
+                          <td><span className="sf-aj-avatar">{textoSeguroTrim(u.nombre, '?').slice(0, 1).toUpperCase()}</span><b>{u.nombre}</b>{u.id === usuarioActual.id && <small>Vos</small>}</td>
+                          <td>{u.username}</td>
+                          <td className={u.password ? '' : 'is-falta'}>{u.password ? 'Definida' : 'Sin contraseña'}</td>
+                          <td>{u.rol === 'admin' ? 'Administrador' : (u.rol === 'vendedor' ? 'Vendedor' : 'Cajero')}</td>
+                          <td className="sf-r">
+                            <button type="button" className="sf-aj-btn" onClick={() => abrirFormularioUsuario(u)}><Pencil size={14} /> Editar</button>
+                            <button type="button" className="sf-aj-btn is-peligro is-icono" onClick={() => eliminarUsuario(u.id)} disabled={u.id === usuarioActual.id && ((u.rol || '').toLowerCase() !== 'admin' || cantidadAdministradores <= 1)} title="Eliminar usuario" aria-label={`Eliminar a ${u.nombre}`}><Trash2 size={15} /></button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {activa === 'backup' && (
+                <>
+                  <GrupoAjuste titulo="Hacer una copia">
+                    <FilaAjuste icono={FileDown} titulo="Actualizar la copia" detalle="Rehace solo las cuentas que se movieron desde la última vez. El inventario y la planilla se rehacen siempre.">
+                      <button type="button" className="sf-aj-btn is-primario" onClick={() => exportarArchivoClientesInventario({ soloCambios: true })} disabled={Boolean(exportacionArchivo?.activo)}>Actualizar copia</button>
+                    </FilaAjuste>
+                    <FilaAjuste icono={RefreshCw} titulo="Rehacer todo" detalle="Arma de nuevo la carpeta de cada cliente que debe: resumen, remitos impagos y recibos de pago.">
+                      <button type="button" className="sf-aj-btn" onClick={() => exportarArchivoClientesInventario({ soloCambios: false })} disabled={Boolean(exportacionArchivo?.activo)}>Rehacer todo</button>
+                    </FilaAjuste>
+                    <FilaAjuste icono={Clock} titulo="Última copia" detalle="En Chrome recuerda la carpeta que elegiste; en Safari se descarga como un zip.">
+                      <span className={`sf-aj-valor ${configuracionArchivo.ultimo ? '' : 'is-vacio'}`}>{configuracionArchivo.ultimo ? `${formatearFecha(configuracionArchivo.ultimo)} ${formatearHora(configuracionArchivo.ultimo)}` : 'Todavía no se hizo'}</span>
+                    </FilaAjuste>
+                  </GrupoAjuste>
+                  <GrupoAjuste titulo="Recordatorio en esta computadora">
+                    <FilaAjuste icono={Bell} titulo="Recordarme todos los días" detalle={estadoAvisoArchivo().texto}>
+                      <InterruptorAjuste etiqueta="Recordarme todos los días" activo={Boolean(configuracionArchivo.habilitado)} onCambio={(v) => guardarConfiguracionArchivo({ habilitado: v, avisoPospuesto: '' })} />
+                    </FilaAjuste>
+                    <FilaAjuste icono={CalendarClock} titulo="Hora del aviso">
+                      <CampoAjuste editando etiqueta="Hora del aviso" tipo="time" valor={configuracionArchivo.hora} onCambio={(v) => guardarConfiguracionArchivo({ hora: v || '19:00', avisoPospuesto: '' })} />
+                    </FilaAjuste>
+                    <FilaAjuste icono={Eye} titulo="Ver cómo es el aviso">
+                      <button type="button" className="sf-aj-btn" onClick={() => setAvisoArchivoVisible(true)} disabled={avisoArchivoVisible}>{avisoArchivoVisible ? 'En pantalla' : 'Probar aviso'}</button>
+                    </FilaAjuste>
+                  </GrupoAjuste>
+                </>
+              )}
+
+              {activa === 'diagnostico' && (
+                <GrupoAjuste>
+                  {[
+                    ['Versión del sistema', ultimaVersion.version],
+                    ['Proyecto de Firebase', diagnosticoConfiguracion.projectId],
+                    ['Nombre cargado', diagnosticoConfiguracion.nombre],
+                    ['Origen del nombre', diagnosticoConfiguracion.usaNombreDefault ? 'Valor por defecto: falta cargar el nombre' : 'Base de datos'],
+                    ['Logo guardado', diagnosticoConfiguracion.logoGuardado ? 'Sí' : 'No'],
+                    ['Logo listo para PDF', diagnosticoConfiguracion.logoRenderizado ? 'Sí' : 'No'],
+                    ['Tipo de logo', diagnosticoConfiguracion.tipoLogo],
+                    ['Vista del logo', diagnosticoConfiguracion.vistaLogo]
+                  ].map(([titulo, valor]) => <div key={titulo} className="sf-aj-dato"><span>{titulo}</span><b>{valor}</b></div>)}
+                </GrupoAjuste>
+              )}
+
+              {activa === 'actualizaciones' && (
                     <div className="sf-act-list">
                       {ACTUALIZACIONES_SISTEMA.map((act, i) => (
                         <details key={act.version} className={`sf-act-item ${i === 0 ? 'is-last' : ''}`} open={i < 3}>
@@ -40161,57 +39978,11 @@ function obtenerCategoriaProducto(producto) {
                         </details>
                       ))}
                     </div>
-                  </div>
-                );
-              })()}
-            </div>
-
-            <div className={`sf-settings-section sf-settings-access bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden ${seccionConfiguracionActiva === 'accesos' ? '' : 'hidden'}`}>
-              <button
-                type="button"
-                onClick={() => setGestionAccesosAbierta((prev) => !prev)}
-                className="w-full p-5 flex items-center justify-between gap-4"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="bg-slate-800 p-3 rounded-xl shadow-sm"><ShieldCheck size={24} className="text-white"/></div>
-                  <div><h2 className="text-lg font-bold text-gray-900 tracking-tight text-left">Gestión de Accesos</h2><p className="text-xs font-medium text-slate-500 text-left mt-0.5">Administrá los usuarios y permisos del sistema.</p></div>
-                </div>
-                <span className="text-xl font-black text-slate-600">{gestionAccesosAbierta ? '-' : '+'}</span>
-              </button>
-              {gestionAccesosAbierta && (
-              <div className="px-5 pb-5">
-                <button onClick={() => abrirFormularioUsuario(null)} className="sf-settings-primary-action bg-blue-600 hover:bg-blue-700 text-white font-bold py-1.5 px-2.5 rounded-lg shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1.5 w-full sm:w-auto text-[10px] uppercase tracking-wide mb-4"><UserPlus size={14} /> NUEVO USUARIO</button>
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm text-gray-700">
-                  <thead className="text-xs text-gray-500 uppercase bg-gray-50 font-bold border-b border-gray-200">
-                    <tr><th className="px-5 py-3">Nombre</th><th className="px-5 py-3">Usuario</th><th className="px-5 py-3">Contraseña</th><th className="px-5 py-3">Nivel</th><th className="px-5 py-3 text-right">Ajustes</th></tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {usuarios.map(u => (
-                      <tr key={u.id} className="hover:bg-slate-50 transition-colors">
-                        <td className="px-5 py-3 font-bold text-gray-900">{u.nombre}</td>
-                        <td className="px-5 py-3"><code className="bg-blue-50 text-blue-700 font-bold px-2 py-1 rounded-md text-xs">{u.username}</code></td>
-                        <td className="px-5 py-3"><span className="text-gray-400 font-mono tracking-widest bg-gray-50 px-2 py-1 rounded-md border text-xs">{((u.password ?? '').toString().replace(/./g, '•')) || '—'}</span></td>
-                        <td className="px-5 py-3">
-	                          <div className="flex flex-col gap-1">
-	                            <span className={`w-max px-2.5 py-1 rounded-md text-[10px] font-bold tracking-wider uppercase ${u.rol === 'admin' ? 'bg-orange-100 text-orange-800' : (u.rol === 'vendedor' ? 'bg-purple-100 text-purple-800' : 'bg-gray-100 text-gray-600')}`}>{u.rol === 'admin' ? 'ADMINISTRADOR' : (u.rol === 'vendedor' ? 'VENDEDOR' : 'CAJERO')}</span>
-	                          </div>
-                        </td>
-                        <td className="px-5 py-3 text-right"><div className="sf-row-actions">
-                          <button type="button" onClick={() => abrirFormularioUsuario(u)} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-all" title="Editar"><Edit2 size={16} /></button>
-                          <button onClick={() => eliminarUsuario(u.id)} disabled={u.id === usuarioActual.id && ((u.rol || '').toLowerCase() !== 'admin' || cantidadAdministradores <= 1)} className="p-1.5 text-red-600 hover:bg-red-50 rounded-md transition-all disabled:opacity-30 disabled:bg-transparent" title="Eliminar"><Trash2 size={16} /></button>
-                        </div></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-              </div>
               )}
-            </div>
+            </form>
           </div>
+          );
+          })()
         )}
 
       </main>
