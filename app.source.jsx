@@ -1595,6 +1595,19 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-281',
+    fecha: '2026-12-25',
+    titulo: 'Proveedores renovado',
+    cambios: [
+      'El listado muestra cuánto le debés a cada proveedor, cuándo vence, la última compra y cuántos productos te vende. Arriba, el total que debés, lo vencido y cuándo hay que pagar.',
+      'Ficha al costado con lo que falta pagar, el contacto con acceso a WhatsApp, las condiciones y las compras de los últimos 6 meses.',
+      'La cuenta corriente se abre desde el proveedor. Muestra el saldo después de cada movimiento, un filtro de lo que falta pagar y el detalle al tocar la fila. Cada compra se puede pagar desde ahí.',
+      'PDF con toda la deuda a proveedores y Excel del listado. En Marcas se ve cuántos productos usa cada una.',
+      'Corregido: cambiar el teléfono u otro dato de un proveedor recalculaba el precio de todos sus productos y los marcaba como actualizados.',
+      'Corregido: al eliminar un proveedor no avisaba que todavía le debías ni cuántos productos afectaba.'
+    ]
+  },
+  {
     version: '2026.12.22-280',
     fecha: '2026-12-25',
     titulo: 'Rastreo de cheques renovado',
@@ -5125,6 +5138,16 @@ const plazoCheque = (registro) => {
   if (estado === 'sin_confirmar') return `Venció hace ${formatearTextoDias(-vence)}`;
   return '';
 };
+const nombreComprobanteCompra = (cargo = {}) => (cargo.numeroComprobanteProveedor
+  ? `${/^[abcm]$/i.test(cargo.tipoComprobanteProveedor || '') || !cargo.tipoComprobanteProveedor ? `Factura ${cargo.tipoComprobanteProveedor || ''}`.trim() : cargo.tipoComprobanteProveedor} ${cargo.numeroComprobanteProveedor}`
+  : (cargo.remitoProveedor ? `Remito ${cargo.remitoProveedor}` : `Compra PC-${cargo.numero || '000000'}`));
+// Dígito verificador del CUIT: detecta un número mal copiado.
+const cuitValido = (valor = '') => {
+  const d = String(valor).replace(/\D/g, '');
+  if (d.length !== 11) return false;
+  const resto = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2].reduce((acc, peso, i) => acc + peso * Number(d[i]), 0) % 11;
+  return (resto === 0 ? 0 : 11 - resto) === Number(d[10]);
+};
 const textoVencimiento = (fecha = '') => {
   const dias = diasEntreFechasInput(obtenerFechaInputLocal(), fecha);
   if (dias === null) return '';
@@ -7287,8 +7310,6 @@ function AppInterna() {
   // Cliente cuya cuenta se está mostrando en la pantalla del cliente.
   const [cuentaEnDisplay, setCuentaEnDisplay] = useState('');
   const [busquedaProveedores, setBusquedaProveedores] = useState('');
-  const [busquedaCuentaProveedor, setBusquedaCuentaProveedor] = useState('');
-  const [mostrarSugerenciasCuentaProveedor, setMostrarSugerenciasCuentaProveedor] = useState(false);
   const [selectorProveedoresCuentaAbierto, setSelectorProveedoresCuentaAbierto] = useState(false);
   const [busquedaSelectorProveedoresCuenta, setBusquedaSelectorProveedoresCuenta] = useState('');
   const [proveedorCuentaSeleccionado, setProveedorCuentaSeleccionado] = useState(null);
@@ -7504,6 +7525,11 @@ function AppInterna() {
   const [formMarca, setFormMarca] = useState(FORM_MARCA_VACIO);
   const [marcaAEditar, setMarcaAEditar] = useState(null);
   const [seccionProveedoresActiva, setSeccionProveedoresActiva] = useState('proveedores');
+  const [filtroProveedores, setFiltroProveedores] = useState('todos');
+  const [ordenProveedores, setOrdenProveedores] = useState({ campo: 'saldo', asc: false });
+  const [proveedorFichaClave, setProveedorFichaClave] = useState('');
+  const [filtroCuentaProveedor, setFiltroCuentaProveedor] = useState('todo');
+  const [movProveedorAbierto, setMovProveedorAbierto] = useState('');
   const [mostrarSugerenciasClientePresupuesto, setMostrarSugerenciasClientePresupuesto] = useState(false);
   const [presupuestoSeleccionado, setPresupuestoSeleccionado] = useState(null);
   const [presupuestosSubvista, setPresupuestosSubvista] = useState('listado');
@@ -11693,12 +11719,6 @@ function AppInterna() {
     }) || null;
   };
 
-  const proveedoresVisualizados = useMemo(() => {
-    return (proveedores || []).filter((prov) => {
-      return coincideBusquedaCompuesta([prov?.nombre, prov?.cuit, prov?.direccion, prov?.telefono, prov?.email, prov?.notas], busquedaProveedoresDiferida);
-    });
-  }, [proveedores, busquedaProveedores]);
-
   const obtenerPedidoCompraPorId = (pedidoId = '') => (
     (pedidosCompra || []).find((pedido) => pedido?.id === pedidoId) || null
   );
@@ -11987,6 +12007,87 @@ function AppInterna() {
     });
     return mapa;
   }, [proveedoresConCuentaCorriente, pedidosCompra, pagosProveedores]);
+
+  // Una fila por proveedor con todo lo que hace falta para decidir a quién pagarle.
+  // Los que tienen compras o pagos pero no tienen ficha también entran: se les puede deber plata.
+  const filasProveedores = useMemo(() => {
+    const productosPorProveedor = new Map();
+    (productos || []).forEach((producto) => {
+      const claves = new Set([producto?.proveedor, ...(Array.isArray(producto?.proveedoresCostos) ? producto.proveedoresCostos : []).map((costo) => costo?.proveedor)].map((nombre) => normalizarClaveProveedorFlexible(nombre || '')).filter(Boolean));
+      claves.forEach((clave) => productosPorProveedor.set(clave, (productosPorProveedor.get(clave) || 0) + 1));
+    });
+    const fichas = new Set((proveedores || []).map((prov) => prov?.id));
+    const ahora = new Date();
+    return (proveedoresConCuentaCorriente || []).map((prov) => {
+      const estado = estadosCuentaProveedores[textoSeguroTrim(prov?.nombre, '')] || {};
+      const recibidas = (estado.cargosProcesados || []).filter((cargo) => cargo.imputableSaldo);
+      const pendientes = recibidas.filter((cargo) => Number(cargo.pendiente || 0) > 0.009)
+        .map((cargo) => ({ ...cargo, dias: diasEntreFechasInput(hoyInput, cargo.vencimientoPago) }))
+        .sort((a, b) => (a.dias === null) - (b.dias === null) || a.dias - b.dias || new Date(a.fecha) - new Date(b.fecha));
+      const suma = (lista) => lista.reduce((acc, cargo) => acc + Number(cargo.pendiente || 0), 0);
+      const meses = Array.from({ length: 6 }, (_, i) => { const d = new Date(ahora.getFullYear(), ahora.getMonth() - 5 + i, 1); return { clave: `${d.getFullYear()}-${d.getMonth()}`, etiqueta: NOMBRES_MESES[d.getMonth()].slice(0, 3).toLowerCase(), total: 0 }; });
+      let ultimaCompra = '';
+      recibidas.forEach((cargo) => {
+        const d = new Date(cargo.fecha);
+        const mes = meses.find((m) => m.clave === `${d.getFullYear()}-${d.getMonth()}`);
+        if (mes) mes.total += Number(cargo.monto || 0);
+        if (!ultimaCompra || d > new Date(ultimaCompra)) ultimaCompra = cargo.fecha;
+      });
+      return {
+        clave: normalizarTextoBusqueda(prov?.nombre || ''), prov, sinFicha: !fichas.has(prov?.id),
+        saldo: Number(estado.saldoPendiente || 0), favor: Number(estado.saldoFavor || 0), anticipos: Number(estado.totalAnticiposSinVincular || 0),
+        pendientes, vencido: suma(pendientes.filter((cargo) => cargo.dias !== null && cargo.dias < 0)),
+        proximo: pendientes.find((cargo) => cargo.dias !== null) || null,
+        ultimaCompra, meses, movimientos: (estado.movimientosDesc || []).length,
+        productos: productosPorProveedor.get(normalizarClaveProveedorFlexible(prov?.nombre || '')) || 0
+      };
+    }).filter((fila) => !fila.sinFicha || fila.movimientos > 0 || fila.anticipos > 0);
+  }, [proveedoresConCuentaCorriente, estadosCuentaProveedores, proveedores, productos, hoyInput]);
+
+  const resumenProveedores = useMemo(() => {
+    const agenda = [
+      { clave: 'vencido', etiqueta: 'Vencido', hasta: -1 }, { clave: 'd7', etiqueta: 'En 7 días', hasta: 7 }, { clave: 'd15', etiqueta: '8 a 15 días', hasta: 15 },
+      { clave: 'd30', etiqueta: '16 a 30 días', hasta: 30 }, { clave: 'mas', etiqueta: 'Más de 30', hasta: Infinity }, { clave: 'sin', etiqueta: 'Sin fecha', hasta: null }
+    ].map((tramo) => ({ ...tramo, importe: 0, cantidad: 0 }));
+    filasProveedores.forEach((fila) => fila.pendientes.forEach((cargo) => {
+      const tramo = cargo.dias === null ? agenda[5] : agenda.find((t) => t.hasta !== null && cargo.dias <= t.hasta);
+      tramo.importe += Number(cargo.pendiente || 0); tramo.cantidad += 1;
+    }));
+    const suma = (campo) => ({ importe: filasProveedores.reduce((acc, fila) => acc + fila[campo], 0), cantidad: filasProveedores.filter((fila) => fila[campo] > 0.009).length });
+    return { deuda: suma('saldo'), vencido: suma('vencido'), semana: agenda[1], favor: { importe: suma('favor').importe + suma('anticipos').importe, cantidad: filasProveedores.filter((fila) => fila.favor + fila.anticipos > 0.009).length }, agenda };
+  }, [filasProveedores]);
+
+  const filasProveedoresVisibles = useMemo(() => {
+    const { campo, asc } = ordenProveedores;
+    const valor = (fila) => (campo === 'nombre' ? fila.clave : campo === 'compra' ? (fila.ultimaCompra ? new Date(fila.ultimaCompra).getTime() : '') : campo === 'vence' ? (fila.proximo ? fila.proximo.dias : '') : fila[campo]);
+    return filasProveedores.filter((fila) => {
+      if (textoSeguroTrim(busquedaProveedoresDiferida, '')) return coincideBusquedaCompuesta([fila.prov?.nombre, fila.prov?.cuit, fila.prov?.direccion, fila.prov?.telefono, fila.prov?.email, fila.prov?.notas], busquedaProveedoresDiferida);
+      return filtroProveedores === 'deuda' ? fila.saldo > 0.009
+        : filtroProveedores === 'vencido' ? fila.vencido > 0.009
+          : filtroProveedores === 'semana' ? fila.pendientes.some((cargo) => cargo.dias !== null && cargo.dias >= 0 && cargo.dias <= 7)
+            : filtroProveedores === 'favor' ? fila.favor + fila.anticipos > 0.009
+              : filtroProveedores === 'sin_ficha' ? fila.sinFicha : true;
+    }).sort((a, b) => {
+      const x = valor(a); const y = valor(b);
+      if (x === y) return a.clave.localeCompare(b.clave, 'es');
+      if (x === '' || y === '') return x === '' ? 1 : -1;
+      return (typeof x === 'string' ? x.localeCompare(y, 'es') : x - y) * (asc ? 1 : -1);
+    });
+  }, [filasProveedores, busquedaProveedoresDiferida, filtroProveedores, ordenProveedores]);
+
+  const usoMarcas = useMemo(() => {
+    const mapa = new Map();
+    (productos || []).forEach((producto) => {
+      const clave = normalizarTextoBusqueda(producto?.marca || '');
+      if (!clave) return;
+      const uso = mapa.get(clave) || { productos: 0, proveedores: new Map() };
+      uso.productos += 1;
+      const nombre = textoSeguroTrim(producto?.proveedor, '');
+      if (nombre) uso.proveedores.set(nombre, (uso.proveedores.get(nombre) || 0) + 1);
+      mapa.set(clave, uso);
+    });
+    return mapa;
+  }, [productos]);
 
   const notificacionesBase = useMemo(() => {
     if (configuracion?.notificacionesActivas === false) return [];
@@ -22424,8 +22525,57 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
   const abrirCuentaProveedor = (proveedor = null) => {
     if (!proveedor) return;
     setProveedorCuentaSeleccionado(proveedor);
+    setProveedorFichaClave(normalizarTextoBusqueda(proveedor?.nombre || ''));
+    setFiltroCuentaProveedor('todo');
+    setMovProveedorAbierto('');
     setSeccionProveedoresActiva('cuenta');
     setVista('proveedores');
+  };
+  const crearFichaProveedor = (nombre = '') => {
+    abrirNuevoProveedor();
+    setFormProveedor({ ...FORM_PROVEEDOR_VACIO, nombre });
+  };
+  const descargarPdfCompraProveedor = async (pedidoId = '') => {
+    const pedido = obtenerPedidoCompraPorId(pedidoId);
+    const filas = pedido ? construirFilasPedidoCompra(pedido?.items || []) : [];
+    if (!filas.length) return;
+    const numero = textoSeguroTrim(pedido?.numero, '000000');
+    await generarPdfPedidoCompra({
+      items: filas, titulo: `Pedido de compra: PC-${numero}`, nombreArchivo: `pedido_compra_pc_${numero}`,
+      incluirImagenes: Boolean(pedido?.incluirImagenes), mostrarPrecioUnitario: pedido?.mostrarPrecioUnitario !== false,
+      mostrarSubtotal: pedido?.mostrarSubtotal !== false, mostrarTotal: pedido?.mostrarTotal !== false, notas: pedido?.notas || '',
+      numeroPedido: `PC-${numero}`, fechaPedido: pedido?.fechaPedido || pedido?.fechaComprobante || '', transporte: pedido?.transporte || '',
+      incluirTransporte: Boolean(pedido?.mostrarTransporte), resumenImpuestos: obtenerResumenImpuestosCompraGuardada(pedido)
+    });
+  };
+  const exportarExcelProveedores = () => descargarCsvSimple(`proveedores_${obtenerFechaInputLocal()}.csv`, [
+    ['Proveedor', 'CUIT', 'Teléfono', 'Email', 'Productos', 'Última compra', 'Próximo vencimiento', 'Vencido', 'Le debés', 'A favor y anticipos'],
+    ...filasProveedoresVisibles.map((fila) => [fila.prov.nombre, fila.prov.cuit || '', fila.prov.telefono || '', fila.prov.email || '', fila.productos, fila.ultimaCompra ? formatearFecha(fila.ultimaCompra) : '', fila.proximo ? formatearFechaInputLocal(fila.proximo.vencimientoPago) : '', numeroParaPlanilla(fila.vencido), numeroParaPlanilla(fila.saldo), numeroParaPlanilla(fila.favor + fila.anticipos)])
+  ]);
+  // Lista de pagos pendientes: para sentarse a decidir a quién pagarle.
+  const generarPdfDeudaProveedores = async () => {
+    const conDeuda = filasProveedoresVisibles.filter((fila) => fila.saldo > 0.009);
+    if (!conDeuda.length) { await notificarSistema('Ningún proveedor de este listado tiene deuda.', { tipo: 'warning', titulo: 'Sin deuda' }); return; }
+    const dinero = (n) => formatearDinero(n).replace(/\u00a0/g, ' ');
+    const docPdf = crearPdfA4('portrait', { titulo: 'Deuda con proveedores' });
+    const total = conDeuda.reduce((acc, fila) => acc + fila.saldo, 0);
+    dibujarEncabezadoDocumentoApp(docPdf, { tipo: 'Deuda con proveedores', numero: '', lineasDoc: [`Emitido: ${formatearFecha(new Date())} ${formatearHora(new Date())}`, `${conDeuda.length} proveedor(es) por ${dinero(total)}`] });
+    const grupo = { fillColor: [238, 242, 247], fontStyle: 'bold' };
+    autoTable(docPdf, {
+      startY: 44, head: [['Comprobante', 'Fecha', 'Vencimiento', 'Estado', { content: 'Falta pagar', styles: { halign: 'right' } }]],
+      body: conDeuda.flatMap((fila) => [
+        [{ content: fila.prov.nombre, colSpan: 4, styles: grupo }, { content: dinero(fila.saldo), styles: { ...grupo, halign: 'right' } }],
+        ...fila.pendientes.map((cargo) => [nombreComprobanteCompra(cargo), formatearFecha(cargo.fecha), cargo.vencimientoPago ? formatearFechaInputLocal(cargo.vencimientoPago) : '-', cargo.dias === null ? 'Sin vencimiento' : textoVencimiento(cargo.vencimientoPago), { content: dinero(cargo.pendiente), styles: { halign: 'right', ...(cargo.dias !== null && cargo.dias < 0 ? { textColor: [179, 38, 30] } : {}) } }])
+      ]),
+      foot: [['Total', '', '', '', { content: dinero(total), styles: { halign: 'right' } }]], showFoot: 'lastPage', footStyles: { fillColor: [244, 246, 247], textColor: [17, 24, 39], fontStyle: 'bold' },
+      styles: { fontSize: 8.5, cellPadding: 1.8, overflow: 'linebreak' }, rowPageBreak: 'avoid', margin: { left: 14, right: 14, bottom: 14 }
+    });
+    const paginas = docPdf.getNumberOfPages();
+    for (let pagina = 1; pagina <= paginas; pagina += 1) {
+      docPdf.setPage(pagina); docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(8); docPdf.setTextColor(90, 100, 112);
+      docPdf.text(`Página ${pagina} de ${paginas}`, 196, 290, { align: 'right' });
+    }
+    guardarPdfConPreview(docPdf, `deuda_proveedores_${obtenerFechaInputLocal()}.pdf`);
   };
 
   const abrirPagoProveedor = (proveedor = null, pedidoCompra = null, pagoEditar = null) => {
@@ -23764,7 +23914,14 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         const nombreNuevoNormalizado = normalizarTextoBusqueda(nombre);
         const nombreAnteriorFlexible = normalizarClaveProveedorFlexible(nombreAnterior || nombre);
         const nombreNuevoFlexible = normalizarClaveProveedorFlexible(nombre);
-        const actualizaciones = (productos || []).flatMap((producto) => {
+        // Los productos se recalculan solo si cambió el nombre o una condición que
+        // mueve el costo: corregir un teléfono no puede cambiar precios de venta.
+        const huellaCondiciones = (origen) => JSON.stringify([
+          normalizarCondicionesCompra(origen).map((cond, index) => [normalizarTextoBusqueda(cond?.nombre || (index === 0 ? 'Contado' : '')), [0, 1, 2, 3, 4].map((i) => parseNumeroConSigno(cond?.descuentos?.[i]) || 0), parseNumeroConSigno(cond?.gastos) || 0]),
+          Boolean(origen?.preciosConIva), Boolean(origen?.aceptaCheques), parseNumeroConSigno(origen?.plazoChequesDias) || 0
+        ]);
+        const afectaProductos = nombreAnterior !== nombre || proveedoresAUnificar.length > 0 || huellaCondiciones(proveedorAEditar) !== huellaCondiciones(payload);
+        const actualizaciones = (afectaProductos ? (productos || []) : []).flatMap((producto) => {
           const costosActuales = obtenerCostosProveedorProducto(producto).map((costo, index) => normalizarProveedorCosto(costo, index));
           const huboCambio = costosActuales.some((costo) => {
             const proveedorNormalizado = normalizarTextoBusqueda(costo?.proveedor || '');
@@ -23820,7 +23977,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
             costoIvaIncluido: costoIvaIncluidoActualizado,
             precio: precioConGananciaActual,
             fechaActualizacion: new Date().toISOString(),
-            fechaActualizacionPrecio: new Date().toISOString()
+            ...(Math.abs(precioConGananciaActual - (parseNumeroBasico(producto?.precio) || 0)) > 0.009 ? { fechaActualizacionPrecio: new Date().toISOString() } : {})
           };
           return [updateDoc(doc(db, 'productos', producto.id), limpiarDatoFirestore(updatePayload))];
         });
@@ -23916,7 +24073,12 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
 
   const eliminarProveedor = async (proveedor = null) => {
     if (!proveedor?.id) return;
-    const confirmar = await confirmarSistema(`¿Eliminar proveedor "${proveedor.nombre}"?`, {
+    const fila = filasProveedores.find((item) => item.prov?.id === proveedor.id);
+    const consecuencias = [
+      fila?.saldo > 0.009 && `Todavía le debés ${formatearDinero(fila.saldo)}: la cuenta sigue figurando, sin ficha.`,
+      fila?.productos > 0 && `Se quita su costo de ${fila.productos} producto(s).`
+    ].filter(Boolean).join(' ');
+    const confirmar = await confirmarSistema(`¿Eliminar a ${proveedor.nombre}? ${consecuencias}`.trim(), {
       tipo: 'danger',
       titulo: 'Eliminar proveedor',
       textoAceptar: 'Eliminar'
@@ -24057,7 +24219,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
 
   const eliminarMarcaRegistro = async (marca = null) => {
     if (!marca?.id) return;
-    const confirmar = await confirmarSistema(`¿Eliminar marca "${marca.nombre}"?`, {
+    const usos = usoMarcas.get(normalizarTextoBusqueda(marca?.nombre || ''))?.productos || 0;
+    const confirmar = await confirmarSistema(`¿Eliminar la marca ${marca.nombre}?${usos ? ` La usan ${usos} producto(s); los productos no se borran.` : ''}`, {
       tipo: 'danger',
       titulo: 'Eliminar marca',
       textoAceptar: 'Eliminar'
@@ -37074,493 +37237,332 @@ function obtenerCategoriaProducto(producto) {
 	        )}
 
 	        {/* --- VISTA: PROVEEDORES --- */}
-	        {puedeVerProveedores && vista === 'proveedores' && (
-          <div className="sf-module-page sf-module-providers h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
-            <div className="sf-screen-header shrink-0 bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-              <div className="flex items-center gap-3">
-                <div className="bg-indigo-600 p-2.5 rounded-xl shadow-sm"><Users size={20} className="text-white"/></div>
-                <div>
-                  <h2 className="text-lg font-bold text-gray-900 tracking-tight">Proveedores</h2>
-                </div>
-              </div>
-              <div className="w-full lg:w-auto flex items-center gap-2">
-                <div className="inline-flex items-center bg-gray-100 border border-gray-200 rounded-xl p-1">
-                  <button
-                    type="button"
-                    onClick={() => setSeccionProveedoresActiva('proveedores')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${
-                      seccionProveedoresActiva === 'proveedores'
-                        ? 'bg-white text-indigo-700 shadow-sm'
-                        : 'text-gray-600 hover:text-gray-800'
-                    }`}
-                  >
-                    Proveedores
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSeccionProveedoresActiva('marcas')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${
-                      seccionProveedoresActiva === 'marcas'
-                        ? 'bg-white text-indigo-700 shadow-sm'
-                        : 'text-gray-600 hover:text-gray-800'
-                    }`}
-                  >
-                    Marcas
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSeccionProveedoresActiva('cuenta');
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${
-                      seccionProveedoresActiva === 'cuenta'
-                        ? 'bg-white text-indigo-700 shadow-sm'
-                        : 'text-gray-600 hover:text-gray-800'
-                    }`}
-                  >
-                    Cuenta corriente
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {seccionProveedoresActiva === 'proveedores' ? (
-              <>
-                <div className="shrink-0 bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col sm:flex-row gap-2 items-start sm:items-center justify-between">
-                  <div className="relative w-full sm:w-96">
-                    <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                    <input
-                      value={busquedaProveedores}
-                      onChange={(e) => setBusquedaProveedores(e.target.value)}
-                      placeholder="Buscar por nombre, CUIT o dirección..."
-                      className="w-full pl-9 pr-3 py-2 bg-white border border-gray-200 rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  </div>
-                  <div className="w-full sm:w-auto flex flex-col sm:flex-row gap-2">
-<button
-                      type="button"
-                      onClick={abrirNuevoProveedor}
-                      className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 px-4 rounded-xl shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1.5 w-full sm:w-auto text-sm uppercase tracking-wider"
-                    >
-                      <Plus size={16} /> Nuevo proveedor
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex flex-1 min-h-0 flex-col bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                  <div className="p-4 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between">
-                    <h3 className="font-bold text-gray-800 text-base uppercase tracking-tight">Listado de proveedores</h3>
-                    <span className="text-xs font-black px-2 py-1 rounded-md bg-indigo-50 border border-indigo-100 text-indigo-700">
-                      {proveedoresVisualizados.length}
-                    </span>
-                  </div>
-                  {proveedoresVisualizados.length === 0 ? (
-                    <div className="p-10 text-center text-gray-400">
-                      <p className="font-bold text-sm">No hay proveedores para mostrar.</p>
+        {puedeVerProveedores && vista === 'proveedores' && (() => {
+          const cuentaAbierta = seccionProveedoresActiva === 'cuenta' && proveedorCuentaSeleccionado;
+          const enMarcas = seccionProveedoresActiva === 'marcas';
+          const buscando = Boolean(textoSeguroTrim(busquedaProveedores, ''));
+          const cabecera = (campo, etiqueta, clase = '') => (
+            <th className={clase} aria-sort={ordenProveedores.campo === campo ? (ordenProveedores.asc ? 'ascending' : 'descending') : undefined}>
+              <button type="button" className="sf-ch-orden" onClick={() => setOrdenProveedores((prev) => ({ campo, asc: prev.campo === campo ? !prev.asc : ['nombre', 'vence'].includes(campo) }))}>{etiqueta}{ordenProveedores.campo === campo && (ordenProveedores.asc ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}</button>
+            </th>
+          );
+          const cargarCompraA = (nombre) => { abrirModalCompraDirecta(); if (nombre) setProveedorCompraSeleccionado(nombre); };
+          const claseVence = (dias) => (dias === null || dias === undefined ? '' : dias <= 0 ? 'is-rojo' : dias <= DIAS_AVISO_VENCIMIENTO ? 'is-ambar' : '');
+          return (
+          <div className="sf-module-page sf-trk sf-pr h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
+            {cuentaAbierta ? (() => {
+              const elegido = proveedorCuentaSeleccionado;
+              const fila = filasProveedores.find((item) => item.prov?.id === elegido?.id) || filasProveedores.find((item) => item.clave === normalizarTextoBusqueda(elegido?.nombre || ''));
+              const prov = fila?.prov || elegido;
+              const estado = estadosCuentaProveedores[prov.nombre] || calcularEstadoCuentaProveedor(prov.nombre);
+              // Saldo después de cada movimiento, del más viejo al más nuevo.
+              let saldo = 0;
+              const movimientosCuenta = [...(estado.movimientosDesc || [])].reverse().map((mov) => {
+                if (mov.tipoMovimiento === 'pago') saldo -= Number(mov.monto || 0) + Number(mov.descuentoProveedor || 0);
+                else if (mov.imputableSaldo) saldo += Number(mov.monto || 0);
+                return { ...mov, saldoAcumulado: saldo };
+              }).reverse();
+              const impagas = movimientosCuenta.filter((mov) => mov.tipoMovimiento === 'compra' && Number(mov.pendiente || 0) > 0.009);
+              const visibles = filtroCuentaProveedor === 'impago' ? impagas : filtroCuentaProveedor === 'todo' ? movimientosCuenta : movimientosCuenta.filter((mov) => mov.tipoMovimiento === filtroCuentaProveedor);
+              return (
+                <>
+                  <div className="sf-trk-bar sf-screen-header shrink-0">
+                    <div className="sf-pr-volver">
+                      <button type="button" className="sf-bud-btn" onClick={() => setSeccionProveedoresActiva('proveedores')}><ArrowRight size={15} style={{ transform: 'rotate(180deg)' }} /> Proveedores</button>
+                      <h2 title={prov.nombre}>{prov.nombre}</h2>
+                      <button type="button" className="sf-ch-enlace" onClick={() => { setBusquedaSelectorProveedoresCuenta(''); setSelectorProveedoresCuentaAbierto(true); }}><Search size={14} /> Cambiar</button>
                     </div>
-                  ) : (
-                    <div className="flex-1 min-h-0 overflow-auto">
-                      <table className="w-full text-left text-sm text-gray-700">
-                        <thead className="text-xs text-gray-500 uppercase bg-gray-50 font-bold border-b border-gray-200">
-                          <tr>
-                            <th className="px-4 py-3">Proveedor</th>
-                            <th className="px-4 py-3">CUIT</th>
-                            <th className="px-4 py-3 text-right">Desc.</th>
-                            <th className="px-4 py-3 text-right">Flete</th>
-                            <th className="px-4 py-3">Factura</th>
-                            <th className="px-4 py-3">Cheques</th>
-                            <th className="px-4 py-3">Ruta</th>
-                            <th className="px-4 py-3 text-right">Acciones</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                          {proveedoresVisualizados.map((prov) => (
-                            <tr key={`prov-row-${prov.id}`} className="hover:bg-indigo-50/30">
-                              <td className="px-4 py-3">
-                                <p className="font-black text-gray-900">{prov.nombre}</p>
-                                <p className="text-[11px] font-bold text-gray-500">{prov.direccion || 'Sin dirección'}</p>
-                              </td>
-                              <td className="px-4 py-3 font-bold text-gray-700">{prov.cuit || '-'}</td>
-                              <td className="px-4 py-3 text-right sf-prov-num">{formatearPorcentaje(prov.descuentoBase || 0)}%</td>
-                              <td className="px-4 py-3 text-right sf-prov-num">{formatearPorcentaje(prov.costoFlete || 0)}%</td>
-                              <td className="px-4 py-3"><span className={`sf-prov-chip ${prov.factura === 'si' ? 'is-yes' : ''}`}>{prov.factura === 'si' ? 'Con factura' : 'Sin factura'}</span></td>
-                              <td className="px-4 py-3 sf-prov-meta">{prov.aceptaCheques ? `${parseNumeroBasico(prov.plazoChequesDias) || 0} días` : 'Sin cheques'}</td>
-                              <td className="px-4 py-3 sf-prov-route">
-                                {(prov.origenLogistico || prov.destinoLogistico) ? (
-                                  <>
-                                    <span className="sf-prov-route-main">{prov.origenLogistico || '?'} → {prov.destinoLogistico || '?'}</span>
-                                    <span className="sf-prov-meta">{prov.distanciaKm ? `${formatearCantidad(prov.distanciaKm)} km` : 'km sin cargar'} · {prov.demoraDias ? `${formatearCantidad(prov.demoraDias)} días` : 'demora sin cargar'}</span>
-                                  </>
-                                ) : <span className="sf-prov-meta">—</span>}
-                              </td>
-                              <td className="px-4 py-3 text-right">
-                                <div className="sf-row-actions">
-                                  <button type="button" onClick={() => abrirCuentaProveedor(prov)} className="p-2 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="Cuenta corriente"><Wallet size={14} /></button>
-                                  <button type="button" onClick={() => editarProveedor(prov)} className="p-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100" title="Editar"><Edit2 size={14} /></button>
-                                  <button type="button" onClick={() => eliminarProveedor(prov)} className="p-2 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100" title="Eliminar"><Trash2 size={14} /></button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                    <div className="sf-pr-botones">
+                      <button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Preparando el PDF…', () => imprimirCuentaProveedor(prov)).catch(async (error) => { console.error('No se pudo descargar la cuenta del proveedor.', error); await notificarSistema('No se pudo generar el PDF de la cuenta. Intentá de nuevo.', { tipo: 'error', titulo: 'Error al descargar PDF' }); })}><FileText size={15} /> PDF</button>
+                      <button type="button" className="sf-bud-btn" onClick={() => cargarCompraA(prov.nombre)}><Plus size={15} /> Cargar compra</button>
+                      <button type="button" className="sf-bud-new" onClick={() => abrirPagoProveedor(prov)}><Banknote size={15} /> Cargar pago</button>
+                    </div>
+                  </div>
+                  <div className="sf-pr-totales shrink-0">
+                    {[
+                      ['Le debés', estado.saldoPendiente, impagas.length ? `${impagas.length} compra(s) sin pagar` : 'Estás al día', 'is-deuda'],
+                      ['Vencido', fila?.vencido || 0, fila?.proximo ? `Lo más próximo ${textoVencimiento(fila.proximo.vencimientoPago)}` : (impagas.length ? 'Ninguna compra tiene vencimiento' : 'Nada pendiente'), 'is-vencido'],
+                      ['A favor tuyo', estado.saldoFavor || 0, 'Se descuenta de las próximas compras', ''],
+                      ['Compras', estado.totalCompras, 'Total recibido', ''],
+                      ['Pagos', estado.totalPagos, Number(estado.totalBonificaciones || 0) > 0.009 ? `Más ${formatearDinero(estado.totalBonificaciones)} de bonificaciones` : 'Total pagado', '']
+                    ].map(([nombre, importe, detalle, clase]) => <div key={nombre} className={`${clase} ${Number(importe || 0) > 0.009 ? '' : 'is-cero'}`}><span>{nombre}</span><strong>{formatearDinero(importe || 0)}</strong><em>{detalle}</em></div>)}
+                  </div>
+                  {(estado.anticiposSinVincular || []).length > 0 && (
+                    <div className="sf-pr-anticipos shrink-0">
+                      <p><b>Anticipos sin usar: {formatearDinero(estado.totalAnticiposSinVincular || 0)}.</b> Ya salieron de la caja. Se descuentan de la deuda cuando los vinculás al cargar la compra.</p>
+                      <ul>{estado.anticiposSinVincular.map((pago) => <li key={pago.id}><span>{formatearFecha(pago.fecha)} · {formatearDinero(parseNumeroBasico(pago.monto))}{pago.numeroComprobante ? ` · ${pago.numeroComprobante}` : ''}</span><button type="button" className="sf-ch-enlace" onClick={() => abrirEdicionPagoProveedor(pago)}>Editar</button></li>)}</ul>
                     </div>
                   )}
-                </div>
-              </>
-            ) : seccionProveedoresActiva === 'cuenta' ? (
-              <>
-	                {(() => {
-	                  const terminoBusquedaCuenta = textoSeguroTrim(busquedaCuentaProveedor, '');
-                  const proveedorPorBusqueda = terminoBusquedaCuenta
-                    ? proveedoresConCuentaCorriente.find((prov) => normalizarTextoBusqueda(prov?.nombre || '') === normalizarTextoBusqueda(terminoBusquedaCuenta))
-                    : null;
-                  const proveedorActivo = proveedorCuentaSeleccionado || proveedorPorBusqueda || null;
-	                  const estadoProveedor = proveedorActivo
-	                    ? (estadosCuentaProveedores[proveedorActivo.nombre] || calcularEstadoCuentaProveedor(proveedorActivo.nombre))
-	                    : { movimientosDesc: [], cargosProcesados: [], pagos: [], totalCompras: 0, totalPagos: 0, saldoPendiente: 0 };
-                  const movimientosProveedorFiltrados = estadoProveedor.movimientosDesc || [];
-                  return (
-                    <div className="flex flex-1 min-h-0 flex-col gap-4">
-                      <div className="shrink-0 bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col gap-3">
-                        <div className="grid grid-cols-1 gap-3 items-start">
-                          <div>
-                            <label className="block text-[10px] font-black uppercase tracking-wider text-gray-500 mb-1">Buscar y seleccionar proveedor</label>
-                            <div className="relative">
-                              <button
-                                type="button"
-                                onClick={() => { setBusquedaSelectorProveedoresCuenta(''); setSelectorProveedoresCuentaAbierto(true); }}
-                                className="absolute left-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50"
-                                title="Abrir proveedores"
-                                aria-label="Abrir proveedores"
-                              >
-                                <Search size={16} />
-                              </button>
-                              <input
-                                value={busquedaCuentaProveedor || proveedorActivo?.nombre || ''}
-                                onChange={(e) => {
-                                  const valor = e.target.value;
-                                  setBusquedaCuentaProveedor(valor);
-                                  if (normalizarTextoBusqueda(valor) !== normalizarTextoBusqueda(proveedorCuentaSeleccionado?.nombre || '')) setProveedorCuentaSeleccionado(null);
-                                  setMostrarSugerenciasCuentaProveedor(true);
-                                }}
-                                onFocus={() => setMostrarSugerenciasCuentaProveedor(true)}
-                                className="w-full pl-11 pr-3 py-2 bg-white border border-gray-200 rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-500"
-                                placeholder="Buscar y seleccionar proveedor..."
-                              />
-                              {mostrarSugerenciasCuentaProveedor && (
-                                <div className="absolute z-30 left-0 right-0 top-full mt-1 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
-                                  {(proveedoresConCuentaCorriente || [])
-                                    .filter((prov) => coincideBusquedaCompuesta([prov?.nombre, prov?.cuit, prov?.direccion, prov?.telefono, prov?.email], busquedaCuentaProveedor))
-                                    .map((prov) => (
-                                      <button
-                                        type="button"
-                                        key={`sugerencia-cuenta-prov-${prov.id}`}
-                                        onMouseDown={(e) => e.preventDefault()}
-                                        onClick={() => {
-                                          setProveedorCuentaSeleccionado(prov);
-                                          setBusquedaCuentaProveedor(prov.nombre || '');
-                                          setMostrarSugerenciasCuentaProveedor(false);
-                                        }}
-                                        className={`w-full text-left px-3 py-2.5 hover:bg-indigo-50 ${proveedorActivo?.id === prov.id ? 'bg-indigo-50' : ''}`}
-                                      >
-                                        <p className="text-sm font-black text-slate-900">{prov.nombre}</p>
-                                        <p className="text-[10px] font-bold text-slate-500">CUIT: {prov.cuit || '-'} · {prov.telefono || 'Sin teléfono'}</p>
-                                      </button>
-                                    ))}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                        {proveedorActivo && <div className="grid grid-cols-2 md:grid-cols-4 gap-2 w-full xl:w-[680px]">
-                          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
-                            <p className="text-[10px] font-black uppercase text-slate-500">Compras</p>
-                            <p className="text-sm font-black text-slate-900">{formatearDinero(estadoProveedor.totalCompras)}</p>
-                          </div>
-                          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2">
-                            <p className="text-[10px] font-black uppercase text-emerald-700">Pagos</p>
-                            <p className="text-sm font-black text-emerald-800">{formatearDinero(estadoProveedor.totalPagos)}</p>
-                          </div>
-                          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
-                            <p className="text-[10px] font-black uppercase text-amber-700">Bonificaciones</p>
-                            <p className="text-sm font-black text-amber-800">{formatearDinero(estadoProveedor.totalBonificaciones || 0)}</p>
-                          </div>
-                          <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2">
-                            <p className="text-[10px] font-black uppercase text-red-700">Saldo</p>
-                            <p className="text-sm font-black text-red-800">{formatearDinero(estadoProveedor.saldoPendiente)}</p>
-                          </div>
-                          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
-                            <p className="text-[10px] font-black uppercase text-amber-700">A favor</p>
-                            <p className="text-sm font-black text-amber-800">{formatearDinero(estadoProveedor.saldoFavor || 0)}</p>
-                          </div>
-                        </div>}
-                        {proveedorActivo && (estadoProveedor.anticiposSinVincular || []).length > 0 && (
-                          <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5">
-                            <p className="text-[10px] font-black uppercase tracking-wider text-amber-800">Anticipos sin vincular · {formatearDinero(estadoProveedor.totalAnticiposSinVincular || 0)}</p>
-                            <p className="mt-0.5 text-[11px] font-bold text-amber-900">Ya salieron de caja como gasto y no figuran como saldo a favor. Se descuentan de la deuda cuando los vinculás al cargar la compra en cuenta corriente.</p>
-                            <ul className="mt-1.5 space-y-0.5">
-                              {estadoProveedor.anticiposSinVincular.map((pago) => (
-                                <li key={`anticipo-sin-vincular-${pago.id}`} className="flex items-center justify-between gap-2 text-[11px] font-bold text-amber-900">
-                                  <span>{formatearFecha(pago.fecha)} · {formatearDinero(parseNumeroBasico(pago.monto))}{pago.numeroComprobante ? ` · ${pago.numeroComprobante}` : ''}</span>
-                                  <button type="button" onClick={() => abrirEdicionPagoProveedor(pago)} className="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-black uppercase text-amber-800 hover:bg-amber-100">Editar</button>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
-                        {proveedorActivo && (
-                          <div className="sf-prov-info">
-                            <span><em>CUIT</em> {proveedorActivo.cuit || '—'}</span>
-                            <span><em>Teléfono</em> {proveedorActivo.telefono || '—'}</span>
-                            <span><em>Factura</em> {proveedorActivo.factura === 'si' ? 'Sí' : proveedorActivo.factura === 'no' ? 'No' : '—'}</span>
-                            <span><em>Cheques</em> {proveedorActivo.aceptaCheques ? `Sí, ${parseNumeroBasico(proveedorActivo.plazoChequesDias) || 0} días` : 'No informado'}</span>
-                          </div>
-                        )}
+                  <div className="sf-trk-panel sf-ch-lista flex-1 min-h-0">
+                    <div className="sf-trk-panel-head shrink-0">
+                      <div className="sf-trk-tabs">
+                        {[['todo', 'Todo', movimientosCuenta.length], ['impago', 'Sin pagar', impagas.length], ['compra', 'Compras', null], ['pago', 'Pagos', null]].map(([clave, nombre, cantidad]) => <button key={clave} type="button" className={filtroCuentaProveedor === clave ? 'is-on' : ''} onClick={() => setFiltroCuentaProveedor(clave)}>{nombre}{cantidad !== null && <em>{cantidad}</em>}</button>)}
                       </div>
+                      <p className="sf-ch-total sf-pr-ayuda">Tocá una fila para ver el detalle</p>
+                    </div>
+                    {visibles.length === 0 ? (
+                      <div className="sf-trk-empty"><FileText size={26} /><p>{movimientosCuenta.length ? 'No hay movimientos con ese filtro.' : 'Este proveedor todavía no tiene compras ni pagos.'}</p></div>
+                    ) : (
+                      <div className="sf-trk-scroll flex-1 min-h-0 overflow-auto">
+                        <table className="sf-trk-table sf-ch-tabla">
+                          <thead><tr><th>Fecha</th><th>Movimiento</th><th>Situación</th><th className="sf-r">Debe</th><th className="sf-r">Haber</th><th className="sf-r">Saldo</th><th className="sf-r">Acciones</th></tr></thead>
+                          <tbody>
+                            {visibles.map((mov) => {
+                              const esPago = mov.tipoMovimiento === 'pago';
+                              const clave = `${mov.tipoMovimiento}-${mov.id}`;
+                              const abierto = movProveedorAbierto === clave;
+                              const pendiente = Number(mov.pendiente || 0);
+                              const dias = pendiente > 0.009 ? diasEntreFechasInput(hoyInput, mov.vencimientoPago) : null;
+                              const pedido = esPago ? null : obtenerPedidoCompraPorId(mov.pedidoId);
+                              return (
+                                <React.Fragment key={clave}>
+                                  <tr className={`sf-trk-row ${abierto ? 'is-open' : ''}`} onClick={() => setMovProveedorAbierto(abierto ? '' : clave)}>
+                                    <td className="sf-nowrap">{formatearFecha(mov.fecha || mov.fechaCreacion)}</td>
+                                    <td className="sf-ch-doble"><span>{esPago ? `Pago ${mov.numeroComprobante || ''}`.trim() : nombreComprobanteCompra(mov)}{(mov.adjuntos || []).length > 0 && <Paperclip size={12} />}</span><em>{esPago ? obtenerEtiquetaMetodoPago(mov.metodoPago) : [!nombreComprobanteCompra(mov).includes('PC-') && `PC-${mov.numero}`, `${(mov.items || []).length} ítem(s)`].filter(Boolean).join(' · ')}</em></td>
+                                    <td className="sf-ch-doble" onClick={esPago ? undefined : (e) => { if (e.target.closest('button')) e.stopPropagation(); }}>
+                                      {esPago ? (Number(mov.saldoFavorGenerado || 0) > 0.009 ? <><span>Quedó a favor</span><em>{formatearDinero(mov.saldoFavorGenerado)}</em></> : <span>Aplicado</span>)
+                                        : !mov.imputableSaldo ? <><span>{obtenerEtiquetaEstadoCompraProveedor(pedido)}</span><em>No suma hasta recibirla</em></>
+                                          : pendiente <= 0.009 ? <span className="sf-pr-ok"><Check size={14} /> Pagada</span>
+                                            : <><span>{pendiente < Number(mov.monto || 0) - 0.009 ? `Falta ${formatearDinero(pendiente)}` : 'Sin pagar'}</span><button type="button" className={`sf-vto-link ${claseVence(dias)}`} title="Cambiar el vencimiento" onClick={() => abrirVencimientoCompra(mov)}>{mov.vencimientoPago ? `${formatearFechaInputLocal(mov.vencimientoPago)} · ${textoVencimiento(mov.vencimientoPago)}` : 'Poner vencimiento'}</button></>}
+                                    </td>
+                                    <td className="sf-r sf-nowrap">{esPago ? '' : <span className={mov.imputableSaldo ? '' : 'sf-muted'}>{formatearDinero(mov.monto || 0)}</span>}</td>
+                                    <td className="sf-r sf-nowrap">{esPago ? formatearDinero(Number(mov.monto || 0) + Number(mov.descuentoProveedor || 0)) : ''}</td>
+                                    <td className="sf-r sf-nowrap sf-trk-amount">{mov.saldoAcumulado < -0.009 ? `A favor ${formatearDinero(-mov.saldoAcumulado)}` : formatearDinero(Math.max(0, mov.saldoAcumulado))}</td>
+                                    <td className="sf-r" onClick={(e) => e.stopPropagation()}>
+                                      <div className="sf-row-actions">
+                                        {esPago ? (
+                                          <>
+                                            <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => previsualizarPdfPagoProveedor(mov))} title="Ver recibo"><Eye size={14} /></button>
+                                            <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => construirPdfPagoProveedor(mov))} title="Descargar recibo"><Download size={14} /></button>
+                                            <button type="button" onClick={() => abrirEdicionPagoProveedor(mov)} title="Editar pago"><Edit2 size={14} /></button>
+                                            <button type="button" onClick={() => eliminarPagoProveedor(mov)} title="Eliminar pago"><Trash2 size={14} /></button>
+                                          </>
+                                        ) : (
+                                          <>
+                                            {pendiente > 0.009 && <button type="button" onClick={() => { abrirPagoProveedor(prov, pedido); setFormPagoProveedor((prev) => ({ ...prev, monto: String(Math.round(pendiente * 100) / 100) })); }} title="Pagar esta compra"><Banknote size={14} /></button>}
+                                            <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfCompraProveedor(mov.pedidoId))} title="Descargar compra"><Download size={14} /></button>
+                                            <button type="button" onClick={() => abrirPedidoCompraGuardado(pedido)} title="Editar compra"><Edit2 size={14} /></button>
+                                            <button type="button" onClick={() => { if (pedido) eliminarPedidoCompraGuardado(pedido); }} title="Eliminar compra"><Trash2 size={14} /></button>
+                                          </>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                  {abierto && (
+                                    <tr className="sf-pr-detalle"><td colSpan="7">
+                                      {esPago ? (
+                                        <div>
+                                          {(mov.aplicacionesComprobantes || []).length > 0 ? <ul>{mov.aplicacionesComprobantes.map((apl, i) => <li key={i}><span>Pagó PC-{apl.pedidoCompraNumero || apl.pedidoCompraId || '-'}</span><b>{formatearDinero(apl.montoAplicado || 0)}</b></li>)}</ul> : <p>{mov.pedidoCompraNumero ? `Pagó PC-${mov.pedidoCompraNumero}.` : 'Pago general: se aplicó a las compras más viejas.'}</p>}
+                                          {Number(mov.descuentoProveedor || 0) > 0.009 && <p>Incluye {formatearDinero(mov.descuentoProveedor)} de bonificación.</p>}
+                                          {Number(mov.saldoFavorConsumido || 0) > 0.009 && <p>Saldo a favor ya usado: {formatearDinero(mov.saldoFavorConsumido)}.</p>}
+                                          {mov.notas && <p>{mov.notas}</p>}
+                                        </div>
+                                      ) : (
+                                        <div>
+                                          <ul>{(mov.items || []).map((item, i) => <li key={i}><span>{formatearCantidad(item.cantidad)} {textoSeguroTrim(item.unidad, 'unid')} · {textoSeguroTrim(item.descripcion, 'Ítem')}</span><b>{formatearDinero(item.subtotal || 0)}</b></li>)}
+                                            {[['IVA 21%', mov.iva21], ['IVA 10,5%', mov.iva105], ['Ingresos Brutos', mov.ingresosBrutos], ['Flete', mov.flete], ['Ajuste', mov.ajusteMonto]].filter(([, n]) => Math.abs(Number(n || 0)) > 0.009).map(([nombre, n]) => <li key={nombre}><span>{nombre}</span><b>{formatearDinero(n)}</b></li>)}</ul>
+                                          <p>Pedida el {formatearFecha(mov.fechaPedido)}{mov.fechaRecepcion ? `, recibida el ${formatearFecha(mov.fechaRecepcion)}` : ''}.{(mov.pagosAplicados || []).length ? ` Pagos: ${mov.pagosAplicados.map((pago) => `${formatearFecha(pago.fecha)} ${formatearDinero(pago.monto || 0)}`).join(' · ')}.` : ''}</p>
+                                        </div>
+                                      )}
+                                    </td></tr>
+                                  )}
+                                </React.Fragment>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })() : (
+              <>
+                <div className="sf-trk-bar sf-screen-header shrink-0">
+                  <div className="sf-trk-title"><span className="sf-trk-ico"><Building2 size={16} /></span><h2>Proveedores</h2></div>
+                  <div className="sf-trk-tabs" role="tablist">
+                    <button type="button" role="tab" aria-selected={!enMarcas} className={enMarcas ? '' : 'is-on'} onClick={() => setSeccionProveedoresActiva('proveedores')}>Proveedores <em>{filasProveedores.length}</em></button>
+                    <button type="button" role="tab" aria-selected={enMarcas} className={enMarcas ? 'is-on' : ''} onClick={() => setSeccionProveedoresActiva('marcas')}>Marcas <em>{(marcas || []).length}</em></button>
+                  </div>
+                  <div className="sf-trk-search">
+                    <Search size={15} />
+                    <input type="text" value={enMarcas ? busquedaMarcas : busquedaProveedores} onChange={(e) => (enMarcas ? setBusquedaMarcas : setBusquedaProveedores)(e.target.value)} placeholder={enMarcas ? 'Buscar marca' : 'Buscar por nombre, CUIT, teléfono o dirección'} />
+                    {(enMarcas ? busquedaMarcas : busquedaProveedores).trim() && <button type="button" className="sf-trk-clear" onClick={() => (enMarcas ? setBusquedaMarcas : setBusquedaProveedores)('')} aria-label="Limpiar búsqueda"><X size={14} /></button>}
+                  </div>
+                  <button type="button" className="sf-bud-new" onClick={enMarcas ? abrirNuevaMarca : abrirNuevoProveedor}><Plus size={16} /> {enMarcas ? 'Nueva marca' : 'Nuevo proveedor'}</button>
+                </div>
 
-                      {!proveedorActivo ? (
-                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-10 text-center text-gray-400">
-                          <Wallet size={34} className="mx-auto mb-3 opacity-30" />
-                          <p className="font-bold text-sm">Elegí un proveedor en el buscador para ver su cuenta corriente.</p>
+                {enMarcas ? (
+                  <div className="sf-trk-panel sf-ch-lista flex-1 min-h-0">
+                    {marcasVisualizadas.length === 0 ? <div className="sf-trk-empty"><ImageIcon size={26} /><p>{busquedaMarcas.trim() ? 'Ninguna marca coincide con la búsqueda.' : 'Todavía no cargaste marcas.'}</p></div> : (
+                      <div className="sf-trk-scroll flex-1 min-h-0 overflow-auto">
+                        <table className="sf-trk-table sf-ch-tabla">
+                          <thead><tr><th>Marca</th><th className="sf-r">Productos</th><th>Proveedores</th><th className="sf-r">Acciones</th></tr></thead>
+                          <tbody>
+                            {marcasVisualizadas.map((marca) => {
+                              const uso = usoMarcas.get(normalizarTextoBusqueda(marca?.nombre || ''));
+                              const nombres = uso ? Array.from(uso.proveedores.entries()).sort((a, b) => b[1] - a[1]).map(([nombre]) => nombre) : [];
+                              return (
+                                <tr key={marca.id} className="sf-trk-row" onDoubleClick={() => editarMarcaRegistro(marca)}>
+                                  <td><span className="sf-pr-marca"><i>{marca.logo ? <img src={marca.logo} alt="" /> : <ImageIcon size={15} />}</i>{marca.nombre || 'Sin nombre'}</span></td>
+                                  <td className="sf-r">{uso?.productos || <span className="sf-muted">Ninguno</span>}</td>
+                                  <td>{nombres.length ? `${nombres.slice(0, 3).join(', ')}${nombres.length > 3 ? ` y ${nombres.length - 3} más` : ''}` : <span className="sf-muted">—</span>}</td>
+                                  <td className="sf-r"><div className="sf-row-actions"><button type="button" onClick={() => editarMarcaRegistro(marca)} title="Editar"><Edit2 size={14} /></button><button type="button" onClick={() => eliminarMarcaRegistro(marca)} title="Eliminar"><Trash2 size={14} /></button></div></td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <div className="sf-ch-resumen sf-pr-resumen shrink-0">
+                      {[
+                        ['deuda', 'Les debés', resumenProveedores.deuda, 'Total a proveedores'],
+                        ['vencido', 'Vencido', resumenProveedores.vencido, 'Ya pasó la fecha de pago'],
+                        ['semana', 'Vence en 7 días', resumenProveedores.semana, 'Compras por pagar'],
+                        ['favor', 'A favor y anticipos', resumenProveedores.favor, 'Plata tuya en proveedores']
+                      ].map(([clave, etiqueta, dato, detalle]) => (
+                        <button key={clave} type="button" aria-pressed={filtroProveedores === clave && !buscando} onClick={() => { setBusquedaProveedores(''); setFiltroProveedores(filtroProveedores === clave && !buscando ? 'todos' : clave); }} className={`sf-ch-kpi is-${clave} ${filtroProveedores === clave && !buscando ? 'is-active' : ''} ${dato.cantidad ? '' : 'is-cero'}`}>
+                          <span>{etiqueta} <b>{dato.cantidad}</b></span><strong>{formatearDinero(dato.importe)}</strong><em>{detalle}</em>
+                        </button>
+                      ))}
+                      <div className="sf-ch-agenda">
+                        <span>Cuándo hay que pagar</span>
+                        <div>
+                          {(() => {
+                            const maximo = Math.max(1, ...resumenProveedores.agenda.map((tramo) => tramo.importe));
+                            return resumenProveedores.agenda.map((tramo) => (
+                              <div key={tramo.clave} className={`is-${tramo.clave}`} title={`${tramo.cantidad} compra(s) · ${formatearDinero(tramo.importe)}`}>
+                                <b>{tramo.importe > 0 ? formatearDinero(tramo.importe).replace(/,\d{2}$/, '') : '—'}</b>
+                                <i style={{ height: `${tramo.importe > 0 ? Math.max(3, (tramo.importe / maximo) * 34) : 1}px` }} />
+                                <small>{tramo.etiqueta}</small>
+                              </div>
+                            ));
+                          })()}
                         </div>
-                      ) : (
-                        <div className="grid flex-1 min-h-0 grid-cols-1 gap-4">
-                          <div className="flex flex-1 min-h-0 flex-col bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-                            <div className="px-4 py-3 border-b border-gray-100 bg-gray-50/60 flex flex-wrap items-center justify-between gap-2">
-                                <div>
-                                  <h3 className="font-black text-slate-900 uppercase tracking-tight">Cuenta corriente del proveedor</h3>
-                                  <p className="text-[11px] font-bold text-slate-500">Pedidos recibidos, detalle comprado, pagos y saldo pendiente.</p>
-                                </div>
-                              <div className="flex items-center gap-2">
-                                <button type="button" onClick={() => { abrirModalCompraDirecta(); if (proveedorActivo?.nombre) setProveedorCompraSeleccionado(proveedorActivo.nombre); }} className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5"><Plus size={14} /> Cargar compra</button>
-                                <button type="button" disabled={!proveedorActivo} onClick={() => abrirPagoProveedor(proveedorActivo)} className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5"><Plus size={14} /> Cargar pago</button>
-                                <button type="button" disabled={!proveedorActivo} onClick={() => ejecutarConCarga('Preparando la impresión…', () => imprimirCuentaProveedor(proveedorActivo)).catch(async (error) => { console.error('No se pudo descargar la cuenta del proveedor.', error); const detalleErrorPdf = textoSeguroTrim(error?.message, 'Error desconocido'); await notificarSistema(`No se pudo generar el PDF de la cuenta del proveedor. Detalle: ${detalleErrorPdf}`, { tipo: 'error', titulo: 'Error al descargar PDF' }); })} className="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 text-slate-700 text-xs font-black uppercase tracking-wider flex items-center gap-1.5"><Printer size={14} /> Imprimir</button>
-                                <span className="px-2 py-1 rounded-md bg-slate-100 text-slate-700 text-xs font-black">{movimientosProveedorFiltrados.length}</span>
+                      </div>
+                    </div>
+
+                    {(() => {
+                      const activa = filasProveedoresVisibles.find((fila) => fila.clave === proveedorFichaClave) || filasProveedoresVisibles[0] || null;
+                      return (
+                        <div className="sf-ch-cuerpo flex-1 min-h-0">
+                          <div className="sf-trk-panel sf-ch-lista">
+                            <div className="sf-trk-panel-head shrink-0">
+                              <SelectSF className="sf-ch-filtro" value={buscando ? 'todos' : filtroProveedores} onChange={(e) => { setBusquedaProveedores(''); setFiltroProveedores(e.target.value); }} aria-label="Mostrar">
+                                <option value="todos">Todos los proveedores</option>
+                                <option value="deuda">Con deuda</option>
+                                <option value="vencido">Con deuda vencida</option>
+                                <option value="semana">Vence en 7 días</option>
+                                <option value="favor">Con saldo a favor o anticipos</option>
+                                <option value="sin_ficha">Sin ficha cargada</option>
+                              </SelectSF>
+                              <p className="sf-ch-total">{filasProveedoresVisibles.length} proveedor(es) · <b>{formatearDinero(filasProveedoresVisibles.reduce((acc, fila) => acc + fila.saldo, 0))}</b></p>
+                              <div className="sf-trk-filters">
+                                <button type="button" className="sf-bud-btn" disabled={!filasProveedoresVisibles.length} onClick={exportarExcelProveedores}><FileDown size={15} /> Excel</button>
+                                <button type="button" className="sf-bud-btn" disabled={!filasProveedoresVisibles.length} onClick={() => ejecutarConCarga('Generando PDF…', generarPdfDeudaProveedores)}><FileText size={15} /> PDF de deuda</button>
                               </div>
                             </div>
-                            {(() => { const remitosProveedor = estadoProveedor.cargosProcesados || []; const pagosProveedor = estadoProveedor.pagos || []; return <details className="sf-prov-overview"><summary>Remitos y pagos aplicados <span>{remitosProveedor.length} remito(s) · {pagosProveedor.length} pago(s)</span></summary><div className="grid grid-cols-1 xl:grid-cols-2 gap-3 p-3 border-b border-slate-200 bg-slate-50"><div className="rounded-xl border border-indigo-200 bg-white overflow-hidden"><div className="px-3 py-2 border-b border-indigo-100 bg-indigo-50"><h4 className="text-xs font-black uppercase tracking-wider text-indigo-900">Remitos y facturas recibidas</h4><p className="text-[10px] font-bold text-indigo-700">Compras separadas de los pagos.</p></div><div className="max-h-60 overflow-y-auto divide-y divide-slate-100">{remitosProveedor.length ? remitosProveedor.map((cargo) => <div key={`prov-remito-resumen-${cargo.id}`} className="px-3 py-2"><div className="flex items-start justify-between gap-2"><div><p className="text-xs font-black text-slate-900">{cargo.remitoProveedor ? `Remito ${cargo.remitoProveedor}` : `Pedido PC-${cargo.numero || '000000'}`}</p><p className="text-[10px] font-bold text-slate-500">{cargo.fecha ? formatearFecha(cargo.fecha) : '-'} · Total {formatearDinero(cargo.monto || 0)}</p></div><span className="text-[10px] font-black text-amber-700">Pendiente {formatearDinero(cargo.pendiente || 0)}</span></div>{(cargo.tipoComprobanteProveedor || cargo.numeroComprobanteProveedor) && <p className="mt-1 text-[10px] font-black text-blue-700">Factura {cargo.tipoComprobanteProveedor || 'B'}: {cargo.numeroComprobanteProveedor || '-'}</p>}{cargo.pagosAplicados?.length ? <p className="mt-1 text-[10px] font-bold text-emerald-700">Pagos aplicados: {cargo.pagosAplicados.map((item) => formatearDinero(item.monto || 0)).join(' · ')}</p> : <p className="mt-1 text-[10px] font-bold text-slate-400">Sin pagos aplicados</p>}</div>) : <p className="p-5 text-center text-xs font-bold text-slate-400">No hay remitos recibidos.</p>}</div></div><div className="rounded-xl border border-emerald-200 bg-white overflow-hidden"><div className="px-3 py-2 border-b border-emerald-100 bg-emerald-50"><h4 className="text-xs font-black uppercase tracking-wider text-emerald-900">Pagos realizados</h4><p className="text-[10px] font-bold text-emerald-700">Cada pago y a qué compra/remito se aplicó.</p></div><div className="max-h-60 overflow-y-auto divide-y divide-slate-100">{pagosProveedor.length ? pagosProveedor.map((pago) => <div key={`prov-pago-resumen-${pago.id}`} className="px-3 py-2"><div className="flex items-start justify-between gap-2"><div><p className="text-xs font-black text-slate-900">{pago.numeroComprobante || 'Pago'} · {formatearFecha(pago.fecha || pago.fechaCreacion)}</p><p className="text-[10px] font-bold text-slate-500">{obtenerEtiquetaMetodoPago(pago.metodoPago)}</p></div><span className="text-sm font-black text-emerald-700">{formatearDinero(pago.monto || 0)}</span></div>{pago.aplicacionesComprobantes?.length ? <p className="mt-1 text-[10px] font-bold text-emerald-700">Aplicado a: {pago.aplicacionesComprobantes.map((item) => `PC-${item.pedidoCompraId || '-'} (${formatearDinero(item.montoAplicado || 0)})`).join(' · ')}</p> : pago.pedidoCompraNumero ? <p className="mt-1 text-[10px] font-bold text-emerald-700">Aplicado a: PC-{pago.pedidoCompraNumero}</p> : <p className="mt-1 text-[10px] font-bold text-amber-700">Pago sin imputación detallada</p>}</div>) : <p className="p-5 text-center text-xs font-bold text-slate-400">No hay pagos realizados.</p>}</div></div></div></details>; })()}
-                            {movimientosProveedorFiltrados.length === 0 ? (
-                              <div className="p-10 text-center text-gray-400">
-                                <FileText size={34} className="mx-auto mb-3 opacity-30" />
-                                <p className="font-bold text-sm">
-                                  {terminoBusquedaCuenta
-                                    ? 'No se encontraron movimientos para la búsqueda indicada.'
-                                    : 'Este proveedor todavía no tiene compras recibidas ni pagos.'}
-                                </p>
-                              </div>
+                            {filasProveedoresVisibles.length === 0 ? (
+                              <div className="sf-trk-empty"><Building2 size={26} /><p>{buscando ? 'Ningún proveedor coincide con la búsqueda.' : filasProveedores.length ? 'Ningún proveedor en esta situación.' : 'Todavía no cargaste proveedores.'}</p></div>
                             ) : (
-                              <div className="flex-1 min-h-0 overflow-auto">
-                                <table className="w-full text-left text-sm text-slate-700">
-                                  <thead className="text-[10px] uppercase tracking-wider bg-slate-900 text-white">
-                                    <tr>
-	                                      <th className="px-3 py-2">Fechas</th>
-                                      <th className="px-3 py-2">Movimiento</th>
-                                      <th className="px-3 py-2">Detalle</th>
-                                      <th className="px-3 py-2">Pago / comp.</th>
-                                      <th className="px-3 py-2 text-right">Debe</th>
-                                      <th className="px-3 py-2 text-right">Haber</th>
-                                      <th className="px-3 py-2 text-right">Pendiente</th>
-                                      <th className="px-3 py-2 text-right">Acciones</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-gray-100">
-                                    {movimientosProveedorFiltrados.map((mov) => {
-                                      const esPago = mov.tipoMovimiento === 'pago';
-                                      const detalleItems = !esPago
-                                        ? (mov.items || []).map((item) => `${parseNumeroBasico(item?.cantidad) || 0} ${textoSeguroTrim(item?.unidad, 'unid')} ${textoSeguroTrim(item?.descripcion, 'Item')}`).join(' · ')
-                                        : '';
-                                      return (
-                                        <tr key={`mov-prov-${mov.tipoMovimiento}-${mov.id}`} className={esPago ? 'bg-emerald-50/20' : 'hover:bg-slate-50'}>
-	                                          <td className="px-3 py-2 font-bold whitespace-nowrap">
-	                                            {esPago ? (
-	                                              <>
-	                                                <p>{formatearFecha(mov.fecha || mov.fechaCreacion)}</p>
-	                                                <p className="text-[10px] font-bold text-slate-400">Abono</p>
-	                                              </>
-	                                            ) : (
-	                                              <>
-	                                                <p>Pedido: {formatearFecha(mov.fechaPedido || mov.fecha)}</p>
-	                                                <p className="text-[10px] font-bold text-slate-500">Recibido: {mov.fechaRecepcion ? formatearFecha(mov.fechaRecepcion) : '—'} · Abonado: {mov.fechaPago ? formatearFecha(mov.fechaPago) : '—'}</p>
-	                                              </>
-	                                            )}
-	                                          </td>
-                                          <td className="px-3 py-2">
-                                            <span className={`px-2 py-1 rounded-md text-[10px] font-black uppercase ${esPago ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-indigo-50 border border-indigo-200 text-indigo-700'}`}>
-	                                              {esPago ? 'Pago' : obtenerEtiquetaEstadoCompraProveedor(obtenerPedidoCompraPorId(mov?.pedidoId))}
-                                            </span>
-                                          </td>
-                                          <td className="px-3 py-2 min-w-[260px]">
-                                            <p className="font-bold text-slate-900">{esPago ? (mov.notas || 'Pago a proveedor') : mov.descripcion}</p>
-                                            <p className="text-[10px] font-bold text-slate-500 line-clamp-2">{esPago ? `${obtenerEtiquetaMetodoPago(mov.metodoPago)}${Number(mov.saldoFavorConsumido || 0) > 0.009 ? ` · saldo a favor utilizado ${formatearDinero(mov.saldoFavorConsumido)}` : ''}${Number(mov.saldoFavorGenerado || 0) > 0.009 ? ` · disponible ${formatearDinero(mov.saldoFavorGenerado)}` : ''}${(mov.adjuntos || []).length ? ` · ${mov.adjuntos.length} adjunto(s)` : ''}` : detalleItems}</p>
-                                          </td>
-	                                          <td className="px-3 py-2 text-xs font-bold text-slate-600">
-	                                            {esPago
-	                                              ? (mov.numeroComprobante || '-')
-	                                              : (
-	                                                <>
-	                                                  <p>PC-{mov.numero || '000000'}</p>
-	                                                  <p className="text-[10px] text-slate-400">{mov.metodoPago ? obtenerEtiquetaMetodoPago(mov.metodoPago) : 'Sin pago'}</p>
-	                                                </>
-	                                              )}
-	                                          </td>
-                                          <td className="px-3 py-2 text-right font-black text-red-700">{esPago ? '-' : formatearDinero(mov.monto || 0)}</td>
-                                          <td className="px-3 py-2 text-right font-black text-emerald-700">{esPago ? formatearDinero(mov.monto || 0) : '-'}</td>
-                                          <td className="px-3 py-2 text-right font-black text-amber-700">{esPago ? '-' : formatearDinero(mov.pendiente || 0)}
-                                            {!esPago && (Number(mov.pendiente || 0) > 0.009 || mov.vencimientoPago) && (() => {
-                                              const dias = Number(mov.pendiente || 0) > 0.009 ? diasEntreFechasInput(obtenerFechaInputLocal(), mov.vencimientoPago) : null;
-                                              return (
-                                                <button type="button" className={`sf-vto-link ${dias === null ? '' : dias <= 0 ? 'is-rojo' : dias <= DIAS_AVISO_VENCIMIENTO ? 'is-ambar' : ''}`} title="Cambiar el vencimiento de esta compra" onClick={(e) => { e.stopPropagation(); abrirVencimientoCompra(mov); }}>
-                                                  {mov.vencimientoPago ? <><b>{formatearFechaInputLocal(mov.vencimientoPago)}</b>{dias !== null ? ` · ${textoVencimiento(mov.vencimientoPago)}` : ''}</> : 'Poner vencimiento'}
-                                                </button>
-                                              );
-                                            })()}
-                                          </td>
-                                          <td className="px-3 py-2 text-right">
-                                            {esPago ? (
-                                              <div className="sf-row-actions">
-                                                <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => previsualizarPdfPagoProveedor(mov))} className="p-1.5 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="Previsualizar recibo PDF">
-                                                  <Eye size={12} />
-                                                </button>
-                                                <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => construirPdfPagoProveedor(mov))} className="p-1.5 rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100" title="Descargar recibo PDF">
-                                                  <Download size={12} />
-                                                </button>
-                                                <button type="button" onClick={() => abrirEdicionPagoProveedor(mov)} className="p-1.5 rounded-md border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100" title="Editar pago">
-                                                  <Edit2 size={12} />
-                                                </button>
-                                                <button type="button" onClick={() => eliminarPagoProveedor(mov)} className="p-1.5 rounded-md border border-red-200 bg-red-50 text-red-700 hover:bg-red-100" title="Eliminar pago">
-                                                  <Trash2 size={12} />
-                                                </button>
-                                              </div>
-                                            ) : (
-                                              <div className="sf-row-actions">
-                                                <button
-                                                  type="button"
-                                                  onClick={async () => {
-                                                    const pedido = obtenerPedidoCompraPorId(mov?.pedidoId);
-                                                    if (!pedido) return;
-                                                    const filas = construirFilasPedidoCompra(pedido?.items || []);
-                                                    if (!filas.length) return;
-                                                    await generarPdfPedidoCompra({
-                                                      items: filas,
-                                                      titulo: `Pedido de compra: PC-${textoSeguroTrim(pedido?.numero, '000000')}`,
-                                                      nombreArchivo: `pedido_compra_pc_${textoSeguroTrim(pedido?.numero, '000000')}`,
-                                                      incluirImagenes: Boolean(pedido?.incluirImagenes),
-                                                      mostrarPrecioUnitario: pedido?.mostrarPrecioUnitario !== false,
-                                                      mostrarSubtotal: pedido?.mostrarSubtotal !== false,
-                                                      mostrarTotal: pedido?.mostrarTotal !== false,
-                                                      notas: pedido?.notas || '',
-                                                      numeroPedido: `PC-${textoSeguroTrim(pedido?.numero, '000000')}`,
-                                                      fechaPedido: pedido?.fechaPedido || pedido?.fechaComprobante || '',
-                                                      transporte: pedido?.transporte || '',
-                                                      incluirTransporte: Boolean(pedido?.mostrarTransporte),
-                                                      resumenImpuestos: obtenerResumenImpuestosCompraGuardada(pedido)
-                                                    });
-                                                  }}
-                                                  className="p-1.5 rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
-                                                  title="Descargar PDF de la compra"
-                                                >
-                                                  <Download size={12} />
-                                                </button>
-                                                <button type="button" onClick={() => abrirPedidoCompraGuardado((pedidosCompra || []).find((p) => p.id === mov.pedidoId))} className="p-1.5 rounded-md border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100" title="Editar compra" aria-label="Editar compra">
-                                                  <Edit2 size={12} />
-                                                </button>
-                                                <button type="button" onClick={() => { const pedidoEliminar = (pedidosCompra || []).find((p) => p.id === mov.pedidoId); if (pedidoEliminar) eliminarPedidoCompraGuardado(pedidoEliminar); }} className="p-1.5 rounded-md border border-red-200 bg-red-50 text-red-700 hover:bg-red-100" title="Eliminar compra (revierte stock y precios)" aria-label="Eliminar compra">
-                                                  <Trash2 size={12} />
-                                                </button>
-                                              </div>
-                                            )}
-                                          </td>
-                                        </tr>
-                                      );
-                                    })}
+                              <div className="sf-trk-scroll flex-1 min-h-0 overflow-auto">
+                                <table className="sf-trk-table sf-ch-tabla">
+                                  <thead><tr>{cabecera('nombre', 'Proveedor')}<th>Contacto</th>{cabecera('productos', 'Productos', 'sf-r')}{cabecera('compra', 'Última compra')}{cabecera('vence', 'Próximo pago')}{cabecera('saldo', 'Le debés', 'sf-r')}</tr></thead>
+                                  <tbody>
+                                    {filasProveedoresVisibles.map((fila) => (
+                                      <tr key={fila.clave} className={`sf-trk-row ${activa?.clave === fila.clave ? 'is-open' : ''}`} aria-selected={activa?.clave === fila.clave} onClick={() => setProveedorFichaClave(fila.clave)} onDoubleClick={() => abrirCuentaProveedor(fila.prov)}>
+                                        <td className="sf-ch-doble"><span title={fila.prov.nombre}>{fila.prov.nombre}{fila.sinFicha && <b className="sf-ch-repetido">Sin ficha</b>}</span>{fila.prov.cuit && <em>CUIT {fila.prov.cuit}</em>}</td>
+                                        <td className="sf-ch-doble"><span>{fila.prov.telefono || <i className="sf-muted">Sin teléfono</i>}</span>{fila.prov.email && <em>{fila.prov.email}</em>}</td>
+                                        <td className="sf-r">{fila.productos || <span className="sf-muted">—</span>}</td>
+                                        <td className="sf-nowrap">{fila.ultimaCompra ? formatearFecha(fila.ultimaCompra) : <span className="sf-muted">—</span>}</td>
+                                        <td className="sf-nowrap sf-ch-doble">{fila.proximo ? <><span>{formatearFechaInputLocal(fila.proximo.vencimientoPago)}</span><em className={claseVence(fila.proximo.dias)}>{textoVencimiento(fila.proximo.vencimientoPago)}</em></> : <span className="sf-muted">{fila.saldo > 0.009 ? 'Sin vencimiento' : '—'}</span>}</td>
+                                        <td className="sf-r sf-nowrap">{fila.saldo > 0.009 ? <span className="sf-trk-amount">{formatearDinero(fila.saldo)}</span> : fila.favor > 0.009 ? <span className="sf-pr-ok">{formatearDinero(fila.favor)} a favor</span> : <span className="sf-muted">Al día</span>}</td>
+                                      </tr>
+                                    ))}
                                   </tbody>
                                 </table>
                               </div>
                             )}
                           </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-              </>
-            ) : (
-              <>
-                <div className="shrink-0 bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col sm:flex-row gap-2 items-start sm:items-center justify-between">
-                  <div className="relative w-full sm:w-96">
-                    <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                    <input
-                      value={busquedaMarcas}
-                      onChange={(e) => setBusquedaMarcas(e.target.value)}
-                      placeholder="Buscar marca..."
-                      className="w-full pl-9 pr-3 py-2 bg-white border border-gray-200 rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  </div>
-                  <div className="w-full sm:w-auto flex flex-col sm:flex-row gap-2">
-<button
-                      type="button"
-                      onClick={abrirNuevaMarca}
-                      className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 px-4 rounded-xl shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1.5 w-full sm:w-auto text-sm uppercase tracking-wider"
-                    >
-                      <Plus size={16} /> Nueva marca
-                    </button>
-                  </div>
-                </div>
 
-                <div className="flex flex-1 min-h-0 flex-col bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                  <div className="p-4 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between">
-                    <h3 className="font-bold text-gray-800 text-base uppercase tracking-tight">Listado de marcas</h3>
-                    <span className="text-xs font-black px-2 py-1 rounded-md bg-indigo-50 border border-indigo-100 text-indigo-700">
-                      {marcasVisualizadas.length}
-                    </span>
-                  </div>
-                  {marcasVisualizadas.length === 0 ? (
-                    <div className="p-10 text-center text-gray-400">
-                      <p className="font-bold text-sm">No hay marcas para mostrar.</p>
-                    </div>
-                  ) : (
-                    <div className="flex-1 min-h-0 overflow-auto">
-                      <table className="w-full text-left text-sm text-gray-700">
-                        <thead className="text-xs text-gray-500 uppercase bg-gray-50 font-bold border-b border-gray-200">
-                          <tr>
-                            <th className="px-4 py-3">Logo</th>
-                            <th className="px-4 py-3">Marca</th>
-                            <th className="px-4 py-3 text-right">Acciones</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                          {marcasVisualizadas.map((marca) => (
-                            <tr key={`marca-row-${marca.id}`} className="hover:bg-indigo-50/30">
-                              <td className="px-4 py-3">
-                                <div className="w-10 h-10 rounded-lg border border-gray-200 bg-white overflow-hidden flex items-center justify-center">
-                                  {marca.logo ? (
-                                    <img src={marca.logo} alt={`Logo ${marca.nombre}`} className="w-full h-full object-contain" />
-                                  ) : (
-                                    <ImageIcon size={16} className="text-gray-300" />
+                          {activa && (() => {
+                            const { prov } = activa;
+                            const urlWhatsapp = construirUrlWhatsApp(prov.telefono || '');
+                            const maximoMes = Math.max(1, ...activa.meses.map((mes) => mes.total));
+                            const condiciones = (prov.condicionesCompra || []).filter((cond) => (cond?.descuentos || []).some((d) => parseNumeroConSigno(d) > 0) || parseNumeroConSigno(cond?.gastos) > 0);
+                            const ruta = [prov.origenLogistico, prov.destinoLogistico].filter(Boolean).join(' → ');
+                            return (
+                              <aside className="sf-trk-panel sf-ch-ficha" aria-label="Ficha del proveedor">
+                                <div className="sf-ch-ficha-scroll">
+                                  <div className="sf-pr-cab">
+                                    <h3>{prov.nombre}</h3>
+                                    {!activa.sinFicha && <button type="button" className="sf-ch-enlace" onClick={() => editarProveedor(prov)}><Pencil size={13} /> Editar</button>}
+                                  </div>
+                                  <p className={`sf-pr-saldo ${activa.saldo > 0.009 ? '' : 'is-cero'}`}><span>{activa.saldo > 0.009 ? 'Le debés' : activa.favor > 0.009 ? 'A favor tuyo' : 'Estás al día'}</span><strong>{formatearDinero(activa.saldo > 0.009 ? activa.saldo : activa.favor)}</strong></p>
+                                  {activa.vencido > 0.009 && <p className="sf-ch-plazo is-alerta">{formatearDinero(activa.vencido)} ya están vencidos.</p>}
+                                  {activa.anticipos > 0.009 && <p className="sf-ch-plazo is-alerta">Hay {formatearDinero(activa.anticipos)} de anticipos sin usar.</p>}
+                                  {activa.sinFicha && <p className="sf-ch-plazo is-alerta">Tiene movimientos pero no tiene ficha. <button type="button" className="sf-ch-enlace" onClick={() => crearFichaProveedor(prov.nombre)}>Crear ficha</button></p>}
+                                  <button type="button" className="sf-bud-new sf-ch-principal" onClick={() => abrirCuentaProveedor(prov)}>Ver cuenta corriente</button>
+                                  <div className="sf-ch-acciones">
+                                    <button type="button" className="sf-bud-btn" onClick={() => abrirPagoProveedor(prov)}>Cargar pago</button>
+                                    <button type="button" className="sf-bud-btn" onClick={() => cargarCompraA(prov.nombre)}>Cargar compra</button>
+                                  </div>
+
+                                  {activa.pendientes.length > 0 && (
+                                    <>
+                                      <h4>Por pagar</h4>
+                                      <ul className="sf-pr-porpagar">
+                                        {activa.pendientes.slice(0, 5).map((cargo) => (
+                                          <li key={cargo.id}><div><span>{nombreComprobanteCompra(cargo)}</span><button type="button" className={`sf-vto-link ${claseVence(cargo.dias)}`} title="Cambiar el vencimiento" onClick={() => abrirVencimientoCompra(cargo)}>{cargo.vencimientoPago ? textoVencimiento(cargo.vencimientoPago) : 'Poner vencimiento'}</button></div><b>{formatearDinero(cargo.pendiente)}</b></li>
+                                        ))}
+                                      </ul>
+                                      {activa.pendientes.length > 5 && <p className="sf-ch-plazo">Y {activa.pendientes.length - 5} más en la cuenta corriente.</p>}
+                                    </>
                                   )}
+
+                                  <h4>Contacto</h4>
+                                  <dl>
+                                    <div><dt>Teléfono</dt><dd className={prov.telefono ? '' : 'is-vacio'}>{prov.telefono || 'Sin cargar'}{urlWhatsapp && <a className="sf-pr-wsp" href={urlWhatsapp} target="_blank" rel="noopener noreferrer">WhatsApp</a>}</dd></div>
+                                    <div><dt>CUIT</dt><dd className={prov.cuit ? '' : 'is-vacio'}>{prov.cuit || 'Sin cargar'}</dd></div>
+                                    <div className="is-ancho"><dt>Correo</dt><dd className={prov.email ? '' : 'is-vacio'}>{prov.email ? <a href={`mailto:${prov.email}`}>{prov.email}</a> : 'Sin cargar'}</dd></div>
+                                    <div className="is-ancho"><dt>Dirección</dt><dd className={prov.direccion ? '' : 'is-vacio'}>{prov.direccion || 'Sin cargar'}</dd></div>
+                                  </dl>
+
+                                  <h4>Cómo le comprás</h4>
+                                  <dl>
+                                    <div><dt>Factura</dt><dd>{prov.factura === 'si' ? 'Sí' : prov.factura === 'no' ? 'No' : 'Sin cargar'}</dd></div>
+                                    <div><dt>Cheques</dt><dd>{prov.aceptaCheques ? `Hasta ${parseNumeroBasico(prov.plazoChequesDias) || 0} días` : 'No recibe'}</dd></div>
+                                    {condiciones.map((cond, i) => <div key={cond.id || i} className="is-ancho"><dt>{cond.nombre || 'Condición'}</dt><dd>{[porcentajeDescuentoCascada(cond.descuentos) > 0 && `${formatearPorcentaje(porcentajeDescuentoCascada(cond.descuentos))}% de descuento`, parseNumeroConSigno(cond.gastos) > 0 && `${formatearPorcentaje(cond.gastos)}% de gastos`].filter(Boolean).join(', más ')}</dd></div>)}
+                                    {(ruta || prov.transportista) && <div className="is-ancho"><dt>Envío</dt><dd>{[ruta, prov.transportista, prov.distanciaKm > 0 && `${formatearCantidad(prov.distanciaKm)} km`, prov.demoraDias > 0 && `demora ${formatearTextoDias(prov.demoraDias)}`].filter(Boolean).join(' · ')}</dd></div>}
+                                  </dl>
+
+                                  {activa.meses.some((mes) => mes.total > 0) && (
+                                    <>
+                                      <h4>Compras de los últimos 6 meses</h4>
+                                      <div className="sf-pr-meses">{activa.meses.map((mes) => <div key={mes.clave} title={formatearDinero(mes.total)}><i style={{ height: `${mes.total > 0 ? Math.max(3, (mes.total / maximoMes) * 56) : 1}px` }} /><small>{mes.etiqueta}</small></div>)}</div>
+                                      <p className="sf-ch-plazo">En total, {formatearDinero(activa.meses.reduce((acc, mes) => acc + mes.total, 0))}.</p>
+                                    </>
+                                  )}
+                                  {prov.notas && <><h4>Notas</h4><p className="sf-ch-plazo">{prov.notas}</p></>}
                                 </div>
-                              </td>
-                              <td className="px-4 py-3">
-                                <p className="font-black text-gray-900">{marca.nombre || 'Sin nombre'}</p>
-                              </td>
-                              <td className="px-4 py-3 text-right">
-                                <div className="sf-row-actions">
-                                  <button type="button" onClick={() => editarMarcaRegistro(marca)} className="p-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100" title="Editar"><Edit2 size={14} /></button>
-                                  <button type="button" onClick={() => eliminarMarcaRegistro(marca)} className="p-2 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100" title="Eliminar"><Trash2 size={14} /></button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
+                                {!activa.sinFicha && <div className="sf-ch-ficha-pie"><button type="button" className="sf-bud-btn sf-pr-borrar" onClick={() => eliminarProveedor(prov)}><Trash2 size={15} /> Eliminar proveedor</button></div>}
+                              </aside>
+                            );
+                          })()}
+                        </div>
+                      );
+                    })()}
+                  </>
+                )}
               </>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* --- VISTA: STOCK BAJO --- */}
         {puedeVerStockBajo && vista === 'stock_bajo' && (() => {
@@ -40711,7 +40713,8 @@ function obtenerCategoriaProducto(producto) {
                 </label>
                 <label className="sf-cf-field">
                   <span>CUIT</span>
-                  <input value={formProveedor.cuit || ''} onChange={(e) => setFormProveedor((prev) => ({ ...prev, cuit: e.target.value }))} placeholder="20-xxxxxxxx-x" />
+                  <input value={formProveedor.cuit || ''} onChange={(e) => setFormProveedor((prev) => ({ ...prev, cuit: e.target.value }))} placeholder="30-12345678-9" inputMode="numeric" />
+                  {textoSeguroTrim(formProveedor.cuit, '') && !cuitValido(formProveedor.cuit) && <small className="sf-pr-aviso">Este CUIT no es válido. Revisá los números.</small>}
                 </label>
                 <label className="sf-cf-field">
                   <span>Teléfono</span>
@@ -40750,7 +40753,7 @@ function obtenerCategoriaProducto(producto) {
                         <span>Gastos %</span>
                         <input type="text" inputMode="decimal" className="sf-cf-num" value={cond.gastos ?? ''} placeholder="0" onChange={(e) => cambiarCondicionProveedor(idx, { gastos: e.target.value.replace(',', '.') })} />
                       </label>
-                      <button type="button" className="sf-cf-field" onClick={() => quitarCondicionProveedor(idx)} title="Quitar condición" style={{ height: 34 }}>Quitar</button>
+                      <button type="button" className="sf-bud-btn" onClick={() => quitarCondicionProveedor(idx)} title="Quitar condición" aria-label="Quitar condición"><Trash2 size={15} /></button>
                     </div>
                     <p className="sf-cf-hint" style={{ marginTop: 6 }}>
                       Efectivo: {porcentajeDescuentoCascada(descs)} % de descuento · Ejemplo con lista $1.000: costo final {formatearDinero(costoCondicionCompra(1000, cond))}
@@ -40758,7 +40761,7 @@ function obtenerCategoriaProducto(producto) {
                   </div>
                 );
               })}
-              <button type="button" onClick={agregarCondicionProveedor} className="sf-cf-field" style={{ height: 34 }}>+ Condición</button>
+              <button type="button" onClick={agregarCondicionProveedor} className="sf-bud-btn"><Plus size={15} /> Agregar condición</button>
             </section>
 
             <section className="sf-cf-section">
@@ -40906,8 +40909,8 @@ function obtenerCategoriaProducto(producto) {
           <form id="sf-form-pago-proveedor" onSubmit={guardarPagoProveedor} className="sf-pp">
             {textoSeguroTrim(formPagoProveedor?.pedidoCompraId, '') && (
               <div className="sf-pp-notice">
-                <strong>Pago anticipado asociado al pedido</strong>
-                <span>PC-{textoSeguroTrim(formPagoProveedor?.pedidoCompraNumero, '000000')} · {textoSeguroTrim(formPagoProveedor?.pedidoCompraEstado, 'guardado')}</span>
+                <strong>{formPagoProveedor?.pedidoCompraEstado === 'recibido' ? 'Pago de una compra recibida' : 'Pago anticipado asociado al pedido'}</strong>
+                <span>PC-{textoSeguroTrim(formPagoProveedor?.pedidoCompraNumero, '000000')} · {formPagoProveedor?.pedidoCompraEstado === 'recibido' ? 'Recibida' : 'Aún no recibida'}</span>
               </div>
             )}
 
@@ -43307,9 +43310,7 @@ function obtenerCategoriaProducto(producto) {
                     type="button"
                     key={`selector-cuenta-prov-${prov.id}`}
                     onClick={() => {
-                      setProveedorCuentaSeleccionado(prov);
-                      setBusquedaCuentaProveedor(prov.nombre || '');
-                      setMostrarSugerenciasCuentaProveedor(false);
+                      abrirCuentaProveedor(prov);
                       setSelectorProveedoresCuentaAbierto(false);
                     }}
                     className="sf-picker-row"
