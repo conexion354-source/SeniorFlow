@@ -25,7 +25,7 @@ import { COMPANY_RUNTIME_CONFIG } from './company-runtime-config.js';
 // --- INTEGRACIÓN FIREBASE ---
 import { auth, db, storage } from './firebase-config.js?v=seniorflow-online-firestore-20260825-33';
 import { signInWithCustomToken, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
-import { collection as firestoreCollection, doc as firestoreDoc, setDoc as setDocFirestore, onSnapshot, deleteDoc as deleteDocFirestore, updateDoc as updateDocFirestore, addDoc as addDocFirestore, increment, getDoc, getDocs as getDocsFirestore, arrayUnion, arrayRemove, writeBatch } from 'firebase/firestore';
+import { collection as firestoreCollection, doc as firestoreDoc, setDoc as setDocFirestore, onSnapshot, deleteDoc as deleteDocFirestore, updateDoc as updateDocFirestore, addDoc as addDocFirestore, increment, getDoc, getDocs as getDocsFirestore, arrayUnion, arrayRemove, writeBatch, runTransaction } from 'firebase/firestore';
 import { ref as storageRef, uploadString as uploadStringStorage, getDownloadURL } from 'firebase/storage';
 
 // ---------- Indicador de carga global ----------
@@ -1597,6 +1597,22 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-298',
+    fecha: '2026-12-25',
+    titulo: 'Facturas de cuenta corriente: sin repetir',
+    cambios: [
+      'Un remito facturado no se puede volver a facturar hasta anular su factura con una nota de crédito. En «Facturar varios» se ve bloqueado, con el número de su factura.',
+      'Antes de emitir se comprueba en la base que ningún otro equipo lo haya facturado o lo esté facturando.',
+      'Si ARCA no contesta, los remitos quedan marcados y se pide confirmar en ARCA antes de repetir la factura.',
+      'Ya no se puede editar un remito facturado y convertirlo en otra factura.',
+      'App: al crear un producto, la marca y la categoría se eligen de una lista con buscador, o se escribe una nueva.',
+      'App: en iPhone la barra de abajo ya no tapa «Quitar» y «Listo» al cambiar cantidades.',
+      'App: en Cliente nuevo (ventas y presupuestos) está el buscador de ARCA por CUIT o DNI: trae los datos y crea el cliente.',
+      'App: al facturar, cuando ya se trajeron los datos de ARCA el buscador desaparece y queda un renglón con el CUIT y la condición.',
+      'App: Caja muestra los movimientos de hoy, también las facturas de cuenta corriente, y la cuenta del cliente marca qué remitos están facturados.'
+    ]
+  },
   {
     version: '2026.12.22-297',
     fecha: '2026-12-25',
@@ -7205,7 +7221,8 @@ const EditorItemMovil = ({ item, onGuardar, onQuitar, onCerrar, manual = false }
   const valores = { cantidad: numeroEscrito(cantidad), precio: numeroEscrito(precio), descuento: Math.min(100, numeroEscrito(descuento)) };
   const valido = valores.cantidad > 0 && valores.precio > 0 && (!manual || nombre.trim());
   const guardar = (e) => { e.preventDefault(); if (valido) onGuardar(manual ? { ...valores, descripcion: nombre.trim() } : valores); };
-  return (
+  // Va fuera del área que se desplaza: en iPhone, adentro, la barra de abajo la tapaba.
+  return createPortal((
     <div className="sf-m-velo is-abajo" role="dialog" aria-modal="true" aria-label={manual ? 'Agregar a mano' : item.descripcion} onClick={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
       <form className="sf-m-dialogo" onSubmit={guardar}>
         <h2>{manual ? 'Agregar a mano' : item.descripcion}</h2>
@@ -7219,7 +7236,7 @@ const EditorItemMovil = ({ item, onGuardar, onQuitar, onCerrar, manual = false }
         <div><button type="button" className="sf-m-btn is-suave is-mal" onClick={onQuitar}>{manual ? 'Cancelar' : <><Trash2 size={18} /> Quitar</>}</button><button type="submit" className="sf-m-btn" disabled={!valido}>Listo</button></div>
       </form>
     </div>
-  );
+  ), document.querySelector('.sf-m') || document.body);
 };
 // El control general corta a los 3,5 segundos: con 4G floja puede dar «sin señal»
 // habiendo. Antes de frenar una venta se vuelve a probar con más paciencia.
@@ -7257,20 +7274,18 @@ const desgloseArcaMovil = (items = [], productos = [], total = 0) => {
   });
   return { neto, exento, iva: Object.entries(porAlicuota).sort((a, b) => Number(b[0]) - Number(a[0])) };
 };
-const DatosFiscalesMovil = ({ cliente, nombre, tipo, condicion, onCondicion, onPersona, consultar, conArca }) => {
-  const documento = documentoClienteArca(cliente);
-  const [abierto, setAbierto] = useState(false);
-  const [numero, setNumero] = useState('');
+// Trae a la persona del padrón de ARCA. Al encontrarla se la pasa a quien lo usa, que lo saca de la pantalla.
+const BuscadorArcaMovil = ({ consultar, onPersona, inicial = '', aviso = '' }) => {
+  const [numero, setNumero] = useState(inicial);
   const [estado, setEstado] = useState({ buscando: false, error: '', personas: [] });
-  const error = errorFiscalMovil(tipo, condicion, documento);
-  const pide = abierto || (tipo === 'factura_a' && documento.docTipo !== 'CUIT');
   const elegir = async (persona) => {
     setEstado({ buscando: true, error: '', personas: [] });
-    try { await onPersona(persona); setAbierto(false); setNumero(''); setEstado({ buscando: false, error: '', personas: [] }); }
+    try { await onPersona(persona); setNumero(''); setEstado({ buscando: false, error: '', personas: [] }); }
     catch (e) { setEstado({ buscando: false, error: e?.message || 'No se pudo guardar el cliente.', personas: [] }); }
   };
   const buscar = async (e) => {
     e?.preventDefault?.();
+    if (estado.buscando) return;
     const digitos = numero.replace(/\D/g, '');
     if (!(digitos.length === 11 || digitos.length === 7 || digitos.length === 8)) { setEstado({ buscando: false, error: 'Escribí el CUIT (11 números) o el DNI.', personas: [] }); return; }
     setEstado({ buscando: true, error: '', personas: [] });
@@ -7283,14 +7298,31 @@ const DatosFiscalesMovil = ({ cliente, nombre, tipo, condicion, onCondicion, onP
     }
   };
   return (
+    <>
+      <div className="sf-m-cuit"><input type="text" inputMode="numeric" autoComplete="off" aria-label="CUIT o DNI" placeholder="CUIT o DNI" value={numero} onChange={(e) => setNumero(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') buscar(e); }} /><button type="button" className="sf-m-btn" disabled={estado.buscando} onClick={buscar}>{estado.buscando ? <Loader2 size={20} className="animate-spin" /> : 'Buscar en ARCA'}</button></div>
+      {estado.personas.length > 1 && <div className="sf-m-tarjeta">{estado.personas.map((x) => <FilaMovil key={x.cuit} titulo={x.nombre} detalle={`CUIT ${x.cuit} · ${ETIQUETAS_CONDICION_FISCAL[x.condicionFiscal] || 'Consumidor Final'}`} onClick={() => elegir(x)} />)}</div>}
+      {(estado.error || aviso) && <p className="sf-m-nota">{estado.error || aviso}</p>}
+    </>
+  );
+};
+const DatosFiscalesMovil = ({ cliente, nombre, tipo, condicion, onCondicion, onPersona, consultar, conArca }) => {
+  const [abierto, setAbierto] = useState(false);
+  // Lo recién traído vale enseguida, sin esperar a que la ficha vuelva de la base.
+  const [traido, setTraido] = useState(null);
+  const deFicha = documentoClienteArca(cliente);
+  const documento = traido && deFicha.docTipo !== 'CUIT' ? documentoClienteArca({ ...cliente, documento: traido.cuit }) : deFicha;
+  const error = errorFiscalMovil(tipo, condicion, documento);
+  const conCuit = documento.docTipo === 'CUIT';
+  const pide = conArca && (abierto || (tipo === 'factura_a' && !conCuit));
+  // Con el CUIT cargado queda un solo renglón; lo demás aparece con «Cambiar».
+  const resumido = conCuit && !abierto && !error;
+  return (
     <div className="sf-m-fiscal">
       <div className="sf-m-tarjeta">
-        <div className="sf-m-fila"><span className="sf-m-fila-txt"><span>{cliente?.nombre || nombre}</span><small>{documento.docTipo === 'CONSUMIDOR_FINAL' ? 'Sin CUIT ni DNI' : `${documento.docTipo} ${documento.docNro}`}</small></span>{conArca && !pide && <button type="button" className="sf-m-texto" onClick={() => setAbierto(true)}>{documento.docTipo === 'CUIT' ? 'Actualizar' : 'Buscar CUIT'}</button>}</div>
-        <label className="sf-m-fila">IVA<select value={condicion} disabled={!cliente} onChange={(e) => onCondicion(e.target.value)}>{Object.entries(ETIQUETAS_CONDICION_FISCAL).map(([clave, texto]) => <option key={clave} value={clave}>{texto}</option>)}</select></label>
+        <div className="sf-m-fila"><span className="sf-m-fila-txt"><span>{cliente?.nombre || nombre}</span><small>{documento.docTipo === 'CONSUMIDOR_FINAL' ? 'Sin CUIT ni DNI' : `${documento.docTipo} ${documento.docNro}`}{resumido ? ` · ${ETIQUETAS_CONDICION_FISCAL[condicion] || 'Consumidor Final'}` : ''}</small></span>{(conArca || conCuit) && (conCuit || !pide) && <button type="button" className="sf-m-texto" onClick={() => setAbierto(!abierto)}>{abierto ? 'Cancelar' : conCuit ? 'Cambiar' : 'Buscar CUIT'}</button>}</div>
+        {!resumido && <label className="sf-m-fila">IVA<select value={condicion} disabled={!cliente} onChange={(e) => onCondicion(e.target.value)}>{Object.entries(ETIQUETAS_CONDICION_FISCAL).map(([clave, texto]) => <option key={clave} value={clave}>{texto}</option>)}</select></label>}
       </div>
-      {pide && conArca && <div className="sf-m-cuit"><input type="text" inputMode="numeric" autoComplete="off" aria-label="CUIT o DNI" placeholder="CUIT o DNI" value={numero} onChange={(e) => setNumero(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') buscar(e); }} /><button type="button" className="sf-m-btn" disabled={estado.buscando} onClick={buscar}>{estado.buscando ? <Loader2 size={20} className="animate-spin" /> : 'Buscar en ARCA'}</button></div>}
-      {estado.personas.length > 1 && <div className="sf-m-tarjeta">{estado.personas.map((x) => <FilaMovil key={x.cuit} titulo={x.nombre} detalle={`CUIT ${x.cuit} · ${ETIQUETAS_CONDICION_FISCAL[x.condicionFiscal] || 'Consumidor Final'}`} onClick={() => elegir(x)} />)}</div>}
-      {(estado.error || error) && <p className="sf-m-nota">{estado.error || error}</p>}
+      {pide ? <BuscadorArcaMovil consultar={consultar} aviso={error} onPersona={async (persona) => { await onPersona(persona); setTraido(persona); setAbierto(false); }} /> : error && <p className="sf-m-nota">{error}</p>}
     </div>
   );
 };
@@ -7314,7 +7346,8 @@ const EditorCompraMovil = ({ item = null, onGuardar, onQuitar, onCerrar }) => {
   const [v, setV] = useState({ descripcion: item?.descripcion || '', cantidad: item ? String(item.cantidad ?? '') : '1', costo: item ? String(item.costoFacturaBruto ?? item.costoPesos ?? '') : '', descuento: String(item?.descuento || ''), iva: item ? String(item.iva || '') : '21' });
   const poner = (campo) => (valor) => setV((prev) => ({ ...prev, [campo]: valor }));
   const valido = v.descripcion.trim() && parseNumeroBasico(v.cantidad) > 0 && parseNumeroBasico(v.costo) > 0;
-  return (
+  // Va fuera del área que se desplaza: en iPhone, adentro, la barra de abajo la tapaba.
+  return createPortal((
     <div className="sf-m-velo is-abajo" role="dialog" aria-modal="true" aria-label={item?.descripcion || 'Producto que no está en el inventario'} onClick={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
       <form className="sf-m-dialogo" onSubmit={(e) => { e.preventDefault(); if (valido) onGuardar(v); }}>
         <h2>{item ? item.descripcion : 'Producto nuevo'}</h2>
@@ -7328,7 +7361,7 @@ const EditorCompraMovil = ({ item = null, onGuardar, onQuitar, onCerrar }) => {
         <div><button type="button" className="sf-m-btn is-suave is-mal" onClick={onQuitar}>{item ? <><Trash2 size={18} /> Quitar</> : 'Cancelar'}</button><button type="submit" className="sf-m-btn" disabled={!valido}>Listo</button></div>
       </form>
     </div>
-  );
+  ), document.querySelector('.sf-m') || document.body);
 };
 const MEDIOS_MOVIL = [['efectivo', 'Efectivo'], ['transferencia', 'Transferencia'], ['tarjeta_debito', 'Débito'], ['tarjeta_credito', 'Crédito'], ['cuenta_corriente', 'Cuenta corriente']];
 const CLAVE_VENTA_MOVIL = 'seniorflow-app-venta';
@@ -8849,6 +8882,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
   const [clienteNuevo, setClienteNuevo] = useState(null);
   const [pruebaArca, setPruebaArca] = useState(null);
   const [itemPresupuesto, setItemPresupuesto] = useState(null);
+  const [textoLista, setTextoLista] = useState('');
   const [itemCompra, setItemCompra] = useState(null);
   const [masCompra, setMasCompra] = useState(false);
   const [periodoVentas, setPeriodoVentas] = useState('hoy');
@@ -9094,6 +9128,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
   const terminarEleccion = (elegido) => {
     if (pantalla.para === 'presupuesto') { acciones.presupuestoCliente(elegido); setClienteNuevo(null); volver(); return; }
     acciones.ventaCliente(elegido);
+    if (elegido?.cliente) acciones.ventaClienteFiscal(elegido.cliente);
     if (pantalla.medio) acciones.ventaCambiar({ metodoPago: pantalla.medio, tarjetaPlanId: '', tarjetaManual: '', cheque: null });
     else if (!elegido && venta.form.metodoPago === 'cuenta_corriente') acciones.ventaCambiar({ metodoPago: 'efectivo' });
     setClienteNuevo(null);
@@ -9208,17 +9243,39 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
     },
     elegirCliente: () => {
       const lista = filtrar(clientesVista.slice().sort((a, b) => String(a.c.nombre || '').localeCompare(String(b.c.nombre || ''), 'es', { sensitivity: 'base' })), textoClientes).filter(({ c }) => !esNombreConsumidorFinal(c.nombre));
-      if (clienteNuevo) return (
-        <>
-          {cab('Cliente nuevo')}
-          <form className="sf-m-cont" onSubmit={(e) => { e.preventDefault(); if (clienteNuevo.nombre.trim()) terminarEleccion({ nuevo: true, nombre: clienteNuevo.nombre.trim(), whatsapp: clienteNuevo.whatsapp.trim() }); }}>
-            <label className="sf-m-campo-txt">Nombre<input type="text" autoFocus autoComplete="off" value={clienteNuevo.nombre} onChange={(e) => setClienteNuevo({ ...clienteNuevo, nombre: e.target.value })} /></label>
-            <label className="sf-m-campo-txt">WhatsApp (opcional)<input type="tel" autoComplete="off" value={clienteNuevo.whatsapp} onChange={(e) => setClienteNuevo({ ...clienteNuevo, whatsapp: e.target.value })} /></label>
-            <button type="submit" className="sf-m-btn" disabled={!clienteNuevo.nombre.trim()}>Usar este cliente</button>
-            <p className="sf-m-pie">Queda guardado en Clientes al {pantalla.para === 'presupuesto' ? 'guardar el presupuesto' : 'confirmar la venta'}.</p>
-          </form>
-        </>
-      );
+      if (clienteNuevo) {
+        const persona = clienteNuevo.persona;
+        const usar = async (e) => {
+          e.preventDefault();
+          const nombre = clienteNuevo.nombre.trim(); const whatsapp = clienteNuevo.whatsapp.trim();
+          if (!nombre || trabajando) return;
+          if (!persona) { terminarEleccion({ nuevo: true, nombre, whatsapp }); return; }
+          setTrabajando('Guardando el cliente…');
+          try { terminarEleccion({ cliente: await acciones.fiscalGuardar({ ...persona, nombre, whatsapp }, '') }); }
+          catch (fallo) { setClienteNuevo((prev) => ({ ...prev, error: fallo?.message || 'No se pudo guardar el cliente.' })); }
+          finally { setTrabajando(''); }
+        };
+        const traer = (x) => {
+          const cuit = String(x.cuit || '').replace(/\D/g, '');
+          const cargado = datos.clientes.find((c) => cuit && String(c.documento || '').replace(/\D/g, '') === cuit);
+          if (cargado) { terminarEleccion({ cliente: cargado }); return; }
+          setClienteNuevo((prev) => ({ ...prev, persona: x, nombre: textoSeguroTrim(x.nombre, prev?.nombre || '') }));
+        };
+        return (
+          <>
+            {cab('Cliente nuevo')}
+            <form className="sf-m-cont" onSubmit={usar}>
+              {arca.activa && !arcaLejos && !persona && <BuscadorArcaMovil consultar={acciones.padron} inicial={clienteNuevo.numero || ''} onPersona={traer} />}
+              {persona && <div className="sf-m-tarjeta"><div className="sf-m-fila"><span className="sf-m-fila-txt"><span>CUIT {persona.cuit}</span><small>{[ETIQUETAS_CONDICION_FISCAL[persona.condicionFiscal] || 'Consumidor Final', persona.domicilio?.direccion, persona.domicilio?.localidad].filter(Boolean).join(' · ')}</small></span><button type="button" className="sf-m-texto" onClick={() => setClienteNuevo({ ...clienteNuevo, persona: null, nombre: '', numero: '' })}>Quitar</button></div></div>}
+              <label className="sf-m-campo-txt">Nombre<input type="text" autoComplete="off" value={clienteNuevo.nombre} onChange={(e) => setClienteNuevo({ ...clienteNuevo, nombre: e.target.value })} /></label>
+              <label className="sf-m-campo-txt">WhatsApp (opcional)<input type="tel" autoComplete="off" value={clienteNuevo.whatsapp} onChange={(e) => setClienteNuevo({ ...clienteNuevo, whatsapp: e.target.value })} /></label>
+              {clienteNuevo.error && <p className="sf-m-nota">{clienteNuevo.error}</p>}
+              <button type="submit" className="sf-m-btn" disabled={!clienteNuevo.nombre.trim()}>{persona ? 'Crear cliente' : 'Usar este cliente'}</button>
+              {!persona && <p className="sf-m-pie">Queda guardado en Clientes al {pantalla.para === 'presupuesto' ? 'guardar el presupuesto' : 'confirmar la venta'}.</p>}
+            </form>
+          </>
+        );
+      }
       return (
         <>
           {cab('Elegir cliente')}
@@ -9227,7 +9284,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             <BuscadorMovil valor={textoClientes} onCambio={setTextoClientes} texto="Buscar cliente" />
             <div className="sf-m-tarjeta">
               {!pantalla.medio && pantalla.para !== 'presupuesto' && <FilaMovil titulo="Consumidor final" onClick={() => terminarEleccion(null)} />}
-              <FilaMovil titulo="Cliente nuevo" detalle={textoClientes ? `Cargar «${textoClientes}»` : ''} onClick={() => setClienteNuevo({ nombre: textoClientes, whatsapp: '' })} />
+              <FilaMovil titulo="Cliente nuevo" detalle={textoClientes ? `Cargar «${textoClientes}»` : ''} onClick={() => { const esNumero = /^[\d\s.-]{7,}$/.test(textoClientes.trim()); setClienteNuevo({ nombre: esNumero ? '' : textoClientes, numero: esNumero ? textoClientes.trim() : '', whatsapp: '' }); }} />
             </div>
             <ListaMovil key={textoClientes} items={lista} vacio="No hay clientes que coincidan.">{({ c, debe, vencida }) => <FilaMovil key={c.id} titulo={c.nombre} detalle={debe > 0.009 ? `Debe ${formatearDinero(debe)}` : ''} nota={vencida ? 'Vencida' : ''} tono="mal" quieta onClick={() => { setTextoClientes(''); terminarEleccion({ id: c.id }); }} />}</ListaMovil>
           </div>
@@ -9309,8 +9366,9 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             <div className="sf-m-seg is-clara" style={{ gridTemplateColumns: `repeat(${opcionesFactura.length}, 1fr)` }}>{opcionesFactura.map((clave) => <button key={clave} type="button" aria-pressed={tipo === clave} onClick={() => acciones.facturarCambiar({ tipoComprobante: clave })}>{NOMBRE_FACTURA[clave]}</button>)}</div>
             {!arcaLejos && <DatosFiscalesMovil cliente={c} nombre={c.nombre} tipo={tipo} condicion={condicion} conArca={arca.activa} consultar={acciones.padron} onCondicion={async (valor) => { await acciones.clienteCondicion(c, valor); acciones.facturarCambiar({ tipoComprobante: arca.monotributo ? 'factura_c' : condicionRecibeFacturaA(valor) ? 'factura_a' : 'factura_b' }); }} onPersona={async (persona) => { const nuevo = await acciones.fiscalGuardar(persona, c.id); acciones.facturarCambiar({ tipoComprobante: arca.monotributo ? 'factura_c' : condicionRecibeFacturaA(claveCondicionFiscalCliente(nuevo)) ? 'factura_a' : 'factura_b' }); }} />}
             <section><h2>Remitos sin facturar</h2>
-              {!facturacion.remitos.length ? <p className="sf-m-vacio">No quedan remitos por facturar.</p> : <div className="sf-m-tarjeta">{facturacion.remitos.map((x) => <label key={x.id} className="sf-m-fila"><input type="checkbox" checked={x.elegido} onChange={() => acciones.facturarAlternar(x.id)} /><span className="sf-m-fila-txt"><span>{x.nombre}</span><small>{formatearFecha(x.fecha)}</small></span><span className="sf-m-fila-num"><b>{formatearDinero(x.monto)}</b></span></label>)}{facturacion.recargos > 0.009 && <label className="sf-m-fila"><input type="checkbox" checked={Boolean(facturacion.form.conceptos?.recargos)} onChange={(e) => acciones.facturarCambiar({ conceptos: { ...facturacion.form.conceptos, recargos: e.target.checked } })} /><span className="sf-m-fila-txt"><span>Recargos por mora</span></span><span className="sf-m-fila-num"><b>{formatearDinero(facturacion.recargos)}</b></span></label>}</div>}
+              {!facturacion.remitos.length && !(facturacion.recargos > 0.009) ? <p className="sf-m-pie">{facturacion.hechos.length ? 'Todos los remitos impagos ya están facturados.' : 'No quedan remitos por facturar.'}</p> : <div className="sf-m-tarjeta">{facturacion.remitos.map((x) => <label key={x.id} className="sf-m-fila"><input type="checkbox" checked={x.elegido} onChange={() => acciones.facturarAlternar(x.id)} /><span className="sf-m-fila-txt"><span>{x.nombre}</span><small>{formatearFecha(x.fecha)}</small></span><span className="sf-m-fila-num"><b>{formatearDinero(x.monto)}</b></span></label>)}{facturacion.recargos > 0.009 && <label className="sf-m-fila"><input type="checkbox" checked={Boolean(facturacion.form.conceptos?.recargos)} onChange={(e) => acciones.facturarCambiar({ conceptos: { ...facturacion.form.conceptos, recargos: e.target.checked } })} /><span className="sf-m-fila-txt"><span>Recargos por mora</span></span><span className="sf-m-fila-num"><b>{formatearDinero(facturacion.recargos)}</b></span></label>}</div>}
             </section>
+            {facturacion.hechos.length > 0 && <section><h2>Ya facturados</h2><div className="sf-m-tarjeta is-hecha">{facturacion.hechos.map((x) => <FilaMovil key={x.id} titulo={x.nombre} detalle={`${formatearFecha(x.fecha)} · ${x.factura}`} importe={formatearDinero(x.monto)} />)}</div><p className="sf-m-pie">Se vuelven a habilitar solo si anulás su factura con una nota de crédito.</p></section>}
             {elegidos.length > 1 && <div className="sf-m-seg is-clara"><button type="button" aria-pressed={!porRemito} onClick={() => acciones.facturarCambiar({ modoFactura: 'unica' })}>Una sola</button><button type="button" aria-pressed={porRemito} onClick={() => acciones.facturarCambiar({ modoFactura: 'por_remito' })}>Una por remito</button></div>}
             <p className="sf-m-pie">Facturar no suma deuda ni descuenta stock: la cuenta queda igual.</p>
           </div>
@@ -9448,6 +9506,26 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
         </div>
       </>
     ),
+    elegirDato: () => {
+      const esMarca = pantalla.campo === 'marca';
+      const nombre = esMarca ? 'marca' : 'categoría';
+      const actual = textoSeguroTrim(productoNuevo.form[pantalla.campo], '');
+      const texto = textoLista.trim();
+      const todas = esMarca ? productoNuevo.marcas : productoNuevo.categorias;
+      const lista = texto ? todas.filter((x) => coincideBusquedaCompuesta([x], texto)) : todas;
+      const elegir = (valor) => { acciones.productoCambiar({ [pantalla.campo]: valor }); setTextoLista(''); volver(); };
+      const existe = todas.some((x) => normalizarTextoBusqueda(x) === normalizarTextoBusqueda(texto));
+      return (
+        <>
+          {cab(esMarca ? 'Elegir marca' : 'Elegir categoría', actual && <button type="button" className="sf-m-texto" onClick={() => elegir('')}>Quitar</button>)}
+          <div className="sf-m-cont">
+            <div className="sf-m-buscar-fijo"><BuscadorMovil valor={textoLista} onCambio={setTextoLista} texto={`Buscar o escribir una ${nombre} nueva`} /></div>
+            {texto && !existe && <button type="button" className="sf-m-btn is-suave" onClick={() => elegir(texto)}><Plus size={20} /> Agregar «{texto}»</button>}
+            {(lista.length > 0 || !texto) && <ListaMovil key={texto} items={lista} vacio={`Todavía no hay ${esMarca ? 'marcas' : 'categorías'}. Escribí una arriba.`}>{(x) => <button key={x} type="button" className="sf-m-fila" aria-pressed={x === actual} onClick={() => elegir(x)}><span className="sf-m-fila-txt"><span>{x}</span></span>{x === actual && <Check size={20} className="sf-m-tildada" />}</button>}</ListaMovil>}
+          </div>
+        </>
+      );
+    },
     // La misma ficha de proveedor de la computadora: comparte el estado, el cálculo y el guardado.
     productoProveedor: () => {
       const e = productoNuevo.edicion;
@@ -9522,10 +9600,9 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               <label className="sf-m-campo-txt">Stock<NumeroMovil placeholder="0" valor={f.cantidad} onCambio={(v) => cambiar({ cantidad: v })} /></label>
               <label className="sf-m-campo-txt">Avisar cuando queden<NumeroMovil placeholder="No avisar" valor={f.stockMinimo} onCambio={(v) => cambiar({ stockMinimo: v })} /></label>
             </div>
-            <label className="sf-m-campo-txt">Marca (opcional)<input type="text" autoComplete="off" list="sf-m-marcas" value={f.marca} onChange={(e) => cambiar({ marca: e.target.value })} /></label>
-            <label className="sf-m-campo-txt">Categoría (opcional)<input type="text" autoComplete="off" list="sf-m-categorias" value={f.categoria} onChange={(e) => cambiar({ categoria: e.target.value })} /></label>
-            <datalist id="sf-m-marcas">{productoNuevo.marcas.map((x) => <option key={x} value={x} />)}</datalist>
-            <datalist id="sf-m-categorias">{productoNuevo.categorias.map((x) => <option key={x} value={x} />)}</datalist>
+            <div className="sf-m-tarjeta">
+              {[['marca', 'Marca'], ['categoria', 'Categoría']].map(([campo, texto]) => <button key={campo} type="button" className="sf-m-fila" onClick={() => { setTextoLista(''); ir('elegirDato', { campo }); }}><span className="sf-m-fila-txt"><span>{texto}</span></span><span className={`sf-m-elegida ${f[campo] ? '' : 'is-vacia'}`}>{f[campo] || 'Elegir'}</span><ChevronRight size={20} className="sf-m-flecha" /></button>)}
+            </div>
             <p className="sf-m-pie">El código interno se asigna solo.</p>
           </div>
           <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn" disabled={!textoSeguroTrim(f.descripcion, '') || !((parseNumeroBasico(f.precio) || 0) > 0)} onClick={guardar}>Guardar producto</button></div>
@@ -9584,6 +9661,8 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
       const movimientos = (estado.movimientosDesc || []).slice(0, 60);
       const nombreMov = (m) => (m.tipo === 'cobro' ? 'Pago' : esRecargoMoraMovimiento(m) ? 'Recargo por mora' : m?.detallesPago?.tipoComprobante ? etiquetaVenta(m) : textoSeguroTrim(m.descripcion, 'Movimiento'));
       const hoy = obtenerFechaInputLocal();
+      const facturaDe = (id) => datos.facturas.find((f) => f && !f.anulada && !f.esNotaCredito && Array.isArray(f.remitoIds) && f.remitoIds.includes(id));
+      const conFactura = (m) => { const f = facturaDe(m.id); return `${formatearFecha(m.fecha)}${f ? ` · Facturado N° ${f.numeroFactura || '-'}` : ''}`; };
       // Igual que en la computadora: se ve todo lo que tenga comprobante, no solo lo del punto de venta.
       const documentoDe = (m) => (m.tipo === 'cobro' ? 'recibo' : m.tipo === 'venta' && (m?.detallesPago?.tipoComprobante || ['punto_venta', 'remito_r'].includes(m?.detallesPago?.origen) || (m?.detallesPago?.items || []).length) ? 'venta' : '');
       // La deuda viene recortada a lo pendiente: el comprobante se arma con el movimiento entero.
@@ -9598,10 +9677,10 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               <button type="button" className="sf-m-btn is-suave" onClick={() => abrirDocumento('cuenta', c, 'Resumen de cuenta')}><FileText size={20} /> Resumen</button>
             </div>
             {puede.vender && <div className="sf-m-dos"><button type="button" className="sf-m-btn is-suave" onClick={() => { acciones.ventaCliente({ id: c.id }); ir('vender'); }}><ShoppingCart size={20} /> Venderle</button><button type="button" className="sf-m-btn is-suave" onClick={() => { acciones.clienteAbrir(c); ir('facturar', { id: c.id }); }}><Receipt size={20} /> Facturar varios</button></div>}
-            {pendientes.length > 0 && <section><h2>Sin pagar</h2><div className="sf-m-tarjeta">{pendientes.map((t) => <FilaMovil key={t.id} titulo={nombreMov(t)} detalle={formatearFecha(t.fecha)} importe={formatearDinero(t.pendiente)} nota={esFechaInputValida(t.fechaVencimiento) ? (t.fechaVencimiento < hoy ? 'Vencido' : `Vence el ${formatearFechaInputLocal(t.fechaVencimiento)}`) : ''} tono={esFechaInputValida(t.fechaVencimiento) && t.fechaVencimiento < hoy ? 'mal' : ''} conFlecha onClick={verDocumento(t)} />)}</div></section>}
+            {pendientes.length > 0 && <section><h2>Sin pagar</h2><div className="sf-m-tarjeta">{pendientes.map((t) => <FilaMovil key={t.id} titulo={nombreMov(t)} detalle={conFactura(t)} importe={formatearDinero(t.pendiente)} nota={esFechaInputValida(t.fechaVencimiento) ? (t.fechaVencimiento < hoy ? 'Vencido' : `Vence el ${formatearFechaInputLocal(t.fechaVencimiento)}`) : ''} tono={esFechaInputValida(t.fechaVencimiento) && t.fechaVencimiento < hoy ? 'mal' : ''} conFlecha onClick={verDocumento(t)} />)}</div></section>}
             {movimientos.length > 0 && <section><h2>Movimientos</h2><div className="sf-m-tarjeta">{movimientos.map((m) => {
               const abre = documentoDe(m);
-              return <FilaMovil key={m.id} quieta titulo={nombreMov(m)} detalle={formatearFecha(m.fecha)} importe={`${m.tipo === 'cobro' ? '− ' : ''}${formatearDinero(Number(m.monto || 0))}`} nota={abre ? (abre === 'recibo' ? 'Ver recibo' : 'Ver comprobante') : ''} tono={abre ? 'link' : ''} onClick={verDocumento(m)} />;
+              return <FilaMovil key={m.id} quieta titulo={nombreMov(m)} detalle={conFactura(m)} importe={`${m.tipo === 'cobro' ? '− ' : ''}${formatearDinero(Number(m.monto || 0))}`} nota={abre ? (abre === 'recibo' ? 'Ver recibo' : 'Ver comprobante') : ''} tono={abre ? 'link' : ''} onClick={verDocumento(m)} />;
             })}</div></section>}
           </div>
         </>
@@ -9847,7 +9926,12 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
       const lista = filtrar(presupuestos, textoPresupuestos);
       return <>{cab('Presupuestos', <button type="button" className="sf-m-texto" onClick={() => ir('presupuestoNuevo')}>{itemsPresupuesto.length ? 'Seguir' : <><Plus size={20} />Nuevo</>}</button>)}<div className="sf-m-cont"><BuscadorMovil valor={textoPresupuestos} onCambio={setTextoPresupuestos} texto="Buscar cliente o número" /><ListaMovil key={textoPresupuestos} items={lista} vacio={textoPresupuestos ? 'No hay presupuestos que coincidan.' : 'Todavía no hay presupuestos.'}>{({ p }) => <FilaMovil key={p.id} titulo={textoSeguroTrim(p.clienteNombre, 'Sin cliente')} detalle={`${acciones.numeroPresupuesto(p)} · ${formatearFecha(p.fecha)}`} importe={formatearDinero(p.total)} nota={etiquetaEstadoPresupuesto(p.estado)} onClick={() => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`)} />}</ListaMovil></div></>;
     },
-    caja: () => (
+    caja: () => {
+      const movs = datos.caja.movimientos;
+      const abre = (m) => (m.informativo ? () => abrirDocumento('factura', m.factura, m.titulo) : m.tipo === 'cobro' && !m.detallesPago?.proveedor ? () => abrirDocumento('recibo', m, 'Recibo de pago') : m.tipo === 'venta' && m.detallesPago?.tipoComprobante && puede.vender ? () => abrirDocumento('venta', m, etiquetaVenta(m)) : undefined);
+      const nombre = (m) => (m.informativo ? m.titulo : m.tipo === 'venta' && m.detallesPago?.tipoComprobante ? etiquetaVenta(m) : { venta: 'Venta', cobro: 'Cobro', gasto: esMovimientoPagoProveedor(m) ? 'Pago a proveedor' : 'Gasto', ingreso_extra: 'Ingreso', retiro_caja: 'Retiro' }[m.tipo] || 'Movimiento');
+      const sale = (m) => ['gasto', 'retiro_caja'].includes(m.tipo) || m.esNotaCreditoInformativa || m.detallesPago?.tipoComprobante === 'nota_credito';
+      return (
       <>
         {cab('Caja', <em className={`sf-m-estado ${datos.caja.abierta ? 'is-abierta' : ''}`}>{datos.caja.abierta ? 'Abierta' : 'Cerrada'}</em>)}
         <div className="sf-m-cont">
@@ -9857,9 +9941,11 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               {puede.resumenes && datosPares([['Ventas', formatearDinero(datos.caja.ventas)], ['Otros ingresos', formatearDinero(datos.caja.otrosIngresos)], ['Gastos', formatearDinero(datos.caja.gastos)], ['Pagos a proveedores', formatearDinero(datos.caja.pagosProveedores)]])}
             </>
           )}
+          <section><h2>Movimientos de hoy</h2><ListaMovil items={movs} vacio="Todavía no hay movimientos hoy.">{(m) => <FilaMovil key={m.id} quieta titulo={nombre(m)} detalle={[formatearHora(m.fecha), m.informativo ? m.cliente : textoSeguroTrim(m.detallesPago?.cliente || m.detallesPago?.proveedor, m.descripcion), !m.informativo && m.metodoPago && obtenerEtiquetaMetodoPago(m.metodoPago)].filter(Boolean).join(' · ')} importe={`${sale(m) ? '− ' : ''}${formatearDinero(Math.abs(Number(m.monto || 0)))}`} nota={m.noImpactaCaja || normalizarMetodoPago(m.metodoPago) === 'cuenta_corriente' ? 'No mueve la caja' : ''} onClick={abre(m)} />}</ListaMovil></section>
         </div>
       </>
-    ),
+      );
+    },
     avisos: () => <>{cab('Avisos')}<div className="sf-m-cont"><ListaMovil items={datos.avisos} vacio="No hay avisos pendientes.">{(a) => <FilaMovil key={a.id} titulo={a.titulo} detalle={a.detalle} nota={a.prioridad === 'urgente' ? 'Urgente' : ''} tono="mal" onClick={a.clienteId && puede.clientes ? () => ir('cuenta', { id: a.clienteId }) : undefined} />}</ListaMovil></div></>,
     mas: () => (
       <>
@@ -9923,7 +10009,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
           {sinInternet && pantalla.p !== 'visor' && <p className="sf-m-sinred" role="status">Sin señal. Ves los últimos datos guardados.</p>}
           <main ref={cuerpo} key={pila.length}>{(pantallas[pantalla.p] || pantallas.inicio)()}</main>
           {pantalla.p === 'vender' && itemsVenta.length > 0 && datos.caja.abierta && <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn is-total" onClick={() => { if (venta.form.metodoPago === 'cuenta_corriente' && nombreClienteVenta === 'Consumidor final') acciones.ventaCambiar({ metodoPago: 'efectivo' }); ir('cobrar'); }}><span>Cobrar</span><span>{formatearDinero(venta.contado)}</span></button></div>}
-          {!['visor', 'cobrar', 'listo', 'elegirCliente', 'agregar', 'presupuestoNuevo', 'productoNuevo', 'productoProveedor', 'compra', 'compraDatos', 'pagar', 'abrirCaja', 'facturar', 'nota', 'notaDetalle'].includes(pantalla.p) && <nav aria-label="Principal">{pestanas.map(([clave, texto, Icono]) => <button key={clave} type="button" aria-current={activa === clave ? 'page' : undefined} onClick={() => ir(clave)}><Icono size={24} strokeWidth={1.8} />{clave === 'ventas' && !esNota && itemsVenta.length > 0 && <i>{itemsVenta.length}</i>}{texto}</button>)}</nav>}
+          {!['visor', 'cobrar', 'listo', 'elegirCliente', 'agregar', 'presupuestoNuevo', 'productoNuevo', 'elegirDato', 'productoProveedor', 'compra', 'compraDatos', 'pagar', 'abrirCaja', 'facturar', 'nota', 'notaDetalle'].includes(pantalla.p) && <nav aria-label="Principal">{pestanas.map(([clave, texto, Icono]) => <button key={clave} type="button" aria-current={activa === clave ? 'page' : undefined} onClick={() => ir(clave)}><Icono size={24} strokeWidth={1.8} />{clave === 'ventas' && !esNota && itemsVenta.length > 0 && <i>{itemsVenta.length}</i>}{texto}</button>)}</nav>}
         </>
       )}
       {trabajando && <div className="sf-m-velo" role="status"><div className="sf-m-trabajo"><Loader2 size={30} className="animate-spin" />{trabajando}</div></div>}
@@ -10087,6 +10173,7 @@ function AppInterna() {
   const [proveedores, setProveedores] = useState([]);
   const [pagosProveedores, setPagosProveedores] = useState([]);
   const [facturasEmitidas, setFacturasEmitidas] = useState([]);
+  const facturasCargadasRef = useRef(false);
   const [selectorOrientacionPdfCuenta, setSelectorOrientacionPdfCuenta] = useState(null);
   const [vendedores, setVendedores] = useState([]);
   const [retirosVendedores, setRetirosVendedores] = useState([]);
@@ -11404,6 +11491,7 @@ function AppInterna() {
         snapshot.forEach(doc => loaded.push({ id: doc.id, ...doc.data() }));
         loaded.sort((a, b) => new Date(b?.fechaFactura || b?.fechaCreacion || 0) - new Date(a?.fechaFactura || a?.fechaCreacion || 0));
         setFacturasEmitidas(loaded);
+        facturasCargadasRef.current = true;
     }, (err) => console.error(err)));
 
     const unsubVendedores = programarSuscripcion(1000, () => onSnapshot(collection(db, 'vendedores'), (snapshot) => {
@@ -11648,7 +11736,10 @@ function AppInterna() {
       usuario: factura?.usuario || '',
       monto: Number(factura?.total || 0),
       noImpactaCaja: true,
-      esNotaCreditoInformativa: esNc
+      esNotaCreditoInformativa: esNc,
+      factura,
+      cliente: textoSeguroTrim(factura?.clienteNombre, ''),
+      titulo: `${etiqueta} ${factura?.numeroFactura || '-'}${factura?.anulada ? ' (anulada)' : ''}`
     };
   }).filter((r) => r.fecha), [facturasEmitidas]);
 
@@ -18012,6 +18103,14 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     // Con la facturación activa, las facturas A/B/C y las notas de crédito y
     // débito se autorizan en ARCA antes de guardarse: el número y el CAE los
     // da ARCA. Si ARCA rechaza o no responde, la venta no se guarda.
+    if (movimientoOriginal && TIPOS_FACTURA.includes(tipoComp) && textoSeguroTrim(movimientoOriginal?.detallesPago?.tipoComprobante, '') !== tipoComp) {
+      const yaTiene = (facturasEmitidas || []).find((f) => f && !f.anulada && !f.esNotaCredito && Array.isArray(f.remitoIds) && f.remitoIds.includes(movimientoOriginal.id));
+      if (yaTiene || movimientoOriginal?.detalleFacturaId || movimientoOriginal?.facturaEnCurso?.token) {
+        liberarBloqueoVenta();
+        await notificarSistema(`Este remito ya está incluido en ${yaTiene ? `la ${obtenerEtiquetaFactura(yaTiene.tipoComprobante)} N° ${yaTiene.numeroFactura || '-'}` : 'una factura'}. Para volver a facturarlo primero anulá esa factura con una nota de crédito.`, { tipo: 'warning', titulo: 'Remito ya facturado' });
+        return;
+      }
+    }
     const configArca = normalizarConfigArca(configuracion);
     let ivaArcaPorItem = null;
     const arcaAnterior = movimientoOriginal?.detallesPago?.arca || null;
@@ -22607,7 +22706,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       // Si el remito nombra una factura que todavía no se descargó, o ya salió
       // con CAE propio, no se ofrece: evita facturar dos veces lo mismo.
       const nombradas = [mov?.detalleFacturaId, ...(Array.isArray(mov?.facturaParcialIds) ? mov.facturaParcialIds : [])].filter(Boolean);
-      const bloqueado = Boolean(mov?.detallesPago?.facturaId || mov?.detallesPago?.arca?.cae) || nombradas.some((id) => !ids.has(id));
+      const bloqueado = Boolean(mov?.detallesPago?.facturaId || mov?.detallesPago?.arca?.cae) || TIPOS_FACTURA.includes(mov?.detallesPago?.tipoComprobante) || nombradas.some((id) => !ids.has(id));
       return [mov.id, bloqueado ? lineas.map((l) => ({ ...l, cantidad: 0, monto: 0 })) : lineas];
     }));
   }, [remitosCuentaClienteSeleccionado, conceptosCuentaClienteSeleccionado, facturasEmitidas, movimientos]);
@@ -22620,6 +22719,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     .filter((mov) => !remitosFacturadosIdsClienteSeleccionado.has(mov.id))
     .sort((a, b) => new Date(a.fecha) - new Date(b.fecha)), [remitosCuentaClienteSeleccionado, remitosFacturadosIdsClienteSeleccionado]);
 
+  // Los que siguen impagos pero ya tienen factura: se muestran bloqueados, con su
+  // número. Solo vuelven a estar disponibles si esa factura se anula con una nota de crédito.
   // Lo que el cliente debe de un remito y todavía no se facturó. Lo que había
   // pagado antes de la última factura quedó afuera de ella: no es deuda.
   const debeSinFacturar = (movId = '') => {
@@ -22633,6 +22734,18 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       .reduce((acc, x) => acc + Math.max(0, Number(x.monto || 0)), 0);
     return objetivoSaldoRemito(lineas, Math.min(pendiente, montoLineas(lineas) - pagadoAntes));
   };
+
+  const remitosYaFacturados = useMemo(() => remitosCuentaClienteSeleccionado
+    .filter((mov) => Number(pendientePorCargoIdSeleccionado[mov.id] ?? 0) > 0.009 && (remitosFacturadosIdsClienteSeleccionado.has(mov.id)
+      // Con un pago previo la factura no cubre todo el remito, pero sí todo lo que debe.
+      || ((facturasEmitidas || []).some((f) => f && !f.anulada && !f.esNotaCredito && Array.isArray(f.remitoIds) && f.remitoIds.includes(mov.id)) && debeSinFacturar(mov.id) <= 0.009)))
+    .map((mov) => {
+      const factura = (facturasEmitidas || []).find((f) => f && !f.anulada && !f.esNotaCredito && Array.isArray(f.remitoIds) && f.remitoIds.includes(mov.id));
+      const propia = TIPOS_FACTURA.includes(mov?.detallesPago?.tipoComprobante);
+      const texto = factura ? `${obtenerEtiquetaFactura(factura.tipoComprobante)} N° ${factura.numeroFactura || '-'}` : propia ? 'Ya es una factura' : 'Ya facturado';
+      const numero = textoSeguroTrim(mov?.detallesPago?.numeroComprobante, '');
+      return { id: mov.id, fecha: mov.fecha, monto: Number(pendientePorCargoIdSeleccionado[mov.id] || 0), factura: texto, nombre: numero ? `${propia ? NOMBRE_FACTURA[mov.detallesPago.tipoComprobante] : 'Remito'} ${numero}` : textoSeguroTrim(mov?.descripcion, 'Venta') };
+    }), [remitosCuentaClienteSeleccionado, remitosFacturadosIdsClienteSeleccionado, pendientePorCargoIdSeleccionado, facturasEmitidas, lineasFacturablesPorRemito, estadoCuentaClienteSeleccionado]);
 
   // Conceptos que se pueden sumar a la factura, con lo que resta de cada uno.
   const conceptosFacturables = useMemo(() => {
@@ -22983,8 +23096,64 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     }
   };
 
-  const emitirFacturaCuentaCorriente = async (sobrescribir = null) => {
+  // Antes de emitir se reservan los remitos en la base, en un solo paso: si otro
+  // equipo los está facturando o ya los facturó, esta factura no sale. La reserva
+  // queda puesta cuando no se sabe si ARCA llegó a autorizar.
+  const reservarRemitosParaFacturar = async (movs = [], forzar = false) => {
+    const conocidas = new Set((facturasEmitidas || []).map((f) => f?.id));
+    const nombre = (mov, datos) => textoSeguroTrim(datos?.detallesPago?.numeroComprobante || mov?.detallesPago?.numeroComprobante, textoSeguroTrim(mov?.descripcion, 'elegido'));
+    const token = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let resultado;
     try {
+      resultado = await promesaConTimeout(seguirOperacionUsuario(runTransaction(db, async (tx) => {
+        const refs = movs.map((mov) => doc(db, 'movimientos', mov.id));
+        const leidos = [];
+        for (const referencia of refs) leidos.push(await tx.get(referencia));
+        for (let i = 0; i < movs.length; i += 1) {
+          if (!leidos[i].exists()) return { motivo: 'borrado', remito: nombre(movs[i]) };
+          const datos = leidos[i].data();
+          const marcas = [datos.detalleFacturaId, ...(Array.isArray(datos.facturaParcialIds) ? datos.facturaParcialIds : [])].filter(Boolean);
+          if (marcas.some((id) => !conocidas.has(id))) return { motivo: 'facturado', remito: nombre(movs[i], datos), factura: datos.detalleFacturaNumero || '' };
+          const previa = datos.facturaEnCurso;
+          const resuelta = previa?.token && (facturasEmitidas || []).some((f) => f && Array.isArray(f.remitos) && f.remitos.some((x) => x?.movimientoId === movs[i].id) && new Date(f.fechaCreacion || 0).getTime() >= Number(previa.hora || 0));
+          if (previa?.token && !resuelta) {
+            if (previa.cae) return { motivo: 'autorizada', remito: nombre(movs[i], datos), previa };
+            if (Date.now() - Number(previa.hora || 0) < 90000 && !previa.dudosa) return { motivo: 'en_curso', remito: nombre(movs[i], datos), previa };
+            if (!forzar) return { motivo: 'dudosa', remito: nombre(movs[i], datos), previa };
+          }
+        }
+        refs.forEach((referencia) => tx.update(referencia, { facturaEnCurso: { token, hora: Date.now(), usuario: usuarioActual?.nombre || '' } }));
+        return { token };
+      }), 'Verificando los remitos…'), 20000, 'La base no respondió a tiempo.');
+    } catch (error) {
+      console.error('No se pudieron reservar los remitos para facturar', error);
+      await notificarSistema('No se pudo comprobar en la base si estos remitos ya están facturados. No se emitió nada: revisá la conexión y volvé a intentar.', { tipo: 'warning', titulo: 'Factura no emitida' });
+      return null;
+    }
+    if (resultado.token) return { ids: movs.map((mov) => mov.id) };
+    const quien = resultado.previa ? `${textoSeguroTrim(resultado.previa.usuario, 'otro usuario')} el ${formatearFecha(new Date(resultado.previa.hora))} a las ${formatearHora(new Date(resultado.previa.hora))}` : '';
+    if (resultado.motivo === 'dudosa') {
+      const seguir = await confirmarSistema(`El remito ${resultado.remito} se intentó facturar (${quien}) y no quedó confirmado si ARCA autorizó la factura.\n\nAntes de repetirla, fijate en ARCA → Comprobantes en línea si ya figura. Si figura, no la vuelvas a emitir.`, { tipo: 'warning', titulo: 'Puede estar ya facturado', textoAceptar: 'No figura, emitir' });
+      return seguir ? reservarRemitosParaFacturar(movs, true) : null;
+    }
+    await notificarSistema({
+      borrado: `El remito ${resultado.remito} ya no existe.`,
+      facturado: `El remito ${resultado.remito} ya se facturó desde otro equipo${resultado.factura ? ` (factura N° ${resultado.factura})` : ''}. Para volver a facturarlo hay que anular esa factura con una nota de crédito.`,
+      en_curso: `El remito ${resultado.remito} se está facturando en este momento (${quien}).`,
+      autorizada: `ARCA ya autorizó la factura N° ${resultado.previa?.numero} del remito ${resultado.remito} (CAE ${resultado.previa?.cae}), pero no se pudo guardar en el sistema. No la vuelvas a emitir.`
+    }[resultado.motivo], { tipo: 'warning', titulo: 'Este remito no se puede facturar' });
+    return null;
+  };
+  const cerrarReservaFactura = (reserva, datos = null) => Promise.all((reserva?.ids || []).map((id) => updateDoc(doc(db, 'movimientos', id), { facturaEnCurso: datos }))).catch((error) => console.warn('No se pudo actualizar la reserva de facturación.', error));
+
+  const emitirFacturaCuentaCorriente = async (sobrescribir = null) => {
+    let reserva = null;
+    let autorizada = null;
+    try {
+      if (!facturasCargadasRef.current) {
+        await notificarSistema('Todavía se están cargando las facturas emitidas. Esperá unos segundos y volvé a intentar.', { tipo: 'info', titulo: 'Un momento' });
+        return false;
+      }
       const formFac = { ...formFacturaCuentaCorriente, ...(sobrescribir || {}) };
       // Una factura por remito: se emite una factura independiente (con su CAE) por cada remito tildado.
       const seleccion = formFac._conceptos ? formFac.seleccion : seleccionConConceptos(formFac);
@@ -23114,6 +23283,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         const lineasIva = letra === 'C'
           ? [{ alicuota: '0', neto: Number(totalFactura.toFixed(2)) }]
           : Array.from(porAlicuota.entries()).map(([alicuota, bruto]) => ({ alicuota, neto: Number((bruto / (1 + Number(alicuota) / 100)).toFixed(2)) }));
+        reserva = await reservarRemitosParaFacturar(remitosSeleccionados);
+        if (!reserva) return;
         try {
           const respuesta = await promesaConTimeout(seguirOperacionUsuario(fetch(`${configArcaCc.servidorUrl}/arca/factura`, {
             method: 'POST',
@@ -23129,7 +23300,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
             })
           }), 'Solicitando autorización (CAE) a ARCA…'), 45000, 'ARCA no respondió a tiempo.');
           const datos = await respuesta.json().catch(() => ({}));
-          if (!respuesta.ok || !datos?.ok) throw new Error(datos?.error || `El servidor de facturación respondió ${respuesta.status}.`);
+          if (!respuesta.ok || !datos?.ok) throw Object.assign(new Error(datos?.error || `El servidor de facturación respondió ${respuesta.status}.`), { rechazada: Boolean(datos?.error) && !/tiempo|time.?out|ECONN|socket|network|hang up/i.test(String(datos.error)) });
+          autorizada = { numero: datos.numeroFormateado || '', cae: datos.cae || '' };
           let qrImagen = '';
           try { qrImagen = await generarQrDataUrl(datos.qrUrl); } catch (errorQr) { qrImagen = ''; }
           arcaFactura = {
@@ -23157,6 +23329,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
           numeroFactura = datos.numeroFormateado || numeroFactura;
         } catch (errorArca2) {
           console.error('Facturación ARCA (cuenta corriente)', errorArca2);
+          await cerrarReservaFactura(reserva, errorArca2?.rechazada ? null : { token: 'dudosa', dudosa: true, hora: Date.now(), usuario: usuarioActual?.nombre || '' });
           const sinServidor = /Failed to fetch|NetworkError|Load failed/i.test(String(errorArca2?.message || ''));
           await notificarSistema(sinServidor
             ? 'No se pudo conectar con el servidor de facturación de ARCA. La factura no se guardó.'
@@ -23165,6 +23338,10 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         }
       }
 
+      if (!reserva) {
+        reserva = await reservarRemitosParaFacturar(remitosSeleccionados);
+        if (!reserva) return;
+      }
       const facturaPayload = limpiarDatoFirestore({
         ...(arcaFactura ? { arca: arcaFactura } : {}),
         clienteId: clienteSeleccionado.id || '',
@@ -23226,6 +23403,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
 
       const facturaRef = await addDoc(collection(db, 'facturas_emitidas'), facturaPayload);
       const facturaId = facturaRef.id;
+      reserva = null;
       const actualizacionesRemitos = remitosConDetalle.map(({ mov, totalRemito, totalSeleccionado, facturadoAntes, esParcial, itemsSeleccionados }) => {
         const baseUpdate = {
           detalleFacturaNumero: numeroFactura,
@@ -23238,7 +23416,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
           facturaParcialMonto: redondearDosDecimales(facturadoAntes + totalSeleccionado),
           facturaParcialTotalRemito: redondearDosDecimales(facturadoAntes + totalRemito),
           facturaParcialIds: arrayUnion(facturaId),
-          facturaParcialItems: limpiarDatoFirestore(itemsSeleccionados)
+          facturaParcialItems: limpiarDatoFirestore(itemsSeleccionados),
+          facturaEnCurso: null
         };
         if (esParcial) {
           return updateDoc(doc(db, 'movimientos', mov.id), {
@@ -23306,7 +23485,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       return facturaHecha;
     } catch (error) {
       console.error('Error al guardar la factura de cuenta corriente', error);
-      await notificarSistema('No se pudo guardar la factura. Revisá la conexión e intentá nuevamente.', {
+      if (reserva) await cerrarReservaFactura(reserva, autorizada?.cae ? { token: 'autorizada', hora: Date.now(), usuario: usuarioActual?.nombre || '', ...autorizada } : null);
+      await notificarSistema(reserva && autorizada?.cae ? `ARCA autorizó la factura N° ${autorizada.numero} (CAE ${autorizada.cae}), pero no se pudo guardar en el sistema. No la vuelvas a emitir: anotá el número.` : !reserva ? 'La factura quedó guardada, pero algo falló al terminar. Fijate en «Facturas» antes de repetirla.' : 'No se pudo guardar la factura. Revisá la conexión e intentá nuevamente.', {
         tipo: 'error',
         titulo: 'Error al facturar'
       });
@@ -37290,15 +37470,15 @@ function obtenerCategoriaProducto(producto) {
       <div className="sf-m-raiz" onClickCapture={protegerDobleClick}>
         <AppMovil
           datos={{ usuario: usuarioActualSeguro.nombre, empresa: textoSeguroTrim(configuracion?.nombre, ''), productos, stockBajo: puedeVerStockBajo ? productosStockBajo : [], clientes: verCuentas ? clientesVisiblesSegunAcceso : [], estados: estadoCuentaClientes, ventas: puedeVerVentas ? movimientosPuntoVenta : [], facturas: puedeVerVentas ? (facturasEmitidas || []) : [], presupuestos, avisos: puedeVerNotificaciones ? notificacionesSistema : [],
-            caja: { abierta: cajaSegura.estado === 'abierta', efectivo: saldoActual, inicial: cajaSegura.efectivoInicial, desde: cajaSegura.fechaApertura, ventas: totales.ventas, gastos: totales.gastos, pagosProveedores: totales.pagosProveedores, otrosIngresos: totales.otrosIngresos } }}
+            caja: { movimientos: puedeVerCaja ? [...movimientos, ...renglonesFacturasCaja].filter((m) => m?.fecha && obtenerFechaInputLocal(new Date(m.fecha)) === obtenerFechaInputLocal()).sort((a, b) => new Date(b.fecha) - new Date(a.fecha)) : [], abierta: cajaSegura.estado === 'abierta', efectivo: saldoActual, inicial: cajaSegura.efectivoInicial, desde: cajaSegura.fechaApertura, ventas: totales.ventas, gastos: totales.gastos, pagosProveedores: totales.pagosProveedores, otrosIngresos: totales.otrosIngresos } }}
           venta={{ form: formPuntoVenta, total: totalCobroPuntoVentaVisible, contado: totalFormularioPuntoVenta, recibido: efectivoRecibidoPuntoVenta, vuelto: Math.max(0, recibidoEfectivoPuntoVentaNumero - totalCobroPuntoVentaVisible), planes: esTarjetaPuntoVenta ? planesTarjetaActivos : [], alias: textoSeguroTrim(configuracion?.pagoAlias, ''), apertura: formData.efectivo }}
           arca={(() => { const c = normalizarConfigArca(configuracion); return { activa: c.activa, enNube: /^https:/i.test(c.servidorUrl), monotributo: c.condicionIva === 'monotributo', cuit: c.cuit, puntoVenta: c.puntoVenta, condicion: condicionIvaVentaEfectiva }; })()}
           facturacion={{ cliente: clienteSeleccionado?.id || '', abierta: facturacionCuentaCorriente?.clienteId || '', form: formFacturaCuentaCorriente, ...(() => {
-            if (!facturacionCuentaCorriente) return { remitos: [], recargos: 0, total: 0 };
+            if (!facturacionCuentaCorriente) return { remitos: [], recargos: 0, total: 0, hechos: [] };
             const seleccion = seleccionConConceptos();
             const sumar = (id) => (lineasFacturablesPorRemito[id] || []).reduce((acc, l) => acc + montoSeleccionLinea(l, seleccion[id]?.[l.clave]), 0);
             const remitos = obtenerRemitosParaFacturar().map((mov) => { const elegido = sumar(mov.id); return { id: mov.id, fecha: mov.fecha, nombre: `Remito ${textoSeguroTrim(mov?.detallesPago?.numeroComprobante, textoSeguroTrim(mov?.descripcion, ''))}`.trim(), elegido: elegido > 0.009, monto: elegido > 0.009 ? elegido : debeSinFacturar(mov.id) }; });
-            return { remitos, recargos: conceptosFacturables.filter((c) => c.grupo === 'recargos').reduce((acc, c) => acc + c.monto, 0), total: redondearDosDecimales(Object.keys(seleccion).reduce((acc, id) => acc + sumar(id), 0)) };
+            return { hechos: remitosYaFacturados.filter((x) => !remitos.some((r) => r.id === x.id)), remitos, recargos: conceptosFacturables.filter((c) => c.grupo === 'recargos').reduce((acc, c) => acc + c.monto, 0), total: redondearDosDecimales(Object.keys(seleccion).reduce((acc, id) => acc + sumar(id), 0)) };
           })() }}
           presupuesto={{ form: formPresupuesto, resumen: calcularResumenPresupuesto(formPresupuesto.items || [], formPresupuesto.descuentoGeneral) }}
           productoNuevo={{ form: formProducto, clonado: modoFormularioProducto === 'duplicado', proveedores: proveedoresInventario,
@@ -37358,7 +37538,7 @@ function obtenerCategoriaProducto(producto) {
             ventaCambiar: (cambios) => setFormPuntoVenta((prev) => ({ ...prev, ...cambios })),
             ventaMedio: seleccionarMetodoPagoPuntoVenta,
             ventaCliente: (elegido) => setFormPuntoVenta((prev) => {
-              const cliente = elegido?.id ? clientes.find((c) => c.id === elegido.id) : null;
+              const cliente = elegido?.cliente || (elegido?.id ? clientes.find((c) => c.id === elegido.id) : null);
               if (elegido?.nuevo) return { ...prev, modoCliente: 'nuevo', clienteId: '', busquedaCliente: '', clienteNombre: elegido.nombre, whatsapp: elegido.whatsapp };
               return { ...prev, modoCliente: 'existente', clienteId: cliente?.id || '', clienteNombre: cliente?.nombre || '', whatsapp: cliente?.whatsapp || '', busquedaCliente: cliente?.nombre || '' };
             }),
@@ -37377,7 +37557,7 @@ function obtenerCategoriaProducto(producto) {
             presupuestoAgregar: agregarProductoRapidoPresupuesto,
             presupuestoCambiar: (cambios) => setFormPresupuesto((prev) => ({ ...prev, ...cambios })),
             presupuestoCliente: (elegido) => setFormPresupuesto((prev) => {
-              const cliente = elegido?.id ? clientes.find((c) => c.id === elegido.id) : null;
+              const cliente = elegido?.cliente || (elegido?.id ? clientes.find((c) => c.id === elegido.id) : null);
               return elegido?.nuevo
                 ? { ...prev, esNuevoCliente: true, clienteId: '', busquedaCliente: '', clienteNombre: elegido.nombre, whatsapp: elegido.whatsapp }
                 : { ...prev, esNuevoCliente: false, clienteId: cliente?.id || '', clienteNombre: cliente?.nombre || '', whatsapp: cliente?.whatsapp || '', busquedaCliente: cliente?.nombre || '' };
@@ -37496,13 +37676,16 @@ function obtenerCategoriaProducto(producto) {
               const cambios = { documento: formatearCuitTexto(cuit), condicionFiscal: textoSeguroTrim(persona?.condicionFiscal, 'consumidor_final'), ...(direccion ? { direccion } : {}) };
               const cliente = (clientes || []).find((c) => (clienteId ? c.id === clienteId : cuit && String(c?.documento || '').replace(/\D/g, '') === cuit)) || null;
               if (cliente) {
-                await updateDoc(doc(db, 'clientes', cliente.id), cambios);
+                const guardado = updateDoc(doc(db, 'clientes', cliente.id), cambios);
+                // Con poca señal la confirmación tarda: el cambio ya quedó anotado en el teléfono.
+                await Promise.race([guardado, new Promise((listo) => setTimeout(listo, 4000))]);
                 const actualizado = { ...cliente, ...cambios };
                 setClienteSeleccionado((prev) => (prev?.id === cliente.id ? actualizado : prev));
                 return actualizado;
               }
-              const nuevo = { nombre: textoSeguroTrim(persona?.nombre, `CUIT ${cuit}`), whatsapp: '', email: '', direccion: '', notas: '', esEspecial: false, limiteCuentaCorriente: 0, plazoCuentaCorrienteDias: 0, ...cambios };
-              const ref = await addDoc(collection(db, 'clientes'), { ...nuevo, numero: obtenerSiguienteNumeroCliente(), saldo: 0 });
+              const nuevo = { nombre: textoSeguroTrim(persona?.nombre, `CUIT ${cuit}`), whatsapp: textoSeguroTrim(persona?.whatsapp, ''), email: '', direccion: '', notas: '', esEspecial: false, limiteCuentaCorriente: 0, plazoCuentaCorrienteDias: 0, ...cambios };
+              const ref = doc(collection(db, 'clientes'));
+              await Promise.race([setDoc(ref, { ...nuevo, numero: obtenerSiguienteNumeroCliente(), saldo: 0 }), new Promise((listo) => setTimeout(listo, 4000))]);
               return { id: ref.id, ...nuevo };
             },
             clienteCondicion: async (cliente, condicionFiscal) => { await updateDoc(doc(db, 'clientes', cliente.id), { condicionFiscal }); setClienteSeleccionado((prev) => (prev?.id === cliente.id ? { ...prev, condicionFiscal } : prev)); },
@@ -48300,7 +48483,7 @@ function obtenerCategoriaProducto(producto) {
                       </label>
                     )}
                     <div className="sf-fac-lista">
-                      {remitos.length === 0 && <p className="sf-fac-vacio">No hay remitos para facturar.</p>}
+                      {remitos.length === 0 && <p className="sf-fac-vacio">{remitosYaFacturados.length ? 'Todos los remitos impagos ya están facturados.' : 'No hay remitos para facturar.'}</p>}
                       {remitos.map((mov) => {
                         const lineas = (lineasFacturablesPorRemito[mov.id] || []).filter((l) => l.cantidad > 0);
                         const parteElegida = totalRemito(mov.id);
@@ -48370,6 +48553,17 @@ function obtenerCategoriaProducto(producto) {
                           </div>
                         );
                       })}
+                      {remitosYaFacturados.filter((x) => (!facturacionCuentaCorriente.remitoUnicoId || x.id === facturacionCuentaCorriente.remitoUnicoId) && !remitos.some((r) => (r.id || r.mov?.id) === x.id)).map((x) => (
+                        <div key={`fac-ya-${x.id}`} className="sf-fac-rem is-facturado">
+                          <div className="sf-fac-fila">
+                            <Lock size={15} aria-hidden="true" />
+                            <div className="sf-fac-rem-dato"><strong>{x.nombre}</strong><span>{formatearFecha(x.fecha)} · {x.factura}</span></div>
+                            <em className="sf-fac-tag is-hecho">Facturado</em>
+                            <b>{formatearDinero(x.monto)}</b>
+                          </div>
+                        </div>
+                      ))}
+                      {remitosYaFacturados.length > 0 && <p className="sf-fac-nota is-pie">Los facturados se vuelven a habilitar solo si anulás su factura con una nota de crédito.</p>}
                     </div>
                   </section>
 

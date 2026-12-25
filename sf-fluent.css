@@ -6242,3 +6242,15 @@ html body .sf-app-shell.sf-m-fuera:not(#_a) .recibo-a4-sheet table .text-right {
 .sf-m-portada-caja em { flex: none; }
 .sf-m .sf-m-metodo[aria-pressed="true"] { background: #e6f0f9; box-shadow: inset 3px 0 0 var(--m-azul); }
 .sf-m-cabezal { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; margin-bottom: -10px; }
+/* v298: remitos ya facturados */
+html body .sf-app-shell .sf-fac-rem.is-facturado { background: #f7f8fa; }
+html body .sf-app-shell .sf-fac-rem.is-facturado .sf-fac-fila > svg { flex: none; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-fac-tag.is-hecho { background: #dff3e4; color: #0b5a1e; }
+html body .sf-app-shell .sf-fac-nota.is-pie { padding: 10px 16px; }
+.sf-m-tarjeta.is-hecha { background: #eef1f5; }
+.sf-m-tarjeta.is-hecha + .sf-m-pie { margin-top: 8px; }
+.sf-m-elegida { flex: 0 1 auto; min-width: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
+.sf-m-elegida.is-vacia { font-weight: 400; color: var(--m-azul); }
+.sf-m-tildada { flex: none; color: var(--m-azul); }
+/* Con una ventana abierta la barra de abajo no se dibuja (iPhone la ponía encima). */
+.sf-m:has(> .sf-m-velo) > nav { visibility: hidden; }
