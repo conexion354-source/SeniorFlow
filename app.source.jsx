@@ -1595,6 +1595,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-279',
+    fecha: '2026-12-25',
+    titulo: 'No se vende con la caja cerrada',
+    cambios: [
+      'Con la caja cerrada no se puede vender, con ningún medio de pago y para ningún usuario, tampoco el administrador. Antes esas ventas no entraban en ningún cierre de caja.',
+      'El aviso permite abrir la caja en el momento y volver a la venta sin perder lo cargado.',
+      'Corregir ventas ya hechas, facturar remitos y hacer presupuestos sigue permitido.'
+    ]
+  },
+  {
     version: '2026.12.22-278',
     fecha: '2026-12-25',
     titulo: 'Ajustes con diseño nuevo',
@@ -3711,7 +3721,7 @@ const AYUDA_SECCIONES = [
       { titulo: 'Cómo retirar dinero de la caja', pasos: ['Tocá "Retiro".', 'Indicá el importe y el motivo.', 'Confirmá. El retiro baja el efectivo disponible pero no cuenta como gasto del negocio.'] },
       { titulo: 'Cómo cerrar la caja', pasos: ['Tocá "Cerrar caja".', 'Ingresá el efectivo que contaste.', 'Revisá la diferencia y confirmá el cierre.', 'El cierre queda guardado en el historial de cierres.'] }
     ],
-    claves: ['Sin caja abierta no se pueden registrar movimientos.', 'Las devoluciones en efectivo salen de la caja abierta.']
+    claves: ['Sin caja abierta no se puede vender ni cargar gastos, ingresos o retiros.', 'Las devoluciones en efectivo salen de la caja abierta.']
   },
   {
     id: 'ventas', titulo: 'Ventas y devoluciones', icono: 'ClipboardList',
@@ -13119,7 +13129,28 @@ function AppInterna() {
     setModalActivo('cargar_cuenta_cliente');
   };
 
-const abrirPuntoVenta = () => {
+  // Sin caja abierta no se vende, con ningún medio de pago y sea quien sea: la
+  // venta quedaría afuera de todos los cierres. Devuelve true si se puede seguir.
+  const continuarTrasAbrirCajaRef = useRef(null);
+  const exigirCajaAbierta = async (continuar = null) => {
+    if (caja?.estado === 'abierta') return true;
+    if (!usuarioPuedeVerModulo('caja')) {
+      await notificarSistema('Para vender, la caja tiene que estar abierta. Pedile a quien la maneja que la abra.', { tipo: 'warning', titulo: 'Caja cerrada' });
+      return false;
+    }
+    const abre = await confirmarSistema('Para vender, la caja tiene que estar abierta.', { titulo: 'Caja cerrada', textoAceptar: 'Abrir caja', textoCancelar: 'Cancelar' });
+    if (abre) { prepararAperturaCaja(); continuarTrasAbrirCajaRef.current = continuar; }
+    return false;
+  };
+  const terminarAperturaCaja = (abierta = false) => {
+    const continuar = continuarTrasAbrirCajaRef.current;
+    continuarTrasAbrirCajaRef.current = null;
+    setModalActivo(null);
+    if (continuar) continuar(abierta);
+  };
+
+const abrirPuntoVenta = async (cajaVerificada = false) => {
+    if (cajaVerificada !== true && !(await exigirCajaAbierta((abierta) => { if (abierta) abrirPuntoVenta(true); }))) return;
     const siguienteNumero = obtenerSiguienteNumeroComprobanteVenta('remito_x');
     if (displayInventarioTimerRef.current) {
       clearTimeout(displayInventarioTimerRef.current);
@@ -14000,6 +14031,10 @@ const abrirPuntoVenta = () => {
   const guardarPuntoVentaBase = async (e, opciones = {}) => {
     try {
       if (e?.preventDefault) e.preventDefault();
+    // Corregir una venta ya hecha y las devoluciones siguen permitidas (la que
+    // reintegra efectivo tiene su propio control más abajo). Al terminar vuelve a la venta.
+    if (!formPuntoVenta.idMovimiento && formPuntoVenta.tipoComprobante !== 'nota_credito'
+      && !(await exigirCajaAbierta(() => setModalActivo('punto_venta')))) return;
     let itemsNormalizados = (formPuntoVenta.items || [])
       .map((item) => ({
         ...item,
@@ -16756,6 +16791,7 @@ const abrirPuntoVenta = () => {
   };
 
   const prepararAperturaCaja = () => {
+    continuarTrasAbrirCajaRef.current = null;
     const ultimoCierre = obtenerUltimoCierreCaja();
     setFormData({ ...formData, efectivo: ultimoCierre.efectivo.toFixed(2), cheques: ultimoCierre.cheques.toFixed(2), tieneCheques: ultimoCierre.cheques > 0 });
     setModalActivo('abrir');
@@ -16792,7 +16828,7 @@ const abrirPuntoVenta = () => {
         aperturaCheques: chequesApertura
       }, { merge: true });
       setFormData({ monto: '', efectivo: '', cheques: '', tieneCheques: false, descripcion: '', metodoPago: 'efectivo', detallesPago: {} });
-      setModalActivo(null);
+      terminarAperturaCaja(true);
     } catch (error) {
       console.error('Error al abrir caja', error);
       await notificarSistema('No se pudo abrir la caja. Revisa tu conexión e intenta nuevamente.', {
@@ -19671,6 +19707,7 @@ const abrirPuntoVenta = () => {
 
   const abrirVentaDesdePresupuesto = async (presupuesto = null, opciones = {}) => {
     if (!presupuesto) return;
+    if (!opciones?.cajaVerificada && !(await exigirCajaAbierta((abierta) => { if (abierta) abrirVentaDesdePresupuesto(presupuesto, { ...opciones, cajaVerificada: true }); }))) return;
     const itemsPresupuesto = Array.isArray(presupuesto?.items) ? presupuesto.items : [];
     const items = itemsPresupuesto
       .map((item, index) => {
@@ -34998,10 +35035,10 @@ function obtenerCategoriaProducto(producto) {
           </div>
         )}
 
-        {cajaSegura.estado === 'cerrada' && vista !== 'caja' && usuarioActualSeguro.rol === 'admin' && !['ajustes', 'clientes'].includes(vista) && (
+        {cajaSegura.estado === 'cerrada' && vista !== 'caja' && (usuarioActualSeguro.rol === 'admin' || vista === 'ventas') && !['ajustes', 'clientes'].includes(vista) && (
            <div className="sf-status-bar print:hidden">
              <span className="sf-status-chip">Caja cerrada</span>
-             <span className="sf-status-text">Podés consultar y editar, pero no se registran movimientos hasta abrirla.</span>
+             <span className="sf-status-text">No se puede vender hasta abrirla. Consultar y editar, sí.</span>
              {puedeVerCaja && (
                <button type="button" onClick={() => setVista('caja')} className="sf-status-action">Ir a Caja</button>
              )}
@@ -35156,7 +35193,7 @@ function obtenerCategoriaProducto(producto) {
                   <div className="sf-sales-filter-actions">
                     <button type="button" onClick={() => setModalActivo('devoluciones')} className="btn btn-secondary inline-flex items-center gap-2"><Undo2 size={15} /> Devoluciones</button>
                     <button type="button" onClick={abrirRemitoRManual} className="btn btn-secondary inline-flex items-center gap-2"><FileText size={15} /> Remito R</button>
-                    <button type="button" onClick={abrirPuntoVenta} className="btn btn-primary inline-flex items-center gap-2"><Plus size={16} /> Nueva venta</button>
+                    <button type="button" onClick={() => abrirPuntoVenta()} className="btn btn-primary inline-flex items-center gap-2"><Plus size={16} /> Nueva venta</button>
                   </div>
                 </div>
               );
@@ -41006,7 +41043,7 @@ function obtenerCategoriaProducto(producto) {
       
 
       {modalActivo === 'abrir' && (
-        <Modal titulo="Abrir Caja" onClose={() => setModalActivo(null)}>
+        <Modal titulo="Abrir Caja" onClose={() => terminarAperturaCaja(false)}>
           <form onSubmit={abrirCaja} className="space-y-4">
             <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs font-bold text-blue-800">
               {usuarioTieneRolAdministrador(usuarioActual)
@@ -41031,7 +41068,7 @@ function obtenerCategoriaProducto(producto) {
               </div>
             </div>
 
-            <PieVentanaSF onCancelar={() => setModalActivo(null)}>
+            <PieVentanaSF onCancelar={() => terminarAperturaCaja(false)}>
               <button type="submit" className="sf-bud-new">Confirmar apertura</button>
             </PieVentanaSF>
           </form>
