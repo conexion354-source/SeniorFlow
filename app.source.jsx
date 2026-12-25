@@ -1011,25 +1011,28 @@ const ICONOS_PANTALLA_CLIENTE = {
 // Letra más grande que entra en una línea, según el largo del texto.
 const letraQueEntra = (texto = '', anchoRem = 22.4, maximo = 5) => `${Math.min(maximo, anchoRem / Math.max(1, String(texto).length * 0.57)).toFixed(2)}rem`;
 const tokenizarBusquedaCompuesta = (busqueda = '') => normalizarTextoBusqueda(busqueda).split(/\s+/).filter(Boolean);
-const coincideBusquedaCompuesta = (campos = [], busqueda = '') => {
-  const tokens = tokenizarBusquedaCompuesta(busqueda);
-  if (!tokens.length) return true;
+// Deja listos los campos de un registro para buscar muchas veces sin volver a normalizar.
+const TECLA_BUSCADOR = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || '') ? '⌘ K' : 'Ctrl K';
+const prepararCamposBusqueda = (campos = []) => {
   const valores = campos
     .flatMap((campo) => Array.isArray(campo) ? campo : [campo])
     .map((campo) => normalizarTextoBusqueda(campo))
     .filter(Boolean);
-  const texto = valores.join(' ');
   // Los dígitos se comparan campo por campo, no todos juntos, para no unir el
   // final de un teléfono con el principio de un documento.
-  const digitos = valores.map(soloDigitosBusqueda).filter(Boolean);
-  return tokens.every((token) => {
-    if (texto.includes(token)) return true;
-    const tokenDigitos = soloDigitosBusqueda(token);
-    if (!tokenDigitos) return false;
-    // Igual exacto siempre ("0015" encuentra el 15). Parcial solo con 4 dígitos
-    // o más, para que buscar "12" no devuelva todo teléfono que tenga un 12.
-    return digitos.some((valor) => valor === tokenDigitos || (tokenDigitos.length >= 4 && valor.includes(tokenDigitos)));
-  });
+  return { texto: valores.join(' '), digitos: valores.map(soloDigitosBusqueda).filter(Boolean) };
+};
+const coincidePreparado = ({ texto, digitos }, tokens = []) => tokens.every((token) => {
+  if (texto.includes(token)) return true;
+  const tokenDigitos = soloDigitosBusqueda(token);
+  if (!tokenDigitos) return false;
+  // Igual exacto siempre ("0015" encuentra el 15). Parcial solo con 4 dígitos
+  // o más, para que buscar "12" no devuelva todo teléfono que tenga un 12.
+  return digitos.some((valor) => valor === tokenDigitos || (tokenDigitos.length >= 4 && valor.includes(tokenDigitos)));
+});
+const coincideBusquedaCompuesta = (campos = [], busqueda = '') => {
+  const tokens = tokenizarBusquedaCompuesta(busqueda);
+  return !tokens.length || coincidePreparado(prepararCamposBusqueda(campos), tokens);
 };
 const BNA_COTIZACION_URL = 'https://www.bna.com.ar/Personas/';
 const BNA_COTIZACION_JINA_URLS = [
@@ -1594,6 +1597,19 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-283',
+    fecha: '2026-12-25',
+    titulo: 'Buscador avanzado nuevo',
+    cambios: [
+      'Un solo buscador para todo: clientes, productos, ventas, cobros, presupuestos, proveedores, compras y cheques al mismo tiempo, con la cantidad de cada uno.',
+      'Al elegir un resultado se ve su detalle al costado: lo que debe un cliente y qué compra, quién compra un producto, los ítems de una venta, y los botones para abrirlo.',
+      'Encuentra las palabras en cualquier orden, números con o sin guiones, y también importes. Filtros por fechas y por importe.',
+      'Ctrl K (⌘ K en Mac) lo abre desde cualquier pantalla. Flechas para moverse y Enter para abrir.',
+      'Corregido: el total de un producto sumaba el remito entero y solo las últimas 20 ventas; las notas de crédito sumaban en vez de restar; y se cortaba en 30 o 100 resultados sin avisar.',
+      'Corregido: un usuario sin permiso para ver ciertos clientes podía encontrar sus remitos.'
+    ]
+  },
   {
     version: '2026.12.22-282',
     fecha: '2026-12-25',
@@ -6931,9 +6947,11 @@ function AppInterna() {
   const [fotoCheque, setFotoCheque] = useState(null);
   const [rastreoVista, setRastreoVista] = useState('cartera');
   const [filtroInformeEntregados, setFiltroInformeEntregados] = useState({ proveedor: '', desde: '', hasta: '' });
-  const [busquedaAvanzada, setBusquedaAvanzada] = useState({ tipo: 'cliente', texto: '' });
+  const [busquedaAvanzada, setBusquedaAvanzada] = useState({ tipo: 'todo', texto: '' });
+  const [rangoBuscador, setRangoBuscador] = useState({ desde: '', hasta: '', minimo: '', maximo: '' });
+  const buscadorInputRef = useRef(null);
   const [periodoBuscador, setPeriodoBuscador] = useState('todo');
-  const [ordenBuscador, setOrdenBuscador] = useState('reciente');
+  const [ordenBuscador, setOrdenBuscador] = useState('relevancia');
   const [buscadorAbierto, setBuscadorAbierto] = useState('');
   const [buscadorRecientes, setBuscadorRecientes] = useState(() => { try { const v = JSON.parse(window.localStorage.getItem('seniorflow-buscador-recientes') || '[]'); return Array.isArray(v) ? v.slice(0, 8) : []; } catch { return []; } });
   const [filtroStockBajo, setFiltroStockBajo] = useState('todos');
@@ -15176,68 +15194,6 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     });
     return { filas, pedidos: pedidos.sort((a, b) => b.diasPedido - a.diasPedido || textoSeguroTrim(a.producto.descripcion, '').localeCompare(textoSeguroTrim(b.producto.descripcion, ''), 'es')), sinMinimo: sinMinimo.sort((a, b) => b.v30 - a.v30 || textoSeguroTrim(a.producto.descripcion, '').localeCompare(textoSeguroTrim(b.producto.descripcion, ''), 'es')) };
   }, [vista, productos, movimientos, pedidosCompra, diasReposicion]);
-
-  const resultadosBuscadorAvanzado = useMemo(() => {
-    const tipo = busquedaAvanzada.tipo || 'cliente';
-    const query = normalizarTextoBusqueda(busquedaAvanzada.texto);
-    if (!query) return { clientes: [], productos: [], remitos: [] };
-    const textoClienteMovimiento = (mov) => {
-      const detalle = mov?.detallesPago || {};
-      const clienteId = textoSeguroTrim(detalle.clienteId || detalle.idCliente || mov?.clienteId, '');
-      const cliente = clientes.find((item) => item.id === clienteId);
-      return {
-        id: clienteId,
-        nombre: textoSeguroTrim(detalle.clienteNombre || detalle.cliente || detalle.nombreCliente || mov?.clienteNombre, textoSeguroTrim(cliente?.nombre, 'Consumidor Final'))
-      };
-    };
-    const esRemito = (mov) => mov?.tipo === 'venta' || ['punto_venta', 'remito_r'].includes(mov?.detallesPago?.origen);
-    const datosRemito = (mov) => {
-      const detalle = mov?.detallesPago || {};
-      const cliente = textoClienteMovimiento(mov);
-      const numero = textoSeguroTrim(detalle.numeroComprobante || detalle.comprobanteNumero || detalle.numeroRemito || mov?.numeroComprobante, 'Sin número');
-      const tipoComprobante = OPCIONES_COMPROBANTE_VENTA.find((opcion) => opcion.value === (detalle.tipoComprobante || 'remito_x'))?.label || 'Remito';
-      return { movimiento: mov, cliente, numero, tipoComprobante, etiqueta: `${tipoComprobante} N° ${numero}`, fecha: mov?.fecha || '', monto: Math.abs(Number(mov?.monto || 0)) };
-    };
-    const limiteDias = periodoBuscador === 'todo' ? 0 : Number(periodoBuscador);
-    const desde = limiteDias ? Date.now() - limiteDias * 86400000 : 0;
-    const remitos = movimientos.filter(esRemito).filter((mov) => !desde || new Date(mov?.fecha || 0).getTime() >= desde).map(datosRemito);
-    if (tipo === 'cliente') {
-      return {
-        clientes: clientesVisiblesSegunAcceso
-          .filter((cliente) => normalizarTextoBusqueda([cliente.nombre, cliente.documento, cliente.telefono, cliente.whatsapp, cliente.email].join(' ')).includes(query))
-          .slice(0, 30)
-          .map((cliente) => ({ cliente, remitos: remitos.filter((item) => item.cliente.id === cliente.id || normalizarTextoBusqueda(item.cliente.nombre) === normalizarTextoBusqueda(cliente.nombre)).sort((a, b) => new Date(b.fecha) - new Date(a.fecha)) })),
-        productos: [],
-        remitos: []
-      };
-    }
-    if (tipo === 'producto') {
-      return {
-        clientes: [],
-        productos: productos
-          .filter((producto) => normalizarTextoBusqueda([producto.descripcion, producto.codigo, producto.codigoInterno, producto.codigoBarras].join(' ')).includes(query))
-          .slice(0, 30)
-          .map((producto) => {
-            const ventas = remitos
-              .filter((registro) => obtenerItemsDocumentoVenta(registro.movimiento).some((item) => (
-                item.productoId === producto.id
-                || (item.codigo && normalizarTextoBusqueda(item.codigo) === normalizarTextoBusqueda(producto.codigo || producto.codigoInterno || producto.codigoBarras))
-              )))
-              .sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
-            return { producto, ventas: ventas.slice(0, 20), ultimo: ventas[0] || null };
-          }),
-        remitos: []
-      };
-    }
-    return {
-      clientes: [],
-      productos: [],
-      remitos: remitos
-        .filter((registro) => normalizarTextoBusqueda([registro.etiqueta, registro.numero, registro.cliente.nombre, registro.movimiento?.descripcion, registro.movimiento?.id].join(' ')).includes(query))
-        .sort((a, b) => new Date(b.fecha) - new Date(a.fecha))
-        .slice(0, 100)
-    };
-  }, [busquedaAvanzada, periodoBuscador, clientes, clientesVisiblesSegunAcceso, movimientos, productos]);
 
   const obtenerActualizacionesPrecioCuentaCliente = (cliente = null, estado = null) => {
     if (!cliente) return [];
@@ -27959,6 +27915,141 @@ function obtenerCategoriaProducto(producto) {
     return 'N° -';
   };
 
+  // --- BUSCADOR AVANZADO ---------------------------------------------------
+  // Un índice con todo lo que la persona tiene permiso de ver. Se arma solo con
+  // el buscador abierto; escribir filtra este índice, no vuelve a recorrer la base.
+  const indiceBuscador = useMemo(() => {
+    if (vista !== 'buscador_avanzado' || !usuarioActual) return null;
+    const puede = (modulo) => usuarioPuedeVerModulo(modulo, usuarioActual);
+    const visibles = new Set(clientesVisiblesSegunAcceso.map((cliente) => cliente.id));
+    const ocultos = (clientes || []).filter((cliente) => !visibles.has(cliente.id));
+    const idsOcultos = new Set(ocultos.map((cliente) => cliente.id));
+    const nombresOcultos = new Set(ocultos.map((cliente) => normalizarTextoBusqueda(cliente.nombre)));
+    const clientePorId = new Map((clientes || []).map((cliente) => [cliente.id, cliente]));
+    const clientePorNombre = new Map((clientes || []).map((cliente) => [normalizarTextoBusqueda(cliente.nombre), cliente]));
+    const duenio = (origen = {}) => {
+      const id = textoSeguroTrim(origen.clienteId || origen.idCliente || origen?.recibo?.clienteId, '');
+      const nombre = textoSeguroTrim(origen.clienteNombre || origen.cliente || origen.nombreCliente || origen?.recibo?.clienteNombre, textoSeguroTrim(clientePorId.get(id)?.nombre, 'Consumidor Final'));
+      const cliente = clientePorId.get(id) || clientePorNombre.get(normalizarTextoBusqueda(nombre)) || null;
+      return { cliente, nombre, oculto: idsOcultos.has(cliente?.id || id) || (!cliente && nombresOcultos.has(normalizarTextoBusqueda(nombre))) };
+    };
+    const registros = [];
+    const agregar = (tipo, id, datos, campos) => registros.push({ tipo, id, clave: `${tipo}-${id}`, fecha: '', monto: null, ...datos, busqueda: prepararCamposBusqueda([datos.titulo, datos.subtitulo, ...campos]), exactos: [datos.titulo, ...campos.filter((campo) => /\d/.test(String(campo ?? '')))].map(normalizarTextoBusqueda).filter(Boolean) });
+    const ventasCliente = new Map();
+    const ventasProducto = new Map();
+    const productoPorCodigo = new Map();
+    (productos || []).forEach((producto) => [producto.codigo, producto.codigoInterno].forEach((codigo) => { const clave = normalizarTextoBusqueda(codigo); if (clave && !productoPorCodigo.has(clave)) productoPorCodigo.set(clave, producto.id); }));
+    const idsProductos = new Set((productos || []).map((producto) => producto.id));
+    const sumarA = (mapa, clave, valor) => { if (!clave) return; if (!mapa.has(clave)) mapa.set(clave, []); mapa.get(clave).push(valor); };
+    const verVentas = puede('ventas') || puede('clientes');
+    [...(movimientos || [])].sort((a, b) => new Date(b?.fecha || 0) - new Date(a?.fecha || 0)).forEach((mov) => {
+      const detalle = mov?.detallesPago || {};
+      const esVenta = mov?.tipo === 'venta' || ['punto_venta', 'remito_r'].includes(detalle.origen);
+      if (!esVenta && mov?.tipo !== 'cobro') return;
+      const { cliente, nombre, oculto } = duenio({ ...detalle, clienteNombre: detalle.clienteNombre || detalle.cliente || mov?.clienteNombre, clienteId: detalle.clienteId || mov?.clienteId });
+      if (oculto || !verVentas) return;
+      if (!esVenta) {
+        const numero = textoSeguroTrim(detalle?.recibo?.numero || detalle?.recibo?.numeroRecibo || detalle.numeroComprobante, '');
+        agregar('cobro', mov.id, { titulo: `Cobro${numero ? ` ${numero}` : ''}`, subtitulo: nombre, fecha: mov.fecha, monto: Math.abs(Number(mov.monto || 0)), dato: mov, cliente, extra: obtenerEtiquetaMetodoPago(mov.metodoPago) }, [numero, detalle.referencia, detalle.numeroCheque, mov.descripcion]);
+        return;
+      }
+      const comprobante = detalle.tipoComprobante || (detalle.origen === 'remito_r' ? 'remito_r' : 'remito_x');
+      const numero = textoSeguroTrim(detalle.numeroComprobante || detalle.comprobanteNumero || detalle.numeroRemito || mov?.numeroComprobante, '');
+      // La nota de crédito resta y el Remito R es la entrega de algo ya vendido.
+      const signo = comprobante === 'nota_credito' ? -1 : (comprobante === 'remito_r' ? 0 : 1);
+      const monto = signo * Math.abs(Number(mov.monto || 0));
+      const registro = { mov, nombre, cliente, fecha: mov.fecha, monto, etiqueta: `${OPCIONES_COMPROBANTE_VENTA.find((opcion) => opcion.value === comprobante)?.label || 'Remito'}${numero ? ` ${numero}` : ' sin número'}` };
+      agregar('venta', mov.id, { titulo: registro.etiqueta, subtitulo: nombre, fecha: mov.fecha, monto, dato: mov, cliente, extra: signo === 0 ? 'Entrega' : obtenerEtiquetaMetodoPago(mov.metodoPago) }, [numero, mov.descripcion, detalle.notas, detalle.vendedorNombre, detalle.numeroCheque]);
+      if (!signo) return;
+      if (cliente) sumarA(ventasCliente, cliente.id, registro);
+      obtenerItemsDocumentoVenta(mov).forEach((item) => {
+        const id = idsProductos.has(item?.productoId) ? item.productoId : productoPorCodigo.get(normalizarTextoBusqueda(item?.codigo));
+        if (!id) return;
+        const cantidad = parseNumeroBasico(item?.cantidad ?? item?.cant) || 0;
+        const importe = parseNumeroBasico(item?.subtotal) || cantidad * (parseNumeroBasico(item?.precio) || 0) * (1 - (parseNumeroBasico(item?.descuento) || 0) / 100);
+        sumarA(ventasProducto, id, { ...registro, cantidad: signo * cantidad, importe: signo * Math.abs(importe), productoId: id });
+      });
+    });
+    if (puede('clientes')) clientesVisiblesSegunAcceso.forEach((cliente) => agregar('cliente', cliente.id, { titulo: cliente.nombre || 'Cliente sin nombre', subtitulo: [cliente.documento, cliente.telefono || cliente.whatsapp].filter(Boolean).join(' · '), dato: cliente, cliente }, [cliente.documento, cliente.telefono, cliente.whatsapp, cliente.email, cliente.direccion, obtenerNumeroClienteTexto(cliente)]));
+    if (puede('inventario') || puede('ventas')) (productos || []).forEach((producto) => agregar('producto', producto.id, { titulo: producto.descripcion || 'Producto sin descripción', subtitulo: [producto.codigo || producto.codigoInterno, producto.marca].filter(Boolean).join(' · '), dato: producto }, [producto.codigo, producto.codigoInterno, producto.codigoBarras, producto.marca, obtenerCategoriaProducto(producto), ...(Array.isArray(producto.proveedoresCostos) && puede('inventario') ? producto.proveedoresCostos.flatMap((costo) => [costo?.proveedor, costo?.codigoProveedor]) : [])]));
+    if (puede('presupuestos')) (presupuestos || []).forEach((presupuesto) => {
+      const { cliente, nombre, oculto } = duenio(presupuesto);
+      if (oculto) return;
+      const numero = obtenerNumeroPresupuestoTexto(presupuesto);
+      agregar('presupuesto', presupuesto.id, { titulo: `Presupuesto ${numero}`, subtitulo: nombre, fecha: presupuesto.fecha || presupuesto.fechaCreacion, monto: Number(presupuesto.total || 0), dato: presupuesto, cliente, extra: etiquetaEstadoPresupuesto(claseEstadoPresupuesto(presupuesto.estado)) }, [numero, presupuesto.numero, presupuesto.notas]);
+    });
+    if (puede('proveedores')) filasProveedores.forEach((fila) => {
+      agregar('proveedor', fila.clave, { titulo: fila.prov.nombre, subtitulo: [fila.prov.cuit, fila.prov.telefono].filter(Boolean).join(' · '), dato: fila }, [fila.prov.cuit, fila.prov.telefono, fila.prov.email, fila.prov.direccion]);
+    });
+    // El mismo importe que figura en la cuenta del proveedor, con IVA y gastos.
+    const montoCompra = new Map();
+    Object.values(estadosCuentaProveedores || {}).forEach((estado) => (estado?.cargosProcesados || []).forEach((cargo) => montoCompra.set(cargo.pedidoId, (montoCompra.get(cargo.pedidoId) || 0) + Number(cargo.monto || 0))));
+    if (puede('compras')) (pedidosCompra || []).forEach((pedido) => {
+      const proveedor = obtenerProveedorPrincipalPedidoCompra(pedido) || 'Sin proveedor';
+      agregar('compra', pedido.id, { titulo: `Compra PC-${pedido.numero || '000000'}`, subtitulo: proveedor, fecha: pedido.fechaRemitoProveedor || pedido.fechaPedido || pedido.fechaCreacion, monto: montoCompra.get(pedido.id) ?? Number(pedido.totalEstimado || 0), dato: pedido, extra: obtenerEtiquetaEstadoCompraProveedor(pedido) }, [pedido.numero, pedido.remitoProveedor, pedido.numeroComprobanteProveedor, pedido.notas]);
+    });
+    if (puede('rastreo')) obtenerRegistrosRastreoCheques.forEach((cheque) => {
+      if (idsOcultos.has(cheque.clienteId)) return;
+      agregar('cheque', cheque.id, { titulo: `Cheque ${cheque.numeroCheque || 'sin número'}`, subtitulo: [cheque.clienteNombre, cheque.banco].filter(Boolean).join(' · '), fecha: cheque.fechaCobro || cheque.fecha, monto: cheque.monto, dato: cheque, extra: cheque.estadoCheque }, [cheque.numeroCheque, cheque.titular, cheque.cuit, cheque.banco, cheque.proveedorEntrega]);
+    });
+    return { registros, ventasCliente, ventasProducto };
+  }, [vista, usuarioActual, clientes, clientesVisiblesSegunAcceso, productos, movimientos, presupuestos, pedidosCompra, filasProveedores, estadosCuentaProveedores, obtenerRegistrosRastreoCheques]);
+
+  const textoBuscadorDiferido = useDeferredValue(busquedaAvanzada.texto);
+  const enRangoBuscador = useMemo(() => {
+    const dias = Number(periodoBuscador) || 0;
+    const desde = periodoBuscador === 'fechas' ? rangoBuscador.desde : (dias ? sumarDiasFechaInputLocal(hoyInput, -dias) : '');
+    const hasta = periodoBuscador === 'fechas' ? rangoBuscador.hasta : '';
+    return (fecha) => {
+      if (!desde && !hasta) return true;
+      const dia = esFechaInputValida(fecha) ? fecha : (fecha ? obtenerFechaInputLocal(new Date(fecha)) : '');
+      return Boolean(dia) && (!desde || dia >= desde) && (!hasta || dia <= hasta);
+    };
+  }, [periodoBuscador, rangoBuscador.desde, rangoBuscador.hasta, hoyInput]);
+
+  const resultadosBuscador = useMemo(() => {
+    const vacio = { lista: [], cantidades: {} };
+    const tokens = tokenizarBusquedaCompuesta(textoBuscadorDiferido);
+    const minimo = parseNumeroBasico(rangoBuscador.minimo) || 0;
+    const maximo = parseNumeroBasico(rangoBuscador.maximo) || 0;
+    const conImporte = minimo > 0 || maximo > 0;
+    if (!indiceBuscador || (!tokens.length && !conImporte)) return vacio;
+    const entero = tokens.join(' ');
+    // Un número solo también puede ser un importe: «150.000» encuentra la venta de $ 150.000.
+    const importe = /^\$?\s*[\d.,]+$/.test(entero) ? parseNumeroBasico(entero.replace(/[$\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '')) : 0;
+    const lista = [];
+    const cantidades = { todo: 0 };
+    indiceBuscador.registros.forEach((registro) => {
+      const conFecha = registro.monto !== null;
+      if (conFecha ? !enRangoBuscador(registro.fecha) : conImporte) return;
+      const monto = Math.abs(registro.monto || 0);
+      if (conImporte && ((minimo > 0 && monto < minimo) || (maximo > 0 && monto > maximo))) return;
+      const porImporte = importe >= 100 && conFecha && Math.abs(monto - importe) < 1;
+      if (tokens.length && !porImporte && !coincidePreparado(registro.busqueda, tokens)) return;
+      const titulo = normalizarTextoBusqueda(registro.titulo);
+      const digitos = soloDigitosBusqueda(entero);
+      const relevancia = !tokens.length ? 3 : registro.exactos.includes(entero) || (digitos && /^\d+$/.test(entero) && registro.exactos.some((campo) => /^[\d\s-]+$/.test(campo) && soloDigitosBusqueda(campo) === digitos)) ? 0 : porImporte ? 1 : titulo.startsWith(entero) ? 1 : titulo.includes(entero) ? 2 : 3;
+      lista.push({ ...registro, relevancia, porImporte });
+      cantidades.todo += 1; cantidades[registro.tipo] = (cantidades[registro.tipo] || 0) + 1;
+    });
+    const porMonto = ordenBuscador === 'monto';
+    lista.sort((a, b) => (porMonto ? Math.abs(b.monto || 0) - Math.abs(a.monto || 0) : (ordenBuscador === 'reciente' ? 0 : a.relevancia - b.relevancia)) || new Date(b.fecha || 0) - new Date(a.fecha || 0) || a.titulo.localeCompare(b.titulo, 'es'));
+    return { lista, cantidades };
+  }, [indiceBuscador, textoBuscadorDiferido, enRangoBuscador, rangoBuscador.minimo, rangoBuscador.maximo, ordenBuscador]);
+
+  // Ctrl+K (o Cmd+K) abre el buscador desde cualquier pantalla.
+  useEffect(() => {
+    if (!usuarioActual || !['clientes', 'inventario', 'rastreo'].some((modulo) => usuarioPuedeVerModulo(modulo, usuarioActual))) return undefined;
+    const alTeclear = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k' || modalActivo) return;
+      e.preventDefault();
+      setVista('buscador_avanzado');
+      window.setTimeout(() => { buscadorInputRef.current?.focus(); buscadorInputRef.current?.select(); }, 60);
+    };
+    window.addEventListener('keydown', alTeclear);
+    return () => window.removeEventListener('keydown', alTeclear);
+  }, [usuarioActual, modalActivo]);
+
   useEffect(() => {
     if (!firebaseUser || migrandoNumerosPresupuestoRef.current || presupuestos.length === 0) return;
 
@@ -38683,20 +38774,27 @@ function obtenerCategoriaProducto(producto) {
 
         {/* --- VISTA: BUSCADOR AVANZADO --- */}
         {puedeVerBuscadorAvanzado && vista === 'buscador_avanzado' && (() => {
-          const tipoBs = busquedaAvanzada.tipo || 'cliente';
-          const textoBs = busquedaAvanzada.texto || '';
-          const hayTexto = Boolean(textoBs.trim());
-          const porMonto = ordenBuscador === 'monto';
-          const ordenar = (lista, fechaDe, montoDe) => [...lista].sort((a, b) => (porMonto ? montoDe(b) - montoDe(a) : new Date(fechaDe(b) || 0) - new Date(fechaDe(a) || 0)));
-          const sumar = (lista) => lista.reduce((acc, r) => acc + Number(r.monto || 0), 0);
-          const filasClientes = ordenar(resultadosBuscadorAvanzado.clientes.map((r) => ({ ...r, total: sumar(r.remitos), ultima: r.remitos[0]?.fecha || '' })), (r) => r.ultima, (r) => r.total);
-          const filasProductos = ordenar(resultadosBuscadorAvanzado.productos.map((r) => ({ ...r, unidades: r.ventas.reduce((acc, v) => acc + obtenerItemsDocumentoVenta(v.movimiento).filter((i) => i.productoId === r.producto.id).reduce((s, i) => s + Number(i.cantidad || 0), 0), 0), ultimaFecha: r.ultimo?.fecha || '', total: sumar(r.ventas) })), (r) => r.ultimaFecha, (r) => r.total);
-          const filasRemitos = ordenar(resultadosBuscadorAvanzado.remitos, (r) => r.fecha, (r) => r.monto);
-          const cantidad = tipoBs === 'cliente' ? filasClientes.length : tipoBs === 'producto' ? filasProductos.length : filasRemitos.length;
-          const totalMonto = tipoBs === 'cliente' ? sumar(filasClientes.map((r) => ({ monto: r.total }))) : tipoBs === 'producto' ? sumar(filasProductos.map((r) => ({ monto: r.total }))) : sumar(filasRemitos);
-          const cantRemitos = tipoBs === 'cliente' ? filasClientes.reduce((a, r) => a + r.remitos.length, 0) : tipoBs === 'producto' ? filasProductos.reduce((a, r) => a + r.ventas.length, 0) : filasRemitos.length;
-          const recordarBusqueda = (texto) => {
-            const t = String(texto || '').trim();
+          const TIPOS = [
+            ['cliente', 'Clientes', User], ['producto', 'Productos', Package], ['venta', 'Ventas', ShoppingCart], ['cobro', 'Cobros', Banknote],
+            ['presupuesto', 'Presupuestos', FileText], ['proveedor', 'Proveedores', Building2], ['compra', 'Compras', Truck], ['cheque', 'Cheques', Landmark]
+          ];
+          const { lista, cantidades } = resultadosBuscador;
+          const texto = busquedaAvanzada.texto || '';
+          const hayBusqueda = Boolean(texto.trim()) || parseNumeroBasico(rangoBuscador.minimo) > 0 || parseNumeroBasico(rangoBuscador.maximo) > 0;
+          const tipo = busquedaAvanzada.tipo !== 'todo' && !cantidades[busquedaAvanzada.tipo] && cantidades.todo ? 'todo' : (busquedaAvanzada.tipo || 'todo');
+          const elegirTipo = (valor) => setBusquedaAvanzada((prev) => ({ ...prev, tipo: valor }));
+          const escribir = (valor) => { setBusquedaAvanzada((prev) => ({ ...prev, texto: valor })); setBuscadorAbierto(''); };
+          const delTipo = tipo === 'todo' ? lista : lista.filter((item) => item.tipo === tipo);
+          // En «Todo», primero los grupos con mejores coincidencias y hasta 5 de cada uno.
+          const grupos = tipo === 'todo'
+            ? TIPOS.map(([clave, nombre], orden) => ({ clave, nombre, orden, items: lista.filter((item) => item.tipo === clave) })).filter((grupo) => grupo.items.length)
+              .sort((a, b) => Math.min(...a.items.slice(0, 5).map((x) => x.relevancia)) - Math.min(...b.items.slice(0, 5).map((x) => x.relevancia)) || a.orden - b.orden)
+              .map((grupo) => ({ ...grupo, total: grupo.items.length, items: grupo.items.slice(0, 5) }))
+            : [{ clave: tipo, nombre: '', total: delTipo.length, items: delTipo.slice(0, 200) }];
+          const visibles = grupos.flatMap((grupo) => grupo.items);
+          const activo = visibles.find((item) => item.clave === buscadorAbierto) || visibles[0] || null;
+          const recordarBusqueda = () => {
+            const t = texto.trim();
             if (t.length < 2) return;
             setBuscadorRecientes((prev) => {
               const sig = [t, ...prev.filter((x) => x.toLowerCase() !== t.toLowerCase())].slice(0, 8);
@@ -38704,158 +38802,202 @@ function obtenerCategoriaProducto(producto) {
               return sig;
             });
           };
-          const abrirCliente = (cliente) => { setClienteSeleccionado(cliente); setModalActivo('cliente_detalle'); };
-          const exportar = () => {
-            const filas = tipoBs === 'cliente'
-              ? [['Cliente', 'Documento', 'Teléfono', 'Remitos', 'Total', 'Último movimiento'], ...filasClientes.map((r) => [r.cliente.nombre, r.cliente.documento, r.cliente.telefono || r.cliente.whatsapp, r.remitos.length, r.total, r.ultima ? formatearFecha(r.ultima) : ''])]
-              : tipoBs === 'producto'
-                ? [['Producto', 'Código', 'Stock', 'Ventas', 'Unidades vendidas', 'Último cliente', 'Última venta'], ...filasProductos.map((r) => [r.producto.descripcion, r.producto.codigo || r.producto.codigoInterno || '', obtenerStockActualProducto(r.producto), r.ventas.length, r.unidades, r.ultimo?.cliente?.nombre || '', r.ultimaFecha ? formatearFecha(r.ultimaFecha) : ''])]
-                : [['Comprobante', 'Cliente', 'Fecha', 'Descripción', 'Monto'], ...filasRemitos.map((r) => [r.etiqueta, r.cliente.nombre, formatearFecha(r.fecha), r.movimiento?.descripcion || '', r.monto])];
-            descargarCsvSimple(`buscador_${tipoBs}_${new Date().toISOString().slice(0, 10)}.csv`, filas);
+          const abrirCliente = (cliente) => { if (!cliente) return; recordarBusqueda(); setClienteSeleccionado(cliente); setModalActivo('cliente_detalle'); };
+          const abrir = (item) => {
+            if (!item) return;
+            recordarBusqueda();
+            const { dato } = item;
+            if (item.tipo === 'cliente' || item.tipo === 'cobro') abrirCliente(item.cliente);
+            else if (item.tipo === 'venta') abrirPreviewVentaDocumento(dato);
+            else if (item.tipo === 'producto') { if (puedeVerInventario) { setBusquedaInventario(dato.codigo || dato.codigoInterno || dato.descripcion || ''); setVista('inventario'); } else abrirHistorialVentasProducto(dato); }
+            else if (item.tipo === 'presupuesto') { setPresupuestoSeleccionado(dato); setIncluirImagenesPdf(false); setIncluirLogoMarcaPresupuestoPdf(true); setSoloPreciosPorItemPresupuestoPdf(false); setModalActivo('opciones_presupuesto'); }
+            else if (item.tipo === 'proveedor') abrirCuentaProveedor(dato.prov);
+            else if (item.tipo === 'compra') abrirPedidoCompraGuardado(dato);
+            else if (item.tipo === 'cheque') { setRastreoVista('cartera'); setBusquedaRastreoCheques(''); setTipoRastreoCheques(''); setFiltroEstadoRastreoCheques('todos'); setChequeActivoId(dato.id); setVista('rastreo'); }
           };
-          const opcionesTipo = [
-            { value: 'cliente', label: 'Clientes', Icono: User },
-            { value: 'producto', label: 'Productos', Icono: Package },
-            { value: 'remito', label: 'Remitos', Icono: FileText }
-          ];
-          const placeholder = tipoBs === 'cliente' ? 'Nombre, documento, teléfono o email' : tipoBs === 'producto' ? 'Descripción, código o código de barras' : 'N° de comprobante, cliente o descripción';
+          const mover = (paso) => {
+            const i = visibles.findIndex((item) => item.clave === activo?.clave);
+            const siguiente = visibles[Math.min(visibles.length - 1, Math.max(0, i + paso))];
+            if (!siguiente) return;
+            setBuscadorAbierto(siguiente.clave);
+            window.requestAnimationFrame(() => document.getElementById(`bs-${siguiente.clave}`)?.scrollIntoView({ block: 'nearest' }));
+          };
+          const alTeclear = (e) => {
+            if (e.key === 'ArrowDown') { e.preventDefault(); mover(1); }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); mover(-1); }
+            else if (e.key === 'Enter') { e.preventDefault(); abrir(activo); }
+            else if (e.key === 'Escape' && texto) { e.preventDefault(); escribir(''); }
+          };
+          const nombreTipo = (clave) => TIPOS.find(([valor]) => valor === clave)?.[1] || '';
+          const conMonto = delTipo.filter((item) => item.monto !== null);
+          const exportar = () => descargarCsvSimple(`busqueda_${tipo}_${obtenerFechaInputLocal()}.csv`, [['Tipo', 'Resultado', 'Detalle', 'Fecha', 'Situación', 'Importe'],
+            ...delTipo.map((item) => [nombreTipo(item.tipo), item.titulo, item.subtitulo, item.fecha ? (esFechaInputValida(item.fecha) ? formatearFechaInputLocal(item.fecha) : formatearFecha(item.fecha)) : '', item.extra || '', item.monto === null ? '' : numeroParaPlanilla(item.monto)])]);
+          const fechaDe = (fecha) => (esFechaInputValida(fecha) ? formatearFechaInputLocal(fecha) : (fecha ? formatearFecha(fecha) : ''));
+          // Resalta en el título lo que se escribió, aunque tenga acentos.
+          const resaltar = (valor = '') => {
+            const plano = normalizarTextoBusqueda(valor);
+            const original = String(valor).trim();
+            if (plano.length !== original.length) return valor;
+            const marcas = new Array(original.length).fill(false);
+            tokenizarBusquedaCompuesta(texto).forEach((token) => { let i = plano.indexOf(token); while (i >= 0) { marcas.fill(true, i, i + token.length); i = plano.indexOf(token, i + token.length); } });
+            const partes = [];
+            for (let i = 0; i < original.length;) { let f = i; while (f < original.length && marcas[f] === marcas[i]) f += 1; partes.push(marcas[i] ? <mark key={i}>{original.slice(i, f)}</mark> : original.slice(i, f)); i = f; }
+            return partes;
+          };
+          const importeFila = (item) => {
+            if (item.tipo === 'producto') return <><b>{formatearDinero(obtenerPrecioVentaProductoActualizado(item.dato))}</b><small>{formatearCantidad(obtenerStockActualProducto(item.dato))} en stock</small></>;
+            if (item.tipo === 'cliente') { const saldo = Number(estadoCuentaClientes[item.dato.id]?.saldoPendiente || 0); return saldo > 0.009 ? <><b>{formatearDinero(saldo)}</b><small>Debe</small></> : <small>Sin deuda</small>; }
+            if (item.tipo === 'proveedor') return item.dato.saldo > 0.009 ? <><b>{formatearDinero(item.dato.saldo)}</b><small>Le debés</small></> : <small>Al día</small>;
+            return <><b>{item.tipo === 'venta' && item.monto === 0 ? '—' : formatearDinero(item.monto)}</b><small>{fechaDe(item.fecha)}</small></>;
+          };
           return (
-          <section className="sf-module-page sf-trk sf-bud sf-bs h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
-            <div className="sf-trk-bar sf-screen-header shrink-0">
-              <div className="sf-trk-title"><span className="sf-trk-ico"><Search size={16} /></span><h2>Buscador avanzado</h2><small className="sf-vnd-sub">Cruzá clientes, productos y remitos</small></div>
-              <div className="sf-bud-tools">
-                <div className="sf-rep-tabs">
-                  {opcionesTipo.map(({ value, label, Icono }) => (
-                    <button key={value} type="button" onClick={() => setBusquedaAvanzada((prev) => ({ ...prev, tipo: value }))} className={tipoBs === value ? 'bg-white' : ''}><Icono size={13} /> {label}</button>
-                  ))}
-                </div>
-                <button type="button" className="sf-bud-btn" disabled={!cantidad} onClick={exportar}><Download size={15} /> Exportar CSV</button>
+          <section className="sf-module-page sf-trk sf-bx h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
+            <div className="sf-bx-barra shrink-0">
+              <div className="sf-bx-caja">
+                <Search size={20} />
+                <input ref={buscadorInputRef} type="text" autoFocus aria-label="Buscar en todo el sistema" value={texto} onChange={(e) => escribir(e.target.value)} onKeyDown={alTeclear} placeholder="Buscá un cliente, producto, número de remito, CUIT, cheque o importe" />
+                {texto ? <button type="button" onClick={() => { escribir(''); buscadorInputRef.current?.focus(); }} aria-label="Limpiar búsqueda"><X size={16} /></button> : <kbd>{TECLA_BUSCADOR}</kbd>}
               </div>
-            </div>
-
-            <div className="sf-bs-query shrink-0">
-              <div className="sf-trk-search sf-bs-search">
-                <Search size={16} />
-                <input type="text" autoFocus value={textoBs} onChange={(e) => setBusquedaAvanzada((prev) => ({ ...prev, texto: e.target.value }))} onBlur={() => recordarBusqueda(textoBs)} onKeyDown={(e) => { if (e.key === 'Enter') recordarBusqueda(textoBs); }} placeholder={placeholder} />
-                {hayTexto && <button type="button" className="sf-trk-clear" onClick={() => setBusquedaAvanzada((prev) => ({ ...prev, texto: '' }))} aria-label="Limpiar búsqueda"><X size={14} /></button>}
-              </div>
-              <label className="sf-bs-field"><span>Período</span>
-                <SelectSF value={periodoBuscador} onChange={(e) => setPeriodoBuscador(e.target.value)}>
-                  <option value="todo">Todo el historial</option>
+              <div className="sf-bx-filtros">
+                <SelectSF className="sf-ch-filtro" value={periodoBuscador} onChange={(e) => setPeriodoBuscador(e.target.value)} aria-label="Período">
+                  <option value="todo">Cualquier fecha</option>
                   <option value="30">Últimos 30 días</option>
                   <option value="90">Últimos 90 días</option>
                   <option value="365">Último año</option>
+                  <option value="fechas">Elegir fechas</option>
                 </SelectSF>
-              </label>
-              <label className="sf-bs-field"><span>Ordenar por</span>
-                <SelectSF value={ordenBuscador} onChange={(e) => setOrdenBuscador(e.target.value)}>
-                  <option value="reciente">Más reciente</option>
-                  <option value="monto">Mayor monto</option>
+                {periodoBuscador === 'fechas' && <>
+                  <label>Desde <input type="date" value={rangoBuscador.desde} onChange={(e) => setRangoBuscador((prev) => ({ ...prev, desde: e.target.value }))} /></label>
+                  <label>Hasta <input type="date" value={rangoBuscador.hasta} onChange={(e) => setRangoBuscador((prev) => ({ ...prev, hasta: e.target.value }))} /></label>
+                </>}
+                <label>Importe entre <input type="text" inputMode="decimal" placeholder="Mínimo" value={rangoBuscador.minimo} onChange={(e) => setRangoBuscador((prev) => ({ ...prev, minimo: e.target.value }))} /></label>
+                <label>y <input type="text" inputMode="decimal" placeholder="Máximo" value={rangoBuscador.maximo} onChange={(e) => setRangoBuscador((prev) => ({ ...prev, maximo: e.target.value }))} /></label>
+                <SelectSF className="sf-ch-filtro" value={ordenBuscador} onChange={(e) => setOrdenBuscador(e.target.value)} aria-label="Ordenar por">
+                  <option value="relevancia">Mejor coincidencia primero</option>
+                  <option value="reciente">Más reciente primero</option>
+                  <option value="monto">Mayor importe primero</option>
                 </SelectSF>
-              </label>
+                {(periodoBuscador !== 'todo' || rangoBuscador.minimo || rangoBuscador.maximo) && <button type="button" className="sf-ch-enlace" onClick={() => { setPeriodoBuscador('todo'); setRangoBuscador({ desde: '', hasta: '', minimo: '', maximo: '' }); }}>Quitar filtros</button>}
+              </div>
             </div>
 
-            {hayTexto && (
-              <div className="sf-trk-kpis shrink-0">
-                <div className="sf-trk-kpi"><span>Resultados</span><strong>{cantidad}</strong><em>{tipoBs === 'cliente' ? 'Clientes' : tipoBs === 'producto' ? 'Productos' : 'Remitos'} encontrados</em></div>
-                <div className="sf-trk-kpi"><span>Remitos</span><strong>{cantRemitos}</strong><em>Asociados al resultado</em></div>
-                <div className="sf-trk-kpi"><span>Monto</span><strong>{formatearDinero(totalMonto)}</strong><em>Suma de lo encontrado</em></div>
-              </div>
-            )}
-
-            <div className="sf-trk-panel flex flex-1 min-h-0 flex-col overflow-hidden">
-              <div className="min-h-0 flex-1 overflow-auto">
-                {!hayTexto ? (
-                  <div className="sf-trk-empty">
-                    <Search size={32} />
-                    <p><strong>Escribí para buscar</strong></p>
-                    <p>Elegí qué querés buscar y filtrá por período. Los resultados muestran remitos, montos y último movimiento.</p>
-                    {buscadorRecientes.length > 0 && (
-                      <div className="sf-bs-recent">
-                        <span>Búsquedas recientes</span>
-                        {buscadorRecientes.map((t) => <button key={t} type="button" onClick={() => setBusquedaAvanzada((prev) => ({ ...prev, texto: t }))}><Clock size={12} /> {t}</button>)}
-                        <button type="button" className="sf-bs-recent-clear" onClick={() => { setBuscadorRecientes([]); try { window.localStorage.removeItem('seniorflow-buscador-recientes'); } catch {} }}>Borrar historial</button>
-                      </div>
-                    )}
+            {!hayBusqueda ? (
+              <div className="sf-trk-panel sf-bx-inicio flex-1 min-h-0">
+                <h2>Encontrá cualquier cosa del sistema</h2>
+                <p>Busca al mismo tiempo en {TIPOS.filter(([clave]) => indiceBuscador?.registros.some((item) => item.tipo === clave)).map(([, nombre]) => nombre.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' y $1') || 'los datos cargados'}.</p>
+                <dl>
+                  <div><dt>Parte del nombre</dt><dd>En cualquier orden: «cable 2,5 rojo»</dd></div>
+                  <div><dt>Un número</dt><dd>De remito, cheque, CUIT o teléfono, con o sin guiones</dd></div>
+                  <div><dt>Un importe</dt><dd>«150.000» muestra lo que salió $ 150.000</dd></div>
+                  <div><dt>Solo con el teclado</dt><dd>Flechas para moverte, Enter para abrir, {TECLA_BUSCADOR} desde cualquier pantalla</dd></div>
+                </dl>
+                {buscadorRecientes.length > 0 && (
+                  <div className="sf-bx-recientes">
+                    <span>Lo último que buscaste</span>
+                    {buscadorRecientes.map((t) => <button key={t} type="button" onClick={() => { escribir(t); buscadorInputRef.current?.focus(); }}><Clock size={13} /> {t}</button>)}
+                    <button type="button" className="sf-ch-enlace" onClick={() => { setBuscadorRecientes([]); try { window.localStorage.removeItem('seniorflow-buscador-recientes'); } catch {} }}>Borrar</button>
                   </div>
-                ) : cantidad === 0 ? (
-                  <div className="sf-trk-empty"><Search size={28} /><p>No se encontraron {tipoBs === 'cliente' ? 'clientes' : tipoBs === 'producto' ? 'productos' : 'remitos'} para “{textoBs.trim()}”{periodoBuscador !== 'todo' ? ' en el período elegido' : ''}.</p></div>
-                ) : tipoBs === 'cliente' ? (
-                  <table className="sf-trk-table sf-bs-table">
-                    <thead><tr><th>Cliente</th><th>Contacto</th><th className="sf-r">Remitos</th><th className="sf-r">Total</th><th>Último movimiento</th><th className="sf-r">Acciones</th></tr></thead>
-                    <tbody>
-                      {filasClientes.map(({ cliente, remitos, total, ultima }) => (
-                        <React.Fragment key={`bs-cli-${cliente.id}`}>
-                          <tr className="sf-nt-row" onClick={() => setBuscadorAbierto((prev) => (prev === cliente.id ? '' : cliente.id))}>
-                            <td className="sf-nt-main"><strong>{cliente.nombre || 'Cliente sin nombre'}</strong><small>{cliente.documento || 'Sin documento'}</small></td>
-                            <td className="sf-muted">{[cliente.telefono || cliente.whatsapp, cliente.email].filter(Boolean).join(' · ') || '—'}</td>
-                            <td className="sf-r">{remitos.length}</td>
-                            <td className="sf-r"><strong>{formatearDinero(total)}</strong></td>
-                            <td className="sf-nowrap sf-muted">{ultima ? formatearFecha(ultima) : '—'}</td>
-                            <td className="sf-r sf-nowrap" onClick={(e) => e.stopPropagation()}>
-<div className="sf-row-actions">
-                              <button type="button" className="sf-bud-btn sf-nt-go" onClick={() => abrirCliente(cliente)}>Ver cuenta <ChevronRight size={14} /></button>
-                              <button type="button" className="sf-icon-btn" onClick={() => setBuscadorAbierto((prev) => (prev === cliente.id ? '' : cliente.id))} aria-label="Ver remitos"><ChevronDown size={15} /></button>
-                            </div>
-</td>
-                          </tr>
-                          {buscadorAbierto === cliente.id && (
-                            <tr className="sf-bs-sub"><td colSpan={6}>
-                              {remitos.length ? remitos.slice(0, 25).map((r) => (
-                                <div key={`bs-cli-r-${r.movimiento.id}`} className="sf-bs-subrow"><span><strong>{r.etiqueta}</strong><small>{r.movimiento.descripcion || 'Venta registrada'}</small></span><span className="sf-muted">{formatearFecha(r.fecha)}</span><strong>{formatearDinero(r.monto)}</strong></div>
-                              )) : <p className="sf-muted">No hay remitos asociados en este período.</p>}
-                            </td></tr>
-                          )}
-                        </React.Fragment>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : tipoBs === 'producto' ? (
-                  <table className="sf-trk-table sf-bs-table">
-                    <thead><tr><th>Producto</th><th>Código</th><th className="sf-r">Stock</th><th className="sf-r">Ventas</th><th className="sf-r">Unidades</th><th>Último cliente</th><th className="sf-r"></th></tr></thead>
-                    <tbody>
-                      {filasProductos.map(({ producto, ventas, ultimo, unidades }) => (
-                        <React.Fragment key={`bs-prod-${producto.id}`}>
-                          <tr className="sf-nt-row" onClick={() => setBuscadorAbierto((prev) => (prev === producto.id ? '' : producto.id))}>
-                            <td className="sf-nt-main"><strong>{producto.descripcion || 'Producto sin descripción'}</strong><small>{[producto.marca, obtenerCategoriaProducto(producto)].filter(Boolean).join(' · ') || '—'}</small></td>
-                            <td className="sf-muted">{producto.codigo || producto.codigoInterno || producto.codigoBarras || '—'}</td>
-                            <td className="sf-r">{formatearCantidad(obtenerStockActualProducto(producto))}</td>
-                            <td className="sf-r">{ventas.length}</td>
-                            <td className="sf-r">{formatearCantidad(unidades)}</td>
-                            <td>{ultimo ? <span className="sf-nt-main"><strong>{ultimo.cliente.nombre}</strong><small>{formatearFecha(ultimo.fecha)} · {ultimo.etiqueta}</small></span> : <span className="sf-muted">Sin ventas</span>}</td>
-                            <td className="sf-r sf-nowrap" onClick={(e) => e.stopPropagation()}>
-                              <button type="button" className="sf-bud-btn sf-nt-go" onClick={() => { setBusquedaInventario(producto.codigo || producto.codigoInterno || producto.descripcion || ''); setVista('inventario'); }}>Inventario <ChevronRight size={14} /></button>
-                            </td>
-                          </tr>
-                          {buscadorAbierto === producto.id && (
-                            <tr className="sf-bs-sub"><td colSpan={7}>
-                              {ventas.length ? ventas.slice(0, 15).map((r) => (
-                                <div key={`bs-prod-v-${r.movimiento.id}`} className="sf-bs-subrow"><span><strong>{r.cliente.nombre}</strong><small>{r.etiqueta}</small></span><span className="sf-muted">{formatearFecha(r.fecha)}</span><strong>{formatearDinero(r.monto)}</strong></div>
-                              )) : <p className="sf-muted">No hay ventas asociadas en este período.</p>}
-                            </td></tr>
-                          )}
-                        </React.Fragment>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : (
-                  <table className="sf-trk-table sf-bs-table">
-                    <thead><tr><th>Comprobante</th><th>Cliente</th><th>Fecha</th><th>Descripción</th><th className="sf-r">Monto</th></tr></thead>
-                    <tbody>
-                      {filasRemitos.map((r) => (
-                        <tr key={`bs-rem-${r.movimiento.id}`}>
-                          <td className="sf-nowrap"><strong>{r.etiqueta}</strong></td>
-                          <td>{r.cliente.nombre}</td>
-                          <td className="sf-nowrap sf-muted">{formatearFecha(r.fecha)}</td>
-                          <td className="sf-muted">{r.movimiento?.descripcion || 'Venta registrada'}</td>
-                          <td className="sf-r"><strong>{formatearDinero(r.monto)}</strong></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
                 )}
               </div>
-            </div>
+            ) : (
+              <div className="sf-bx-cuerpo flex-1 min-h-0">
+                <nav className="sf-bx-tipos" aria-label="Tipo de resultado">
+                  {[['todo', 'Todo', Search], ...TIPOS].filter(([clave]) => clave === 'todo' || cantidades[clave]).map(([clave, nombre, Icono]) => (
+                    <button key={clave} type="button" aria-pressed={tipo === clave} className={tipo === clave ? 'is-activa' : ''} onClick={() => { elegirTipo(clave); setBuscadorAbierto(''); }}><Icono size={16} /><span>{nombre}</span><em>{cantidades[clave] || 0}</em></button>
+                  ))}
+                </nav>
+                <div className="sf-trk-panel sf-ch-lista">
+                  <div className="sf-trk-panel-head shrink-0">
+                    <p className="sf-ch-total">{delTipo.length} resultado(s){tipo !== 'todo' && conMonto.length > 0 && <> · <b>{formatearDinero(conMonto.reduce((acc, item) => acc + item.monto, 0))}</b></>}</p>
+                    <div className="sf-trk-filters"><button type="button" className="sf-bud-btn" disabled={!delTipo.length} onClick={exportar}><FileDown size={15} /> Excel</button></div>
+                  </div>
+                  {!visibles.length ? (
+                    <div className="sf-trk-empty"><Search size={26} /><p>No hay nada con esa búsqueda{periodoBuscador !== 'todo' ? ' en esas fechas' : ''}.</p><p>Probá con menos palabras o quitá los filtros.</p></div>
+                  ) : (
+                    <div className="sf-trk-scroll flex-1 min-h-0 overflow-auto">
+                      {grupos.map((grupo) => (
+                        <section key={grupo.clave} className="sf-bx-grupo">
+                          {tipo === 'todo' && <h3>{grupo.nombre}{grupo.total > grupo.items.length && <button type="button" className="sf-ch-enlace" onClick={() => elegirTipo(grupo.clave)}>Ver los {grupo.total}</button>}</h3>}
+                          <ul>
+                            {grupo.items.map((item) => {
+                              const Icono = TIPOS.find(([clave]) => clave === item.tipo)[2];
+                              return (
+                                <li key={item.clave} id={`bs-${item.clave}`} className={activo?.clave === item.clave ? 'is-activa' : ''} onClick={() => setBuscadorAbierto(item.clave)} onDoubleClick={() => abrir(item)}>
+                                  <i><Icono size={16} /></i>
+                                  <div><strong>{resaltar(item.titulo)}</strong><small>{item.subtitulo ? resaltar(item.subtitulo) : ''}</small></div>
+                                  <span className="sf-bx-extra">{item.extra || ''}</span>
+                                  <div className={`sf-bx-importe ${item.monto < 0 ? 'is-resta' : ''}`}>{importeFila(item)}</div>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                          {tipo !== 'todo' && grupo.total > grupo.items.length && <p className="sf-bx-mas">Se muestran 200 de {grupo.total}. El Excel los trae todos.</p>}
+                        </section>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {activo && (() => {
+                  const { dato, cliente } = activo;
+                  const items = activo.tipo === 'venta' ? obtenerItemsDocumentoVenta(dato) : (['presupuesto', 'compra'].includes(activo.tipo) ? dato.items || [] : []);
+                  const datos = (filas) => <dl>{filas.filter((fila) => fila && fila[1]).map(([nombre, valor]) => <div key={nombre}><dt>{nombre}</dt><dd>{valor}</dd></div>)}</dl>;
+                  const ventasDe = (mapa, id) => (mapa.get(id) || []).filter((venta) => enRangoBuscador(venta.fecha));
+                  const enlaceVenta = (venta, importe, detalle, clave) => <li key={clave}><button type="button" onClick={() => { recordarBusqueda(); abrirPreviewVentaDocumento(venta.mov); }}><span>{detalle}</span><small>{detalle === venta.etiqueta ? obtenerEtiquetaMetodoPago(venta.mov.metodoPago) : venta.etiqueta} · {formatearFecha(venta.fecha)}</small></button><b>{formatearDinero(importe)}</b></li>;
+                  const enPeriodo = periodoBuscador === 'todo' ? '' : ' en esas fechas';
+                  let cuerpo = null;
+                  let acciones = [];
+                  if (activo.tipo === 'cliente') {
+                    const ventas = ventasDe(indiceBuscador.ventasCliente, dato.id);
+                    const porProducto = new Map();
+                    ventas.forEach((venta) => { const signo = venta.monto < 0 ? -1 : 1; obtenerItemsDocumentoVenta(venta.mov).forEach((item) => { const nombre = textoSeguroTrim(item?.descripcion, ''); if (nombre) porProducto.set(nombre, (porProducto.get(nombre) || 0) + signo * (parseNumeroBasico(item?.cantidad ?? item?.cant) || 0)); }); });
+                    const saldo = Number(estadoCuentaClientes[dato.id]?.saldoPendiente || 0);
+                    const whatsapp = construirUrlWhatsApp(dato.whatsapp || dato.telefono || '');
+                    acciones = [['Ver cuenta corriente', () => abrirCliente(dato)], whatsapp && ['WhatsApp', () => window.open(whatsapp, '_blank', 'noopener,noreferrer')]];
+                    cuerpo = <>
+                      {datos([['Debe', saldo > 0.009 ? formatearDinero(saldo) : 'Nada'], [`Compró${enPeriodo}`, formatearDinero(ventas.reduce((acc, venta) => acc + venta.monto, 0))], ['Comprobantes', String(ventas.length)], ['Última compra', ventas[0] ? formatearFecha(ventas[0].fecha) : 'Ninguna'], ['Documento', dato.documento], ['Teléfono', dato.whatsapp || dato.telefono], ['Correo', dato.email], ['Dirección', dato.direccion]])}
+                      {porProducto.size > 0 && <><h4>Lo que más compra</h4><ul className="sf-ch-aplicado">{Array.from(porProducto).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([nombre, cantidad]) => <li key={nombre}><span>{nombre}</span><b>{formatearCantidad(cantidad)}</b></li>)}</ul></>}
+                      {ventas.length > 0 && <><h4>Últimas ventas</h4><ul className="sf-bx-enlaces">{ventas.slice(0, 6).map((venta) => enlaceVenta(venta, venta.monto, venta.etiqueta, venta.mov.id))}</ul></>}
+                    </>;
+                  } else if (activo.tipo === 'producto') {
+                    const ventas = ventasDe(indiceBuscador.ventasProducto, dato.id);
+                    const compradores = new Map();
+                    ventas.forEach((venta) => compradores.set(venta.nombre, (compradores.get(venta.nombre) || 0) + venta.cantidad));
+                    acciones = [puedeVerInventario && ['Ver en inventario', () => abrir(activo)], ['Historial de ventas', () => abrirHistorialVentasProducto(dato)]];
+                    cuerpo = <>
+                      {datos([['Precio', formatearDinero(obtenerPrecioVentaProductoActualizado(dato))], ['Stock', `${formatearCantidad(obtenerStockActualProducto(dato))} ${textoSeguroTrim(dato.unidad, '')}`], [`Unidades vendidas${enPeriodo}`, formatearCantidad(ventas.reduce((acc, venta) => acc + venta.cantidad, 0))], [`Vendido${enPeriodo}`, formatearDinero(ventas.reduce((acc, venta) => acc + venta.importe, 0))], ['Código de barras', dato.codigoBarras], ['Categoría', obtenerCategoriaProducto(dato)]])}
+                      {compradores.size > 0 && <><h4>Quién lo compra</h4><ul className="sf-ch-aplicado">{Array.from(compradores).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([nombre, cantidad]) => <li key={nombre}><span>{nombre}</span><b>{formatearCantidad(cantidad)}</b></li>)}</ul></>}
+                      {ventas.length > 0 && <><h4>Últimas ventas</h4><ul className="sf-bx-enlaces">{ventas.slice(0, 6).map((venta, i) => enlaceVenta(venta, venta.importe, `${venta.nombre} · ${formatearCantidad(venta.cantidad)}`, `${venta.mov.id}-${i}`))}</ul></>}
+                    </>;
+                  } else if (activo.tipo === 'proveedor') {
+                    acciones = [['Ver cuenta corriente', () => abrir(activo)]];
+                    cuerpo = datos([['Le debés', dato.saldo > 0.009 ? formatearDinero(dato.saldo) : 'Nada'], ['Vencido', dato.vencido > 0.009 ? formatearDinero(dato.vencido) : ''], ['Próximo pago', dato.proximo ? textoVencimiento(dato.proximo.vencimientoPago) : ''], ['Última compra', dato.ultimaCompra ? formatearFecha(dato.ultimaCompra) : 'Ninguna'], ['Productos', String(dato.productos)], ['CUIT', dato.prov.cuit], ['Teléfono', dato.prov.telefono], ['Correo', dato.prov.email]]);
+                  } else {
+                    const proveedorCompra = activo.tipo === 'compra' ? filasProveedores.find((fila) => fila.clave === normalizarTextoBusqueda(activo.subtitulo)) : null;
+                    acciones = [[{ venta: 'Ver comprobante', cobro: 'Ver cuenta corriente', presupuesto: 'Abrir presupuesto', compra: 'Abrir compra', cheque: 'Ver en Rastreo' }[activo.tipo], () => abrir(activo)],
+                      cliente && activo.tipo !== 'cobro' && puedeVerClientes && ['Ver cliente', () => abrirCliente(cliente)], proveedorCompra && puedeVerProveedores && ['Ver proveedor', () => abrirCuentaProveedor(proveedorCompra.prov)]];
+                    if (activo.tipo === 'cobro' && !cliente) acciones = [];
+                    cuerpo = <>
+                      {datos(activo.tipo === 'cheque'
+                        ? [['Cliente', dato.clienteNombre], ['Estado', dato.estadoCheque], ['Fecha de cobro', formatearFechaInputLocal(dato.fechaCobro)], ['Banco', dato.banco], ['Emisor', dato.titular], ['Entregado a', dato.proveedorEntrega], ['Recibido', formatearFecha(dato.fecha)]]
+                        : [[activo.tipo === 'compra' ? 'Proveedor' : 'Cliente', activo.subtitulo], ['Fecha', fechaDe(activo.fecha)], [['venta', 'cobro'].includes(activo.tipo) ? 'Forma de pago' : 'Estado', activo.extra], ['Vendedor', dato?.detallesPago?.vendedorNombre], ['Cargó', dato.usuario], ['Remito', dato.remitoProveedor], ['Comprobante', dato.numeroComprobanteProveedor], ['Notas', dato?.detallesPago?.notas || dato.notas]])}
+                      {items.length > 0 && <><h4>{items.length} ítem(s)</h4><ul className="sf-ch-aplicado">{items.slice(0, 12).map((item, i) => { const cantidad = parseNumeroBasico(item?.cantidad ?? item?.cant) || 0; return <li key={i}><span>{formatearCantidad(cantidad)} · {textoSeguroTrim(item?.descripcion, 'Ítem')}</span><b>{formatearDinero(parseNumeroBasico(item?.subtotal) || cantidad * (parseNumeroBasico(item?.precio ?? item?.costoPesos) || 0) * (1 - (parseNumeroBasico(item?.descuento) || 0) / 100))}</b></li>; })}</ul>{items.length > 12 && <p className="sf-ch-plazo">Y {items.length - 12} más.</p>}</>}
+                      {activo.tipo === 'cobro' && (dato?.detallesPago?.recibo?.itemsAplicados || []).length > 0 && <><h4>Qué pagó</h4><ul className="sf-ch-aplicado">{dato.detallesPago.recibo.itemsAplicados.map((item, i) => <li key={i}><span>Remito {item.numeroRemito || '-'}</span><b>{formatearDinero(Number(item.aplicado || 0))}</b></li>)}</ul></>}
+                    </>;
+                  }
+                  return (
+                    <aside className="sf-trk-panel sf-ch-ficha" aria-label="Detalle del resultado">
+                      <div className="sf-ch-ficha-scroll">
+                        <p className="sf-bx-tipo">{activo.tipo.charAt(0).toUpperCase() + activo.tipo.slice(1)}</p>
+                        <div className="sf-pr-cab"><h3>{activo.titulo}</h3></div>
+                        {activo.monto !== null && activo.monto !== 0 && <p className="sf-pr-saldo"><strong>{formatearDinero(activo.monto)}</strong></p>}
+                        <div className="sf-ch-acciones">{acciones.filter(Boolean).map(([nombre, accion], i) => <button key={nombre} type="button" className={i === 0 ? 'sf-bud-new' : 'sf-bud-btn'} onClick={accion}>{nombre}</button>)}</div>
+                        <div className="sf-bx-datos">{cuerpo}</div>
+                      </div>
+                    </aside>
+                  );
+                })()}
+              </div>
+            )}
           </section>
           );
         })()}
