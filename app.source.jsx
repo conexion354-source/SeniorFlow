@@ -1598,6 +1598,14 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-300',
+    fecha: '2026-12-25',
+    titulo: 'Avisos: sin espacio vacío abajo',
+    cambios: [
+      'Cuando un aviso sigue a otro (por ejemplo «Actualizar precios» y después «Remito actualizado»), cada uno toma su propio alto y no queda una franja blanca abajo.'
+    ]
+  },
+  {
     version: '2026.12.22-299',
     fecha: '2026-12-25',
     titulo: 'App: el teclado ya no tapa las ventanas',
@@ -6004,7 +6012,7 @@ const Modal = ({ titulo, children, onClose, customWidth = 'max-w-md', extraClase
     if (!panel) return undefined;
     const ventana = {};
     pilaVentanasSF.push(ventana);
-    const previo = focoPrevioRef.current;
+    const previo = focoPrevioRef.current?.isConnected ? focoPrevioRef.current : document.activeElement;
     let tocada = false;
     let avisoHasta = 0;
     let reloj = 0;
@@ -50690,6 +50698,8 @@ function obtenerCategoriaProducto(producto) {
       {aparienciaAbierta && <VentanaAparienciaSF preferencias={preferenciasApariencia} onPreferencias={(cambio) => setPreferenciasApariencia((previo) => ({ ...previo, ...cambio }))} colorEmpresa={colorEmpresaActual} onColorEmpresa={guardarColorEmpresa} esAdmin={(usuarioActualSeguro.rol || '').toLowerCase() === 'admin'} onClose={() => setAparienciaAbierta(false)} />}
       {dialogoSistema && (
         <Modal
+          // Cada aviso es una ventana propia: si no, el segundo hereda el alto del anterior.
+          key={`${dialogoSistema.titulo || ''}|${dialogoSistema.mensaje || ''}`}
           titulo={dialogoSistema.titulo || (dialogoSistema.confirmar ? 'Confirmación' : 'Notificación')}
           onClose={() => resolverDialogoSistema(dialogoSistema.prompt ? null : !dialogoSistema.confirmar)}
           customWidth="max-w-md"
