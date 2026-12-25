@@ -1595,6 +1595,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-277',
+    fecha: '2026-12-25',
+    titulo: 'Reportes: un solo formato para imprimir',
+    cambios: ['Se quitó el botón Imprimir de Reportes, que sacaba un formato distinto. Para imprimir, usá el PDF.']
+  },
+  {
     version: '2026.12.22-276',
     fecha: '2026-12-25',
     titulo: 'Reportes: PDF nuevo con gráficos',
@@ -38685,9 +38691,6 @@ function obtenerCategoriaProducto(producto) {
                 </button>
                 <button onClick={exportarReportePdf} className="sf-rep-accion is-pdf" title="Descargar la solapa actual en PDF">
                   <Download size={16} /> PDF
-                </button>
-                <button onClick={imprimirReporte} className="sf-rep-accion is-print" title="Imprimir lo que se ve en pantalla">
-                  <Printer size={16} /> Imprimir
                 </button>
               </div>
             </div>
