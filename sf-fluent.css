@@ -6195,3 +6195,12 @@ html body .sf-app-shell.sf-m-fuera:not(#_a) .recibo-a4-sheet table .text-right {
 .sf-m-buscar-fijo { position: sticky; top: calc(64px + env(safe-area-inset-top)); z-index: 2; margin: 0 -20px; padding: 4px 20px 8px; background: #f3f5f8; }
 .sf-m-foto.is-puesto { background: var(--m-azul); color: #fff; font-weight: 600; }
 .sf-m .sf-m-dos .sf-m-btn { padding: 0 8px; font-size: 16px; white-space: nowrap; }
+/* v293: presupuestos y productos nuevos desde el celular */
+.sf-m .sf-m-campo-txt textarea { width: 100%; padding: 12px 14px; border: 1px solid #c9d2dd; border-radius: 12px; background: #fff; color: var(--m-tinta); font: inherit; font-size: 16px; line-height: 22px; resize: vertical; }
+.sf-m .sf-m-texto.is-solo { align-self: flex-start; min-height: 44px; margin: -8px 0; padding: 0; text-align: left; }
+.sf-m .sf-m-dos > .sf-m-campo-txt { min-width: 0; }
+.sf-m-subir { position: relative; height: 120px; border: 1px dashed #b4bfcc; border-radius: 12px; background: #fff; color: var(--m-azul); display: flex; align-items: center; justify-content: center; gap: 10px; overflow: hidden; }
+.sf-m-subir img { height: 100%; max-width: 50%; object-fit: contain; }
+.sf-m .sf-m-subir input { position: absolute; inset: 0; opacity: 0; font-size: 0; }
+.sf-m-subir:focus-within { border-color: var(--m-azul); }
+.sf-m .sf-m-cuit .sf-m-lente { width: 52px; height: 52px; flex: none; border-radius: 12px; background: var(--m-marino); color: #fff; display: flex; align-items: center; justify-content: center; }

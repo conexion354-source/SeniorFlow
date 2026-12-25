@@ -1598,6 +1598,17 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-293',
+    fecha: '2026-12-25',
+    titulo: 'App para el celular: presupuestos y productos nuevos',
+    cambios: [
+      'Presupuestos → Nuevo: se elige el cliente, se agregan productos del inventario o renglones a mano, con descuento y notas. Al guardar se envía el PDF.',
+      'Productos → Nuevo: foto, código de barras con la cámara, costo, ganancia, precio y stock.',
+      'Los importes escritos con punto de miles (15.000) se toman como quince mil en todos los campos del celular; antes quedaban en 15.',
+      'Si se escanea un código que no existe, se puede crear el producto en el momento.'
+    ]
+  },
+  {
     version: '2026.12.22-292',
     fecha: '2026-12-25',
     titulo: 'App para el celular: facturación ARCA',
@@ -7132,28 +7143,39 @@ const FotoMovil = ({ producto, grande = false }) => (
 
 // Importe para un campo: con coma decimal y sin separador de miles.
 const importeCampo = (valor) => { const n = Number(valor) || 0; return n > 0 ? String(Number(n.toFixed(2))).replace('.', ',') : ''; };
+// En el celular «15.000» son quince mil: el punto con tres cifras detrás separa miles.
+const numeroEscrito = (texto) => (/^[1-9]\d{0,2}(\.\d{3})+$/.test(String(texto ?? '').trim()) ? Number(String(texto).trim().replace(/\./g, '')) : parseNumeroBasico(texto) || 0);
+// Número que se puede escribir con coma; mientras se edita se respeta lo tecleado
+// y al salir muestra lo que quedó calculado.
+const NumeroMovil = ({ valor, onCambio, ...resto }) => {
+  const [texto, setTexto] = useState(null);
+  const guardado = String(valor ?? '').trim() === '' ? '' : String(Number((parseNumeroBasico(valor) || 0).toFixed(3))).replace('.', ',');
+  return <input type="text" inputMode="decimal" autoComplete="off" value={texto ?? guardado} onFocus={(e) => { setTexto(guardado); e.target.select(); }} onChange={(e) => { setTexto(e.target.value); onCambio(e.target.value.trim() ? String(numeroEscrito(e.target.value)) : ''); }} onBlur={() => setTexto(null)} {...resto} />;
+};
 const subtotalItemVenta = (item = {}) => {
   const bruto = Math.max(0, parseNumeroBasico(item.cantidad) || 0) * Math.max(0, parseNumeroBasico(item.precio) || 0);
   return Math.max(0, bruto * (1 - Math.min(100, Math.max(0, parseNumeroBasico(item.descuento) || 0)) / 100));
 };
-const EditorItemMovil = ({ item, onGuardar, onQuitar, onCerrar }) => {
+const EditorItemMovil = ({ item, onGuardar, onQuitar, onCerrar, manual = false }) => {
+  const [nombre, setNombre] = useState('');
   const [cantidad, setCantidad] = useState(importeCampo(parseNumeroBasico(item.cantidad)));
   const [precio, setPrecio] = useState(importeCampo(parseNumeroBasico(item.precio)));
   const [descuento, setDescuento] = useState(importeCampo(parseNumeroBasico(item.descuento)));
-  const valores = { cantidad: parseNumeroBasico(cantidad) || 0, precio: parseNumeroBasico(precio) || 0, descuento: Math.min(100, parseNumeroBasico(descuento) || 0) };
-  const valido = valores.cantidad > 0 && valores.precio > 0;
-  const guardar = (e) => { e.preventDefault(); if (valido) onGuardar(valores); };
+  const valores = { cantidad: numeroEscrito(cantidad), precio: numeroEscrito(precio), descuento: Math.min(100, numeroEscrito(descuento)) };
+  const valido = valores.cantidad > 0 && valores.precio > 0 && (!manual || nombre.trim());
+  const guardar = (e) => { e.preventDefault(); if (valido) onGuardar(manual ? { ...valores, descripcion: nombre.trim() } : valores); };
   return (
-    <div className="sf-m-velo is-abajo" role="dialog" aria-modal="true" aria-label={item.descripcion} onClick={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
+    <div className="sf-m-velo is-abajo" role="dialog" aria-modal="true" aria-label={manual ? 'Agregar a mano' : item.descripcion} onClick={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
       <form className="sf-m-dialogo" onSubmit={guardar}>
-        <h2>{item.descripcion}</h2>
+        <h2>{manual ? 'Agregar a mano' : item.descripcion}</h2>
+        {manual && <label className="sf-m-campo-txt">Descripción<input type="text" autoComplete="off" value={nombre} onChange={(e) => setNombre(e.target.value)} /></label>}
         <div className="sf-m-campos">
           <label>Cantidad<input type="text" inputMode="decimal" value={cantidad} onFocus={(e) => e.target.select()} onChange={(e) => setCantidad(e.target.value)} /></label>
           <label>Precio<input type="text" inputMode="decimal" value={precio} onFocus={(e) => e.target.select()} onChange={(e) => setPrecio(e.target.value)} /></label>
           <label>Descuento %<input type="text" inputMode="decimal" placeholder="0" value={descuento} onFocus={(e) => e.target.select()} onChange={(e) => setDescuento(e.target.value)} /></label>
         </div>
         <p className="sf-m-suma"><span>Subtotal</span><b>{formatearDinero(subtotalItemVenta(valores))}</b></p>
-        <div><button type="button" className="sf-m-btn is-suave is-mal" onClick={onQuitar}><Trash2 size={18} /> Quitar</button><button type="submit" className="sf-m-btn" disabled={!valido}>Listo</button></div>
+        <div><button type="button" className="sf-m-btn is-suave is-mal" onClick={onQuitar}>{manual ? 'Cancelar' : <><Trash2 size={18} /> Quitar</>}</button><button type="submit" className="sf-m-btn" disabled={!valido}>Listo</button></div>
       </form>
     </div>
   );
@@ -7233,8 +7255,9 @@ const DatosFiscalesMovil = ({ cliente, nombre, tipo, condicion, onCondicion, onP
 };
 const MEDIOS_MOVIL = [['efectivo', 'Efectivo'], ['transferencia', 'Transferencia'], ['tarjeta_debito', 'Débito'], ['tarjeta_credito', 'Crédito'], ['cuenta_corriente', 'Cuenta corriente']];
 const CLAVE_VENTA_MOVIL = 'seniorflow-app-venta';
+const CLAVE_PRESUPUESTO_MOVIL = 'seniorflow-app-presupuesto';
 
-const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, onResolverDialogo, sinInternet, eventoInstalar }) => {
+const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo, puede, acciones, dialogo, onResolverDialogo, sinInternet, eventoInstalar }) => {
   const [pila, setPila] = useState([{ p: 'inicio' }]);
   const [visor, setVisor] = useState(null);
   const [trabajando, setTrabajando] = useState('');
@@ -7248,6 +7271,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, o
   const [itemEditado, setItemEditado] = useState('');
   const [clienteNuevo, setClienteNuevo] = useState(null);
   const [pruebaArca, setPruebaArca] = useState(null);
+  const [itemPresupuesto, setItemPresupuesto] = useState(null);
   const pantalla = pila[pila.length - 1];
   const cuerpo = useRef(null);
   const itemsVenta = (venta.form.items || []).filter((item) => textoSeguroTrim(item.descripcion, ''));
@@ -7265,6 +7289,19 @@ const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, o
     if (venta.form.devolucionOrigenId || venta.form.notaDebitoOrigenId) return;
     guardarLocal(CLAVE_VENTA_MOVIL, itemsVenta.length ? JSON.stringify({ usuario: datos.usuario, hora: Date.now(), form: { ...venta.form, cheque: null, items: itemsVenta.map((item) => ({ ...item, imagen: '', logoMarca: '' })) } }) : null);
   }, [venta.form]);
+
+  const itemsPresupuesto = (presupuesto.form.items || []).filter((item) => textoSeguroTrim(item.descripcion, ''));
+  const presupuestoRevisado = useRef(false);
+  useEffect(() => {
+    if (!presupuestoRevisado.current) {
+      presupuestoRevisado.current = true;
+      try {
+        const guardado = JSON.parse(leerLocal(CLAVE_PRESUPUESTO_MOVIL) || 'null');
+        if (puede.presupuestos && guardado?.usuario === datos.usuario && Date.now() - guardado.hora < 12 * 3600000) { acciones.presupuestoCambiar(guardado.form); return; }
+      } catch { /* borrador ilegible */ }
+    }
+    guardarLocal(CLAVE_PRESUPUESTO_MOVIL, itemsPresupuesto.length ? JSON.stringify({ usuario: datos.usuario, hora: Date.now(), form: { ...presupuesto.form, items: itemsPresupuesto.map((item) => ({ ...item, imagen: '', logoMarca: '' })) } }) : null);
+  }, [presupuesto.form]);
 
   // El botón «atrás» del celular vuelve una pantalla en vez de cerrar la app.
   const nivel = useRef(0);
@@ -7355,8 +7392,14 @@ const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, o
   const buscarCodigo = (codigo) => {
     const clave = normalizarCodigoParaComparar(codigo);
     const encontrado = datos.productos.find((p) => [p.codigoBarras, p.codigo, p.codigoInterno].some((x) => x && normalizarCodigoParaComparar(x) === clave));
-    if (pantalla.para === 'venta') {
-      if (encontrado) acciones.ventaAgregar(encontrado);
+    if (pantalla.para === 'productoNuevo') {
+      if (encontrado) acciones.notificar(`Ese código ya es de «${encontrado.descripcion}».`, { tipo: 'warning', titulo: 'Código repetido' });
+      else acciones.productoCambiar({ codigoBarras: String(codigo) });
+      volver();
+      return;
+    }
+    if (['venta', 'presupuesto'].includes(pantalla.para)) {
+      if (encontrado) (pantalla.para === 'venta' ? acciones.ventaAgregar : acciones.presupuestoAgregar)(encontrado);
       else acciones.notificar(`El código ${codigo} no está cargado en ningún producto.`, { tipo: 'warning', titulo: 'No lo encontramos' });
       volver();
       return;
@@ -7410,6 +7453,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, o
     acciones.ventaMedio(medio);
   };
   const terminarEleccion = (elegido) => {
+    if (pantalla.para === 'presupuesto') { acciones.presupuestoCliente(elegido); setClienteNuevo(null); volver(); return; }
     acciones.ventaCliente(elegido);
     if (pantalla.medio) acciones.ventaCambiar({ metodoPago: pantalla.medio, tarjetaPlanId: '', tarjetaManual: '', cheque: null });
     else if (!elegido && venta.form.metodoPago === 'cuenta_corriente') acciones.ventaCambiar({ metodoPago: 'efectivo' });
@@ -7437,6 +7481,9 @@ const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, o
   const pantallas = {
     // Los productos se suman sin salir: se puede buscar y tocar varios seguidos.
     agregar: () => {
+      const alPresupuesto = pantalla.para === 'presupuesto';
+      const puestos = alPresupuesto ? itemsPresupuesto : itemsVenta;
+      const total = alPresupuesto ? presupuesto.resumen.total : venta.total;
       const tokens = tokenizarBusquedaCompuesta(textoVenta);
       const encontrados = (tokens.length ? productosIndice.filter(({ busqueda }) => coincidePreparado(busqueda, tokens)) : productosIndice).map(({ p }) => p);
       return (
@@ -7445,11 +7492,11 @@ const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, o
           <div className="sf-m-cont">
             <div className="sf-m-buscar-fijo"><BuscadorMovil valor={textoVenta} onCambio={setTextoVenta} texto="Buscar por nombre, código o marca" /></div>
             <ListaMovil key={textoVenta} items={encontrados} vacio="No hay productos que coincidan.">{(p) => {
-              const puesto = itemsVenta.find((item) => item.productoId === p.id);
-              return <FilaMovil key={p.id} foto={puesto ? <span className="sf-m-foto is-puesto" aria-label="En la venta">{formatearCantidad(parseNumeroBasico(puesto.cantidad))}</span> : <FotoMovil producto={p} />} titulo={p.descripcion} detalle={[p.codigo, p.marca].filter(Boolean).join(' · ')} importe={formatearDinero(acciones.precio(p))} nota={obtenerStockActualProducto(p) <= 0 ? 'Sin stock' : `Quedan ${formatearCantidad(obtenerStockActualProducto(p))}`} tono={nivelStock(p)} onClick={() => acciones.ventaAgregar(p)} />;
+              const puesto = puestos.find((item) => item.productoId === p.id);
+              return <FilaMovil key={p.id} foto={puesto ? <span className="sf-m-foto is-puesto" aria-label="Ya agregado">{formatearCantidad(parseNumeroBasico(puesto.cantidad))}</span> : <FotoMovil producto={p} />} titulo={p.descripcion} detalle={[p.codigo, p.marca].filter(Boolean).join(' · ')} importe={formatearDinero(acciones.precio(p))} nota={obtenerStockActualProducto(p) <= 0 ? 'Sin stock' : `Quedan ${formatearCantidad(obtenerStockActualProducto(p))}`} tono={nivelStock(p)} onClick={() => (alPresupuesto ? acciones.presupuestoAgregar : acciones.ventaAgregar)(p)} />;
             }}</ListaMovil>
           </div>
-          <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn is-total" onClick={volver}><span>{itemsVenta.length ? `Listo · ${itemsVenta.length} ${itemsVenta.length === 1 ? 'producto' : 'productos'}` : 'Volver a la venta'}</span>{itemsVenta.length > 0 && <span>{formatearDinero(venta.total)}</span>}</button></div>
+          <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn is-total" onClick={volver}><span>{puestos.length ? `Listo · ${puestos.length} ${puestos.length === 1 ? 'producto' : 'productos'}` : 'Volver'}</span>{puestos.length > 0 && <span>{formatearDinero(total)}</span>}</button></div>
         </>
       );
     },
@@ -7493,7 +7540,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, o
             <label className="sf-m-campo-txt">Nombre<input type="text" autoFocus autoComplete="off" value={clienteNuevo.nombre} onChange={(e) => setClienteNuevo({ ...clienteNuevo, nombre: e.target.value })} /></label>
             <label className="sf-m-campo-txt">WhatsApp (opcional)<input type="tel" autoComplete="off" value={clienteNuevo.whatsapp} onChange={(e) => setClienteNuevo({ ...clienteNuevo, whatsapp: e.target.value })} /></label>
             <button type="submit" className="sf-m-btn" disabled={!clienteNuevo.nombre.trim()}>Usar este cliente</button>
-            <p className="sf-m-pie">Queda guardado en Clientes al confirmar la venta.</p>
+            <p className="sf-m-pie">Queda guardado en Clientes al {pantalla.para === 'presupuesto' ? 'guardar el presupuesto' : 'confirmar la venta'}.</p>
           </form>
         </>
       );
@@ -7504,7 +7551,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, o
             {pantalla.medio === 'cuenta_corriente' && <p className="sf-m-nota">Para cuenta corriente hace falta un cliente con nombre.</p>}
             <BuscadorMovil valor={textoClientes} onCambio={setTextoClientes} texto="Buscar cliente" />
             <div className="sf-m-tarjeta">
-              {!pantalla.medio && <FilaMovil titulo="Consumidor final" onClick={() => terminarEleccion(null)} />}
+              {!pantalla.medio && pantalla.para !== 'presupuesto' && <FilaMovil titulo="Consumidor final" onClick={() => terminarEleccion(null)} />}
               <FilaMovil titulo="Cliente nuevo" detalle={textoClientes ? `Cargar «${textoClientes}»` : ''} onClick={() => setClienteNuevo({ nombre: textoClientes, whatsapp: '' })} />
             </div>
             <ListaMovil key={textoClientes} items={lista} vacio="No hay clientes que coincidan.">{({ c, debe, vencida }) => <FilaMovil key={c.id} titulo={c.nombre} detalle={debe > 0.009 ? `Debe ${formatearDinero(debe)}` : ''} nota={vencida ? 'Vencida' : ''} tono="mal" quieta onClick={() => { setTextoClientes(''); terminarEleccion({ id: c.id }); }} />}</ListaMovil>
@@ -7528,7 +7575,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, o
             <div className="sf-m-saldo"><span>Total</span><b>{formatearDinero(venta.total)}</b><small className="is-gris">{nombreClienteVenta} · {itemsVenta.length} {itemsVenta.length === 1 ? 'producto' : 'productos'}</small></div>
             <div className="sf-m-medios">{MEDIOS_MOVIL.map(([clave, texto]) => <button key={clave} type="button" aria-pressed={medio === clave} onClick={() => elegirMedio(clave)}>{texto}</button>)}</div>
             {medio === 'efectivo' && <>
-              <label className="sf-m-campo-txt">Paga con<input type="text" inputMode="decimal" className="is-grande" placeholder={formatearDinero(venta.total)} value={venta.recibido} onChange={(e) => acciones.ventaRecibido(e.target.value)} /></label>
+              <label className="sf-m-campo-txt">Paga con<NumeroMovil className="is-grande" placeholder={formatearDinero(venta.total)} valor={venta.recibido} onCambio={acciones.ventaRecibido} /></label>
               <div className="sf-m-chips"><button type="button" aria-pressed={Math.abs(recibido - venta.total) < 0.009} onClick={() => acciones.ventaRecibido(importeCampo(venta.total))}>Justo</button>{billetes.map((n) => <button key={n} type="button" aria-pressed={recibido === n} onClick={() => acciones.ventaRecibido(String(n))}>{formatearDinero(n).replace(/,00$/, '')}</button>)}</div>
               {recibido > 0 && <p className="sf-m-suma"><span>{recibido + 0.009 >= venta.total ? 'Vuelto' : 'Falta'}</span><b className={recibido + 0.009 >= venta.total ? 'is-bien' : 'is-mal'}>{formatearDinero(Math.abs(recibido - venta.total))}</b></p>}
             </>}
@@ -7555,7 +7602,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, o
         <span><Check size={38} strokeWidth={2.4} /></span>
         <div><h1>{pantalla.titulo || 'Venta registrada'}</h1><p>{[formatearDinero(pantalla.total), MEDIOS_MOVIL.find(([k]) => k === pantalla.medio)?.[1], pantalla.movimiento?.detallesPago?.arca?.cae && `CAE ${pantalla.movimiento.detallesPago.arca.cae}`].filter(Boolean).join(' · ')}</p></div>
         {pantalla.vuelto > 0.009 && <p className="sf-m-vuelto">Vuelto<b>{formatearDinero(pantalla.vuelto)}</b></p>}
-        <div className="sf-m-tarjeta"><FilaMovil titulo={etiquetaVenta(pantalla.movimiento)} detalle={pantalla.cliente} importe={formatearDinero(pantalla.total)} nota="Ver y enviar" tono="link" onClick={() => abrirDocumento('venta', pantalla.movimiento, etiquetaVenta(pantalla.movimiento))} /></div>
+        <div className="sf-m-tarjeta"><FilaMovil titulo={pantalla.nombre || etiquetaVenta(pantalla.movimiento)} detalle={pantalla.cliente} importe={formatearDinero(pantalla.total)} nota="Ver y enviar" tono="link" onClick={() => (pantalla.presupuesto ? abrirDocumento('presupuesto', pantalla.presupuesto, pantalla.nombre) : abrirDocumento('venta', pantalla.movimiento, etiquetaVenta(pantalla.movimiento)))} /></div>
         <button type="button" className="sf-m-btn" onClick={() => (pantalla.atras ? window.history.go(-pantalla.atras) : pantalla.titulo ? volver() : volverAVender())}>{pantalla.titulo ? 'Listo' : 'Nueva venta'}</button>
         <button type="button" className="sf-m-texto" onClick={() => ir('inicio')}>Ir al inicio</button>
       </div>
@@ -7640,7 +7687,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, o
             <div className="sf-m-saldo"><span>Total</span><b>{formatearDinero(venta.total)}</b><small className="is-gris">Sobre {etiquetaVenta(pantalla.mov || acciones.movimiento(pantalla.id))}</small></div>
             {debito ? <>
               <label className="sf-m-campo-txt">Concepto<input type="text" value={item.descripcion || ''} onChange={(e) => acciones.ventaItem(item.id, { descripcion: e.target.value })} /></label>
-              <label className="sf-m-campo-txt">Importe, con IVA<input type="text" inputMode="decimal" className="is-grande" defaultValue="" onChange={(e) => { const n = parseNumeroBasico(e.target.value) || 0; acciones.ventaItem(item.id, { precio: n, cantidad: 1 }); acciones.ventaRecibido(String(n)); }} /></label>
+              <label className="sf-m-campo-txt">Importe, con IVA<input type="text" inputMode="decimal" className="is-grande" defaultValue="" onChange={(e) => { const n = numeroEscrito(e.target.value); acciones.ventaItem(item.id, { precio: n, cantidad: 1 }); acciones.ventaRecibido(String(n)); }} /></label>
               <section><h2>Cómo se cobra</h2><div className="sf-m-seg is-clara" style={{ gridTemplateColumns: `repeat(${f.clienteId ? 3 : 2}, 1fr)` }}>{[['efectivo', 'Efectivo'], ['transferencia', 'Transf.'], f.clienteId && ['cuenta_corriente', 'Cuenta']].filter(Boolean).map(([clave, texto]) => <button key={clave} type="button" aria-pressed={f.metodoPago === clave} onClick={() => acciones.ventaCambiar({ metodoPago: clave })}>{texto}</button>)}</div></section>
               {!datos.caja.abierta && avisoCaja()}
             </> : <>
@@ -7678,7 +7725,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, o
       <>
         {cab('Abrir caja')}
         <form className="sf-m-cont" onSubmit={async (e) => { e.preventDefault(); if (trabajando) return; setTrabajando('Abriendo la caja…'); try { if (await acciones.cajaAbrir()) volver(); } finally { setTrabajando(''); } }}>
-          <label className="sf-m-campo-txt">Efectivo con el que arrancás<input type="text" inputMode="decimal" className="is-grande" value={venta.apertura} onFocus={(e) => e.target.select()} onChange={(e) => acciones.cajaMonto(e.target.value)} /></label>
+          <label className="sf-m-campo-txt">Efectivo con el que arrancás<NumeroMovil className="is-grande" valor={venta.apertura} onCambio={acciones.cajaMonto} /></label>
           <p className="sf-m-pie">Es lo que quedó en el último cierre. Contalo y corregilo si no coincide.</p>
           <button type="submit" className="sf-m-btn">Abrir caja</button>
         </form>
@@ -7716,15 +7763,58 @@ const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, o
     },
     productos: () => (
       <>
-        {cab('Productos')}
+        {cab('Productos', puede.crearProductos && <button type="button" className="sf-m-texto" onClick={() => { acciones.productoIniciar(); ir('productoNuevo'); }}>Nuevo</button>)}
         <div className="sf-m-cont">
           <BuscadorMovil valor={textoProductos} onCambio={setTextoProductos} texto="Buscar producto o código" onEscanear={() => ir('escanear')} />
           {pantalla.noEsta && textoProductos === pantalla.noEsta && <p className="sf-m-nota">El código {pantalla.noEsta} no está cargado en ningún producto.</p>}
+          {pantalla.noEsta && textoProductos === pantalla.noEsta && puede.crearProductos && <button type="button" className="sf-m-btn" onClick={() => { acciones.productoIniciar({ codigoBarras: String(pantalla.noEsta) }); ir('productoNuevo'); }}><Plus size={20} /> Crear producto con este código</button>}
           {puede.stockBajo && chips([['todos', 'Todos'], ['bajos', `Stock bajo ${bajos.length}`]], filtroProductos, setFiltroProductos)}
           <ListaMovil key={`${filtroProductos}-${textoProductos}`} items={productosVista} vacio="No hay productos que coincidan.">{(p) => <FilaMovil key={p.id} foto={<FotoMovil producto={p} />} titulo={p.descripcion} detalle={[p.codigo, p.marca].filter(Boolean).join(' · ')} importe={formatearDinero(acciones.precio(p))} nota={obtenerStockActualProducto(p) <= 0 ? 'Sin stock' : `Quedan ${formatearCantidad(obtenerStockActualProducto(p))}`} tono={nivelStock(p)} onClick={() => ir('producto', { id: p.id })} />}</ListaMovil>
         </div>
       </>
     ),
+    productoNuevo: () => {
+      const f = productoNuevo.form;
+      const cambiar = acciones.productoCambiar;
+      const guardar = async () => {
+        if (trabajando) return;
+        setTrabajando('Guardando el producto…');
+        try {
+          if (!(await haySenal(sinInternet))) { acciones.notificar('Sin señal no se puede guardar. Los datos quedan cargados: probá cuando vuelva.', { tipo: 'warning', titulo: 'Sin señal' }); return; }
+          const id = await acciones.productoGuardar();
+          if (id) { setTextoProductos(''); reemplazar('producto', { id }); }
+        } finally { setTrabajando(''); }
+      };
+      return (
+        <>
+          {cab('Producto nuevo')}
+          <div className="sf-m-cont">
+            <label className="sf-m-subir">{f.imagen ? <img src={f.imagen} alt="Foto del producto" /> : <Camera size={26} />}<span>{f.imagen ? 'Cambiar la foto' : 'Agregar foto'}</span><input type="file" accept="image/*" onChange={(e) => { acciones.productoFoto(e); e.target.value = ''; }} /></label>
+            <label className="sf-m-campo-txt">Descripción<input type="text" autoComplete="off" value={f.descripcion} onChange={(e) => cambiar({ descripcion: e.target.value })} /></label>
+            <div className="sf-m-campo-txt"><label htmlFor="sf-m-barras">Código de barras (opcional)</label><div className="sf-m-cuit"><input id="sf-m-barras" type="text" inputMode="numeric" autoComplete="off" value={f.codigoBarras} onChange={(e) => cambiar({ codigoBarras: e.target.value })} /><button type="button" className="sf-m-lente" aria-label="Escanear código" onClick={() => ir('escanear', { para: 'productoNuevo' })}><ScanBarcode size={24} /></button></div></div>
+            <div className="sf-m-dos">
+              <label className="sf-m-campo-txt">Costo sin IVA<NumeroMovil placeholder="Opcional" valor={f.costo} onCambio={(v) => cambiar({ costo: v, costoOriginal: v }, 'costo')} /></label>
+              <label className="sf-m-campo-txt">Ganancia %<NumeroMovil placeholder="0" valor={f.ganancia} onCambio={(v) => cambiar({ ganancia: v }, 'ganancia')} /></label>
+            </div>
+            <div className="sf-m-dos">
+              <label className="sf-m-campo-txt">IVA<select value={f.iva} onChange={(e) => cambiar({ iva: e.target.value }, 'costo')}><option value="21">21%</option><option value="10.5">10,5%</option><option value="sin_iva">Sin IVA</option></select></label>
+              <label className="sf-m-campo-txt">Se vende por<select value={f.unidad} onChange={(e) => cambiar({ unidad: e.target.value })}><option value="unid">Unidad</option><option value="mts">Metro</option><option value="lts">Litro</option><option value="kg">Kilo</option><option value="cm">Centímetro</option></select></label>
+            </div>
+            <label className="sf-m-campo-txt">Precio de venta<NumeroMovil className="is-grande" placeholder="$ 0,00" valor={f.precio} onCambio={(v) => cambiar({ precio: v }, 'precio')} /></label>
+            <div className="sf-m-dos">
+              <label className="sf-m-campo-txt">Stock<NumeroMovil placeholder="0" valor={f.cantidad} onCambio={(v) => cambiar({ cantidad: v })} /></label>
+              <label className="sf-m-campo-txt">Avisar cuando queden<NumeroMovil placeholder="No avisar" valor={f.stockMinimo} onCambio={(v) => cambiar({ stockMinimo: v })} /></label>
+            </div>
+            <label className="sf-m-campo-txt">Marca (opcional)<input type="text" autoComplete="off" list="sf-m-marcas" value={f.marca} onChange={(e) => cambiar({ marca: e.target.value })} /></label>
+            <label className="sf-m-campo-txt">Categoría (opcional)<input type="text" autoComplete="off" list="sf-m-categorias" value={f.categoria} onChange={(e) => cambiar({ categoria: e.target.value })} /></label>
+            <datalist id="sf-m-marcas">{productoNuevo.marcas.map((x) => <option key={x} value={x} />)}</datalist>
+            <datalist id="sf-m-categorias">{productoNuevo.categorias.map((x) => <option key={x} value={x} />)}</datalist>
+            <p className="sf-m-pie">El código interno se asigna solo. El proveedor y los costos en dólares se cargan desde la versión completa.</p>
+          </div>
+          <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn" disabled={!textoSeguroTrim(f.descripcion, '') || !((parseNumeroBasico(f.precio) || 0) > 0)} onClick={guardar}>Guardar producto</button></div>
+        </>
+      );
+    },
     producto: () => {
       const p = datos.productos.find((x) => x.id === pantalla.id);
       if (!p) return <>{cab('Producto')}<div className="sf-m-cont"><p className="sf-m-vacio">Este producto ya no existe.</p></div></>;
@@ -7803,9 +7893,54 @@ const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, o
       const lista = filtrar(comprobantes, textoComprobantes);
       return <>{cab('Comprobantes')}<div className="sf-m-cont"><BuscadorMovil valor={textoComprobantes} onCambio={setTextoComprobantes} texto="Buscar cliente o número" /><ListaMovil key={textoComprobantes} items={lista} vacio={textoComprobantes ? 'No hay comprobantes que coincidan.' : 'Todavía no hay comprobantes.'}>{(x) => <FilaMovil key={`${x.tipo}-${x.id}`} titulo={x.cliente} detalle={x.titulo} importe={`${x.resta ? '− ' : ''}${formatearDinero(x.monto)}`} nota={formatearFecha(x.fecha)} onClick={() => abrirDocumento(x.tipo, x.dato, x.titulo)} />}</ListaMovil></div></>;
     },
+    presupuestoNuevo: () => {
+      const f = presupuesto.form;
+      const cliente = f.esNuevoCliente ? textoSeguroTrim(f.clienteNombre, '') : datos.clientes.find((c) => c.id === f.clienteId)?.nombre || '';
+      const cambiarItem = (id, cambios) => acciones.presupuestoCambiar({ items: f.items.map((item) => (item.id === id ? { ...item, ...cambios } : item)) });
+      const quitarItem = (id) => acciones.presupuestoCambiar({ items: f.items.filter((item) => item.id !== id) });
+      const manual = itemPresupuesto === 'manual';
+      const editado = itemsPresupuesto.find((item) => item.id === itemPresupuesto);
+      const guardar = async () => {
+        if (trabajando) return;
+        if (!cliente) { setClienteNuevo(null); ir('elegirCliente', { para: 'presupuesto' }); return; }
+        setTrabajando('Guardando el presupuesto…');
+        try {
+          if (!(await haySenal(sinInternet))) { acciones.notificar('Sin señal no se puede guardar. El presupuesto queda armado para cuando vuelva.', { tipo: 'warning', titulo: 'Sin señal' }); return; }
+          const hecho = await acciones.presupuestoGuardar();
+          if (hecho?.id) reemplazar('listo', { titulo: 'Presupuesto guardado', total: hecho.total, cliente: hecho.clienteNombre, presupuesto: hecho, nombre: `Presupuesto ${acciones.numeroPresupuesto(hecho)}` });
+        } finally { setTrabajando(''); }
+      };
+      return (
+        <>
+          {cab('Presupuesto', itemsPresupuesto.length > 0 && <button type="button" className="sf-m-texto" onClick={async () => { if (await acciones.confirmar('Se borra lo cargado en este presupuesto.', { titulo: '¿Vaciar el presupuesto?', textoAceptar: 'Vaciar' })) acciones.presupuestoVaciar(); }}>Vaciar</button>)}
+          <div className="sf-m-cont">
+            <button type="button" className="sf-m-cliente" onClick={() => { setClienteNuevo(null); ir('elegirCliente', { para: 'presupuesto' }); }}><span><small>Cliente</small><b>{cliente || 'Sin elegir'}</b></span><em>{cliente ? 'Cambiar' : 'Elegir'}</em></button>
+            <div className="sf-m-agregar"><button type="button" onClick={() => { setTextoVenta(''); ir('agregar', { para: 'presupuesto' }); }}><Plus size={22} />Agregar producto</button><button type="button" aria-label="Escanear código" onClick={() => ir('escanear', { para: 'presupuesto' })}><ScanBarcode size={24} /></button></div>
+            <button type="button" className="sf-m-texto is-solo" onClick={() => setItemPresupuesto('manual')}>Agregar algo que no está en el inventario</button>
+            {itemsPresupuesto.length > 0 && <div className="sf-m-tarjeta">{itemsPresupuesto.map((item) => {
+              const cantidad = parseNumeroBasico(item.cantidad) || 0;
+              const descuento = parseNumeroBasico(item.descuento) || 0;
+              return (
+                <div key={item.id} className="sf-m-item">
+                  <button type="button" onClick={() => setItemPresupuesto(item.id)}><span>{item.descripcion}</span><small>{formatearDinero(parseNumeroBasico(item.precio))} c/u{descuento > 0 ? ` − ${formatearPorcentaje(descuento)}%` : ''}</small></button>
+                  <div><span className="sf-m-paso"><button type="button" aria-label={cantidad > 1 ? 'Quitar uno' : 'Quitar del presupuesto'} onClick={() => (cantidad > 1 ? cambiarItem(item.id, { cantidad: Number((cantidad - 1).toFixed(3)) }) : quitarItem(item.id))}>{cantidad > 1 ? <Minus size={20} /> : <Trash2 size={19} />}</button><button type="button" aria-label="Cambiar cantidad" onClick={() => setItemPresupuesto(item.id)}>{formatearCantidad(cantidad)}</button><button type="button" aria-label="Agregar uno" onClick={() => cambiarItem(item.id, { cantidad: Number((cantidad + 1).toFixed(3)) })}><Plus size={20} /></button></span><b>{formatearDinero(subtotalItemVenta(item))}</b></div>
+                </div>
+              );
+            })}</div>}
+            {itemsPresupuesto.length > 0 && <>
+              <label className="sf-m-campo-txt">Descuento general %<NumeroMovil placeholder="0" valor={f.descuentoGeneral} onCambio={(v) => acciones.presupuestoCambiar({ descuentoGeneral: v === '' ? '' : String(Math.min(100, Number(v))) })} /></label>
+              <label className="sf-m-campo-txt">Notas<textarea rows={3} placeholder="Validez, entrega, forma de pago" value={f.notas} onChange={(e) => acciones.presupuestoCambiar({ notas: e.target.value })} /></label>
+              {presupuesto.resumen.descuentoGeneralMonto > 0.009 && datosPares([['Subtotal', formatearDinero(presupuesto.resumen.subtotalConDescuentos)], ['Descuento', `− ${formatearDinero(presupuesto.resumen.descuentoGeneralMonto)}`]])}
+            </>}
+          </div>
+          <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn is-total" disabled={presupuesto.resumen.total <= 0.009} onClick={guardar}><span>{cliente ? 'Guardar' : 'Elegir cliente'}</span><span>{formatearDinero(presupuesto.resumen.total)}</span></button></div>
+          {(manual || editado) && <EditorItemMovil key={itemPresupuesto} item={editado || { cantidad: 1 }} manual={manual} onCerrar={() => setItemPresupuesto(null)} onGuardar={(valores) => { if (manual) acciones.presupuestoCambiar({ items: [...f.items, { id: `m-${Date.now()}`, codigo: '', unidad: 'unid', costoBase: '', logoMarca: '', productoId: '', ...valores }] }); else cambiarItem(editado.id, valores); setItemPresupuesto(null); }} onQuitar={() => { if (editado) quitarItem(editado.id); setItemPresupuesto(null); }} />}
+        </>
+      );
+    },
     presupuestos: () => {
       const lista = filtrar(presupuestos, textoPresupuestos);
-      return <>{cab('Presupuestos')}<div className="sf-m-cont"><BuscadorMovil valor={textoPresupuestos} onCambio={setTextoPresupuestos} texto="Buscar cliente o número" /><ListaMovil key={textoPresupuestos} items={lista} vacio={textoPresupuestos ? 'No hay presupuestos que coincidan.' : 'Todavía no hay presupuestos.'}>{({ p }) => <FilaMovil key={p.id} titulo={textoSeguroTrim(p.clienteNombre, 'Sin cliente')} detalle={`${acciones.numeroPresupuesto(p)} · ${formatearFecha(p.fecha)}`} importe={formatearDinero(p.total)} nota={etiquetaEstadoPresupuesto(p.estado)} onClick={() => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`)} />}</ListaMovil></div></>;
+      return <>{cab('Presupuestos', <button type="button" className="sf-m-texto" onClick={() => ir('presupuestoNuevo')}>{itemsPresupuesto.length ? 'Seguir' : 'Nuevo'}</button>)}<div className="sf-m-cont"><BuscadorMovil valor={textoPresupuestos} onCambio={setTextoPresupuestos} texto="Buscar cliente o número" /><ListaMovil key={textoPresupuestos} items={lista} vacio={textoPresupuestos ? 'No hay presupuestos que coincidan.' : 'Todavía no hay presupuestos.'}>{({ p }) => <FilaMovil key={p.id} titulo={textoSeguroTrim(p.clienteNombre, 'Sin cliente')} detalle={`${acciones.numeroPresupuesto(p)} · ${formatearFecha(p.fecha)}`} importe={formatearDinero(p.total)} nota={etiquetaEstadoPresupuesto(p.estado)} onClick={() => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`)} />}</ListaMovil></div></>;
     },
     caja: () => (
       <>
@@ -7879,7 +8014,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, puede, acciones, dialogo, o
           {sinInternet && pantalla.p !== 'visor' && <p className="sf-m-sinred" role="status">Sin señal. Ves los últimos datos guardados.</p>}
           <main ref={cuerpo} key={pila.length}>{(pantallas[pantalla.p] || pantallas.inicio)()}</main>
           {pantalla.p === 'vender' && itemsVenta.length > 0 && datos.caja.abierta && <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn is-total" onClick={() => { if (venta.form.metodoPago === 'cuenta_corriente' && nombreClienteVenta === 'Consumidor final') acciones.ventaCambiar({ metodoPago: 'efectivo' }); ir('cobrar'); }}><span>Cobrar</span><span>{formatearDinero(venta.contado)}</span></button></div>}
-          {!['visor', 'cobrar', 'listo', 'elegirCliente', 'agregar', 'abrirCaja', 'facturar', 'nota', 'notaDetalle'].includes(pantalla.p) && <nav aria-label="Principal">{pestanas.map(([clave, texto, Icono]) => <button key={clave} type="button" aria-current={activa === clave ? 'page' : undefined} onClick={() => ir(clave)}><Icono size={24} strokeWidth={1.8} />{clave === 'vender' && !esNota && itemsVenta.length > 0 && <i>{itemsVenta.length}</i>}{texto}</button>)}</nav>}
+          {!['visor', 'cobrar', 'listo', 'elegirCliente', 'agregar', 'presupuestoNuevo', 'productoNuevo', 'abrirCaja', 'facturar', 'nota', 'notaDetalle'].includes(pantalla.p) && <nav aria-label="Principal">{pestanas.map(([clave, texto, Icono]) => <button key={clave} type="button" aria-current={activa === clave ? 'page' : undefined} onClick={() => ir(clave)}><Icono size={24} strokeWidth={1.8} />{clave === 'vender' && !esNota && itemsVenta.length > 0 && <i>{itemsVenta.length}</i>}{texto}</button>)}</nav>}
         </>
       )}
       {trabajando && <div className="sf-m-velo" role="status"><div className="sf-m-trabajo"><Loader2 size={30} className="animate-spin" />{trabajando}</div></div>}
@@ -26491,6 +26626,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       setModalActivo(null); setProductoAEditar(null); limpiarEdicionTaxonomias();
       setCampoPrecioProductoPreferido('ganancia');
       setFormProducto(crearFormularioProducto());
+      return productoGuardadoId;
     } catch (error) {
       console.error('No se pudo guardar el producto', error);
       // Respaldo específico para ediciones de código de barras. Si alguna
@@ -29526,15 +29662,17 @@ function obtenerCategoriaProducto(producto) {
         fecha: formPresupuesto.id ? formPresupuesto.fecha : new Date().toISOString(), usuario: usuarioActual.nombre
       };
 
+      let presupuestoGuardadoId = formPresupuesto.id || '';
       if (formPresupuesto.id) {
         await updateDoc(doc(db, 'presupuestos', formPresupuesto.id), limpiarDatoFirestore(data));
       } else {
-        await addDoc(collection(db, 'presupuestos'), limpiarDatoFirestore(data));
+        presupuestoGuardadoId = (await addDoc(collection(db, 'presupuestos'), limpiarDatoFirestore(data))).id;
       }
 
       setFormPresupuesto(crearFormularioPresupuestoVacio());
       setMostrarSugerenciasClientePresupuesto(false);
       setModalActivo(null);
+      return { id: presupuestoGuardadoId, ...data };
     } catch (error) {
       console.error('Error al guardar presupuesto', error);
       const mensajeError = textoSeguroTrim(error?.message, '').toLowerCase();
@@ -35078,7 +35216,9 @@ function obtenerCategoriaProducto(producto) {
             const remitos = obtenerRemitosParaFacturar().map((mov) => { const elegido = sumar(mov.id); return { id: mov.id, fecha: mov.fecha, nombre: `Remito ${textoSeguroTrim(mov?.detallesPago?.numeroComprobante, textoSeguroTrim(mov?.descripcion, ''))}`.trim(), elegido: elegido > 0.009, monto: elegido > 0.009 ? elegido : debeSinFacturar(mov.id) }; });
             return { remitos, recargos: conceptosFacturables.filter((c) => c.grupo === 'recargos').reduce((acc, c) => acc + c.monto, 0), total: redondearDosDecimales(Object.keys(seleccion).reduce((acc, id) => acc + sumar(id), 0)) };
           })() }}
-          puede={{ vender: puedeVerVentas, productos: puedeVerInventario || puedeVerVentas, costos: puedeVerInventario, stockBajo: puedeVerStockBajo, clientes: verCuentas, comprobantes: puedeVerVentas, presupuestos: puedeVerPresupuestos, caja: puedeVerCaja, resumenes: usuarioPuedeVerResumenes(), avisos: puedeVerNotificaciones }}
+          presupuesto={{ form: formPresupuesto, resumen: calcularResumenPresupuesto(formPresupuesto.items || [], formPresupuesto.descuentoGeneral) }}
+          productoNuevo={{ form: formProducto, marcas: marcasInventario, categorias: categoriasInventario }}
+          puede={{ crearProductos: puedeVerInventario, vender: puedeVerVentas, productos: puedeVerInventario || puedeVerVentas, costos: puedeVerInventario, stockBajo: puedeVerStockBajo, clientes: verCuentas, comprobantes: puedeVerVentas, presupuestos: puedeVerPresupuestos, caja: puedeVerCaja, resumenes: usuarioPuedeVerResumenes(), avisos: puedeVerNotificaciones }}
           acciones={{
             // La venta usa el mismo formulario y el mismo guardado que la computadora. El
             // número queda vacío a propósito: se toma recién al guardar.
@@ -35104,6 +35244,26 @@ function obtenerCategoriaProducto(producto) {
               setFormPuntoVenta((prev) => (['factura_a', 'factura_b'].includes(prev.tipoComprobante) ? { ...prev, numeroComprobante: '', tipoComprobante: condicionRecibeFacturaA(claveCondicionFiscalCliente(cliente)) ? 'factura_a' : 'factura_b' } : prev));
             },
             padron: consultarPadronArca,
+            presupuestoAgregar: agregarProductoRapidoPresupuesto,
+            presupuestoCambiar: (cambios) => setFormPresupuesto((prev) => ({ ...prev, ...cambios })),
+            presupuestoCliente: (elegido) => setFormPresupuesto((prev) => {
+              const cliente = elegido?.id ? clientes.find((c) => c.id === elegido.id) : null;
+              return elegido?.nuevo
+                ? { ...prev, esNuevoCliente: true, clienteId: '', busquedaCliente: '', clienteNombre: elegido.nombre, whatsapp: elegido.whatsapp }
+                : { ...prev, esNuevoCliente: false, clienteId: cliente?.id || '', clienteNombre: cliente?.nombre || '', whatsapp: cliente?.whatsapp || '', busquedaCliente: cliente?.nombre || '' };
+            }),
+            presupuestoVaciar: () => setFormPresupuesto(crearFormularioPresupuestoVacio()),
+            presupuestoGuardar: () => guardarPresupuesto({ preventDefault: () => {} }),
+            // Si se salió sin guardar, al volver a «Nuevo» lo cargado sigue ahí.
+            productoIniciar: (inicial = null) => { if (!inicial && !productoAEditar && textoSeguroTrim(formProducto.descripcion, '')) return; setProductoAEditar(null); setModoFormularioProducto('nuevo'); setFormProducto(crearFormularioProducto(inicial || {})); },
+            productoCambiar: (cambios, campo = '') => setFormProducto((prev) => {
+              const siguiente = { ...prev, ...cambios };
+              if (!campo) return siguiente;
+              if (campo === 'precio' || campo === 'ganancia') return recalcularFormularioProducto(siguiente, campo, { conservarGananciaVacia: true });
+              return recalcularFormularioProducto(siguiente, String(siguiente.ganancia ?? '').trim() ? 'ganancia' : 'precio');
+            }),
+            productoFoto: (e) => procesarImagenProducto(e, { reemplazarPrincipal: true }),
+            productoGuardar: () => guardarProducto({ preventDefault: () => {} }),
             // Guarda lo que informa ARCA en la ficha del cliente; si no existe, lo crea.
             fiscalGuardar: async (persona, clienteId) => {
               const cuit = String(persona?.cuit || '').replace(/\D/g, '');
