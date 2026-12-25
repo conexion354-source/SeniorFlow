@@ -5755,3 +5755,10 @@ html body .sf-app-shell:not(#_a) .sf-pr-aviso { display: block; margin-top: 4px;
   html body .sf-app-shell:not(#_a) .sf-pr { overflow-y: auto !important; height: auto !important; }
   html body .sf-app-shell:not(#_a) .sf-pr-resumen, html body .sf-app-shell:not(#_a) .sf-pr-totales { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* v282: plazo y aumentos */
+html body .sf-app-shell:not(#_a) .sf-pr-pista { display: block; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--sfw-text-2); }
+html body .sf-app-shell:not(#_a) .sf-pr-suba { display: inline-block; min-width: 62px; padding: 3px 7px; border-radius: 4px; color: var(--sfw-text); font-size: 13px; }
+html body .sf-app-shell:not(#_a) .sf-ch-aplicado li { gap: 12px; }
+html body .sf-app-shell:not(#_a) .sf-ch-aplicado b { white-space: nowrap; }
+html body .sf-app-shell:not(#_a) .sf-pr-sube { color: #b3261e; }
+html body .sf-app-shell:not(#_a) .sf-pr-baja { color: #0e700e; }

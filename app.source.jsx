@@ -1595,6 +1595,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-282',
+    fecha: '2026-12-25',
+    titulo: 'Proveedores: plazo de pago y aumentos',
+    cambios: [
+      'Plazo para pagarle: se carga una vez en el proveedor y cada compra nueva sale con su vencimiento, contado desde la recepción. Se puede cambiar en cada compra.',
+      'Al cargar el plazo, el sistema ofrece ponerlo también en las compras sin pagar que no tienen vencimiento.',
+      'Solapa Aumentos: cuánto subió cada proveedor mes a mes en 3, 6 o 12 meses, comparado con el promedio, y qué productos subieron más.'
+    ]
+  },
+  {
     version: '2026.12.22-281',
     fecha: '2026-12-25',
     titulo: 'Proveedores renovado',
@@ -3935,6 +3945,7 @@ const FORM_PROVEEDOR_VACIO = {
   preciosConIva: false,
   aceptaCheques: false,
   plazoChequesDias: '',
+  plazoPagoDias: '',
   notas: ''
 };
 const FORM_MARCA_VACIO = {
@@ -5138,6 +5149,7 @@ const plazoCheque = (registro) => {
   if (estado === 'sin_confirmar') return `Venció hace ${formatearTextoDias(-vence)}`;
   return '';
 };
+const textoAumento = (n) => (n === null || n === undefined ? '' : `${n > 0.049 ? '+' : ''}${n.toFixed(1).replace('.', ',')}%`);
 const nombreComprobanteCompra = (cargo = {}) => (cargo.numeroComprobanteProveedor
   ? `${/^[abcm]$/i.test(cargo.tipoComprobanteProveedor || '') || !cargo.tipoComprobanteProveedor ? `Factura ${cargo.tipoComprobanteProveedor || ''}`.trim() : cargo.tipoComprobanteProveedor} ${cargo.numeroComprobanteProveedor}`
   : (cargo.remitoProveedor ? `Remito ${cargo.remitoProveedor}` : `Compra PC-${cargo.numero || '000000'}`));
@@ -6687,6 +6699,8 @@ function AppInterna() {
     return () => window.clearInterval(reloj);
   }, []);
   const [pedidoCompraVencimiento, setPedidoCompraVencimiento] = useState('');
+  // true cuando el vencimiento lo eligió la persona: el plazo del proveedor ya no lo toca.
+  const vencimientoCompraManualRef = useRef(false);
   const [editorVencimiento, setEditorVencimiento] = useState(null);
   const [guardandoVencimiento, setGuardandoVencimiento] = useState(false);
   const [avisoRecordatoriosVisible, setAvisoRecordatoriosVisible] = useState(false);
@@ -7530,6 +7544,7 @@ function AppInterna() {
   const [proveedorFichaClave, setProveedorFichaClave] = useState('');
   const [filtroCuentaProveedor, setFiltroCuentaProveedor] = useState('todo');
   const [movProveedorAbierto, setMovProveedorAbierto] = useState('');
+  const [mesesAumentos, setMesesAumentos] = useState(6);
   const [mostrarSugerenciasClientePresupuesto, setMostrarSugerenciasClientePresupuesto] = useState(false);
   const [presupuestoSeleccionado, setPresupuestoSeleccionado] = useState(null);
   const [presupuestosSubvista, setPresupuestosSubvista] = useState('listado');
@@ -10951,8 +10966,9 @@ function AppInterna() {
   ]);
 
   // Importaciones y ajustes que se volvieron atrás: sus variaciones no cuentan.
+  const usaVariaciones = vista === 'variacion_precios' || (vista === 'proveedores' && seccionProveedoresActiva === 'aumentos');
   useEffect(() => {
-    if (vista !== 'variacion_precios') return undefined;
+    if (!usaVariaciones) return undefined;
     let activo = true;
     getDocs(collection(db, 'respaldos_precios'))
       .then((snapshot) => {
@@ -10964,12 +10980,12 @@ function AppInterna() {
       })
       .catch((error) => console.error('No se pudieron leer los cambios deshechos', error));
     return () => { activo = false; };
-  }, [vista]);
+  }, [usaVariaciones]);
 
   // Registros a los que una corrección posterior de la unidad les cambia el resultado.
   const correccionesVariaciones = useMemo(() => {
     const corregidas = new Map();
-    if (vista !== 'variacion_precios') return corregidas;
+    if (!usaVariaciones) return corregidas;
     const porId = new Map((productos || []).map((producto) => [producto.id, producto]));
     const grupos = new Map();
     (variacionesPrecios || []).forEach((v) => {
@@ -10987,7 +11003,7 @@ function AppInterna() {
       recalcularVariacionesPorUnidad(orden, obtenerFactorCompraProducto(porId.get(orden[0].productoId), orden[0].proveedor || '')).forEach((valor, id) => corregidas.set(id, valor));
     });
     return corregidas;
-  }, [vista, productos, variacionesPrecios, respaldosDeshechos]);
+  }, [usaVariaciones, productos, variacionesPrecios, respaldosDeshechos]);
 
   const variacionesPreciosDelMes = useMemo(() => {
     if (vista !== 'variacion_precios') return [];
@@ -12056,6 +12072,57 @@ function AppInterna() {
     const suma = (campo) => ({ importe: filasProveedores.reduce((acc, fila) => acc + fila[campo], 0), cantidad: filasProveedores.filter((fila) => fila[campo] > 0.009).length });
     return { deuda: suma('saldo'), vencido: suma('vencido'), semana: agenda[1], favor: { importe: suma('favor').importe + suma('anticipos').importe, cantidad: filasProveedores.filter((fila) => fila.favor + fila.anticipos > 0.009).length }, agenda };
   }, [filasProveedores]);
+
+  // Cuánto subió la lista de cada proveedor, mes a mes. Se encadenan los cambios de
+  // cada producto y después se promedia entre los productos que cambiaron.
+  const aumentosProveedores = useMemo(() => {
+    if (!usaVariaciones || vista !== 'proveedores') return { filas: [], meses: [], general: null };
+    const ahora = new Date();
+    const primerMes = (variacionesPrecios || []).reduce((min, v) => { const mes = v?.fecha ? obtenerFechaInputLocal(new Date(v.fecha)).slice(0, 7) : ''; return mes && mes < min ? mes : min; }, '9999-99');
+    const meses = Array.from({ length: mesesAumentos }, (_, i) => { const d = new Date(ahora.getFullYear(), ahora.getMonth() - mesesAumentos + 1 + i, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })
+      // Sin columnas vacías de antes de que hubiera registros.
+      .filter((mes) => mes >= primerMes);
+    const porId = new Map((productos || []).map((producto) => [producto.id, producto]));
+    const grupos = new Map();
+    (variacionesPrecios || []).forEach((variacion) => {
+      const momento = new Date(variacion?.fecha || 0).getTime();
+      if (!(momento > 0)) return;
+      const mes = obtenerFechaInputLocal(new Date(momento)).slice(0, 7);
+      if (!meses.includes(mes)) return;
+      const producto = porId.get(variacion.productoId) || null;
+      const deshecha = respaldosDeshechos.some((x) => momento >= x.desde && momento <= x.hasta) && new Date(producto?.fechaRestauracionPrecio || 0).getTime() > momento;
+      let clasificada = clasificarVariacionPrecio(variacion, obtenerFactorCompraProducto(producto, variacion.proveedor || ''), deshecha);
+      const correccion = clasificada.clase === 'precio' ? correccionesVariaciones.get(variacion.id) : null;
+      if (correccion) clasificada = { ...clasificada, ...correccion };
+      if (clasificada.clase !== 'precio' || !(clasificada.anterior > 0) || !(clasificada.nuevo > 0) || Math.abs(clasificada.porcentaje) < 0.005) return;
+      const clave = normalizarTextoBusqueda(variacion.proveedor || '');
+      if (!clave || clave === normalizarTextoBusqueda('Sin proveedor informado')) return;
+      if (!grupos.has(clave)) grupos.set(clave, { clave, nombre: variacion.proveedor, productos: new Map(), dudosos: new Set(), ultimo: 0 });
+      const grupo = grupos.get(clave);
+      const idProducto = variacion.productoId || `${variacion.codigo}-${variacion.descripcion}`;
+      // Un salto enorme casi siempre es un costo mal cargado: no entra en el promedio.
+      if (clasificada.revisar) { grupo.dudosos.add(idProducto); return; }
+      const item = grupo.productos.get(idProducto) || { id: idProducto, descripcion: producto?.descripcion || variacion.descripcion, codigo: producto?.codigo || variacion.codigo, total: 1, meses: {} };
+      const paso = clasificada.nuevo / clasificada.anterior;
+      item.total *= paso;
+      item.meses[mes] = (item.meses[mes] || 1) * paso;
+      grupo.productos.set(idProducto, item);
+      grupo.ultimo = Math.max(grupo.ultimo, momento);
+    });
+    const promedio = (lista) => (lista.length ? (lista.reduce((acc, n) => acc + n, 0) / lista.length - 1) * 100 : null);
+    const filas = Array.from(grupos.values()).filter((grupo) => grupo.productos.size > 0).map((grupo) => {
+      const items = Array.from(grupo.productos.values());
+      const ficha = filasProveedores.find((fila) => fila.clave === grupo.clave);
+      return {
+        ...grupo, items: items.map((item) => ({ ...item, porcentaje: (item.total - 1) * 100 })).sort((a, b) => b.porcentaje - a.porcentaje),
+        nombre: ficha?.prov?.nombre || grupo.nombre, cambiaron: items.length, productosTotal: Math.max(ficha?.productos || 0, items.length),
+        dudosos: Array.from(grupo.dudosos).filter((id) => !grupo.productos.has(id)).length,
+        meses: meses.map((mes) => promedio(items.filter((item) => item.meses[mes]).map((item) => item.meses[mes]))), total: promedio(items.map((item) => item.total))
+      };
+    }).sort((a, b) => b.total - a.total);
+    const todos = filas.flatMap((fila) => fila.items);
+    return { filas, meses, desde: primerMes, general: { total: promedio(todos.map((item) => item.total)), meses: meses.map((mes) => promedio(todos.filter((item) => item.meses[mes]).map((item) => item.meses[mes]))), cambiaron: todos.length } };
+  }, [usaVariaciones, vista, mesesAumentos, productos, variacionesPrecios, respaldosDeshechos, correccionesVariaciones, filasProveedores]);
 
   const filasProveedoresVisibles = useMemo(() => {
     const { campo, asc } = ordenProveedores;
@@ -23791,6 +23858,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       preciosConIva: Boolean(proveedor?.preciosConIva),
       aceptaCheques: Boolean(proveedor?.aceptaCheques),
       plazoChequesDias: proveedor?.plazoChequesDias ?? '',
+      plazoPagoDias: Number(proveedor?.plazoPagoDias) > 0 ? String(proveedor.plazoPagoDias) : '',
       notas: textoSeguroTrim(proveedor?.notas, '')
     });
     setVista('proveedores');
@@ -23892,6 +23960,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         preciosConIva: Boolean(formProveedor?.preciosConIva),
         aceptaCheques: Boolean(formProveedor?.aceptaCheques),
         plazoChequesDias: Math.max(0, parseNumeroConSigno(formProveedor?.plazoChequesDias)),
+        plazoPagoDias: Math.max(0, Math.floor(parseNumeroConSigno(formProveedor?.plazoPagoDias) || 0)),
         notas: textoSeguroTrim(formProveedor?.notas, ''),
         fechaActualizacion: new Date().toISOString()
       });
@@ -24057,6 +24126,16 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         tipo: 'success',
         titulo: 'Proveedor guardado'
       });
+      const sinVencimiento = proveedorAEditar?.id && payload.plazoPagoDias > 0
+        ? (filasProveedores.find((fila) => fila.prov?.id === proveedorAEditar.id)?.pendientes || []).filter((cargo) => cargo.dias === null) : [];
+      if (sinVencimiento.length && await confirmarSistema(`Hay ${sinVencimiento.length} compra(s) sin pagar y sin vencimiento. ¿Les pongo ${formatearTextoDias(payload.plazoPagoDias)} desde que las recibiste?`, { titulo: 'Compras sin vencimiento', textoAceptar: 'Poner vencimiento', textoCancelar: 'Dejar como están' })) {
+        const resultados = await Promise.allSettled(sinVencimiento.map((cargo) => {
+          const base = esFechaInputValida(cargo.fecha) ? cargo.fecha : obtenerFechaInputLocal(cargo.fecha);
+          return updateDoc(doc(db, 'pedidos_compra', cargo.pedidoId), { vencimientoPago: sumarDiasFechaInputLocal(base, payload.plazoPagoDias), fechaActualizacion: new Date().toISOString() });
+        }));
+        const fallidas = resultados.filter((resultado) => resultado.status === 'rejected').length;
+        if (fallidas) await notificarSistema(`No se pudo poner el vencimiento en ${fallidas} compra(s). Revisá la conexión y volvé a guardar el proveedor.`, { tipo: 'warning', titulo: 'Vencimientos incompletos' });
+      }
       setProveedorAEditar(null);
       setFormProveedor(FORM_PROVEEDOR_VACIO);
       setModalActivo(null);
@@ -28957,6 +29036,7 @@ function obtenerCategoriaProducto(producto) {
     setPedidoCompraRemitoProveedor('');
     setPedidoCompraTransporte('');
     setCompraImpactaInventario(true);
+    vencimientoCompraManualRef.current = false;
     setPedidoCompraVencimiento('');
     setCompraActualizaCostoProveedor(true);
     setModoActualizacionPrecioCompra('siempre');
@@ -28995,6 +29075,7 @@ function obtenerCategoriaProducto(producto) {
     setPedidoCompraRemitoProveedor('');
     setPedidoCompraTransporte('');
     setCompraImpactaInventario(true);
+    vencimientoCompraManualRef.current = false;
     setPedidoCompraVencimiento('');
     setCompraActualizaCostoProveedor(true);
     setModoActualizacionPrecioCompra('siempre');
@@ -29030,6 +29111,7 @@ function obtenerCategoriaProducto(producto) {
     setProveedorCompraSeleccionado(obtenerProveedorPrincipalPedidoCompra(pedido));
     setPedidoCompraTransporte(textoSeguroTrim(pedido?.transporte, ''));
     setCompraImpactaInventario(pedido?.actualizarStock !== false);
+    vencimientoCompraManualRef.current = Boolean(pedido?.vencimientoPago) || textoSeguroTrim(pedido?.estado, '') === 'recibido';
     setPedidoCompraVencimiento(textoSeguroTrim(pedido?.vencimientoPago, ''));
     setCompraActualizaCostoProveedor(pedido?.actualizarCostos !== false);
     setModoActualizacionPrecioCompra(textoSeguroTrim(pedido?.modoActualizacionPrecio, 'siempre'));
@@ -29120,6 +29202,7 @@ function obtenerCategoriaProducto(producto) {
     setPedidoCompraRemitoProveedor(textoSeguroTrim(pedido?.numeroComprobanteProveedor, textoSeguroTrim(pedido?.remitoProveedor, '')));
     setPedidoCompraTransporte(textoSeguroTrim(pedido?.transporte, ''));
     setCompraImpactaInventario(pedido?.actualizarStock !== false);
+    vencimientoCompraManualRef.current = Boolean(pedido?.vencimientoPago);
     setPedidoCompraVencimiento(textoSeguroTrim(pedido?.vencimientoPago, ''));
     setCompraActualizaCostoProveedor(true);
     setModoActualizacionPrecioCompra('siempre');
@@ -29344,6 +29427,7 @@ function obtenerCategoriaProducto(producto) {
     setPedidoCompraRemitoProveedor('');
     setPedidoCompraTransporte('');
     setCompraImpactaInventario(true);
+    vencimientoCompraManualRef.current = false;
     setPedidoCompraVencimiento('');
     setCompraActualizaCostoProveedor(true);
     setModoActualizacionPrecioCompra('siempre');
@@ -29456,6 +29540,7 @@ function obtenerCategoriaProducto(producto) {
     setPedidoCompraRemitoProveedor('');
     setPedidoCompraTransporte('');
     setCompraImpactaInventario(true);
+    vencimientoCompraManualRef.current = false;
     setPedidoCompraVencimiento('');
     setCompraActualizaCostoProveedor(true);
     setModoActualizacionPrecioCompra('siempre');
@@ -29733,6 +29818,13 @@ function obtenerCategoriaProducto(producto) {
     if (recordado && recordado !== modoIvaCompra) cambiarModoIvaCompra(recordado);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modalActivo, compraDirectaActiva, proveedorCompraSeleccionado]);
+
+  // El vencimiento sale del plazo acordado con el proveedor, contado desde la recepción.
+  const plazoPagoProveedorCompra = Math.max(0, Number((proveedores || []).find((prov) => normalizarTextoBusqueda(prov?.nombre || '') === normalizarTextoBusqueda(proveedorCompraSeleccionado || '') && proveedorCompraSeleccionado)?.plazoPagoDias) || 0);
+  useEffect(() => {
+    if (modalActivo !== 'pedido_compra' || !compraDirectaActiva || vencimientoCompraManualRef.current) return;
+    setPedidoCompraVencimiento(plazoPagoProveedorCompra > 0 ? sumarDiasFechaInputLocal(pedidoCompraFechaRecepcion || pedidoCompraFechaPedido, plazoPagoProveedorCompra) : '');
+  }, [modalActivo, compraDirectaActiva, plazoPagoProveedorCompra, pedidoCompraFechaRecepcion, pedidoCompraFechaPedido]);
 
   // Evita que un doble clic en «Registrar» guarde la misma compra dos veces
   // (quedaban dos remitos iguales en la cuenta corriente del proveedor y el
@@ -37240,6 +37332,7 @@ function obtenerCategoriaProducto(producto) {
         {puedeVerProveedores && vista === 'proveedores' && (() => {
           const cuentaAbierta = seccionProveedoresActiva === 'cuenta' && proveedorCuentaSeleccionado;
           const enMarcas = seccionProveedoresActiva === 'marcas';
+          const enAumentos = seccionProveedoresActiva === 'aumentos';
           const buscando = Boolean(textoSeguroTrim(busquedaProveedores, ''));
           const cabecera = (campo, etiqueta, clase = '') => (
             <th className={clase} aria-sort={ordenProveedores.campo === campo ? (ordenProveedores.asc ? 'ascending' : 'descending') : undefined}>
@@ -37381,7 +37474,8 @@ function obtenerCategoriaProducto(producto) {
                 <div className="sf-trk-bar sf-screen-header shrink-0">
                   <div className="sf-trk-title"><span className="sf-trk-ico"><Building2 size={16} /></span><h2>Proveedores</h2></div>
                   <div className="sf-trk-tabs" role="tablist">
-                    <button type="button" role="tab" aria-selected={!enMarcas} className={enMarcas ? '' : 'is-on'} onClick={() => setSeccionProveedoresActiva('proveedores')}>Proveedores <em>{filasProveedores.length}</em></button>
+                    <button type="button" role="tab" aria-selected={!enMarcas && !enAumentos} className={enMarcas || enAumentos ? '' : 'is-on'} onClick={() => setSeccionProveedoresActiva('proveedores')}>Proveedores <em>{filasProveedores.length}</em></button>
+                    <button type="button" role="tab" aria-selected={enAumentos} className={enAumentos ? 'is-on' : ''} onClick={() => setSeccionProveedoresActiva('aumentos')}>Aumentos</button>
                     <button type="button" role="tab" aria-selected={enMarcas} className={enMarcas ? 'is-on' : ''} onClick={() => setSeccionProveedoresActiva('marcas')}>Marcas <em>{(marcas || []).length}</em></button>
                   </div>
                   <div className="sf-trk-search">
@@ -37392,7 +37486,55 @@ function obtenerCategoriaProducto(producto) {
                   <button type="button" className="sf-bud-new" onClick={enMarcas ? abrirNuevaMarca : abrirNuevoProveedor}><Plus size={16} /> {enMarcas ? 'Nueva marca' : 'Nuevo proveedor'}</button>
                 </div>
 
-                {enMarcas ? (
+                {enAumentos ? (() => {
+                  const { filas, meses, general, desde } = aumentosProveedores;
+                  const visibles = buscando ? filas.filter((fila) => coincideBusquedaCompuesta([fila.nombre], busquedaProveedores)) : filas;
+                  const activa = visibles.find((fila) => fila.clave === proveedorFichaClave) || visibles[0] || null;
+                  const maximo = Math.max(1, ...filas.flatMap((fila) => fila.meses).map((n) => Math.abs(n || 0)));
+                  const celda = (n, i) => <td key={meses[i]} className="sf-r">{n === null ? <span className="sf-muted">—</span> : <span className="sf-pr-suba" style={{ background: n >= 0 ? `rgba(196, 43, 28, ${Math.min(0.32, 0.05 + (n / maximo) * 0.27)})` : `rgba(14, 112, 14, ${Math.min(0.32, 0.05 + (-n / maximo) * 0.27)})` }}>{textoAumento(n)}</span>}</td>;
+                  const nombreMes = (mes) => `${NOMBRES_MESES[Number(mes.slice(5)) - 1].slice(0, 3)} ${mes.slice(2, 4)}`;
+                  return (
+                    <div className="sf-ch-cuerpo flex-1 min-h-0">
+                      <div className="sf-trk-panel sf-ch-lista">
+                        <div className="sf-trk-panel-head shrink-0">
+                          <div className="sf-trk-tabs">{[3, 6, 12].map((n) => <button key={n} type="button" className={mesesAumentos === n ? 'is-on' : ''} onClick={() => setMesesAumentos(n)}>{n} meses</button>)}</div>
+                          <p className="sf-ch-total">Cuánto subió, en promedio, cada producto que cambió de costo{desde && meses.length < mesesAumentos ? `. Hay registros desde ${nombreMes(desde).toLowerCase()}` : ''}</p>
+                          <div className="sf-trk-filters"><button type="button" className="sf-bud-btn" disabled={!visibles.length} onClick={() => descargarCsvSimple(`aumentos_proveedores_${obtenerFechaInputLocal()}.csv`, [['Proveedor', 'Productos que cambiaron', 'Productos en total', ...meses.map(nombreMes), 'Acumulado %'], ...visibles.map((fila) => [fila.nombre, fila.cambiaron, fila.productosTotal, ...fila.meses.map((n) => (n === null ? '' : numeroParaPlanilla(n))), numeroParaPlanilla(fila.total)])])}><FileDown size={15} /> Excel</button></div>
+                        </div>
+                        {!visibles.length ? <div className="sf-trk-empty"><TrendingUp size={26} /><p>{buscando ? 'Ningún proveedor coincide con la búsqueda.' : 'No hay cambios de costo registrados en estos meses. Se registran solos al importar listas, cargar compras o editar costos.'}</p></div> : (
+                          <div className="sf-trk-scroll flex-1 min-h-0 overflow-auto">
+                            <table className="sf-trk-table sf-ch-tabla">
+                              <thead><tr><th>Proveedor</th><th>Productos que cambiaron</th>{meses.map((mes) => <th key={mes} className="sf-r">{nombreMes(mes)}</th>)}<th className="sf-r">Acumulado</th><th>Último cambio</th></tr></thead>
+                              <tbody>
+                                {visibles.map((fila) => (
+                                  <tr key={fila.clave} className={`sf-trk-row ${activa?.clave === fila.clave ? 'is-open' : ''}`} aria-selected={activa?.clave === fila.clave} onClick={() => setProveedorFichaClave(fila.clave)}>
+                                    <td>{fila.nombre}</td><td className="sf-nowrap">{fila.cambiaron} de {fila.productosTotal}</td>{fila.meses.map(celda)}
+                                    <td className="sf-r sf-trk-amount">{textoAumento(fila.total)}</td><td className="sf-nowrap">{formatearFecha(fila.ultimo)}</td>
+                                  </tr>
+                                ))}
+                                {!buscando && filas.length > 1 && <tr className="sf-trk-group"><td><b>Promedio general</b></td><td>{general.cambiaron}</td>{general.meses.map(celda)}<td className="sf-r"><b>{textoAumento(general.total)}</b></td><td /></tr>}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                      {activa && (
+                        <aside className="sf-trk-panel sf-ch-ficha" aria-label="Detalle de aumentos">
+                          <div className="sf-ch-ficha-scroll">
+                            <div className="sf-pr-cab"><h3>{activa.nombre}</h3></div>
+                            <p className="sf-pr-saldo"><span>Acumulado en {mesesAumentos} meses</span><strong>{textoAumento(activa.total)}</strong></p>
+                            {general && filas.length > 1 && Math.abs(activa.total - general.total) >= 0.05 && <p className="sf-ch-plazo">{textoAumento(Math.abs(activa.total - general.total)).replace('+', '').replace('%', '')} puntos {activa.total > general.total ? 'más' : 'menos'} que el promedio general ({textoAumento(general.total)}).</p>}
+                            {activa.dudosos > 0 && <p className="sf-ch-plazo is-alerta">{activa.dudosos} producto(s) quedaron afuera por tener un salto muy grande. Revisalos en Variación de precios.</p>}
+                            <h4>Los que más subieron</h4>
+                            <ul className="sf-ch-aplicado">{activa.items.slice(0, 15).map((item) => <li key={item.id}><span>{item.descripcion}</span><b className={item.porcentaje >= 0 ? 'sf-pr-sube' : 'sf-pr-baja'}>{textoAumento(item.porcentaje)}</b></li>)}</ul>
+                            {activa.items.length > 15 && <p className="sf-ch-plazo">Y {activa.items.length - 15} productos más.</p>}
+                          </div>
+                          <div className="sf-ch-ficha-pie"><button type="button" className="sf-bud-btn" onClick={() => setSeccionProveedoresActiva('proveedores')}>Ver ficha del proveedor</button></div>
+                        </aside>
+                      )}
+                    </div>
+                  );
+                })() : enMarcas ? (
                   <div className="sf-trk-panel sf-ch-lista flex-1 min-h-0">
                     {marcasVisualizadas.length === 0 ? <div className="sf-trk-empty"><ImageIcon size={26} /><p>{busquedaMarcas.trim() ? 'Ninguna marca coincide con la búsqueda.' : 'Todavía no cargaste marcas.'}</p></div> : (
                       <div className="sf-trk-scroll flex-1 min-h-0 overflow-auto">
@@ -37536,6 +37678,7 @@ function obtenerCategoriaProducto(producto) {
                                   <dl>
                                     <div><dt>Factura</dt><dd>{prov.factura === 'si' ? 'Sí' : prov.factura === 'no' ? 'No' : 'Sin cargar'}</dd></div>
                                     <div><dt>Cheques</dt><dd>{prov.aceptaCheques ? `Hasta ${parseNumeroBasico(prov.plazoChequesDias) || 0} días` : 'No recibe'}</dd></div>
+                                    <div className="is-ancho"><dt>Plazo para pagarle</dt><dd className={Number(prov.plazoPagoDias) > 0 ? '' : 'is-vacio'}>{Number(prov.plazoPagoDias) > 0 ? `${formatearTextoDias(prov.plazoPagoDias)} desde la recepción` : 'Sin cargar'}</dd></div>
                                     {condiciones.map((cond, i) => <div key={cond.id || i} className="is-ancho"><dt>{cond.nombre || 'Condición'}</dt><dd>{[porcentajeDescuentoCascada(cond.descuentos) > 0 && `${formatearPorcentaje(porcentajeDescuentoCascada(cond.descuentos))}% de descuento`, parseNumeroConSigno(cond.gastos) > 0 && `${formatearPorcentaje(cond.gastos)}% de gastos`].filter(Boolean).join(', más ')}</dd></div>)}
                                     {(ruta || prov.transportista) && <div className="is-ancho"><dt>Envío</dt><dd>{[ruta, prov.transportista, prov.distanciaKm > 0 && `${formatearCantidad(prov.distanciaKm)} km`, prov.demoraDias > 0 && `demora ${formatearTextoDias(prov.demoraDias)}`].filter(Boolean).join(' · ')}</dd></div>}
                                   </dl>
@@ -37544,7 +37687,7 @@ function obtenerCategoriaProducto(producto) {
                                     <>
                                       <h4>Compras de los últimos 6 meses</h4>
                                       <div className="sf-pr-meses">{activa.meses.map((mes) => <div key={mes.clave} title={formatearDinero(mes.total)}><i style={{ height: `${mes.total > 0 ? Math.max(3, (mes.total / maximoMes) * 56) : 1}px` }} /><small>{mes.etiqueta}</small></div>)}</div>
-                                      <p className="sf-ch-plazo">En total, {formatearDinero(activa.meses.reduce((acc, mes) => acc + mes.total, 0))}.</p>
+                                      <p className="sf-ch-plazo">En total, {formatearDinero(activa.meses.reduce((acc, mes) => acc + mes.total, 0))}. <button type="button" className="sf-ch-enlace" onClick={() => setSeccionProveedoresActiva('aumentos')}>Ver aumentos</button></p>
                                     </>
                                   )}
                                   {prov.notas && <><h4>Notas</h4><p className="sf-ch-plazo">{prov.notas}</p></>}
@@ -40766,6 +40909,7 @@ function obtenerCategoriaProducto(producto) {
 
             <section className="sf-cf-section">
               <h4>Condiciones comerciales</h4>
+              <p className="sf-cf-hint">Con el plazo para pagarle, en días, cada compra nueva sale con su vencimiento.</p>
               <div className="sf-cf-grid sf-cf-grid-4">
                 <label className="sf-cf-field">
                   <span>¿Factura?</span>
@@ -40773,6 +40917,10 @@ function obtenerCategoriaProducto(producto) {
                     <option value="si">Sí</option>
                     <option value="no">No</option>
                   </SelectSF>
+                </label>
+                <label className="sf-cf-field">
+                  <span>Plazo para pagarle</span>
+                  <input type="text" inputMode="numeric" className="sf-cf-num" value={formProveedor.plazoPagoDias ?? ''} placeholder="Días" onChange={(e) => setFormProveedor((prev) => ({ ...prev, plazoPagoDias: e.target.value.replace(/\D/g, '').slice(0, 3) }))} />
                 </label>
                 <label className="sf-cf-field">
                   <span>Plazo cheques (días)</span>
@@ -42903,7 +43051,8 @@ function obtenerCategoriaProducto(producto) {
                     {compraDirectaActiva && (
                       <div className="sf-pu-field">
                         <label>Vencimiento del pago</label>
-                        <CampoVencimientoSF base={pedidoCompraFechaRecepcion || pedidoCompraFechaPedido} valor={pedidoCompraVencimiento} onChange={setPedidoCompraVencimiento} />
+                        <CampoVencimientoSF base={pedidoCompraFechaRecepcion || pedidoCompraFechaPedido} valor={pedidoCompraVencimiento} onChange={(valor) => { vencimientoCompraManualRef.current = true; setPedidoCompraVencimiento(valor); }} />
+                        {plazoPagoProveedorCompra > 0 && <small className="sf-pr-pista">Plazo de este proveedor: {formatearTextoDias(plazoPagoProveedorCompra)}</small>}
                       </div>
                     )}
                     {compraDirectaActiva && (
