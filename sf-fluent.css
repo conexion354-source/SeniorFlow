@@ -6222,3 +6222,17 @@ html body .sf-app-shell.sf-m-fuera:not(#_a) .recibo-a4-sheet table .text-right {
 .sf-m-elegido:first-child { border-top: 0; }
 .sf-m .sf-m-elegido > .sf-m-fila { border-top: 0; background: transparent; }
 .sf-m-elegido > div { padding: 0 16px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* v296: proveedores, pagos y compras */
+.sf-m-medios.is-tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sf-m .sf-m-medios.is-tres button { grid-column: auto; padding: 0 4px; }
+.sf-m-adjuntar { position: relative; min-height: 48px; border: 1px dashed #b4bfcc; border-radius: 12px; background: #fff; color: var(--m-azul); display: flex; align-items: center; justify-content: center; gap: 8px; overflow: hidden; }
+.sf-m .sf-m-adjuntar input { position: absolute; inset: 0; opacity: 0; font-size: 0; }
+.sf-m-corto { flex: none; display: flex; align-items: center; gap: 6px; color: var(--m-gris); }
+.sf-m .sf-m-corto input { width: 76px; height: 44px; padding: 0 10px; border: 1px solid #c9d2dd; border-radius: 10px; background: #fff; color: var(--m-tinta); font-size: 16px; text-align: right; }
+.sf-m .sf-m-seg.is-clara button:disabled { color: #a9b3bf; }
+.sf-m .sf-m-campo-txt input[type="date"] { min-width: 0; -webkit-appearance: none; appearance: none; }
+.sf-m-opciones { flex: none; display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 6px 20px 0; color: #fff; }
+.sf-m-opciones label { min-height: 44px; display: flex; align-items: center; gap: 8px; }
+.sf-m .sf-m-opciones input { width: 20px; height: 20px; margin: 0; accent-color: #4aa3e8; }
+.sf-m .sf-m-dialogo > .sf-m-dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sf-m .sf-m-medios.is-tres button:last-child:nth-child(odd) { grid-column: auto; }

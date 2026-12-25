@@ -1598,6 +1598,18 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-296',
+    fecha: '2026-12-25',
+    titulo: 'App para el celular: proveedores, pagos y compras',
+    cambios: [
+      'Más → Proveedores: a quién le debés, qué está vencido y la cuenta de cada uno con sus compras y pagos.',
+      'Pagar a un proveedor: a cuenta, a compras elegidas o como anticipo, con transferencia, efectivo o cheques de clientes. El recibo se envía en PDF.',
+      'El PDF del presupuesto es la misma hoja que en la computadora, con sus opciones: imágenes, logo de marca y solo precios.',
+      'Corregido, también en la computadora: los pagos a proveedores se guardaban a las 12:00 y, si la caja se había abierto después, el efectivo no se descontaba.',
+      'Cargar una compra: productos del inventario, escaneados o nuevos. Suma stock, actualiza costos y precios, y queda en la cuenta del proveedor.'
+    ]
+  },
+  {
     version: '2026.12.22-295',
     fecha: '2026-12-25',
     titulo: 'App para el celular: proveedor del producto',
@@ -7273,11 +7285,1531 @@ const DatosFiscalesMovil = ({ cliente, nombre, tipo, condicion, onCondicion, onP
     </div>
   );
 };
+const EditorCompraMovil = ({ item = null, onGuardar, onQuitar, onCerrar }) => {
+  const [v, setV] = useState({ descripcion: item?.descripcion || '', cantidad: item ? String(item.cantidad ?? '') : '1', costo: item ? String(item.costoFacturaBruto ?? item.costoPesos ?? '') : '', descuento: String(item?.descuento || ''), iva: item ? String(item.iva || '') : '21' });
+  const poner = (campo) => (valor) => setV((prev) => ({ ...prev, [campo]: valor }));
+  const valido = v.descripcion.trim() && parseNumeroBasico(v.cantidad) > 0 && parseNumeroBasico(v.costo) > 0;
+  return (
+    <div className="sf-m-velo is-abajo" role="dialog" aria-modal="true" aria-label={item?.descripcion || 'Producto que no está en el inventario'} onClick={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
+      <form className="sf-m-dialogo" onSubmit={(e) => { e.preventDefault(); if (valido) onGuardar(v); }}>
+        <h2>{item ? item.descripcion : 'Producto nuevo'}</h2>
+        {!item && <label className="sf-m-campo-txt">Descripción<input type="text" autoComplete="off" value={v.descripcion} onChange={(e) => poner('descripcion')(e.target.value)} /></label>}
+        <div className="sf-m-dos">
+          <label className="sf-m-campo-txt">Cantidad{item?.unidad ? ` (${item.unidad})` : ''}<NumeroMovil valor={v.cantidad} onCambio={poner('cantidad')} /></label>
+          <label className="sf-m-campo-txt">Costo c/u<NumeroMovil placeholder="0,00" valor={v.costo} onCambio={poner('costo')} /></label>
+          <label className="sf-m-campo-txt">Descuento %<NumeroMovil placeholder="0" valor={v.descuento} onCambio={poner('descuento')} /></label>
+          <label className="sf-m-campo-txt">IVA<select value={v.iva} onChange={(e) => poner('iva')(e.target.value)}><option value="21">21%</option><option value="10.5">10,5%</option><option value="">Sin IVA</option></select></label>
+        </div>
+        <div><button type="button" className="sf-m-btn is-suave is-mal" onClick={onQuitar}>{item ? <><Trash2 size={18} /> Quitar</> : 'Cancelar'}</button><button type="submit" className="sf-m-btn" disabled={!valido}>Listo</button></div>
+      </form>
+    </div>
+  );
+};
 const MEDIOS_MOVIL = [['efectivo', 'Efectivo'], ['transferencia', 'Transferencia'], ['tarjeta_debito', 'Débito'], ['tarjeta_credito', 'Crédito'], ['cuenta_corriente', 'Cuenta corriente']];
 const CLAVE_VENTA_MOVIL = 'seniorflow-app-venta';
 const CLAVE_PRESUPUESTO_MOVIL = 'seniorflow-app-presupuesto';
+const CLAVE_COMPRA_MOVIL = 'seniorflow-app-compra';
 
-const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo, puede, acciones, dialogo, onResolverDialogo, sinInternet, eventoInstalar }) => {
+// Estilos de la computadora. La app los usa solo para armar las hojas PDF iguales.
+const CSS_SISTEMA = `
+        .sf-app-shell table thead th {
+          white-space: nowrap;
+          vertical-align: middle;
+          line-height: 1.15;
+        }
+        .sf-app-shell table thead {
+          min-height: 2.5rem;
+        }
+        .sf-app-shell table td,
+        .sf-app-shell table th {
+          vertical-align: middle;
+        }
+        .sf-modal-fullscreen {
+          height: min(calc(96*var(--sf-1vh,1vh)), calc(calc(100*var(--sf-1vh,1vh)) - 1.5rem));
+        }
+        .sf-modal-fullscreen .sf-modal-body {
+          min-height: 0;
+        }
+        .sf-app-shell label {
+          line-height: 1.2;
+        }
+        .sf-app-shell .card {
+          position: relative;
+          background: #fff;
+          border: 1px solid #e5e7eb;
+          border-radius: 1rem;
+          box-shadow: 0 1px 3px rgba(15, 23, 42, .06);
+        }
+        .sf-app-shell .btn {
+          min-height: 42px;
+          border: 1px solid transparent;
+          border-radius: .75rem;
+          padding: .65rem 1rem;
+          font-size: 14px;
+          line-height: 1.25rem;
+          cursor: pointer;
+          user-select: none;
+        }
+        .sf-app-shell .btn-sm {
+          min-height: 36px;
+          padding: .5rem .75rem;
+          font-size: 12px;
+        }
+        .sf-app-shell .btn-primary {
+          background: #4f46e5;
+          color: #fff;
+          border-color: #4f46e5;
+          box-shadow: 0 4px 10px rgba(79, 70, 229, .18);
+        }
+        .sf-app-shell .btn-primary:hover { background: #4338ca; border-color: #4338ca; }
+        .sf-app-shell .btn-secondary {
+          background: #fff;
+          color: #475569;
+          border-color: #dbe3ef;
+        }
+        .sf-app-shell .btn-secondary:hover { background: #f8fafc; border-color: #cbd5e1; }
+        .sf-app-shell .btn-ghost { background: transparent; color: #475569; }
+        .sf-app-shell .btn-danger { background: #dc2626; color: #fff; border-color: #dc2626; }
+        .sf-app-shell .btn-soft { background: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
+        .sf-app-shell .btn:disabled { opacity: .55; cursor: not-allowed; box-shadow: none; }
+        .sf-app-shell .label {
+          display: block;
+          color: #475569;
+          font-size: 12px;
+          font-weight: 900;
+          line-height: 1.1;
+          text-transform: uppercase;
+          letter-spacing: .08em;
+        }
+        .sf-app-shell .input {
+          width: 100%;
+          border: 1px solid #dbe3ef;
+          border-radius: .75rem;
+          background: #fff;
+          color: #0f172a;
+          padding: .65rem .75rem;
+          font-size: 14px;
+          font-weight: 700;
+          outline: none;
+        }
+        .sf-app-shell .input:focus { border-color: #6366f1; box-shadow: 0 0 0 2px rgba(99, 102, 241, .18); }
+        .sf-punto-venta-items { height: clamp(220px, calc(38*var(--sf-1vh,1vh)), 430px); }
+        @media (max-width: 640px) { .sf-punto-venta-items { height: min(calc(40*var(--sf-1vh,1vh)), 340px); } }
+
+        /* Sistema visual empresarial */
+        .sf-enterprise-shell { --sf-navy:#071d41; --sf-navy-2:#102d5a; --sf-blue:#1769d5; --sf-green:#079669; --sf-border:#e3e9f2; --sf-bg:#f5f7fb; }
+        .sf-enterprise-shell { background:var(--sf-bg) !important; color:#17233c; }
+        .sf-enterprise-shell .sf-main { background:radial-gradient(circle at 88% 0%,rgba(47,120,213,.055),transparent 30rem),linear-gradient(180deg,#f7f9fc 0%,#f3f6fa 100%); }
+        .sf-enterprise-shell .sf-sidebar { background:linear-gradient(180deg,var(--sf-navy),#061633); color:#dbe7f7; }
+        .sf-enterprise-shell .sf-sidebar button { color:#cbd8eb; border:1px solid transparent; transition:background .18s ease,color .18s ease; }
+        .sf-enterprise-shell .sf-sidebar button:hover { background:rgba(255,255,255,.08); color:#fff; }
+        .sf-enterprise-shell .sf-sidebar button.sf-nav-active { background:linear-gradient(90deg,rgba(35,105,190,.72),rgba(35,105,190,.34)); color:#fff; box-shadow:inset 3px 0 #43c6a0; }
+        .sf-enterprise-shell .sf-topbar { background:rgba(255,255,255,.94); border-bottom:1px solid var(--sf-border); box-shadow:0 1px 10px rgba(15,34,67,.04); }
+        .sf-enterprise-shell .card { border-color:var(--sf-border); border-radius:1rem; box-shadow:0 2px 8px rgba(15,34,67,.045); }
+        .sf-enterprise-shell .card:hover { box-shadow:0 6px 18px rgba(15,34,67,.08); }
+        .sf-enterprise-shell table thead { background:#f7f9fc; }
+        .sf-enterprise-shell table thead th { color:#61708a; font-size:12px; letter-spacing:.055em; text-transform:uppercase; border-bottom:1px solid var(--sf-border); }
+        .sf-enterprise-shell table tbody tr { border-color:#edf1f6; }
+        .sf-enterprise-shell table tbody tr:hover { background:#f7fbff; }
+        .sf-enterprise-shell .btn-primary { background:var(--sf-green); border-color:var(--sf-green); box-shadow:0 4px 10px rgba(7,150,105,.16); }
+        .sf-enterprise-shell .btn-primary:hover { background:#07815c; border-color:#07815c; }
+        .sf-enterprise-shell .btn-secondary { border-color:#d6dfeb; color:#33445e; }
+        .sf-enterprise-shell .btn-soft { background:#edf4ff; border-color:#cfe0fb; color:#1459b8; }
+        .sf-enterprise-shell .sf-modal-overlay { background:rgba(4,17,39,.56); backdrop-filter:blur(5px); }
+        .sf-enterprise-shell .sf-modal-overlay { z-index:100 !important; }
+        .sf-enterprise-shell .sf-modal-panel { border:1px solid #e1e8f2; border-radius:1.15rem; box-shadow:0 24px 70px rgba(3,19,45,.28); }
+        .sf-enterprise-shell .sf-modal-panel > div:first-child { background:#fff; border-bottom-color:#edf1f6; padding:1rem 1.25rem; }
+        .sf-enterprise-shell .sf-modal-panel h2 { color:#17233c; font-weight:900; letter-spacing:-.02em; }
+        .sf-enterprise-shell input, .sf-enterprise-shell select, .sf-enterprise-shell textarea { border-color:#dbe3ee; }
+        .sf-enterprise-shell input:focus, .sf-enterprise-shell select:focus, .sf-enterprise-shell textarea:focus { border-color:#2f78d5; box-shadow:0 0 0 3px rgba(47,120,213,.13); }
+        .sf-enterprise-shell .sf-main { scrollbar-color:#c8d3e3 transparent; }
+        .sf-enterprise-shell button.bg-blue-600, .sf-enterprise-shell button.bg-emerald-600, .sf-enterprise-shell button.bg-green-600, .sf-enterprise-shell button.bg-indigo-600, .sf-enterprise-shell button.bg-purple-600, .sf-enterprise-shell button.bg-violet-600, .sf-enterprise-shell button.bg-teal-600, .sf-enterprise-shell button.bg-sky-600, .sf-enterprise-shell button.bg-orange-600, .sf-enterprise-shell button.bg-rose-600 { border-radius:.65rem; font-weight:900; box-shadow:0 2px 6px rgba(15,34,67,.08); }
+        .sf-enterprise-shell button.bg-blue-600, .sf-enterprise-shell button.bg-indigo-600 { background:#1769d5; }
+        .sf-enterprise-shell button.bg-blue-600:hover, .sf-enterprise-shell button.bg-indigo-600:hover { background:#1257b3; }
+        .sf-enterprise-shell button.bg-green-600, .sf-enterprise-shell button.bg-emerald-600 { background:#079669; }
+        .sf-enterprise-shell button.bg-green-600:hover, .sf-enterprise-shell button.bg-emerald-600:hover { background:#07815c; }
+        .sf-enterprise-shell button.bg-purple-600, .sf-enterprise-shell button.bg-violet-600 { background:#6546d9; }
+        .sf-enterprise-shell button.bg-purple-600:hover, .sf-enterprise-shell button.bg-violet-600:hover { background:#5638c3; }
+        .sf-enterprise-shell button.bg-red-600, .sf-enterprise-shell button.bg-rose-600 { background:#d64545; }
+        .sf-enterprise-shell .badge { border-radius:999px; font-weight:900; letter-spacing:.02em; }
+        .sf-enterprise-shell .table-container { border:1px solid var(--sf-border); border-radius:1rem; box-shadow:0 2px 8px rgba(15,34,67,.04); background:#fff; }
+        .sf-enterprise-shell .table-container table { background:#fff; }
+        .sf-enterprise-shell .sf-main h1 { color:#142441; letter-spacing:-.035em; }
+        .sf-enterprise-shell .sf-main h2 { color:#172844; letter-spacing:-.025em; }
+        .sf-enterprise-shell .sf-main h3 { color:#1d2e49; }
+        .sf-enterprise-shell .sf-main > section, .sf-enterprise-shell .sf-main > .card { border-color:var(--sf-border); }
+        .sf-enterprise-shell .sf-main .bg-white.border.rounded-xl,
+        .sf-enterprise-shell .sf-main .bg-white.border.rounded-2xl,
+        .sf-enterprise-shell .sf-main .bg-white.border.rounded-3xl { border-color:var(--sf-border); box-shadow:0 2px 8px rgba(15,34,67,.045); }
+        .sf-enterprise-shell .sf-main .bg-gray-50.border,
+        .sf-enterprise-shell .sf-main .bg-slate-50.border { border-color:#e2e9f2; }
+        .sf-enterprise-shell .sf-main .bg-slate-900 { background:#10284f; }
+        .sf-enterprise-shell .sf-main .bg-gray-900 { background:#152b50; }
+        .sf-enterprise-shell .sf-main .text-gray-900, .sf-enterprise-shell .sf-main .text-slate-900 { color:#172844; }
+        .sf-enterprise-shell .sf-main .text-gray-700, .sf-enterprise-shell .sf-main .text-slate-700 { color:#40516b; }
+        .sf-enterprise-shell .sf-main .text-gray-500, .sf-enterprise-shell .sf-main .text-slate-500 { color:#718098; }
+        .sf-enterprise-shell .sf-main button[class*="rounded-xl"], .sf-enterprise-shell .sf-main button[class*="rounded-lg"] { transition:transform .16s ease,box-shadow .16s ease,background .16s ease; }
+        .sf-enterprise-shell .sf-main button[class*="rounded-xl"]:hover, .sf-enterprise-shell .sf-main button[class*="rounded-lg"]:hover { box-shadow:0 3px 9px rgba(15,34,67,.09); }
+        .sf-enterprise-shell .sf-main .rounded-3xl { border-radius:1.15rem; }
+        .sf-enterprise-shell .sf-main .rounded-2xl { border-radius:1rem; }
+        .sf-enterprise-shell .sf-main .rounded-xl { border-radius:.75rem; }
+        .sf-enterprise-shell .sf-main label.block { color:#53637b; }
+        .sf-enterprise-shell .sf-main .uppercase { letter-spacing:.055em; }
+        .sf-enterprise-shell .sf-main .shadow-sm { box-shadow:0 2px 8px rgba(15,34,67,.05); }
+        .sf-enterprise-shell .sf-main .shadow-md, .sf-enterprise-shell .sf-main .shadow-lg { box-shadow:0 8px 22px rgba(15,34,67,.09); }
+        .sf-enterprise-shell .sf-stat-card { min-height:112px; border-color:#e0e8f2; box-shadow:0 3px 12px rgba(15,34,67,.055); }
+        .sf-enterprise-shell .sf-stat-card p:first-child { color:#687991; font-size:12px; font-weight:900; text-transform:uppercase; letter-spacing:.055em; }
+        .sf-enterprise-shell .sf-stat-card h3 { color:#142441; font-size:28px; letter-spacing:-.035em; }
+        .sf-enterprise-shell .sf-module-page > div:first-child { border-color:#dfe7f1; box-shadow:0 3px 12px rgba(15,34,67,.06); }
+        .sf-enterprise-shell .sf-module-sales > div:first-child, .sf-enterprise-shell .sf-module-inventory > div:first-child { background:linear-gradient(135deg,#fff 0%,#f7fbff 100%); border-left:4px solid #1769d5; padding-left:16px; }
+        .sf-enterprise-shell .sf-module-sales > div:first-child h2, .sf-enterprise-shell .sf-module-inventory > div:first-child h2 { font-size:20px; font-weight:900; }
+        .sf-enterprise-shell .sf-module-sales > div:nth-child(3), .sf-enterprise-shell .sf-module-inventory > div:nth-child(2) { border-color:#dfe7f1; box-shadow:0 3px 12px rgba(15,34,67,.045); }
+        .sf-enterprise-shell .sf-module-sales table tbody td, .sf-enterprise-shell .sf-module-inventory table tbody td { color:#3d4f68; }
+        .sf-enterprise-shell .sf-sales-hero { background:linear-gradient(135deg,#ffffff 0%,#f3fbf8 100%); border:1px solid #d8ece5; border-left:4px solid #079669; }
+        .sf-enterprise-shell .sf-sales-hero > div:first-child > div:first-child { background:#079669; box-shadow:0 8px 20px rgba(7,150,105,.2); }
+        .sf-enterprise-shell .sf-inventory-hero { background:linear-gradient(135deg,#fff 0%,#f3f8ff 100%); border:1px solid #d8e5f5; border-left:4px solid #1769d5; }
+        .sf-enterprise-shell .sf-inventory-hero > div:first-child > div:first-child { background:#1769d5; box-shadow:0 8px 20px rgba(23,105,213,.18); }
+        .sf-enterprise-shell .sf-clients-hero { background:linear-gradient(135deg,#fff 0%,#f8f5ff 100%); border-color:#e3daf9; border-left:4px solid #6546d9; }
+        .sf-enterprise-shell .sf-sales-filter { border-color:#dfe7f1; background:#fff; }
+        .sf-enterprise-shell .sf-sales-table { border-color:#dfe7f1; }
+        .sf-enterprise-shell .sf-sales-table thead { background:#f6f8fc; }
+        .sf-enterprise-shell .sf-sales-table tbody tr:hover { background:#f3fbf8; }
+        .sf-enterprise-shell .sf-sales-side { position:sticky; top:88px; }
+        @media (max-width:1279px) { .sf-enterprise-shell .sf-sales-side { position:static; } }
+        /* Encabezados operativos: permanecen visibles mientras se consulta el listado. */
+        .sf-enterprise-shell .sf-screen-header { position:sticky; top:0; z-index:35; }
+        .sf-enterprise-shell .sf-main > .sf-screen-header,
+        .sf-enterprise-shell .sf-main > div > .sf-screen-header { box-shadow:0 5px 18px rgba(15,34,67,.10); }
+        .sf-enterprise-shell .sf-main > div[class*="space-y-6"] > div:first-child { position:sticky; top:0; z-index:35; }
+        .sf-enterprise-shell .sf-main > div[class*="space-y-6"] > div:first-child { background-clip:padding-box; }
+        /* Densidad operativa: menos espacios vacíos y más registros visibles. */
+        .sf-enterprise-shell .sf-modal-fullscreen .sf-modal-body { padding:.75rem; }
+        .sf-enterprise-shell .sf-client-account-history { max-height:calc(calc(100*var(--sf-1vh,1vh)) - 23rem); min-height:14rem; }
+        .sf-enterprise-shell .sf-client-account-row { padding-top:.6rem; padding-bottom:.6rem; gap:.55rem; }
+        .sf-enterprise-shell .sf-client-account-row .mt-2 { margin-top:.4rem; }
+        .sf-enterprise-shell .sf-client-account-row .p-3 { padding:.55rem .7rem; }
+        .sf-enterprise-shell .sf-client-account-row .py-2 { padding-top:.35rem; padding-bottom:.35rem; }
+        .sf-enterprise-shell .sf-client-account-row .py-1\.5 { padding-top:.3rem; padding-bottom:.3rem; }
+        .sf-enterprise-shell .sf-main .p-5 { padding:1rem; }
+        .sf-enterprise-shell .sf-main .p-4 { padding:.875rem; }
+        .sf-enterprise-shell .sf-main .gap-4 { gap:.875rem; }
+        .sf-enterprise-shell .sf-main .space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top:1rem; }
+        .sf-enterprise-shell .sf-module-inventory table thead { background:#10284f !important; }
+        .sf-enterprise-shell .sf-module-inventory table thead th { color:#eaf2ff !important; border-color:rgba(255,255,255,.12) !important; }
+        .sf-enterprise-shell .sf-module-inventory table thead button { color:#fff; }
+        .sf-enterprise-shell .sf-module-inventory table thead button:hover { color:#a7f3d0; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-modal-body { display:flex; overflow:hidden; padding:.75rem; }
+        .sf-enterprise-shell .sf-client-account-layout { display:flex; flex:1; min-height:0; flex-direction:column; }
+        .sf-enterprise-shell .sf-client-account-history-card { display:flex; flex:1; min-height:0; flex-direction:column; }
+        .sf-enterprise-shell .sf-client-account-history { flex:1; min-height:0; max-height:none; }
+        .sf-enterprise-shell .sf-reports-page { min-height:0; }
+        .sf-enterprise-shell .sf-report-result { min-height:0; }
+        .sf-enterprise-shell .sf-report-list { flex:1; min-height:0; overflow:auto; }
+        .sf-enterprise-shell .sf-sales-list { flex:1; min-height:0; overflow:auto; }
+        .sf-enterprise-shell .sf-sales-list { min-width:0; overflow-x:hidden; }
+        .sf-enterprise-shell .sf-sales-data-table { width:100%; min-width:0; table-layout:fixed; }
+        .sf-enterprise-shell .sf-sales-data-table th,
+        .sf-enterprise-shell .sf-sales-data-table td { min-width:0; overflow:hidden; }
+        .sf-enterprise-shell .sf-sales-data-table td { overflow-wrap:anywhere; }
+        .sf-enterprise-shell .sf-sales-data-table td > div { min-width:0; }
+        .sf-enterprise-shell .sf-sales-data-table td button { flex:0 0 auto; }
+        .sf-enterprise-shell .sf-sales-data-table th:last-child,
+        .sf-enterprise-shell .sf-sales-data-table td:last-child { overflow:visible; }
+        @media (max-width:1500px) {
+          .sf-enterprise-shell .sf-sales-data-table td:last-child button { padding:.375rem !important; }
+        }
+        @media (max-width:1279px) {
+          .sf-enterprise-shell .sf-sales-data-table { font-size:12px; }
+          .sf-enterprise-shell .sf-sales-data-table th,
+          .sf-enterprise-shell .sf-sales-data-table td { padding-left:.55rem !important; padding-right:.55rem !important; }
+          .sf-enterprise-shell .sf-sales-data-table td:first-child { white-space:normal !important; line-height:1.25; }
+          .sf-enterprise-shell .sf-sales-data-table td:last-child > div { gap:.25rem; }
+          .sf-enterprise-shell .sf-sales-data-table td:last-child button { padding:.35rem !important; }
+        }
+        .sf-enterprise-shell .sf-module-sales > .sf-sales-workspace { align-items:stretch; }
+        .sf-enterprise-shell .sf-module-sales .sf-sales-column { height:100%; min-height:0; }
+        .sf-enterprise-shell .sf-module-inventory { height:100% !important; min-height:0 !important; }
+        .sf-enterprise-shell .sf-module-inventory .sf-inventory-table { overflow:auto; }
+        @media (min-width:1280px) { .sf-enterprise-shell .sf-module-inventory .sf-inventory-table { overflow-x:hidden; } }
+        .sf-enterprise-shell .sf-budget-list, .sf-enterprise-shell .sf-tracking-list { flex:1; min-height:0; overflow:auto; }
+        @media (min-width:768px) {
+          /* El panel principal nunca se desplaza: cada módulo entrega el scroll a su listado. */
+          .sf-enterprise-shell .sf-main { overflow:hidden !important; }
+          .sf-enterprise-shell .sf-main > .space-y-5,
+          .sf-enterprise-shell .sf-main > .space-y-6 {
+            height:100%; min-height:0; display:flex; flex-direction:column; gap:1rem;
+            overflow:hidden;
+          }
+          .sf-enterprise-shell .sf-main > .space-y-5 > :not([hidden]) ~ :not([hidden]),
+          .sf-enterprise-shell .sf-main > .space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top:0; }
+          .sf-enterprise-shell .sf-main > .space-y-5 > :last-child,
+          .sf-enterprise-shell .sf-main > .space-y-6 > :last-child {
+            flex:1; min-height:0; overflow:hidden;
+          }
+          .sf-enterprise-shell .sf-main:has(.sf-module-sales),
+          .sf-enterprise-shell .sf-main:has(.sf-module-cash),
+          .sf-enterprise-shell .sf-main:has(.sf-module-clients),
+          .sf-enterprise-shell .sf-main:has(.sf-module-inventory),
+          .sf-enterprise-shell .sf-main:has(.sf-module-budgets),
+          .sf-enterprise-shell .sf-main:has(.sf-module-tracking),
+          .sf-enterprise-shell .sf-main:has(.sf-module-providers),
+          .sf-enterprise-shell .sf-main:has(.sf-module-stock-low),
+          .sf-enterprise-shell .sf-main:has(.sf-module-price-variation),
+          .sf-enterprise-shell .sf-main:has(.sf-reports-page) { overflow:hidden; }
+        }
+        .sf-enterprise-shell .sf-main > div[class*="space-y-6"] > div:first-child { border-color:#dfe7f1; box-shadow:0 3px 12px rgba(15,34,67,.05); }
+        .sf-enterprise-shell .sf-main > div[class*="space-y-6"] > div:first-child h2,
+        .sf-enterprise-shell .sf-main > div[class*="space-y-6"] > div:first-child h3 { font-weight:900; letter-spacing:-.025em; }
+        .sf-enterprise-shell .sf-main input[type="checkbox"] { accent-color:var(--sf-green); }
+        .sf-enterprise-shell .sf-main .divide-y > * { border-color:#edf1f6; }
+        .sf-enterprise-shell .sf-main .sticky.top-0 { background:#f7f9fc; }
+        .sf-enterprise-shell .sf-main .bg-emerald-50 { background:#effaf6; }
+        .sf-enterprise-shell .sf-main .bg-blue-50 { background:#eff6ff; }
+        .sf-enterprise-shell .sf-main .bg-purple-50 { background:#f5f2ff; }
+        .sf-enterprise-shell .sf-main .bg-amber-50 { background:#fff9eb; }
+        .sf-enterprise-shell .sf-main .bg-red-50 { background:#fff3f3; }
+        .sf-enterprise-shell .sf-main .border-emerald-200 { border-color:#b8ead8; }
+        .sf-enterprise-shell .sf-main .border-blue-200 { border-color:#c4dcfa; }
+        .sf-enterprise-shell .sf-main .border-purple-200 { border-color:#ddd1ff; }
+        .sf-enterprise-shell .sf-main .border-amber-200 { border-color:#f4ddb0; }
+        .sf-enterprise-shell .sf-main .border-red-200 { border-color:#f4caca; }
+        .sf-enterprise-shell .sf-modal-body table thead { background:#f7f9fc; color:#5c6d85; }
+        .sf-enterprise-shell .sf-modal-body .bg-slate-900 { background:#10284f; }
+        .sf-enterprise-shell .sf-modal-body button.bg-blue-600, .sf-enterprise-shell .sf-modal-body button.bg-indigo-600 { background:#1769d5; }
+        .sf-enterprise-shell .sf-modal-body button.bg-emerald-600, .sf-enterprise-shell .sf-modal-body button.bg-green-600 { background:#079669; }
+        .sf-enterprise-shell .sf-modal-body button.bg-purple-600, .sf-enterprise-shell .sf-modal-body button.bg-violet-600 { background:#6546d9; }
+        .sf-enterprise-shell .sf-modal-body button.bg-red-600 { background:#d64545; }
+
+        /* SeniorFlow Design System · base visual compartida */
+        .sf-enterprise-shell {
+          --sf-canvas:#f8fafc;
+          --sf-surface:#ffffff;
+          --sf-surface-muted:#f4f7f8;
+          --sf-border-subtle:#e3e9ea;
+          --sf-border-strong:#cfdadc;
+          --sf-text:#1f2937;
+          --sf-text-secondary:#64748b;
+          --sf-text-muted:#94a3b8;
+          --sf-primary:#0f8d87;
+          --sf-primary-hover:#0b756f;
+          --sf-primary-soft:#e7f7f5;
+          --sf-success:#15803d;
+          --sf-warning:#b45309;
+          --sf-danger:#dc2626;
+          --sf-info:#2563eb;
+          background:var(--sf-canvas);
+          color:var(--sf-text);
+        }
+        .sf-enterprise-shell .sf-main {
+          background:var(--sf-canvas);
+          color:var(--sf-text);
+        }
+        .sf-enterprise-shell .sf-sidebar {
+          background:var(--sf-surface);
+          color:var(--sf-text);
+          border-right:1px solid var(--sf-border-subtle);
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .sf-sidebar > div:first-child {
+          border-bottom-color:var(--sf-border-subtle);
+        }
+        .sf-enterprise-shell .sf-sidebar button {
+          color:#475569;
+          border:1px solid transparent;
+          border-radius:6px;
+          font-weight:600;
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .sf-sidebar button:hover {
+          background:#f1f7f7;
+          color:#0f766e;
+        }
+        .sf-enterprise-shell .sf-sidebar button.sf-nav-active {
+          background:var(--sf-primary-soft);
+          color:#0f766e;
+          border-color:#c7e9e5;
+          box-shadow:inset 2px 0 var(--sf-primary);
+        }
+        .sf-enterprise-shell .sf-sidebar .sf-sidebar-label {
+          color:#94a3b8;
+          font-size:12px;
+          font-weight:700;
+          letter-spacing:.08em;
+        }
+        .sf-enterprise-shell .sf-sidebar .sf-brand-mark {
+          background:var(--sf-primary);
+          border-radius:8px;
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .sf-sidebar .sf-brand-mark-white {
+          background:transparent;
+          border-radius:0;
+          filter:brightness(0) invert(1);
+        }
+        .sf-enterprise-shell .sf-topbar {
+          background:rgba(255,255,255,.98);
+          border-bottom:1px solid var(--sf-border-subtle);
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .sf-breadcrumb {
+          color:var(--sf-text-secondary);
+          font-size:14px;
+          font-weight:500;
+        }
+        .sf-enterprise-shell .sf-breadcrumb-current {
+          color:#334155;
+          font-weight:600;
+        }
+        .sf-enterprise-shell .sf-user-menu {
+          color:#334155;
+          font-size:14px;
+          font-weight:600;
+        }
+        .sf-enterprise-shell .sf-user-avatar {
+          background:#eef2f3;
+          color:#475569;
+          border:1px solid var(--sf-border-subtle);
+        }
+        .sf-enterprise-shell .card,
+        .sf-enterprise-shell .table-container,
+        .sf-enterprise-shell .sf-main .bg-white.border.rounded-xl,
+        .sf-enterprise-shell .sf-main .bg-white.border.rounded-2xl,
+        .sf-enterprise-shell .sf-main .bg-white.border.rounded-3xl {
+          border-color:var(--sf-border-subtle);
+          border-radius:8px;
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .card:hover { box-shadow:none; }
+        .sf-enterprise-shell .sf-main .rounded-3xl,
+        .sf-enterprise-shell .sf-main .rounded-2xl,
+        .sf-enterprise-shell .sf-main .rounded-xl { border-radius:8px; }
+        .sf-enterprise-shell .sf-main .font-black { font-weight:700; }
+        .sf-enterprise-shell .sf-main .font-extrabold { font-weight:700; }
+        .sf-enterprise-shell .sf-main h1 { font-size:28px; font-weight:700; letter-spacing:-.025em; }
+        .sf-enterprise-shell .sf-main h2 { font-weight:700; letter-spacing:-.018em; }
+        .sf-enterprise-shell .sf-main h3 { font-weight:650; }
+        .sf-enterprise-shell .sf-main .text-gray-500,
+        .sf-enterprise-shell .sf-main .text-slate-500 { color:var(--sf-text-secondary); }
+        .sf-enterprise-shell input,
+        .sf-enterprise-shell select,
+        .sf-enterprise-shell textarea {
+          border-color:var(--sf-border-strong);
+          border-radius:6px;
+          box-shadow:none;
+        }
+        .sf-enterprise-shell input:focus,
+        .sf-enterprise-shell select:focus,
+        .sf-enterprise-shell textarea:focus {
+          border-color:var(--sf-primary);
+          box-shadow:0 0 0 3px rgba(15,141,135,.12);
+        }
+        .sf-enterprise-shell table thead,
+        .sf-enterprise-shell .sf-module-inventory table thead {
+          background:#f8fafc;
+        }
+        .sf-enterprise-shell table thead th,
+        .sf-enterprise-shell .sf-module-inventory table thead th {
+          color:#64748b;
+          border-color:var(--sf-border-subtle);
+          font-size:12px;
+          font-weight:700;
+          letter-spacing:.035em;
+        }
+        .sf-enterprise-shell table tbody td { border-color:#edf1f2; }
+        .sf-enterprise-shell table tbody tr:hover { background:#f8fcfc; }
+        .sf-enterprise-shell .badge {
+          border-radius:4px;
+          font-weight:600;
+          letter-spacing:0;
+        }
+        .sf-enterprise-shell button.bg-blue-600,
+        .sf-enterprise-shell button.bg-indigo-600,
+        .sf-enterprise-shell button.bg-emerald-600,
+        .sf-enterprise-shell button.bg-green-600,
+        .sf-enterprise-shell button.bg-teal-600 {
+          background:var(--sf-primary);
+          border-radius:6px;
+          box-shadow:none;
+          font-weight:700;
+        }
+        .sf-enterprise-shell button.bg-blue-600:hover,
+        .sf-enterprise-shell button.bg-indigo-600:hover,
+        .sf-enterprise-shell button.bg-emerald-600:hover,
+        .sf-enterprise-shell button.bg-green-600:hover,
+        .sf-enterprise-shell button.bg-teal-600:hover { background:var(--sf-primary-hover); }
+        .sf-enterprise-shell .btn {
+          min-height:38px;
+          border-radius:6px;
+          box-shadow:none;
+          font-weight:600;
+        }
+        .sf-enterprise-shell .btn-primary { background:var(--sf-primary); border-color:var(--sf-primary); }
+        .sf-enterprise-shell .btn-primary:hover { background:var(--sf-primary-hover); border-color:var(--sf-primary-hover); }
+        .sf-enterprise-shell .sf-modal-panel {
+          border-color:var(--sf-border-subtle);
+          border-radius:10px;
+          box-shadow:0 18px 45px rgba(15,23,42,.18);
+        }
+        .sf-enterprise-shell .sf-modal-panel h2 { font-weight:700; }
+
+        /* Caja diaria · dashboard operativo */
+        .sf-enterprise-shell .sf-cash-header {
+          background:transparent;
+          border:0;
+          border-radius:0;
+          box-shadow:none;
+          padding:0 0 4px;
+        }
+        .sf-enterprise-shell .sf-cash-header .sf-cash-kicker {
+          color:#0f766e;
+          font-size:12px;
+          font-weight:700;
+          letter-spacing:.06em;
+          text-transform:uppercase;
+        }
+        .sf-enterprise-shell .sf-cash-header h1 { margin-top:2px; font-size:20px; }
+        .sf-enterprise-shell .sf-cash-header p:last-child { color:var(--sf-text-secondary); font-size:14px; }
+        .sf-enterprise-shell .sf-cash-kpis { gap:12px; }
+        .sf-enterprise-shell .sf-cash-kpi,
+        .sf-enterprise-shell .sf-cash-kpis .sf-stat-card {
+          min-height:94px;
+          border-radius:8px;
+          padding:16px;
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .sf-cash-kpi:hover,
+        .sf-enterprise-shell .sf-cash-kpis .sf-stat-card:hover {
+          transform:none;
+          box-shadow:none;
+          border-color:#b8dcd9;
+        }
+        .sf-enterprise-shell .sf-cash-actions {
+          display:grid;
+          grid-template-columns:repeat(5,minmax(0,1fr));
+          gap:8px;
+          padding:0;
+        }
+        .sf-enterprise-shell .sf-cash-action {
+          min-height:38px;
+          padding:0 12px;
+          border-radius:6px;
+          box-shadow:none;
+          font-size:12px;
+          font-weight:600;
+          letter-spacing:0;
+          text-transform:none;
+        }
+        .sf-enterprise-shell .sf-cash-action.sf-cash-action-secondary {
+          background:#fff;
+          color:#334155;
+          border:1px solid var(--sf-border-strong);
+        }
+        .sf-enterprise-shell .sf-cash-action.sf-cash-action-danger { background:#dc2626; }
+        .sf-enterprise-shell .sf-cash-action.sf-cash-action-warning { background:#c2410c; }
+        .sf-enterprise-shell .sf-cash-panel {
+          border-radius:8px;
+          border-color:var(--sf-border-subtle);
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .sf-cash-list-header {
+          padding:14px 16px;
+          background:#fff;
+          border-bottom-color:var(--sf-border-subtle);
+        }
+        .sf-enterprise-shell .sf-cash-list-header h3 {
+          font-size:14px;
+          font-weight:700;
+          letter-spacing:0;
+          text-transform:none;
+        }
+        .sf-enterprise-shell .sf-cash-list-header input { min-height:32px; }
+        .sf-enterprise-shell .sf-cash-row {
+          padding:12px 16px;
+          gap:12px;
+        }
+        .sf-enterprise-shell .sf-cash-row:hover { background:#f8fcfc; }
+        .sf-enterprise-shell .sf-cash-row .sf-cash-amount { font-size:16px; font-weight:700; }
+        /* Ventas · panel comercial */
+        .sf-enterprise-shell .sf-sales-header {
+          background:transparent;
+          border:0;
+          border-radius:0;
+          box-shadow:none;
+          padding:0 0 4px;
+        }
+        .sf-enterprise-shell .sf-sales-header .sf-sales-kicker {
+          color:#0f766e;
+          font-size:12px;
+          font-weight:700;
+          letter-spacing:.06em;
+          text-transform:uppercase;
+        }
+        .sf-enterprise-shell .sf-sales-header h1 { margin-top:2px; font-size:20px; }
+        .sf-enterprise-shell .sf-sales-header p:last-child { color:var(--sf-text-secondary); font-size:14px; }
+        .sf-enterprise-shell .sf-sales-header .sf-sales-header-actions { display:flex; gap:8px; flex-wrap:wrap; }
+        .sf-enterprise-shell .sf-sales-header .sf-sales-header-actions button {
+          min-height:38px;
+          border-radius:6px;
+          padding:0 12px;
+          font-size:12px;
+          font-weight:600;
+          letter-spacing:0;
+          text-transform:none;
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .sf-sales-kpis { gap:12px; }
+        .sf-enterprise-shell .sf-sales-kpis .sf-stat-card {
+          min-height:94px;
+          border-radius:8px;
+          padding:16px;
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .sf-sales-filter,
+        .sf-enterprise-shell .sf-sales-table,
+        .sf-enterprise-shell .sf-sales-side > div {
+          border-color:var(--sf-border-subtle);
+          border-radius:8px;
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .sf-sales-filter { padding:14px 16px; }
+        .sf-enterprise-shell .sf-sales-filter h3 {
+          font-size:14px;
+          font-weight:700;
+          text-transform:none;
+          letter-spacing:0;
+        }
+        .sf-enterprise-shell .sf-sales-table > div:first-child {
+          padding:14px 16px;
+          background:#fff;
+          border-bottom-color:var(--sf-border-subtle);
+        }
+        .sf-enterprise-shell .sf-sales-table > div:first-child h3 { font-weight:700; }
+        .sf-enterprise-shell .sf-sales-side > div { padding:16px; }
+        .sf-enterprise-shell .sf-sales-side strong { font-weight:700; }
+
+        /* Rediseño integral · módulos restantes */
+        .sf-enterprise-shell .sf-sidebar {
+          background:linear-gradient(180deg,#071d41 0%,#061633 100%);
+          color:#dbe7f7;
+          border-right:1px solid rgba(148,163,184,.18);
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .sf-sidebar > div:first-child { border-bottom:1px solid rgba(226,232,240,.14); }
+        .sf-enterprise-shell .sf-sidebar .sf-brand-mark { background:transparent; border-radius:0; box-shadow:none; }
+        .sf-enterprise-shell .sf-sidebar button { color:#cbd8eb; border-color:transparent; border-radius:6px; }
+        .sf-enterprise-shell .sf-sidebar button:hover { background:rgba(255,255,255,.08); color:#fff; }
+        .sf-enterprise-shell .sf-sidebar button.sf-nav-active {
+          background:linear-gradient(90deg,rgba(35,105,190,.72),rgba(35,105,190,.34));
+          color:#fff;
+          box-shadow:inset 3px 0 #43c6a0;
+        }
+        .sf-enterprise-shell .sf-sidebar .text-slate-800 { color:#f8fafc; }
+        .sf-enterprise-shell .sf-sidebar .text-slate-400 { color:#9fb2cf; }
+        .sf-enterprise-shell .sf-sidebar .border-slate-800,
+        .sf-enterprise-shell .sf-sidebar .border-slate-700 { border-color:rgba(226,232,240,.14); }
+        .sf-enterprise-shell .sf-sidebar .bg-slate-800,
+        .sf-enterprise-shell .sf-sidebar .bg-slate-900 { background:rgba(255,255,255,.07); }
+        .sf-enterprise-shell .sf-topbar { background:rgba(255,255,255,.98); box-shadow:none; }
+        .sf-enterprise-shell .sf-main { background:#f7f9fc; }
+        .sf-enterprise-shell .sf-module-page > div:first-child:not(.sf-cash-header):not(.sf-sales-header),
+        .sf-enterprise-shell .sf-module-budgets > div:first-child,
+        .sf-enterprise-shell .sf-module-tracking > div:first-child,
+        .sf-enterprise-shell .sf-reports-page > div:first-child {
+          border-radius:8px;
+          border-color:var(--sf-border-subtle);
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .sf-module-page > div:first-child h2,
+        .sf-enterprise-shell .sf-module-budgets > div:first-child h2,
+        .sf-enterprise-shell .sf-module-tracking > div:first-child h2,
+        .sf-enterprise-shell .sf-reports-page > div:first-child h2 { font-weight:700; }
+        .sf-enterprise-shell .sf-module-providers > div,
+        .sf-enterprise-shell .sf-module-clients > div,
+        .sf-enterprise-shell .sf-module-budgets > div,
+        .sf-enterprise-shell .sf-module-tracking > div,
+        .sf-enterprise-shell .sf-reports-page > div {
+          border-radius:8px;
+          border-color:var(--sf-border-subtle);
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .sf-module-providers table thead,
+        .sf-enterprise-shell .sf-module-clients table thead,
+        .sf-enterprise-shell .sf-module-budgets table thead,
+        .sf-enterprise-shell .sf-module-tracking table thead,
+        .sf-enterprise-shell .sf-reports-page table thead,
+        .sf-enterprise-shell .sf-module-inventory table thead {
+          background:#edf8f7 !important;
+        }
+        .sf-enterprise-shell .sf-module-providers table thead th,
+        .sf-enterprise-shell .sf-module-clients table thead th,
+        .sf-enterprise-shell .sf-module-budgets table thead th,
+        .sf-enterprise-shell .sf-module-tracking table thead th,
+        .sf-enterprise-shell .sf-reports-page table thead th,
+        .sf-enterprise-shell .sf-module-inventory table thead th {
+          color:#356461 !important;
+          border-color:#d7ece9 !important;
+          font-size:12px;
+        }
+        .sf-enterprise-shell .sf-module-inventory table thead button { color:#356461; }
+        .sf-enterprise-shell .sf-module-inventory table thead button:hover { color:#0f766e; }
+        .sf-enterprise-shell .sf-module-providers table tbody tr:hover,
+        .sf-enterprise-shell .sf-module-clients table tbody tr:hover,
+        .sf-enterprise-shell .sf-module-budgets table tbody tr:hover,
+        .sf-enterprise-shell .sf-module-tracking table tbody tr:hover,
+        .sf-enterprise-shell .sf-module-inventory table tbody tr:hover { background:#f7fbfb; }
+        .sf-enterprise-shell .sf-module-providers .overflow-auto,
+        .sf-enterprise-shell .sf-module-clients .overflow-auto,
+        .sf-enterprise-shell .sf-module-budgets .sf-budget-list,
+        .sf-enterprise-shell .sf-module-tracking .sf-tracking-list,
+        .sf-enterprise-shell .sf-reports-page .sf-report-list,
+        .sf-enterprise-shell .sf-module-inventory .sf-inventory-table {
+          scrollbar-width:thin;
+          scrollbar-color:#b9d6d2 transparent;
+        }
+        .sf-enterprise-shell .sf-modal-panel { max-height:min(calc(88*var(--sf-1vh,1vh)),860px); }
+        .sf-enterprise-shell .sf-modal-panel .sf-modal-body { scrollbar-width:thin; scrollbar-color:#bfd2d9 transparent; }
+        .sf-enterprise-shell .sf-modal-panel .sf-modal-body > .space-y-5 > :not([hidden]) ~ :not([hidden]) { margin-top:.85rem; }
+        .sf-enterprise-shell .sf-module-stock-low .sf-stat-card,
+        .sf-enterprise-shell .sf-module-price-variation .sf-stat-card { min-height:88px; }
+        .sf-enterprise-shell .sf-screen-header.bg-slate-900 {
+          background:#fff;
+          border:1px solid var(--sf-border-subtle);
+          border-radius:8px;
+          box-shadow:none;
+          padding:10px;
+        }
+        .sf-enterprise-shell .sf-screen-header.bg-slate-900 > p { color:#64748b; }
+        .sf-enterprise-shell .sf-screen-header.bg-slate-900 .bg-slate-800 { background:#f7f9fc; color:#52627a; }
+        .sf-enterprise-shell .sf-screen-header.bg-slate-900 .bg-slate-700 { background:#eef7f6; color:#0f766e; }
+        .sf-enterprise-shell .sf-screen-header.bg-slate-900 button { border-radius:6px; min-height:52px; }
+        .sf-enterprise-shell .sf-screen-header.bg-slate-900 button:hover { box-shadow:none; }
+        .sf-enterprise-shell .sf-modal-panel > div:first-child { padding:14px 18px; }
+        .sf-enterprise-shell .sf-modal-panel .sf-modal-body { padding:16px 18px; }
+        .sf-enterprise-shell .sf-modal-panel button[type="submit"] { min-height:38px; border-radius:6px; box-shadow:none; }
+        .sf-enterprise-shell .sf-modal-panel form > .grid > label > span:first-child,
+        .sf-enterprise-shell .sf-modal-panel form > label > span:first-child {
+          color:#52627a;
+          font-size:12px;
+          font-weight:700;
+          letter-spacing:.055em;
+          text-transform:uppercase;
+        }
+        .sf-enterprise-shell .sf-modal-panel input,
+        .sf-enterprise-shell .sf-modal-panel select,
+        .sf-enterprise-shell .sf-modal-panel textarea { border-radius:6px; }
+        .sf-enterprise-shell .recibo-a4-sheet { border-color:#d9e6e5; border-radius:8px; box-shadow:none; }
+        .sf-enterprise-shell .recibo-a4-sheet .bg-slate-900 { background:#124b48; }
+        .sf-enterprise-shell .recibo-a4-sheet .border-slate-200 { border-color:#d9e6e5; }
+        /* Nueva venta / remito · workspace de operación */
+        .sf-enterprise-shell .sf-modal-panel:has(.sf-pv-workspace) { max-width:min(1420px,calc(calc(100*var(--sf-1vw,1vw)) - 1rem)); }
+        .sf-enterprise-shell .sf-modal-fullscreen .sf-modal-body:has(.sf-pv-workspace) {
+          display:flex;
+          overflow:hidden;
+          padding:0;
+          background:#f7f9fc;
+        }
+        .sf-enterprise-shell .sf-pv-workspace {
+          padding:16px;
+          gap:12px;
+          max-width:1420px;
+        }
+        .sf-enterprise-shell .sf-pv-display-toolbar {
+          min-height:52px;
+          width:fit-content;
+          border-radius:8px;
+          background:#12355d;
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .sf-pv-display-toolbar button {
+          min-height:32px;
+          border-radius:6px;
+          box-shadow:none;
+          font-size:12px;
+          letter-spacing:.025em;
+        }
+        .sf-enterprise-shell .sf-pv-context,
+        .sf-enterprise-shell .sf-pv-document { gap:10px; }
+        .sf-enterprise-shell .sf-pv-context .card,
+        .sf-enterprise-shell .sf-pv-document > div,
+        .sf-enterprise-shell .sf-pv-items,
+        .sf-enterprise-shell .sf-pv-summary > div {
+          border-color:#dbe7e6;
+          border-radius:8px;
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .sf-pv-context .card { padding:14px; }
+        .sf-enterprise-shell .sf-pv-context input,
+        .sf-enterprise-shell .sf-pv-context select,
+        .sf-enterprise-shell .sf-pv-document input,
+        .sf-enterprise-shell .sf-pv-document select {
+          min-height:34px;
+          border-radius:6px;
+          border-color:#cfdfdd;
+          box-shadow:none;
+        }
+        .sf-enterprise-shell .sf-pv-document {
+          padding:12px 14px;
+          background:#fff;
+          border:1px solid #dbe7e6;
+          border-radius:8px;
+        }
+        .sf-enterprise-shell .sf-pv-document label { color:#52627a; font-size:12px; letter-spacing:.055em; }
+        .sf-enterprise-shell .sf-punto-venta-items.sf-pv-items {
+          height:auto;
+          min-height:180px;
+          padding:12px;
+          border-radius:8px;
+        }
+        .sf-enterprise-shell .sf-pv-items h3 { font-size:16px; font-weight:700; }
+        .sf-enterprise-shell .sf-pv-items-scroll { border-color:#dfe8e7; border-radius:6px; scrollbar-width:thin; scrollbar-color:#aaccc8 transparent; }
+        .sf-enterprise-shell .sf-pv-items-scroll table thead { background:#edf8f7; }
+        .sf-enterprise-shell .sf-pv-items-scroll table thead th { color:#48716e; border-color:#d7ece9; }
+        .sf-enterprise-shell .sf-pv-items-scroll table tbody tr:hover { background:#f8fcfc; }
+        .sf-enterprise-shell .sf-pv-items-scroll input,
+        .sf-enterprise-shell .sf-pv-items-scroll select { border-radius:4px; }
+        .sf-enterprise-shell .sf-pv-summary { gap:12px; }
+        .sf-enterprise-shell .sf-pv-summary > div { padding:12px; }
+        .sf-enterprise-shell .sf-pv-summary textarea { min-height:50px; max-height:60px; border-radius:6px; }
+        .sf-enterprise-shell .sf-pv-summary > div:last-child {
+          border-left:3px solid #0f8d87;
+          background:#f4fbfa;
+        }
+        .sf-enterprise-shell .sf-pv-summary > div:last-child p:last-child { color:#087c76; font-size:28px !important; font-weight:800; }
+        .sf-enterprise-shell .sf-pv-actions {
+          margin-top:0;
+          padding:12px 0 0;
+          border-color:#dbe7e6;
+        }
+        .sf-enterprise-shell .sf-pv-actions .btn { min-height:38px; border-radius:6px; box-shadow:none; }
+        .sf-enterprise-shell .sf-pv-actions .btn-primary { min-width:190px; }
+        @media (max-width:767px) {
+          .sf-enterprise-shell .sf-modal-fullscreen .sf-modal-body:has(.sf-pv-workspace) { overflow:auto; }
+          .sf-enterprise-shell .sf-pv-workspace { height:auto; min-height:100%; padding:10px; }
+          .sf-enterprise-shell .sf-pv-display-toolbar { width:100%; }
+          .sf-enterprise-shell .sf-punto-venta-items.sf-pv-items { min-height:300px; flex:none; }
+          .sf-enterprise-shell .sf-pv-actions .btn-primary { min-width:0; }
+        }
+        /* Ajustes · centro de configuración unificado */
+        .sf-enterprise-shell .sf-settings-page { width:100%; max-width:1400px; margin:0 auto; }
+        .sf-enterprise-shell .sf-settings-page-header { padding:2px 0 4px; }
+        .sf-enterprise-shell .sf-settings-breadcrumb { color:#72829a; font-size:12px; font-weight:600; }
+        .sf-enterprise-shell .sf-settings-breadcrumb span { color:#a1afc1; padding:0 .42rem; }
+        .sf-enterprise-shell .sf-settings-page-header h1 { margin-top:6px; font-size:28px; font-weight:700; color:#17233c; }
+        .sf-enterprise-shell .sf-settings-page-header > p:last-child { color:#66778e; font-size:14px; margin-top:2px; }
+        .sf-enterprise-shell .sf-settings-nav {
+          position:relative;
+          top:auto;
+          z-index:auto;
+          background:#fff;
+          border-color:var(--sf-border-subtle);
+          border-radius:8px;
+          box-shadow:none;
+          padding:14px 16px;
+        }
+        .sf-enterprise-shell .sf-settings-nav > p { color:#52627a; padding:0 0 10px; font-size:12px; letter-spacing:.06em; }
+        .sf-enterprise-shell .sf-settings-nav > div { gap:8px; }
+        .sf-enterprise-shell .sf-settings-nav button {
+          min-height:72px;
+          background:#fff !important;
+          color:#506078 !important;
+          border:1px solid #e0e8ee !important;
+          border-radius:6px !important;
+          box-shadow:none !important;
+          font-size:12px;
+          letter-spacing:.025em;
+        }
+        .sf-enterprise-shell .sf-settings-nav button:hover { background:#f5faf9 !important; color:#0f766e !important; border-color:#b9dcd8 !important; }
+        .sf-enterprise-shell .sf-settings-nav button.bg-white,
+        .sf-enterprise-shell .sf-settings-nav button.bg-emerald-500,
+        .sf-enterprise-shell .sf-settings-nav button.bg-amber-500,
+        .sf-enterprise-shell .sf-settings-nav button.bg-violet-500,
+        .sf-enterprise-shell .sf-settings-nav button.bg-blue-500,
+        .sf-enterprise-shell .sf-settings-nav button.bg-slate-600,
+        .sf-enterprise-shell .sf-settings-nav button.bg-orange-500 {
+          background:#edf9f7 !important;
+          color:#087c76 !important;
+          border-color:#70c5bc !important;
+          box-shadow:inset 0 0 0 1px rgba(15,141,135,.05) !important;
+        }
+        .sf-enterprise-shell .sf-settings-content { max-width:none; margin:0; }
+        .sf-enterprise-shell .sf-settings-section {
+          border-color:var(--sf-border-subtle) !important;
+          border-radius:8px !important;
+          box-shadow:none !important;
+          background:#fff;
+        }
+        .sf-enterprise-shell .sf-settings-section-header {
+          background:#fff;
+          border-color:#e2eaef;
+          border-radius:6px;
+          padding:14px 16px;
+        }
+        .sf-enterprise-shell .sf-settings-section-header > div:first-child > p:first-child { color:#0f8d87; }
+        .sf-enterprise-shell .sf-settings-section-header button { min-height:34px; border-radius:6px; box-shadow:none; }
+        .sf-enterprise-shell .sf-settings-content form > div.space-y-4 > div[class*="border"] {
+          border-color:#dce8e7 !important;
+          border-radius:8px !important;
+          background:#fff !important;
+        }
+        .sf-enterprise-shell .sf-settings-content form > div.space-y-4 > div[class*="border"] > div {
+          background:#fff !important;
+          border-color:#dce8e7 !important;
+        }
+        .sf-enterprise-shell .sf-settings-content input,
+        .sf-enterprise-shell .sf-settings-content select,
+        .sf-enterprise-shell .sf-settings-content textarea { border-radius:6px !important; border-color:#cfdfdd !important; }
+        .sf-enterprise-shell .sf-settings-content input:focus,
+        .sf-enterprise-shell .sf-settings-content select:focus,
+        .sf-enterprise-shell .sf-settings-content textarea:focus { border-color:#0f8d87 !important; box-shadow:0 0 0 3px rgba(15,141,135,.12) !important; }
+        .sf-enterprise-shell .sf-settings-access > button { padding:18px 20px; border-bottom:1px solid #e3eceb; }
+        .sf-enterprise-shell .sf-settings-access > button > div > div:first-child { background:#edf9f7; color:#087c76; box-shadow:none; }
+        .sf-enterprise-shell .sf-settings-access > button > div > div:first-child svg { color:#087c76; }
+        .sf-enterprise-shell .sf-settings-access > div { padding:18px 20px 20px; }
+        .sf-enterprise-shell .sf-settings-primary-action { background:#0f8d87 !important; min-height:36px; border-radius:6px !important; box-shadow:none !important; }
+        .sf-enterprise-shell .sf-settings-primary-action:hover { background:#08766f !important; }
+        .sf-enterprise-shell .sf-settings-access table thead { background:#f6faf9; }
+        .sf-enterprise-shell .sf-settings-access table thead th { color:#5a7080; border-color:#dfe9e8; }
+        .sf-enterprise-shell .sf-settings-access table tbody tr:hover { background:#f8fcfc; }
+        .sf-enterprise-shell .sf-settings-access code { background:#edf9f7 !important; color:#087c76 !important; }
+        /* Nuevo producto · workspace de inventario */
+        .sf-enterprise-shell .sf-modal-fullscreen .sf-modal-body:has(.sf-product-workspace) {
+          padding:0;
+          background:#f7f9fc;
+        }
+        .sf-enterprise-shell .sf-product-workspace {
+          max-width:1480px;
+          padding:16px;
+          padding-bottom:86px;
+          margin:0 auto;
+          color:#24364e;
+        }
+        .sf-enterprise-shell .sf-product-workspace > div { margin-top:14px; }
+        .sf-enterprise-shell .sf-product-workspace h3 { color:#253952; font-size:12px; font-weight:700; letter-spacing:.06em; margin-bottom:9px; }
+        .sf-enterprise-shell .sf-product-workspace label { color:#5d6e84; font-size:12px; letter-spacing:.045em; }
+        .sf-enterprise-shell .sf-product-workspace input,
+        .sf-enterprise-shell .sf-product-workspace select,
+        .sf-enterprise-shell .sf-product-workspace textarea { border-color:#d5e1e0; border-radius:6px; box-shadow:none; }
+        .sf-enterprise-shell .sf-product-workspace input:focus,
+        .sf-enterprise-shell .sf-product-workspace select:focus,
+        .sf-enterprise-shell .sf-product-workspace textarea:focus { border-color:#0f8d87; box-shadow:0 0 0 3px rgba(15,141,135,.11); }
+        .sf-enterprise-shell .sf-product-images > .grid { gap:12px; }
+        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] {
+          min-height:98px;
+          padding:10px;
+          border-width:1px;
+          border-color:#cbdedc;
+          border-radius:8px;
+          background:#fff;
+        }
+        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] .min-h-\[126px\] { min-height:76px; }
+        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] .h-24 { height:62px; }
+        .sf-enterprise-shell .sf-product-images button,
+        .sf-enterprise-shell .sf-product-images label.btn { min-height:30px; border-radius:5px; box-shadow:none; }
+        .sf-enterprise-shell .sf-product-images > .grid > div > .mt-3 { margin-top:8px; display:flex; justify-content:flex-start; }
+        .sf-enterprise-shell .sf-product-images > .grid > div > .mt-3 button { min-height:30px; padding:.35rem .7rem; border-radius:5px; }
+        .sf-enterprise-shell .sf-product-stock,
+        .sf-enterprise-shell .sf-product-general,
+        .sf-enterprise-shell .sf-product-pricing {
+          background:#fff;
+          border:1px solid #dce8e7;
+          border-radius:8px;
+          padding:12px 14px;
+        }
+        .sf-enterprise-shell .sf-product-stock > .grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+        .sf-enterprise-shell .sf-product-stock .sm\:col-span-2 { grid-column:span 1 / span 1; }
+        .sf-enterprise-shell .sf-product-stock .sm\:col-span-3 { grid-column:span 4 / span 4; }
+        .sf-enterprise-shell .sf-product-stock .space-y-2 { display:contents; }
+        .sf-enterprise-shell .sf-product-stock .grid.grid-cols-1.sm\:grid-cols-2 { display:contents; }
+        .sf-enterprise-shell .sf-product-stock input,
+        .sf-enterprise-shell .sf-product-stock select,
+        .sf-enterprise-shell .sf-product-general input,
+        .sf-enterprise-shell .sf-product-general textarea,
+        .sf-enterprise-shell .sf-product-pricing input,
+        .sf-enterprise-shell .sf-product-pricing select { min-height:34px; padding-top:.4rem; padding-bottom:.4rem; }
+        .sf-enterprise-shell .sf-product-stock label.inline-flex { padding:8px 10px; border-radius:6px; background:#f1f8f7; border-color:#cce7e3; color:#236b66; }
+        .sf-enterprise-shell .sf-product-general { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+        .sf-enterprise-shell .sf-product-general > h3,
+        .sf-enterprise-shell .sf-product-general > div:first-of-type,
+        .sf-enterprise-shell .sf-product-general > label { grid-column:1 / -1; }
+        .sf-enterprise-shell .sf-product-general textarea { min-height:46px; }
+        .sf-enterprise-shell .sf-product-pricing .grid { gap:10px; }
+        .sf-enterprise-shell .sf-product-providers { border-color:#cfe4e1; border-radius:8px; background:#fff; }
+        .sf-enterprise-shell .sf-product-providers > div:first-child { padding:10px 14px; border-bottom-color:#dcebe9; background:#f1faf8; }
+        .sf-enterprise-shell .sf-product-providers table thead { background:#f5faf9; }
+        .sf-enterprise-shell .sf-product-providers table thead th { color:#58716f; border-color:#dbeae8; font-size:12px; }
+        .sf-enterprise-shell .sf-product-providers table td { padding-top:.35rem; padding-bottom:.35rem; }
+        .sf-enterprise-shell .sf-product-providers table input,
+        .sf-enterprise-shell .sf-product-providers table select { min-height:30px; }
+        .sf-enterprise-shell .sf-product-final-price { background:#fff; border:1px solid #cfe4e1; border-radius:8px; padding:10px 14px; }
+        .sf-enterprise-shell .sf-product-final-price input { min-height:42px; border-color:#b9ded9; background:#f4fbfa; color:#087c76; font-size:20px; border-radius:6px; }
+        .sf-enterprise-shell .sf-product-actions {
+          position:sticky;
+          bottom:-1px;
+          z-index:10;
+          margin-top:14px !important;
+          padding:12px 0 0;
+          background:linear-gradient(180deg,rgba(247,249,252,0),#f7f9fc 24%,#f7f9fc);
+          border-color:#dce8e7;
+        }
+        .sf-enterprise-shell .sf-product-actions .btn { min-height:38px; border-radius:6px; box-shadow:none; }
+        .sf-enterprise-shell .sf-product-actions .btn-primary { min-width:188px; }
+        /* Regla global: cabecera y acciones pueden permanecer fuera del área variable. */
+        .sf-enterprise-shell .sf-modal-footer { z-index:5; box-shadow:0 -5px 16px rgba(15,35,55,.05); }
+        /* Punto de venta: los ítems son el área prioritaria del workspace. */
+        .sf-enterprise-shell .sf-pv-workspace { gap:8px; padding:10px 14px; }
+        .sf-enterprise-shell .sf-pv-context { gap:10px !important; }
+        .sf-enterprise-shell .sf-pv-context .card { padding:10px !important; border-color:#e5e7eb !important; background:#fff !important; }
+        .sf-enterprise-shell .sf-pv-payment-methods { display:flex; flex-wrap:wrap; gap:6px; }
+        .sf-enterprise-shell .sf-pv-payment-methods button { min-height:30px; padding:0 10px; border:1px solid #d1d5db; border-radius:6px; background:#f8fafc; color:#334155; font-size:12px; font-weight:700; }
+        .sf-enterprise-shell .sf-pv-payment-methods button.is-active { background:var(--sfw-accent); border-color:var(--sfw-accent); color:#fff; }
+        .sf-enterprise-shell .sf-pv-document { gap:8px !important; }
+        .sf-enterprise-shell .sf-punto-venta-items { border-color:#e5e7eb !important; background:#fff !important; }
+        .sf-enterprise-shell .sf-pv-display-toolbar { min-height:42px; padding:5px 8px; }
+        .sf-enterprise-shell .sf-pv-display-toolbar button { min-height:28px; padding:.28rem .55rem; font-size:12px; }
+        .sf-enterprise-shell .sf-pv-context { gap:8px; }
+        .sf-enterprise-shell .sf-pv-context .card { padding:9px 12px; }
+        .sf-enterprise-shell .sf-pv-context .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top:.45rem; }
+        .sf-enterprise-shell .sf-pv-context input,
+        .sf-enterprise-shell .sf-pv-context select { min-height:31px; padding-top:.3rem; padding-bottom:.3rem; }
+        .sf-enterprise-shell .sf-pv-context .min-h-\[24px\] { min-height:0; display:none; }
+        .sf-enterprise-shell .sf-pv-document { padding:8px 12px; gap:8px; }
+        .sf-enterprise-shell .sf-pv-document input,
+        .sf-enterprise-shell .sf-pv-document select { min-height:31px; padding-top:.3rem; padding-bottom:.3rem; }
+        .sf-enterprise-shell .sf-punto-venta-items.sf-pv-items {
+          min-height:260px;
+          flex:1 1 260px;
+          padding:9px 12px;
+        }
+        .sf-enterprise-shell .sf-pv-items h3 { margin:0; font-size:14px; }
+        .sf-enterprise-shell .sf-pv-items-scroll table thead th { padding-top:.42rem; padding-bottom:.42rem; }
+        .sf-enterprise-shell .sf-pv-items-scroll table tbody tr { height:36px; }
+        .sf-enterprise-shell .sf-pv-items-scroll table td { padding-top:2px; padding-bottom:2px; }
+        .sf-enterprise-shell .sf-pv-items-scroll input,
+        .sf-enterprise-shell .sf-pv-items-scroll select { background:transparent; border-color:transparent; }
+        .sf-enterprise-shell .sf-pv-items-scroll input:hover,
+        .sf-enterprise-shell .sf-pv-items-scroll input:focus,
+        .sf-enterprise-shell .sf-pv-items-scroll select:hover,
+        .sf-enterprise-shell .sf-pv-items-scroll select:focus { background:#fff; border-color:#b9dcd8; box-shadow:none; }
+        .sf-pv-item-actions { display:flex; flex:0 0 auto; align-items:center; justify-content:flex-end; gap:8px; white-space:nowrap; }
+        .sf-modal-panel .sf-pv-item-actions button { display:inline-flex !important; flex:0 0 auto; min-height:34px !important; height:34px !important; padding:0 14px !important; border-radius:6px !important; font-size:14px !important; font-weight:600 !important; letter-spacing:0; text-transform:none; white-space:nowrap; color:#fff !important; box-shadow:0 2px 5px rgba(15,23,42,.14); transition:background-color .15s ease,transform .15s ease,box-shadow .15s ease !important; }
+        .sf-modal-panel .sf-pv-item-actions button:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 5px 12px rgba(15,23,42,.16) !important; }
+        .sf-modal-panel .sf-pv-item-actions button:active:not(:disabled) { transform:translateY(0); }
+        .sf-modal-panel .sf-pv-item-actions .sf-pv-add-product { width:104px !important; min-width:104px !important; border:1px solid #16a34a !important; background:#16a34a !important; }
+        .sf-modal-panel .sf-pv-item-actions .sf-pv-add-product:hover { background:#15803d !important; }
+        .sf-modal-panel .sf-pv-item-actions .sf-pv-add-service { width:120px !important; min-width:120px !important; border:1px solid #2563eb !important; background:#2563eb !important; }
+        .sf-modal-panel .sf-pv-item-actions .sf-pv-add-service:hover { background:#1d4ed8 !important; }
+        .sf-purchase-item-header { display:flex !important; flex-wrap:wrap !important; align-items:center !important; justify-content:space-between !important; gap:8px 12px !important; width:100%; min-width:0; min-height:48px !important; height:auto !important; padding:8px 14px !important; box-sizing:border-box !important; overflow:visible !important; }
+        .sf-purchase-item-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .sf-purchase-actions-grid { display:flex !important; flex-wrap:wrap !important; align-items:center !important; justify-content:flex-end !important; gap:6px !important; width:auto !important; min-width:0 !important; max-width:100% !important; overflow:visible !important; }
+        .sf-purchase-actions-grid > .sf-purchase-action { appearance:none !important; display:inline-flex !important; position:static !important; inset:auto !important; transform:none !important; margin:0 !important; box-sizing:border-box !important; width:auto !important; min-width:78px !important; flex:0 0 auto !important; height:34px !important; min-height:34px !important; padding:0 12px !important; align-items:center !important; justify-content:center !important; gap:6px !important; border-radius:7px !important; font-size:12px !important; line-height:1 !important; font-weight:800 !important; letter-spacing:0 !important; text-transform:none !important; white-space:nowrap !important; overflow:hidden !important; }
+        .sf-enterprise-shell .sf-purchase-actions-grid > .sf-purchase-action-add { width:auto !important; min-width:78px !important; height:34px !important; min-height:34px !important; padding:0 12px !important; border:1px solid #16a34a !important; background:#16a34a !important; color:#fff !important; }
+        .sf-purchase-actions-grid > .sf-purchase-action-manual { border:1px solid #2563eb !important; background:#2563eb !important; color:#fff !important; }
+        .sf-purchase-actions-grid > .sf-purchase-action-clear { border:1px solid #dbe3ee !important; background:#fff !important; color:#475569 !important; }
+        .sf-purchase-actions-grid > .sf-purchase-action-excel { border:1px solid #86efac !important; background:#f0fdf4 !important; color:#166534 !important; }
+        .sf-purchase-actions-grid > .sf-purchase-action:disabled { cursor:not-allowed !important; opacity:.45 !important; }
+        @media (max-width:680px) {
+          .sf-purchase-item-header { align-items:flex-start !important; min-height:0 !important; }
+          .sf-purchase-actions-grid { width:100% !important; justify-content:flex-start !important; }
+        }
+        .sf-enterprise-shell .sf-pv-item-header { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px; width:100%; margin-bottom:8px; flex:0 0 auto; }
+        .sf-enterprise-shell .sf-pv-item-header h3 { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        @media (max-width:680px) {
+          .sf-enterprise-shell .sf-pv-items > div:first-child { align-items:flex-start; flex-wrap:wrap; }
+          .sf-enterprise-shell .sf-pv-item-actions { width:100%; justify-content:flex-start; }
+          .sf-enterprise-shell .sf-pv-item-header { grid-template-columns:1fr; align-items:flex-start; }
+        }
+        .sf-enterprise-shell .sf-pv-summary { grid-template-columns:minmax(0,1fr)_170px; gap:8px; }
+        .sf-enterprise-shell .sf-pv-summary > div { padding:8px 10px; }
+        .sf-enterprise-shell .sf-pv-summary textarea { min-height:32px; max-height:42px; margin-top:4px; }
+        .sf-enterprise-shell .sf-pv-summary > div > p:last-child { margin-top:0; }
+        .sf-enterprise-shell .sf-pv-summary > div:last-child p:last-child { font-size:20px !important; }
+        .sf-enterprise-shell .sf-pv-actions { padding-top:8px; gap:8px; }
+        .sf-enterprise-shell .sf-pv-actions .btn { min-height:34px; }
+        /* Selector de inventario: sólo se desplaza la lista; búsqueda y acciones quedan visibles. */
+        .sf-enterprise-shell .sf-modal-fullscreen .sf-modal-body:has(.sf-inventory-selector) { display:flex; overflow:hidden; padding:12px; background:#f7f9fc; }
+        .sf-enterprise-shell .sf-inventory-selector { width:min(1320px,100%); margin:0 auto; }
+        .sf-enterprise-shell .sf-inventory-selector > .relative { flex:0 0 auto; }
+        .sf-enterprise-shell .sf-inventory-selector > .relative input { min-height:36px; border-color:#cfe0de; border-radius:6px; box-shadow:none; }
+        .sf-enterprise-shell .sf-inventory-selector-list { border-color:#dce8e7; border-radius:8px; scrollbar-width:thin; scrollbar-color:#aaccc8 transparent; }
+        .sf-enterprise-shell .sf-inventory-selector-row { min-height:52px; padding:7px 12px; }
+        .sf-enterprise-shell .sf-inventory-selector-row:hover { background:#f5fbfa !important; }
+        .sf-enterprise-shell .sf-inventory-selector-row.bg-indigo-50 { background:#eef9f7 !important; box-shadow:inset 3px 0 #0f8d87; }
+        .sf-enterprise-shell .sf-inventory-selector-row input[type="checkbox"] { accent-color:#0f8d87; }
+        .sf-enterprise-shell .sf-inventory-selector-row .h-10,
+        .sf-enterprise-shell .sf-inventory-selector-row .w-10 { height:36px; width:36px; }
+        .sf-enterprise-shell .sf-inventory-selector-row .text-base { font-size:14px; }
+        .sf-enterprise-shell .sf-inventory-selector-row > span:last-child { color:#087c76; font-size:14px; }
+        .sf-enterprise-shell .sf-inventory-selector-actions { flex:0 0 auto; min-height:48px; padding:8px 0 0; border-top:1px solid #dce8e7; }
+        .sf-enterprise-shell .sf-inventory-selector-actions button { min-height:34px; border-radius:6px; box-shadow:none; padding:.45rem .8rem; }
+        .sf-enterprise-shell .sf-inventory-selector-actions button.bg-indigo-600 { background:#0f8d87; }
+        .sf-enterprise-shell .sf-inventory-selector-actions button.bg-indigo-600:hover { background:#08766f; }
+        /* Cuentas corrientes: grilla financiera compacta, sin acciones ni datos repetidos. */
+        .sf-enterprise-shell .sf-clients-hero { background:linear-gradient(135deg,#fff 0%,#f4fbfa 100%); border-color:#d5ebe7; border-left:4px solid #0f8d87; }
+        .sf-enterprise-shell .sf-clients-kpis .sf-stat-card { min-height:70px; padding:.65rem .85rem; border-radius:8px; box-shadow:none; }
+        .sf-enterprise-shell .sf-clients-kpis .sf-stat-card h3 { font-size:20px; line-height:1.1; }
+        .sf-enterprise-shell .sf-clients-kpis .sf-stat-card p:first-child { font-size:12px; }
+        .sf-enterprise-shell .sf-clients-kpis .sf-stat-card svg { width:20px; height:20px; }
+        .sf-enterprise-shell .sf-clients-table-panel { border-color:#dfe8ee; }
+        .sf-enterprise-shell .sf-clients-toolbar { background:#fbfcfd; }
+        .sf-enterprise-shell .sf-clients-list { scrollbar-width:thin; scrollbar-color:#b9d6d2 transparent; overflow-x:auto; overflow-y:auto; }
+        .sf-enterprise-shell .sf-clients-export-button { display:inline-flex !important; align-items:center; justify-content:center; flex:0 0 38px; width:38px !important; min-width:38px !important; height:38px !important; padding:0 !important; border:1px solid #0f8d87 !important; border-radius:6px !important; background:#0f8d87 !important; color:#fff !important; box-shadow:0 2px 5px rgba(15,141,135,.18); transition:background-color .15s ease,transform .15s ease,box-shadow .15s ease !important; }
+        .sf-enterprise-shell .sf-clients-export-button:hover:not(:disabled) { background:#08766f !important; transform:translateY(-1px); box-shadow:0 5px 12px rgba(15,141,135,.22) !important; }
+        .sf-enterprise-shell .sf-clients-export-button:active:not(:disabled) { transform:translateY(0); }
+        .sf-enterprise-shell .sf-clients-export-button svg { width:18px !important; height:18px !important; stroke-width:2 !important; }
+        .sf-enterprise-shell .sf-clients-table thead { background:#edf8f7 !important; }
+        .sf-enterprise-shell .sf-clients-table th { height:34px; padding:0 .8rem; border-bottom:1px solid #d7ece9; color:#356461; font-size:12px; font-weight:900; letter-spacing:.055em; text-transform:uppercase; white-space:nowrap; }
+        .sf-enterprise-shell .sf-clients-table td { height:52px; padding:.35rem .8rem; border-bottom:1px solid #edf1f4; vertical-align:middle; }
+        .sf-enterprise-shell .sf-clients-table tbody tr:hover { background:#f6fbfa; }
+        .sf-enterprise-shell .sf-client-avatar { display:grid; place-items:center; flex:0 0 auto; width:29px; height:29px; border-radius:50%; background:#e4f4f2; color:#087c76; font-size:12px; font-weight:900; }
+        .sf-enterprise-shell .sf-client-status { display:inline-flex; align-items:center; min-height:21px; padding:0 .46rem; border-radius:999px; font-size:12px; font-weight:900; letter-spacing:.035em; text-transform:uppercase; white-space:nowrap; }
+        .sf-enterprise-shell .sf-client-status-ok { color:#13805c; background:#e9f8ef; }
+        .sf-enterprise-shell .sf-client-recargo { display:inline-flex; align-items:center; min-height:20px; padding:0 .4rem; border-radius:999px; color:#a85a10; background:#fff4df; font-size:12px; font-weight:900; }
+        .sf-enterprise-shell .sf-client-icon-action { display:grid; place-items:center; width:31px; height:31px; border:1px solid #dce7ec; border-radius:6px; background:#fff; color:#49617a; font-weight:900; line-height:1; }
+        .sf-enterprise-shell .sf-client-icon-action:hover { color:#087c76; border-color:#a8d7d0; background:#f1fbfa; box-shadow:none; }
+        /* Sistema global de acciones: lineal, semántico y sin cajas permanentes. */
+        .sf-enterprise-shell .sf-icon-action,
+        .sf-enterprise-shell .sf-client-icon-action,
+        .sf-enterprise-shell button[title]:not(.sf-has-text):has(> svg:only-child) {
+          display:inline-flex !important;
+          width:32px !important;
+          min-width:32px !important;
+          height:32px !important;
+          min-height:32px !important;
+          align-items:center !important;
+          justify-content:center !important;
+          padding:0 !important;
+          border:0 !important;
+          border-color:transparent !important;
+          border-radius:6px !important;
+          background:transparent !important;
+          box-shadow:none !important;
+          color:#1f2a44 !important;
+          line-height:1 !important;
+          transition:background-color .15s ease,color .15s ease,opacity .15s ease !important;
+        }
+        .sf-enterprise-shell .sf-icon-action svg,
+        .sf-enterprise-shell .sf-client-icon-action svg,
+        .sf-enterprise-shell button[title]:not(.sf-has-text):has(> svg:only-child) svg { width:18px !important; height:18px !important; stroke-width:1.75 !important; }
+        .sf-enterprise-shell .sf-icon-action:hover:not(:disabled),
+        .sf-enterprise-shell .sf-client-icon-action:hover:not(:disabled),
+        .sf-enterprise-shell button[title]:not(.sf-has-text):has(> svg:only-child):hover:not(:disabled) {
+          background:#f1f5f9 !important;
+          box-shadow:none !important;
+        }
+        .sf-enterprise-shell .sf-icon-action:focus-visible,
+        .sf-enterprise-shell .sf-client-icon-action:focus-visible,
+        .sf-enterprise-shell button[title]:not(.sf-has-text):has(> svg:only-child):focus-visible {
+          outline:2px solid rgba(15,141,135,.42) !important;
+          outline-offset:1px;
+        }
+        .sf-enterprise-shell .sf-icon-action:disabled,
+        .sf-enterprise-shell .sf-client-icon-action:disabled,
+        .sf-enterprise-shell button[title]:not(.sf-has-text):has(> svg:only-child):disabled { color:#94a3b8 !important; opacity:1 !important; cursor:not-allowed !important; }
+        .sf-enterprise-shell .sf-icon-action-edit,
+        .sf-enterprise-shell button[title^="Editar"]:has(> svg:only-child) { color:#2563eb !important; }
+        .sf-enterprise-shell .sf-icon-action-edit:hover:not(:disabled),
+        .sf-enterprise-shell button[title^="Editar"]:has(> svg:only-child):hover:not(:disabled) { background:#eff6ff !important; }
+        .sf-enterprise-shell .sf-icon-action-delete,
+        .sf-enterprise-shell button[title^="Eliminar"]:has(> svg:only-child),
+        .sf-enterprise-shell button[title^="Quitar"]:has(> svg:only-child) { color:#dc2626 !important; }
+        .sf-enterprise-shell .sf-icon-action-delete:hover:not(:disabled),
+        .sf-enterprise-shell button[title^="Eliminar"]:has(> svg:only-child):hover:not(:disabled),
+        .sf-enterprise-shell button[title^="Quitar"]:has(> svg:only-child):hover:not(:disabled) { background:#fef2f2 !important; }
+        .sf-enterprise-shell .sf-icon-action-copy,
+        .sf-enterprise-shell button[title^="Duplicar"]:has(> svg:only-child),
+        .sf-enterprise-shell button[title^="Copiar"]:has(> svg:only-child) { color:#7c3aed !important; }
+        .sf-enterprise-shell .sf-icon-action-copy:hover:not(:disabled),
+        .sf-enterprise-shell button[title^="Duplicar"]:has(> svg:only-child):hover:not(:disabled),
+        .sf-enterprise-shell button[title^="Copiar"]:has(> svg:only-child):hover:not(:disabled) { background:#f5f3ff !important; }
+        .sf-enterprise-shell .sf-icon-action-view,
+        .sf-enterprise-shell button[title^="Ver"]:has(> svg:only-child),
+        .sf-enterprise-shell button[title^="Buscar"]:has(> svg:only-child),
+        .sf-enterprise-shell button[title^="Filtrar"]:has(> svg:only-child) { color:#334155 !important; }
+        .sf-enterprise-shell .sf-icon-action-confirm,
+        .sf-enterprise-shell button[title^="Confirmar"]:has(> svg:only-child),
+        .sf-enterprise-shell button[title^="Enviar"]:has(> svg:only-child) { color:#16a34a !important; }
+        .sf-enterprise-shell .sf-icon-action-confirm:hover:not(:disabled),
+        .sf-enterprise-shell button[title^="Confirmar"]:has(> svg:only-child):hover:not(:disabled),
+        .sf-enterprise-shell button[title^="Enviar"]:has(> svg:only-child):hover:not(:disabled) { background:#f0fdf4 !important; }
+        .sf-enterprise-shell .sf-icon-action-warning,
+        .sf-enterprise-shell button[title^="Advertir"]:has(> svg:only-child) { color:#d97706 !important; }
+        .sf-enterprise-shell .sf-icon-action-secondary { color:#7c3aed !important; }
+        .sf-enterprise-shell table td:has(button[title]:not(.sf-has-text):has(> svg:only-child)) > div.flex { gap:3px !important; }
+        .sf-enterprise-shell .sf-client-more { position:relative; }
+        .sf-enterprise-shell .sf-client-more > summary { list-style:none; cursor:pointer; font-size:20px; }
+        .sf-enterprise-shell .sf-client-more > summary::-webkit-details-marker { display:none; }
+        .sf-enterprise-shell .sf-client-more-menu { position:absolute; z-index:25; right:0; top:36px; display:none; width:190px; padding:5px; border:1px solid #dce7ec; border-radius:8px; background:#fff; box-shadow:0 12px 24px rgba(15,34,67,.14); }
+        .sf-enterprise-shell .sf-client-more[open] .sf-client-more-menu { display:block; }
+        .sf-enterprise-shell .sf-client-more-menu button { display:flex; align-items:center; width:100%; gap:.5rem; padding:.48rem .55rem; border-radius:5px; color:#40516b; font-size:12px; font-weight:800; text-align:left; }
+        .sf-enterprise-shell .sf-client-more-menu button:hover { background:#f1f7f7; box-shadow:none; }
+        .sf-enterprise-shell .sf-client-more-menu button:disabled { opacity:.45; cursor:not-allowed; }
+        .sf-enterprise-shell .sf-client-more-menu .sf-client-more-danger { color:#c53535; }
+        /* Paginación administrativa unificada: las listas grandes no usan scroll infinito. */
+        .sf-enterprise-shell .sf-pagination { background:#fff; }
+        .sf-enterprise-shell .sf-pagination button { display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:28px; padding:0 .45rem; border:1px solid #e1e8ee; border-radius:5px; background:#fff; color:#52647b; font-size:12px; font-weight:800; line-height:1; box-shadow:none; }
+        .sf-enterprise-shell .sf-pagination button:hover:not(:disabled) { border-color:#99d1c9; background:#f1fbfa; color:#087c76; }
+        .sf-enterprise-shell .sf-pagination button:disabled { opacity:.4; cursor:not-allowed; }
+        .sf-enterprise-shell .sf-pagination .sf-pagination-active { border-color:#0f8d87; background:#0f8d87; color:#fff; }
+        .sf-enterprise-shell .sf-pagination .sf-pagination-active:hover { background:#08766f; color:#fff; }
+        /* Sidebar único: jerarquía compacta, grupos expandibles y ruta activa visible. */
+        .sf-enterprise-shell .sf-sidebar-nav { scrollbar-width:thin; scrollbar-color:rgba(203,216,235,.45) transparent; }
+        .sf-enterprise-shell .sf-sidebar-group { margin-bottom:3px; }
+        .sf-enterprise-shell .sf-sidebar-group-trigger,
+        .sf-enterprise-shell .sf-sidebar-entry { display:flex; align-items:center; width:100%; min-height:40px; gap:.7rem; padding:0 .7rem; border-radius:6px; color:#cbd8eb; font-size:12px; font-weight:800; text-align:left; }
+        .sf-enterprise-shell .sf-sidebar-group-trigger:hover,
+        .sf-enterprise-shell .sf-sidebar-entry:hover { background:rgba(255,255,255,.08); color:#fff; box-shadow:none; }
+        .sf-enterprise-shell .sf-sidebar-group-active { color:#fff; background:rgba(35,105,190,.34); }
+        .sf-enterprise-shell .sf-sidebar-children { display:grid; gap:1px; margin:.15rem 0 .35rem 1.05rem; padding-left:.7rem; border-left:1px solid rgba(203,216,235,.22); }
+        .sf-enterprise-shell .sf-sidebar-child { position:relative; display:flex; align-items:center; min-height:33px; padding:0 .65rem; border-radius:5px; color:#aebed6; font-size:12px; font-weight:700; text-align:left; }
+        .sf-enterprise-shell .sf-sidebar-child:hover { color:#fff; background:rgba(255,255,255,.07); box-shadow:none; }
+        .sf-enterprise-shell .sf-sidebar-child-active { color:#fff; background:rgba(67,198,160,.13); font-weight:900; }
+        .sf-enterprise-shell .sf-sidebar-child-active::before { position:absolute; left:-.76rem; width:2px; height:18px; border-radius:2px; background:#43c6a0; content:''; }
+        .sf-enterprise-shell .sf-sidebar-section { margin-top:.7rem; padding-top:.65rem; border-top:1px solid rgba(226,232,240,.14); }
+        .sf-enterprise-shell .sf-sidebar-section > p { margin:0 0 .22rem; padding:0 .7rem; color:#8095b5; font-size:12px; font-weight:900; letter-spacing:.09em; text-transform:uppercase; }
+        .sf-enterprise-shell .sf-sidebar-count { display:inline-flex; min-width:18px; height:18px; align-items:center; justify-content:center; border-radius:999px; background:#e84b4b; padding:0 .3rem; color:#fff; font-size:12px; font-weight:900; }
+        /* Arquitectura global de ventanas: los workspaces ocupan la altura útil y sólo su body puede desplazarse. */
+        .sf-enterprise-shell .sf-modal-overlay { isolation:isolate; }
+        .sf-enterprise-shell .sf-modal-panel { max-height:calc(calc(100*var(--sf-1vh,1dvh)) - 2rem); min-height:0; }
+        /* Avisos y confirmaciones: un único patrón para todo SeniorFlow. */
+        .sf-enterprise-shell .sf-modal-panel.sf-system-dialog { width:min(480px,calc(calc(100*var(--sf-1vw,1vw)) - 2rem)); border:1px solid #e5e7eb; border-radius:12px; box-shadow:0 10px 30px rgba(15,23,42,.08); }
+        .sf-enterprise-shell .sf-system-dialog > .sf-modal-header { min-height:108px; padding:20px 18px 20px 34px; border-bottom:1px solid #e5e7eb; }
+        .sf-enterprise-shell .sf-system-dialog .sf-modal-header h2 { color:#182642; font-size:16px; font-weight:800; }
+        .sf-enterprise-shell .sf-system-dialog .sf-modal-header-icon { background:#eef5ff; color:#2563eb; }
+        .sf-enterprise-shell .sf-system-dialog-warning .sf-modal-header-icon { background:#fff6df; color:#c96a00; }
+        .sf-enterprise-shell .sf-system-dialog-error .sf-modal-header-icon { background:#fff0f0; color:#dc2626; }
+        .sf-enterprise-shell .sf-system-dialog-success .sf-modal-header-icon { background:#e8f8f2; color:#07856e; }
+        .sf-enterprise-shell .sf-system-dialog > .sf-modal-header > button { width:34px; height:34px; padding:0; border-radius:6px; color:#94a3b8; }
+        .sf-enterprise-shell .sf-system-dialog > .sf-modal-header > button:hover { background:#f1f5f9; color:#475569; }
+        .sf-enterprise-shell .sf-system-dialog > .sf-modal-body { padding:26px 34px 0; overflow:visible; }
+        .sf-enterprise-shell .sf-system-dialog-content { min-height:92px; }
+        .sf-enterprise-shell .sf-system-dialog-actions { margin:24px -34px 0; padding:20px 34px 26px; border-top:1px solid #e5e7eb; }
+        .sf-enterprise-shell .sf-system-dialog-accept { min-width:104px; border:1px solid #087b73; background:#0b827a; box-shadow:0 4px 10px rgba(11,130,122,.16); }
+        .sf-enterprise-shell .sf-system-dialog-accept:hover { background:#076e68; }
+        .sf-enterprise-shell .sf-system-dialog-cancel { min-width:94px; }
+        @media (max-width:520px) {
+          .sf-enterprise-shell .sf-system-dialog > .sf-modal-header { min-height:auto; padding:16px 16px; }
+          .sf-enterprise-shell .sf-system-dialog > .sf-modal-body { padding:20px 20px 0; }
+          .sf-enterprise-shell .sf-system-dialog-actions { margin:20px -20px 0; padding:16px 20px 20px; }
+        }
+        .sf-enterprise-shell .sf-modal-panel.sf-modal-fullscreen { width:calc(calc(100*var(--sf-1vw,1vw)) - 1rem); height:calc(calc(100*var(--sf-1vh,1dvh)) - 1rem); max-width:none; max-height:calc(calc(100*var(--sf-1vh,1dvh)) - 1rem); min-height:0; }
+        .sf-enterprise-shell .sf-modal-panel.sf-modal-fullscreen > .sf-modal-body { display:flex; flex:1 1 auto; min-width:0; min-height:0; overflow:auto; }
+        .sf-enterprise-shell .sf-modal-panel > .sf-modal-body { min-width:0; min-height:0; }
+        .sf-enterprise-shell .sf-modal-panel > .sf-modal-footer { flex:0 0 auto; }
+        .sf-enterprise-shell .sf-modal-header h2 { min-width:0; line-height:1.2; overflow-wrap:anywhere; }
+        .sf-enterprise-shell .sf-modal-body button:not([aria-label]),
+        .sf-enterprise-shell .sf-modal-footer button:not([aria-label]) { min-width:0; max-width:100%; height:auto; min-height:2rem; white-space:normal; overflow-wrap:anywhere; text-align:center; line-height:1.2; }
+        .sf-enterprise-shell .sf-modal-body button:not([aria-label]) > span,
+        .sf-enterprise-shell .sf-modal-footer button:not([aria-label]) > span { min-width:0; overflow-wrap:anywhere; }
+        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal { border:3px solid #f59e0b; box-shadow:0 24px 70px rgba(146,64,14,.34); }
+        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-header { background:#fef3c7 !important; border-bottom-color:#f59e0b !important; }
+        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-header h2 { color:#92400e !important; }
+        .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal > .sf-modal-header { background:#eff6ff !important; border-bottom-color:#bfdbfe !important; }
+        .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal > .sf-modal-header { background:#ecfdf5 !important; border-bottom-color:#a7f3d0 !important; }
+        .sf-enterprise-shell .sf-modal-fullscreen .sf-product-workspace { width:100%; max-width:none; min-height:100%; margin:0; padding:14px clamp(14px,calc(2*var(--sf-1vw,1vw)),34px) 76px; }
+        .sf-enterprise-shell .sf-modal-fullscreen .sf-product-workspace > div { max-width:none; }
+        .sf-enterprise-shell .sf-modal-fullscreen .sf-client-account-layout,
+        .sf-enterprise-shell .sf-modal-fullscreen .sf-pv-workspace { width:100%; max-width:none; }
+        /* Extracto de cuenta: una fila compacta por movimiento y detalle sólo al expandir. */
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout { gap:10px; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child { border:1px solid #dce8e7; border-radius:8px; background:#fff; padding:12px 14px; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .mt-3.grid { display:flex; gap:0; margin-top:10px; border-top:1px solid #e5eeed; border-bottom:1px solid #e5eeed; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .mt-3.grid > div { flex:1; border:0; border-radius:0; background:transparent; padding:7px 12px; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .mt-3.grid > div + div { border-left:1px solid #e5eeed; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .mt-3.flex { margin-top:10px; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions { display:flex !important; flex-wrap:wrap !important; align-items:center !important; column-gap:8px !important; row-gap:8px !important; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions > button { flex:0 0 auto !important; min-width:max-content !important; width:max-content !important; display:inline-flex !important; margin:0 !important; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions > .sf-client-update-price-action { margin-left:12px !important; position:relative !important; z-index:1 !important; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .mt-3.flex > button { min-height:31px; padding:.38rem .6rem; border-radius:5px; border-color:#d8e4e6; background:#fff; color:#52647b; box-shadow:none; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .mt-3.flex > button:nth-child(5) { border-color:#0f8d87; background:#0f8d87; color:#fff; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .sf-client-account-actions > .sf-client-update-price-action { min-width:max-content !important; width:max-content !important; min-height:31px !important; padding:.38rem .75rem !important; border:1px solid #dc2626 !important; border-radius:5px !important; background:#dc2626 !important; color:#fff !important; opacity:1 !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .sf-client-account-actions > .sf-client-update-price-action:hover:not(:disabled) { background:#b91c1c !important; border-color:#b91c1c !important; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .sf-client-account-actions > .sf-client-update-price-action:disabled { background:#fecaca !important; border-color:#fca5a5 !important; color:#991b1b !important; opacity:1 !important; cursor:not-allowed !important; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions > .sf-client-follow-up-action { border-color:#4338ca !important; background:#4f46e5 !important; color:#fff !important; box-shadow:0 1px 2px rgba(49,46,129,.24) !important; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions > .sf-client-follow-up-action:hover { border-color:#3730a3 !important; background:#3730a3 !important; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions > .sf-client-invoice-action { border-color:#075985 !important; background:#0369a1 !important; color:#fff !important; box-shadow:0 1px 2px rgba(7,89,133,.24) !important; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions > .sf-client-invoice-action:hover:not(:disabled) { border-color:#0c4a6e !important; background:#075985 !important; }
+        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions > .sf-client-invoice-action:disabled { border-color:#cbd5e1 !important; background:#e2e8f0 !important; color:#64748b !important; opacity:1 !important; cursor:not-allowed !important; }
+        .sf-enterprise-shell .sf-client-receipt-open-button { display:inline-flex !important; flex:0 0 auto !important; align-items:center !important; justify-content:center !important; min-width:76px !important; width:auto !important; height:30px !important; padding:0 9px !important; white-space:nowrap !important; line-height:1 !important; }
+        .sf-enterprise-shell .sf-receipt-preview-actions { flex:0 0 auto; min-width:max-content; }
+        .sf-enterprise-shell .sf-receipt-preview-pdf-button { display:inline-flex !important; flex:0 0 auto !important; align-items:center !important; justify-content:center !important; min-width:118px !important; width:auto !important; height:40px !important; padding:0 12px !important; white-space:nowrap !important; line-height:1 !important; }
+        .sf-enterprise-shell .sf-client-account-history-card { border-radius:8px; border-color:#dfe8ee; }
+        .sf-enterprise-shell .sf-client-account-history { overflow-x:hidden !important; overflow-y:auto !important; }
+        @media (min-width:1024px) {
+          .sf-enterprise-shell .sf-clients-toolbar { display:grid !important; grid-template-columns:minmax(320px,1fr) max-content; align-items:center; }
+          .sf-enterprise-shell .sf-clients-toolbar > .w-full { width:100% !important; max-width:none !important; }
+          .sf-enterprise-shell .sf-clients-toolbar-actions { margin-left:0 !important; flex-wrap:nowrap !important; justify-content:flex-end; }
+          .sf-enterprise-shell .sf-clients-toolbar-actions button { white-space:nowrap; }
+        }
+        .sf-enterprise-shell .sf-client-account-row { min-height:52px; padding:7px 12px; border-bottom:1px solid #edf1f4; gap:8px; }
+        .sf-enterprise-shell .sf-client-account-row:hover { background:#f7fbfb; }
+        .sf-enterprise-shell .sf-account-expand { display:inline-grid; width:24px; height:24px; place-items:center; border:1px solid #dce7ec; border-radius:5px; background:#fff; color:#547088; }
+        .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .min-w-0.flex-1 > :nth-child(n+3),
+        .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .shrink-0 > :nth-child(n+3) { display:none; }
+        .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .min-w-0.flex-1 > p { margin-top:0; font-size:12px; }
+        .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .shrink-0 > p:first-child { display:none; }
+        .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .shrink-0 > p:nth-child(2) { font-variant-numeric:tabular-nums; font-size:14px; }
+        .sf-enterprise-shell .sf-client-account-row.is-expanded { background:#fbfdfd; padding-top:12px; padding-bottom:12px; }
+        /* Lenguaje visual Windows 11: una jerarquía tranquila, superficies neutras y un solo acento. */
+        .sf-enterprise-shell { --sf-win-accent:var(--sfw-accent); --sf-win-accent-hover:var(--sfw-accent-hover); --sf-win-surface:#ffffff; --sf-win-canvas:#f5f6f8; --sf-win-border:#d1d5db; font-family:Manrope,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; font-weight:500; }
+        .sf-enterprise-shell .font-black { font-weight:600 !important; }
+        .sf-enterprise-shell .font-bold { font-weight:500 !important; }
+        .sf-enterprise-shell h1, .sf-enterprise-shell h2, .sf-enterprise-shell h3, .sf-enterprise-shell .sf-modal-header h2 { font-weight:600 !important; }
+        .sf-enterprise-shell button, .sf-enterprise-shell .btn { font-weight:600; }
+        .sf-enterprise-shell .sf-modal-overlay { background:rgba(29,35,46,.42) !important; backdrop-filter:blur(10px) saturate(1.04); }
+        .sf-enterprise-shell .sf-modal-panel { border:1px solid rgba(255,255,255,.72); border-radius:10px; box-shadow:0 24px 64px rgba(15,23,42,.28),0 2px 8px rgba(15,23,42,.12); }
+        .sf-enterprise-shell .sf-modal-panel > .sf-modal-header { min-height:56px; padding:0 14px 0 18px; border-bottom:1px solid #e5e7eb; background:rgba(255,255,255,.96) !important; }
+        .sf-enterprise-shell .sf-modal-header h2 { font-size:14px; font-weight:600; letter-spacing:0; }
+        .sf-enterprise-shell .sf-modal-header > button { display:grid; width:32px; height:32px; place-items:center; padding:0; border-radius:5px; color:#526070; }
+        .sf-enterprise-shell .sf-modal-header > button:hover { background:#c42b1c; color:#fff; }
+        .sf-enterprise-shell .sf-modal-body { background:var(--sf-win-canvas); }
+        .sf-enterprise-shell .sf-modal-panel input:not([type="checkbox"]):not([type="radio"]),
+        .sf-enterprise-shell .sf-modal-panel select,
+        .sf-enterprise-shell .sf-modal-panel textarea { border-color:#cfd4dc !important; border-radius:5px !important; background:#fff; box-shadow:inset 0 0 0 1px rgba(15,23,42,.015); }
+        .sf-enterprise-shell .sf-modal-panel input:not([type="checkbox"]):not([type="radio"]):focus,
+        .sf-enterprise-shell .sf-modal-panel select:focus,
+        .sf-enterprise-shell .sf-modal-panel textarea:focus { border-color:var(--sf-win-accent) !important; box-shadow:0 0 0 2px rgba(var(--sfw-accent-rgb), .18) !important; }
+        .sf-enterprise-shell .sf-modal-panel button.bg-blue-600,
+        .sf-enterprise-shell .sf-modal-panel button.bg-indigo-600 { background:var(--sf-win-accent) !important; border-radius:5px !important; box-shadow:none !important; }
+        .sf-enterprise-shell .sf-modal-panel button.bg-blue-600:hover,
+        .sf-enterprise-shell .sf-modal-panel button.bg-indigo-600:hover { background:var(--sf-win-accent-hover) !important; }
+        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal { border:1px solid #d1d5db; border-left:4px solid #d97706; box-shadow:0 24px 64px rgba(15,23,42,.28),0 2px 8px rgba(15,23,42,.12); }
+        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-header { background:#fff !important; border-bottom-color:#e5e7eb !important; }
+        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-header h2 { color:#1f2937 !important; }
+        .sf-enterprise-shell .sf-product-workspace { gap:0; padding-top:12px; background:#f5f6f8; }
+        .sf-enterprise-shell .sf-product-workspace > div { margin-top:10px; }
+        .sf-enterprise-shell .sf-product-workspace > div:first-child { border-color:#f3c77d !important; background:#fff8e8 !important; border-radius:7px; }
+        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] { min-height:78px; border-color:#d6dbe2; border-radius:7px; background:#fff; }
+        .sf-enterprise-shell .sf-product-stock,
+        .sf-enterprise-shell .sf-product-general,
+        .sf-enterprise-shell .sf-product-pricing,
+        .sf-enterprise-shell .sf-product-providers,
+        .sf-enterprise-shell .sf-product-final-price { border-color:#d8dde5; border-radius:7px; box-shadow:none; }
+        .sf-enterprise-shell .sf-product-providers > div:first-child { background:#f8fafc; border-bottom-color:#d8dde5; }
+        /* Producto: modal compacto. Conserva todos los controles, pero les da una jerarquía de trabajo clara. */
+        .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal,
+        .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal,
+        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal { width:min(1240px,calc(calc(100*var(--sf-1vw,1vw)) - 32px)) !important; max-width:1240px !important; max-height:calc(92*var(--sf-1vh,1dvh)) !important; border:1px solid #e5e7eb !important; border-radius:12px !important; background:#fff !important; }
+        .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal > .sf-modal-header,
+        .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal > .sf-modal-header,
+        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-header { min-height:58px !important; padding:0 20px !important; background:#fff !important; border-bottom-color:#e5e7eb !important; }
+        .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal .sf-modal-header h2,
+        .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal .sf-modal-header h2,
+        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal .sf-modal-header h2 { color:#1f2937 !important; font-size:20px !important; font-weight:700 !important; }
+        .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal > .sf-modal-body,
+        .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal > .sf-modal-body,
+        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-body { padding:0 !important; background:#f3f3f3 !important; overflow-y:auto !important; }
+        .sf-enterprise-shell .sf-product-workspace { display:flex !important; flex-direction:column; max-width:none !important; margin:0 !important; padding:14px 16px 12px !important; background:#f3f3f3 !important; }
+        .sf-enterprise-shell .sf-product-workspace > div { margin-top:10px !important; }
+        .sf-enterprise-shell .sf-product-notice { order:0; min-height:38px; padding:8px 11px !important; background:#fff8e8 !important; border-color:#f1c97d !important; }
+        .sf-enterprise-shell .sf-product-notice svg { width:17px; height:17px; }
+        .sf-enterprise-shell .sf-product-notice p:first-child { font-size:12px !important; }
+        .sf-enterprise-shell .sf-product-notice p:last-child { font-size:12px !important; }
+        .sf-enterprise-shell .sf-product-general { order:1; grid-template-columns:minmax(0,1.45fr) minmax(220px,.65fr) minmax(220px,.65fr) !important; gap:9px !important; padding:12px !important; background:#fff !important; border:1px solid #e1e5ea !important; border-radius:8px !important; }
+        .sf-enterprise-shell .sf-product-general > h3 { color:#334155 !important; font-size:12px !important; margin-bottom:0 !important; }
+        .sf-enterprise-shell .sf-product-general textarea { min-height:40px !important; }
+        .sf-enterprise-shell .sf-product-stock { order:2; padding:10px 12px !important; background:#fff !important; border:1px solid #e1e5ea !important; border-radius:8px !important; }
+        .sf-enterprise-shell .sf-product-stock h3 { margin-bottom:8px !important; font-size:12px !important; color:#334155 !important; }
+        .sf-enterprise-shell .sf-product-stock > .grid { grid-template-columns:1.15fr 1.35fr .7fr .7fr !important; gap:9px !important; }
+        .sf-enterprise-shell .sf-product-stock .sm\:col-span-3 { grid-column:1 / -1 !important; }
+        .sf-enterprise-shell .sf-product-stock label.inline-flex { padding:6px 8px !important; background:#f8fafc !important; border-color:#dbe3ec !important; color:#334155 !important; }
+        .sf-enterprise-shell .sf-product-images { order:3; padding:10px 12px 11px !important; background:#fff !important; border:1px solid #e1e5ea !important; border-radius:8px !important; }
+        .sf-enterprise-shell .sf-product-images h3 { margin-bottom:7px !important; font-size:12px !important; color:#334155 !important; }
+        .sf-enterprise-shell .sf-product-images > .grid { grid-template-columns:1.45fr .9fr !important; gap:10px !important; }
+        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] { min-height:82px !important; padding:8px !important; background:#fafafa !important; border-color:#d8dee6 !important; }
+        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] .min-h-\[126px\] { min-height:62px !important; }
+        .sf-enterprise-shell .sf-product-images > .grid > div > .mt-3 { margin-top:6px !important; }
+        .sf-enterprise-shell .sf-product-pricing { order:4; padding:10px 12px !important; background:#fff !important; border:1px solid #e1e5ea !important; border-radius:8px !important; }
+        .sf-enterprise-shell .sf-product-pricing h3 { margin-bottom:8px !important; font-size:12px !important; color:#334155 !important; }
+        .sf-enterprise-shell .sf-product-cost-hint { order:5; min-height:0 !important; padding:0 4px; }
+        .sf-enterprise-shell .sf-product-providers { order:6; background:#fff !important; border-color:#dce3ea !important; }
+        .sf-enterprise-shell .sf-product-providers > div:first-child { min-height:48px; padding:8px 11px !important; background:#f8fafc !important; }
+        .sf-enterprise-shell .sf-product-average-cost { order:7; padding:8px 11px !important; background:#f8fafc !important; border-color:#dbe3ec !important; }
+        .sf-enterprise-shell .sf-product-final-price { order:8; padding:10px 12px !important; background:#fff !important; border-color:#b9d7ee !important; }
+        .sf-enterprise-shell .sf-product-final-price input { min-height:38px !important; font-size:20px !important; background:#f5f9ff !important; border-color:#9fc8ef !important; color:#075aa5 !important; }
+        .sf-enterprise-shell .sf-product-final-price > .mt-2 { margin-top:7px !important; padding:6px 8px !important; }
+        .sf-enterprise-shell .sf-product-actions { order:9; position:sticky; bottom:-12px; z-index:12; margin:10px -16px -12px !important; padding:10px 16px !important; background:rgba(255,255,255,.97) !important; border-top:1px solid #dbe3ec !important; box-shadow:0 -7px 16px rgba(15,23,42,.08); }
+        .sf-enterprise-shell .sf-product-actions .btn { min-height:38px !important; border-radius:6px !important; }
+        /* Ajuste final de densidad y contraste del formulario de producto. */
+        .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal > .sf-modal-body,
+        .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal > .sf-modal-body,
+        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-body,
+        .sf-enterprise-shell .sf-product-workspace { background:#e9edf1 !important; }
+        .sf-enterprise-shell .sf-product-general,
+        .sf-enterprise-shell .sf-product-stock,
+        .sf-enterprise-shell .sf-product-images,
+        .sf-enterprise-shell .sf-product-pricing,
+        .sf-enterprise-shell .sf-product-providers,
+        .sf-enterprise-shell .sf-product-final-price { background:#f8fafc !important; border-color:#bec8d3 !important; }
+        .sf-enterprise-shell .sf-product-general { grid-template-columns:repeat(3,minmax(0,1fr)) !important; align-items:end; }
+        .sf-enterprise-shell .sf-product-general > h3,
+        .sf-enterprise-shell .sf-product-general > div:first-of-type { grid-column:1 / -1 !important; }
+        .sf-enterprise-shell .sf-product-general .sf-product-details-field { grid-column:1 / 2; min-width:0; }
+        .sf-enterprise-shell .sf-product-general .sf-product-taxonomy { display:contents !important; }
+        .sf-enterprise-shell .sf-product-general .sf-product-taxonomy > div { min-width:0; }
+        .sf-enterprise-shell .sf-product-general .sf-product-details-field,
+        .sf-enterprise-shell .sf-product-general .sf-product-taxonomy > div { display:flex !important; flex-direction:column !important; align-self:stretch !important; min-width:0; }
+        .sf-enterprise-shell .sf-product-general .sf-product-details-field textarea,
+        .sf-enterprise-shell .sf-product-general .sf-product-taxonomy input { height:36px !important; min-height:36px !important; }
+        .sf-enterprise-shell .sf-product-general .sf-product-taxonomy > div > .flex { flex:1 1 auto; align-items:stretch; }
+        .sf-enterprise-shell .sf-product-general .sf-product-details-field textarea { min-height:36px !important; height:36px !important; padding-top:.45rem !important; padding-bottom:.45rem !important; }
+        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] { min-height:68px !important; height:68px; }
+        .sf-enterprise-shell .sf-product-images > .grid > div:nth-child(2) > div:first-child label > span.block { display:none !important; }
+        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] { border-color:#bfcad5 !important; background:#f4f6f8 !important; }
+        .sf-enterprise-shell .sf-product-images > .grid > div > .mt-3 { margin-top:5px !important; }
+        .sf-enterprise-shell .sf-product-images > .grid > div > .mt-3 button,
+        .sf-enterprise-shell .sf-product-images > .grid > div > .mt-3 label { min-height:28px !important; }
+        .sf-enterprise-shell .sf-product-upload-plus { width:36px !important; height:36px !important; min-height:36px !important; margin:5px auto 0 !important; display:inline-flex !important; align-items:center; justify-content:center; border:1px solid #aebbc8; border-radius:7px; background:#fff; color:#52677d; cursor:pointer; transition:background .15s,border-color .15s,color .15s; }
+        .sf-enterprise-shell .sf-product-upload-plus:hover { background:#eaf3fb; border-color:#6e9dcc; color:#075aa5; }
+        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] { min-height:112px !important; height:auto !important; overflow:visible !important; }
+        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] > .text-center { width:100%; height:100%; display:flex; align-items:center; justify-content:center; }
+        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] > .text-center > div:first-child,
+        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] > .text-center > p { display:none !important; }
+        .sf-enterprise-shell .sf-product-images .min-h-\[126px\] { min-height:58px !important; height:58px !important; }
+        .sf-enterprise-shell .sf-product-images .min-h-\[126px\] .h-24 { height:36px !important; }
+        .sf-enterprise-shell .sf-product-images .min-h-\[126px\] > span { margin-top:2px !important; }
+        .sf-enterprise-shell .sf-product-general input,
+        .sf-enterprise-shell .sf-product-general textarea,
+        .sf-enterprise-shell .sf-product-stock input,
+        .sf-enterprise-shell .sf-product-stock select { border-color:#b9c4cf !important; }
+        @media (max-width:900px) { .sf-enterprise-shell .sf-product-general .sf-product-details-field, .sf-enterprise-shell .sf-product-general .sf-product-taxonomy { grid-column:1 / -1; display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)) !important; } }
+        @media (max-width:900px) {
+          .sf-enterprise-shell .sf-product-general { grid-template-columns:1fr 1fr !important; }
+          .sf-enterprise-shell .sf-product-images > .grid { grid-template-columns:1fr !important; }
+          .sf-enterprise-shell .sf-product-stock > .grid { grid-template-columns:1fr 1fr !important; }
+        }
+        @media (max-width:640px) {
+          .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal,
+          .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal,
+          .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal { width:calc(100*var(--sf-1vw,1vw)) !important; max-height:calc(100*var(--sf-1vh,1dvh)) !important; border-radius:0 !important; }
+          .sf-enterprise-shell .sf-product-workspace { padding:10px !important; }
+          .sf-enterprise-shell .sf-product-general,
+          .sf-enterprise-shell .sf-product-stock > .grid { grid-template-columns:1fr !important; }
+          .sf-enterprise-shell .sf-product-actions { margin-right:-10px !important; margin-left:-10px !important; padding-right:10px !important; padding-left:10px !important; }
+        }
+        .sf-enterprise-shell .sf-purchase-modal .sf-modal-body { padding:12px; background:#f5f6f8; }
+        .sf-enterprise-shell .sf-purchase-workspace { height:min(calc(82*var(--sf-1vh,1dvh)),820px); }
+        .sf-enterprise-shell .sf-purchase-workspace:has(.sf-purchase-empty) { height:auto; min-height:0; }
+        .sf-enterprise-shell .sf-purchase-modal .bg-emerald-50,
+        .sf-enterprise-shell .sf-purchase-modal .bg-emerald-50\/70,
+        .sf-enterprise-shell .sf-purchase-modal .bg-emerald-100\/60 { background:#fff !important; }
+        .sf-enterprise-shell .sf-purchase-modal [class*="border-emerald"] { border-color:#d8dde5 !important; }
+        .sf-enterprise-shell .sf-purchase-modal [class*="text-emerald-8"] { color:#334155 !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-item-header { min-height:46px !important; background:#f8fafc; border-bottom-color:#d8dde5; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-empty { padding:38px 16px; color:#64748b; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action-add { background:var(--sf-win-accent) !important; border-color:var(--sf-win-accent) !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action-manual { background:#fff !important; border-color:#9abfe8 !important; color:#075aa5 !important; }
+        /* Compra directa: variante Fluent Windows 11. Sólo presentación; no modifica flujos ni cálculos. */
+        .sf-enterprise-shell .sf-modal-panel.sf-purchase-modal { width:min(880px,calc(calc(100*var(--sf-1vw,1vw)) - 32px)) !important; max-width:880px !important; border:1px solid #e6e6e6 !important; border-radius:12px !important; box-shadow:0 8px 32px rgba(0,0,0,.12) !important; font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif !important; }
+        .sf-enterprise-shell .sf-purchase-modal > .sf-modal-header { min-height:72px !important; padding:0 22px 0 24px !important; background:#fff !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-modal-header h2 { color:#1f1f1f !important; font-size:28px !important; font-weight:700 !important; }
+        .sf-enterprise-shell .sf-purchase-modal > .sf-modal-body { padding:20px 24px 18px !important; background:#f3f3f3 !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace { gap:16px !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace > .space-y-2 { padding:16px !important; border:1px solid #e6e6e6 !important; border-radius:8px !important; background:#fff !important; }
+        .sf-enterprise-shell .sf-purchase-modal label { color:#605e5c !important; font-size:12px !important; font-weight:600 !important; letter-spacing:.5px !important; }
+        .sf-enterprise-shell .sf-purchase-modal input:not([type="checkbox"]), .sf-enterprise-shell .sf-purchase-modal select { min-height:36px !important; height:36px !important; border-color:#d1d1d1 !important; border-radius:6px !important; color:#1f1f1f !important; font-size:14px !important; box-shadow:none !important; }
+        .sf-enterprise-shell .sf-purchase-modal input:not([type="checkbox"]):hover, .sf-enterprise-shell .sf-purchase-modal select:hover { border-color:#8a8886 !important; }
+        .sf-enterprise-shell .sf-purchase-modal input:not([type="checkbox"]):focus, .sf-enterprise-shell .sf-purchase-modal select:focus { border-color:var(--sfw-accent) !important; box-shadow:0 0 0 1px var(--sfw-accent) !important; }
+        .sf-enterprise-shell .sf-purchase-modal input[type="checkbox"] { width:18px !important; height:18px !important; accent-color:var(--sfw-accent); }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-item-header { min-height:48px !important; padding:10px 16px !important; background:#fff !important; border-bottom:1px solid #edebe9 !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-item-title { color:#1f1f1f !important; font-size:14px !important; font-weight:700 !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action { height:32px !important; min-height:32px !important; border:1px solid #d1d1d1 !important; border-radius:6px !important; background:#f3f3f3 !important; color:#1f1f1f !important; font-size:14px !important; font-weight:600 !important; box-shadow:none !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action-add { background:var(--sfw-accent) !important; border-color:var(--sfw-accent) !important; color:#fff !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action-add:hover { background:var(--sfw-accent-hover) !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-empty { display:grid !important; min-height:220px !important; place-items:center !important; border:1.5px dashed #c8c6c4 !important; border-radius:8px !important; background:#fafafa !important; color:#605e5c !important; font-size:14px !important; font-weight:500 !important; }
+        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid { border:0 !important; border-top:1px solid #edebe9 !important; border-radius:0 !important; background:#fff !important; padding:16px 0 0 !important; }
+        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid button { min-height:36px !important; border-radius:6px !important; background:var(--sfw-accent) !important; box-shadow:none !important; font-size:14px !important; font-weight:600 !important; }
+        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid button:hover:not(:disabled) { background:var(--sfw-accent-hover) !important; }
+        /* Ajuste de densidad: la tabla es el área central del modal, nunca una franja comprimida. */
+        .sf-enterprise-shell .sf-modal-panel.sf-purchase-modal { width:min(1160px,calc(calc(100*var(--sf-1vw,1vw)) - 32px)) !important; max-width:1160px !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-modal-header h2 { font-size:28px !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace,
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace:has(.sf-purchase-empty) { height:auto !important; min-height:0 !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-items-panel { flex:0 0 auto !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-items-scroll { height:min(360px,calc(36*var(--sf-1vh,1dvh))) !important; max-height:min(360px,calc(36*var(--sf-1vh,1dvh))) !important; min-height:0 !important; flex:0 0 auto !important; overflow-y:auto !important; scrollbar-gutter:stable; overscroll-behavior:contain; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-items-scroll::-webkit-scrollbar { width:12px; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-items-scroll::-webkit-scrollbar-thumb { background:#94a3b8; border:2px solid #e5e7eb; border-radius:8px; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace > .space-y-2,
+        .sf-enterprise-shell .sf-purchase-modal .bg-emerald-100\/60,
+        .sf-enterprise-shell .sf-purchase-modal .bg-emerald-100\/70,
+        .sf-enterprise-shell .sf-purchase-modal .bg-emerald-50 { background:#f9fafb !important; border-color:#e5e7eb !important; }
+        .sf-enterprise-shell .sf-purchase-modal .flex-1.min-h-0.overflow-y-auto { min-height:280px !important; overflow-x:auto !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-empty { min-height:0 !important; height:min(390px,calc(40*var(--sf-1vh,1dvh))) !important; margin:0 !important; }
+        .sf-enterprise-shell .sf-purchase-modal .hidden.lg\\:grid,
+        .sf-enterprise-shell .sf-purchase-modal .divide-y > div > .grid { grid-template-columns:var(--sf-pu-cols, 64px minmax(170px,1.4fr) 92px 58px 54px 100px 58px 70px 140px 32px) !important; min-width:868px !important; }
+        .sf-enterprise-shell .sf-purchase-modal .hidden.lg\\:grid { background:#f3f4f6 !important; color:#374151 !important; font-size:12px !important; }
+        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid { background:#fff !important; }
+        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid > div:first-child { min-width:310px; }
+        /* Compra directa: opciones compactas, sin tarjetas menta ni secciones duplicadas. */
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace > .space-y-2 > .bg-emerald-50 { background:#f9fafb !important; border-color:#e5e7eb !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:9px 2px 2px; border-top:1px solid #e5e7eb; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options > label { display:inline-flex; align-items:center; gap:7px; color:#374151 !important; font-size:12px !important; font-weight:600 !important; letter-spacing:0 !important; white-space:nowrap; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options input[type="checkbox"] { width:16px !important; height:16px !important; margin:0 !important; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options .sf-purchase-price-mode { display:grid !important; grid-template-columns:auto minmax(180px,1fr); align-items:center; min-width:320px; margin-left:auto; white-space:normal; }
+        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options .sf-purchase-price-mode span { color:#605e5c; }
+        @media (max-width:900px) { .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options .sf-purchase-price-mode { width:100%; margin-left:0; } }
+        @media (max-width:767px) {
+          .sf-enterprise-shell .sf-modal-overlay { padding:0; }
+          .sf-enterprise-shell .sf-modal-panel.sf-modal-fullscreen { width:calc(100*var(--sf-1vw,1vw)); height:calc(100*var(--sf-1vh,1dvh)); max-height:calc(100*var(--sf-1vh,1dvh)); border-radius:0; }
+          .sf-enterprise-shell .sf-modal-fullscreen .sf-product-workspace { padding:10px 10px 74px; }
+        }
+        @media (max-width:767px) {
+          .sf-enterprise-shell .sf-module-clients { overflow:auto; }
+          .sf-enterprise-shell .sf-clients-list { overflow-x:auto; }
+          .sf-enterprise-shell .sf-clients-kpis .sf-stat-card { min-height:66px; }
+        }
+        @media (max-height:800px) and (min-width:768px) {
+          .sf-enterprise-shell .sf-pv-workspace { padding-top:7px; padding-bottom:7px; gap:6px; }
+          .sf-enterprise-shell .sf-pv-context .card { padding:7px 10px; }
+          .sf-enterprise-shell .sf-pv-context .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top:.3rem; }
+          .sf-enterprise-shell .sf-punto-venta-items.sf-pv-items { min-height:220px; }
+          .sf-enterprise-shell .sf-pv-summary > div { padding:6px 9px; }
+        }
+        @media (max-width:900px) {
+          .sf-enterprise-shell .sf-product-stock > .grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+          .sf-enterprise-shell .sf-product-stock .sm\:col-span-3 { grid-column:1 / -1; }
+          .sf-enterprise-shell .sf-product-general { grid-template-columns:1fr; }
+        }
+        @media (max-width:640px) {
+          .sf-enterprise-shell .sf-product-workspace { padding:10px; padding-bottom:76px; }
+          .sf-enterprise-shell .sf-product-stock > .grid { grid-template-columns:1fr; }
+          .sf-enterprise-shell .sf-product-stock .sm\:col-span-2,
+          .sf-enterprise-shell .sf-product-stock .sm\:col-span-3 { grid-column:auto; }
+          .sf-enterprise-shell .sf-product-actions .btn-primary { min-width:0; }
+          .sf-enterprise-shell .sf-pv-summary { grid-template-columns:1fr; }
+          .sf-enterprise-shell .sf-punto-venta-items.sf-pv-items { min-height:300px; }
+          .sf-enterprise-shell .sf-modal-fullscreen .sf-modal-body:has(.sf-inventory-selector) { overflow:auto; padding:8px; }
+          .sf-enterprise-shell .sf-inventory-selector { min-height:520px; }
+        }
+        @media (max-width:1023px) {
+          .sf-enterprise-shell .sf-cash-actions { grid-template-columns:repeat(3,minmax(0,1fr)); }
+        }
+        @media (max-width:767px) {
+          .sf-enterprise-shell .sf-cash-actions { display:none; }
+        }
+        @media (max-width:767px) {
+          .sf-enterprise-shell .sf-sidebar { display:none; }
+          .sf-enterprise-shell .sf-mobile-nav { display:flex; }
+          .sf-enterprise-shell .sf-main { margin-left:0; max-height:none; overflow:visible; padding-bottom:5rem; }
+        }
+        @media (min-width:768px) {
+          .sf-enterprise-shell { height:calc(100*var(--sf-1vh,1vh)); min-height:calc(100*var(--sf-1vh,1vh)); overflow:hidden; padding-bottom:0 !important; }
+          .sf-enterprise-shell .sf-topbar { height:70px; min-height:70px; }
+          .sf-enterprise-shell .sf-main { margin-left:var(--sf-menu-ancho,248px); width:calc(100% - var(--sf-menu-ancho,248px)); height:calc(calc(100*var(--sf-1vh,1vh)) - 70px); min-height:calc(calc(100*var(--sf-1vh,1vh)) - 70px); max-height:calc(calc(100*var(--sf-1vh,1vh)) - 70px); box-sizing:border-box; }
+          .sf-enterprise-shell .sf-topbar { margin-left:var(--sf-menu-ancho,248px); }
+          .sf-enterprise-shell .sf-mobile-nav { display:none; }
+        }
+        @media (min-width:768px) and (max-height:820px) {
+          .sf-enterprise-shell { height:calc(100*var(--sf-1vh,1dvh)); min-height:calc(100*var(--sf-1vh,1dvh)); }
+          .sf-enterprise-shell .sf-sidebar > div:first-child { height:58px !important; }
+          .sf-enterprise-shell .sf-topbar { height:58px !important; min-height:58px !important; }
+          .sf-enterprise-shell .sf-topbar > div:first-child { min-height:58px !important; padding-top:0 !important; padding-bottom:0 !important; }
+          .sf-enterprise-shell .sf-main { height:calc(calc(100*var(--sf-1vh,1dvh)) - 58px) !important; min-height:calc(calc(100*var(--sf-1vh,1dvh)) - 58px) !important; max-height:calc(calc(100*var(--sf-1vh,1dvh)) - 58px) !important; padding-top:12px !important; padding-bottom:12px !important; }
+          .sf-enterprise-shell .sf-main > .space-y-5,
+          .sf-enterprise-shell .sf-main > .space-y-6 { gap:.75rem !important; }
+          .sf-enterprise-shell .sf-screen-header { padding-top:.75rem !important; padding-bottom:.75rem !important; }
+        }
+`;
+const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo, proveedores, puede, acciones, dialogo, onResolverDialogo, sinInternet, eventoInstalar }) => {
   const [pila, setPila] = useState([{ p: 'inicio' }]);
   const [visor, setVisor] = useState(null);
   const [trabajando, setTrabajando] = useState('');
@@ -7292,6 +8824,10 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
   const [clienteNuevo, setClienteNuevo] = useState(null);
   const [pruebaArca, setPruebaArca] = useState(null);
   const [itemPresupuesto, setItemPresupuesto] = useState(null);
+  const [itemCompra, setItemCompra] = useState(null);
+  const [masCompra, setMasCompra] = useState(false);
+  const [textoProveedores, setTextoProveedores] = useState('');
+  const [filtroProveedores, setFiltroProveedores] = useState('');
   const pantalla = pila[pila.length - 1];
   const cuerpo = useRef(null);
   const itemsVenta = (venta.form.items || []).filter((item) => textoSeguroTrim(item.descripcion, ''));
@@ -7322,6 +8858,42 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
     }
     guardarLocal(CLAVE_PRESUPUESTO_MOVIL, itemsPresupuesto.length ? JSON.stringify({ usuario: datos.usuario, hora: Date.now(), form: { ...presupuesto.form, items: itemsPresupuesto.map((item) => ({ ...item, imagen: '', logoMarca: '' })) } }) : null);
   }, [presupuesto.form]);
+
+  // La compra queda guardada en el teléfono mientras se arma. Fuera de sus
+  // pantallas se suspende: los cálculos automáticos solo corren con ella a la vista.
+  const { compra, pago } = proveedores;
+  const enCompra = ['compra', 'compraDatos'].includes(pantalla.p) || (['agregar', 'escanear'].includes(pantalla.p) && pantalla.para === 'compra');
+  useEffect(() => { if (!enCompra && compra.abierta && !trabajando) acciones.compraSuspender(); }, [enCompra, compra.abierta]);
+  useEffect(() => {
+    if (!compra.abierta) return;
+    guardarLocal(CLAVE_COMPRA_MOVIL, compra.items.length ? JSON.stringify({ usuario: datos.usuario, hora: Date.now(), compra: compra.borrador }) : null);
+  }, [compra.abierta, compra.huella]);
+  const empezarCompra = async (nombre = '') => {
+    if (!compra.items.length) {
+      let guardada = null;
+      try { guardada = JSON.parse(leerLocal(CLAVE_COMPRA_MOVIL) || 'null'); } catch { /* borrador ilegible */ }
+      if (guardada?.usuario === datos.usuario && Date.now() - guardada.hora < 48 * 3600000 && guardada.compra?.items?.length) {
+        const seguir = await acciones.confirmar(`Hay una compra sin terminar${guardada.compra.proveedor ? ` de ${guardada.compra.proveedor}` : ''}, con ${guardada.compra.items.length} ${guardada.compra.items.length === 1 ? 'producto' : 'productos'}.`, { titulo: '¿Seguir con esa compra?', textoAceptar: 'Seguir' });
+        if (seguir) { acciones.compraIniciar('', guardada.compra); ir('compra'); return; }
+      }
+      guardarLocal(CLAVE_COMPRA_MOVIL, null);
+      acciones.compraIniciar(nombre);
+    } else if (nombre && compra.proveedor && nombre !== compra.proveedor && !(await acciones.confirmar(`Hay una compra sin terminar de ${compra.proveedor}.`, { titulo: '¿Seguir con esa compra?', textoAceptar: 'Seguir' }))) acciones.compraIniciar(nombre);
+    else acciones.compraRetomar();
+    ir('compra');
+  };
+  const registrarCompra = async (opciones = {}) => {
+    if (trabajando) return;
+    setTrabajando('Registrando la compra…');
+    try {
+      if (!(await haySenal(sinInternet))) { acciones.notificar('Sin señal no se puede registrar. La compra queda armada para cuando vuelva.', { tipo: 'warning', titulo: 'Sin señal' }); return; }
+      const hecha = await (opciones.ganancias ? acciones.compraGanancias() : acciones.compraGuardar(opciones));
+      if (hecha?.id) { guardarLocal(CLAVE_COMPRA_MOVIL, null); acciones.compraLimpiar(); reemplazar('listo', { titulo: 'Compra registrada', total: hecha.total, cliente: hecha.proveedor, nombre: `Compra PC-${hecha.numero}`, compraId: hecha.id }); }
+    } catch (error) {
+      console.error('No se pudo registrar la compra', error);
+      acciones.notificar('La compra no terminó de registrarse. Antes de repetirla fijate en la cuenta del proveedor si ya figura.', { tipo: 'error', titulo: 'Revisá la compra' });
+    } finally { setTrabajando(''); }
+  };
 
   // El botón «atrás» del celular vuelve una pantalla en vez de cerrar la app.
   const nivel = useRef(0);
@@ -7380,6 +8952,14 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
   const filtrar = (lista, texto) => { const tokens = tokenizarBusquedaCompuesta(texto); return tokens.length ? lista.filter((x) => coincidePreparado(x.busqueda, tokens)) : lista; };
   const presupuestos = useMemo(() => (puede.presupuestos ? datos.presupuestos : []).map((p) => ({ p, busqueda: prepararCamposBusqueda([p.clienteNombre, p.numero, p.notas]) })).sort((a, b) => new Date(b.p.fecha || 0) - new Date(a.p.fecha || 0)), [datos.presupuestos, puede.presupuestos]);
 
+  const cambiarOpciones = async (cambios) => {
+    if (trabajando) return;
+    const opciones = { ...(visor.opciones || {}), ...cambios };
+    setTrabajando('Armando el PDF…');
+    try { const doc = await acciones.documento('presupuesto', visor.dato, opciones); setVisor((prev) => prev && ({ ...prev, ...doc, opciones })); }
+    catch (error) { console.error('No se pudo rehacer el PDF', error); acciones.notificar('No se pudo armar el PDF con esa opción. Revisá la señal e intentá de nuevo.', { tipo: 'error', titulo: 'PDF no disponible' }); }
+    finally { setTrabajando(''); }
+  };
   const abrirDocumento = async (tipo, dato, titulo) => {
     if (trabajando) return;
     setTrabajando('Preparando el PDF…');
@@ -7418,8 +8998,8 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
       volver();
       return;
     }
-    if (['venta', 'presupuesto'].includes(pantalla.para)) {
-      if (encontrado) (pantalla.para === 'venta' ? acciones.ventaAgregar : acciones.presupuestoAgregar)(encontrado);
+    if (['venta', 'presupuesto', 'compra'].includes(pantalla.para)) {
+      if (encontrado) ({ venta: acciones.ventaAgregar, presupuesto: acciones.presupuestoAgregar, compra: acciones.compraAgregar })[pantalla.para](encontrado);
       else acciones.notificar(`El código ${codigo} no está cargado en ningún producto.`, { tipo: 'warning', titulo: 'No lo encontramos' });
       volver();
       return;
@@ -7494,16 +9074,17 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
       if (hecha?.id) { acciones.ventaVaciar(); reemplazar('listo', { ...resumen, movimiento: hecha.movimiento }); }
     } finally { setTrabajando(''); }
   };
-  const avisoCaja = () => (
-    <div className="sf-m-aviso-caja"><b>La caja está cerrada</b><p>Para vender primero hay que abrirla.</p>{puede.caja ? <button type="button" className="sf-m-btn" onClick={() => { acciones.cajaPreparar(); ir('abrirCaja'); }}>Abrir caja</button> : <p>Pedile a quien la maneja que la abra.</p>}</div>
+  const avisoCaja = (motivo = 'Para vender primero hay que abrirla.') => (
+    <div className="sf-m-aviso-caja"><b>La caja está cerrada</b><p>{motivo}</p>{puede.caja ? <button type="button" className="sf-m-btn" onClick={() => { acciones.cajaPreparar(); ir('abrirCaja'); }}>Abrir caja</button> : <p>Pedile a quien la maneja que la abra.</p>}</div>
   );
 
   const pantallas = {
     // Los productos se suman sin salir: se puede buscar y tocar varios seguidos.
     agregar: () => {
       const alPresupuesto = pantalla.para === 'presupuesto';
-      const puestos = alPresupuesto ? itemsPresupuesto : itemsVenta;
-      const total = alPresupuesto ? presupuesto.resumen.total : venta.total;
+      const aCompra = pantalla.para === 'compra';
+      const puestos = aCompra ? compra.items : alPresupuesto ? itemsPresupuesto : itemsVenta;
+      const total = aCompra ? compra.total : alPresupuesto ? presupuesto.resumen.total : venta.total;
       const tokens = tokenizarBusquedaCompuesta(textoVenta);
       const encontrados = (tokens.length ? productosIndice.filter(({ busqueda }) => coincidePreparado(busqueda, tokens)) : productosIndice).map(({ p }) => p);
       return (
@@ -7513,12 +9094,12 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             <div className="sf-m-buscar-fijo"><BuscadorMovil valor={textoVenta} onCambio={setTextoVenta} texto="Buscar por nombre, código o marca" /></div>
             <ListaMovil key={textoVenta} items={encontrados} vacio="No hay productos que coincidan.">{(p) => {
               const puesto = puestos.find((item) => item.productoId === p.id);
-              const fila = <FilaMovil key={p.id} foto={<FotoMovil producto={p} />} titulo={p.descripcion} detalle={[p.codigo, p.marca].filter(Boolean).join(' · ')} importe={formatearDinero(acciones.precio(p))} nota={obtenerStockActualProducto(p) <= 0 ? 'Sin stock' : `Quedan ${formatearCantidad(obtenerStockActualProducto(p))}`} tono={nivelStock(p)} onClick={() => (alPresupuesto ? acciones.presupuestoAgregar : acciones.ventaAgregar)(p)} />;
+              const fila = <FilaMovil key={p.id} foto={<FotoMovil producto={p} />} titulo={p.descripcion} detalle={[p.codigo, p.marca].filter(Boolean).join(' · ')} importe={aCompra ? '' : formatearDinero(acciones.precio(p))} nota={obtenerStockActualProducto(p) <= 0 ? 'Sin stock' : `Quedan ${formatearCantidad(obtenerStockActualProducto(p))}`} tono={nivelStock(p)} onClick={() => (aCompra ? acciones.compraAgregar : alPresupuesto ? acciones.presupuestoAgregar : acciones.ventaAgregar)(p)} />;
               if (!puesto) return fila;
               return (
                 <div key={p.id} className="sf-m-elegido">
                   {fila}
-                  <div><CantidadMovil cantidad={parseNumeroBasico(puesto.cantidad) || 0} onCambio={(n) => (alPresupuesto ? acciones.presupuestoCambiar({ items: presupuesto.form.items.map((item) => (item.id === puesto.id ? { ...item, cantidad: n } : item)) }) : acciones.ventaItem(puesto.id, { cantidad: n }))} onQuitar={() => (alPresupuesto ? acciones.presupuestoCambiar({ items: presupuesto.form.items.filter((item) => item.id !== puesto.id) }) : acciones.ventaQuitar(puesto.id))} /><b>{formatearDinero(subtotalItemVenta(puesto))}</b></div>
+                  <div><CantidadMovil cantidad={parseNumeroBasico(puesto.cantidad) || 0} onCambio={(n) => (aCompra ? acciones.compraItem(puesto.id, { cantidad: String(n) }) : alPresupuesto ? acciones.presupuestoCambiar({ items: presupuesto.form.items.map((item) => (item.id === puesto.id ? { ...item, cantidad: n } : item)) }) : acciones.ventaItem(puesto.id, { cantidad: n }))} onQuitar={() => (aCompra ? acciones.compraQuitar(puesto.id) : alPresupuesto ? acciones.presupuestoCambiar({ items: presupuesto.form.items.filter((item) => item.id !== puesto.id) }) : acciones.ventaQuitar(puesto.id))} /><b>{formatearDinero(aCompra ? compra.importes[puesto.id] || 0 : subtotalItemVenta(puesto))}</b></div>
                 </div>
               );
             }}</ListaMovil>
@@ -7629,7 +9210,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
         <span><Check size={38} strokeWidth={2.4} /></span>
         <div><h1>{pantalla.titulo || 'Venta registrada'}</h1><p>{[formatearDinero(pantalla.total), MEDIOS_MOVIL.find(([k]) => k === pantalla.medio)?.[1], pantalla.movimiento?.detallesPago?.arca?.cae && `CAE ${pantalla.movimiento.detallesPago.arca.cae}`].filter(Boolean).join(' · ')}</p></div>
         {pantalla.vuelto > 0.009 && <p className="sf-m-vuelto">Vuelto<b>{formatearDinero(pantalla.vuelto)}</b></p>}
-        <div className="sf-m-tarjeta"><FilaMovil titulo={pantalla.nombre || etiquetaVenta(pantalla.movimiento)} detalle={pantalla.cliente} importe={formatearDinero(pantalla.total)} nota="Ver y enviar" tono="link" onClick={() => (pantalla.presupuesto ? abrirDocumento('presupuesto', pantalla.presupuesto, pantalla.nombre) : abrirDocumento('venta', pantalla.movimiento, etiquetaVenta(pantalla.movimiento)))} /></div>
+        <div className="sf-m-tarjeta"><FilaMovil titulo={pantalla.nombre || etiquetaVenta(pantalla.movimiento)} detalle={pantalla.cliente} importe={formatearDinero(pantalla.total)} nota={pantalla.compraId ? 'Ver detalle' : 'Ver y enviar'} tono="link" onClick={() => (pantalla.compraId ? ir('compraVer', { id: pantalla.compraId }) : pantalla.pago ? abrirDocumento('pagoProveedor', pantalla.pago, pantalla.nombre) : pantalla.presupuesto ? abrirDocumento('presupuesto', pantalla.presupuesto, pantalla.nombre) : abrirDocumento('venta', pantalla.movimiento, etiquetaVenta(pantalla.movimiento)))} /></div>
         <button type="button" className="sf-m-btn" onClick={() => (pantalla.atras ? window.history.go(-pantalla.atras) : pantalla.titulo ? volver() : volverAVender())}>{pantalla.titulo ? 'Listo' : 'Nueva venta'}</button>
         <button type="button" className="sf-m-texto" onClick={() => ir('inicio')}>Ir al inicio</button>
       </div>
@@ -7963,6 +9544,190 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
       const lista = filtrar(comprobantes, textoComprobantes);
       return <>{cab('Comprobantes')}<div className="sf-m-cont"><BuscadorMovil valor={textoComprobantes} onCambio={setTextoComprobantes} texto="Buscar cliente o número" /><ListaMovil key={textoComprobantes} items={lista} vacio={textoComprobantes ? 'No hay comprobantes que coincidan.' : 'Todavía no hay comprobantes.'}>{(x) => <FilaMovil key={`${x.tipo}-${x.id}`} titulo={x.cliente} detalle={x.titulo} importe={`${x.resta ? '− ' : ''}${formatearDinero(x.monto)}`} nota={formatearFecha(x.fecha)} onClick={() => abrirDocumento(x.tipo, x.dato, x.titulo)} />}</ListaMovil></div></>;
     },
+    proveedores: () => {
+      const conDeuda = proveedores.filas.filter((x) => x.saldo > 0.009);
+      const vencidos = proveedores.filas.filter((x) => x.vencido > 0.009);
+      const filtro = filtroProveedores || (vencidos.length ? 'vencidos' : conDeuda.length ? 'deuda' : 'todos');
+      const tokens = tokenizarBusquedaCompuesta(textoProveedores);
+      const lista = tokens.length ? proveedores.filas.filter((x) => coincidePreparado(prepararCamposBusqueda([x.prov.nombre, x.prov.cuit, x.prov.telefono]), tokens)) : filtro === 'vencidos' ? vencidos : filtro === 'deuda' ? conDeuda : proveedores.filas;
+      return (
+        <>
+          {cab('Proveedores')}
+          <div className="sf-m-cont">
+            <BuscadorMovil valor={textoProveedores} onCambio={setTextoProveedores} texto="Buscar proveedor" />
+            {!tokens.length && chips([['vencidos', `Vencidos ${vencidos.length}`], ['deuda', `Les debés ${conDeuda.length}`], ['todos', 'Todos']], filtro, setFiltroProveedores)}
+            {!tokens.length && filtro !== 'todos' && lista.length > 0 && <p className="sf-m-suma"><span>{filtro === 'vencidos' ? 'Vencido en total' : 'Debés en total'}</span><b>{formatearDinero(lista.reduce((acc, x) => acc + (filtro === 'vencidos' ? x.vencido : x.saldo), 0))}</b></p>}
+            <ListaMovil key={`${filtro}-${textoProveedores}`} items={lista} vacio={tokens.length ? 'No hay proveedores que coincidan.' : filtro === 'todos' ? 'Todavía no hay proveedores.' : 'No le debés a nadie.'}>{(x) => <FilaMovil key={x.clave} titulo={x.prov.nombre} detalle={x.proximo ? textoVencimiento(x.proximo.vencimientoPago) : x.ultimaCompra ? `Última compra ${formatearFecha(x.ultimaCompra)}` : 'Sin compras'} importe={x.saldo > 0.009 ? formatearDinero(filtro === 'vencidos' && !tokens.length ? x.vencido : x.saldo) : ''} nota={x.saldo > 0.009 ? (x.vencido > 0.009 ? 'Vencido' : '') : x.favor + x.anticipos > 0.009 ? `A favor ${formatearDinero(x.favor + x.anticipos)}` : 'Al día'} tono={x.vencido > 0.009 ? 'mal' : ''} onClick={() => ir('proveedor', { id: x.clave })} />}</ListaMovil>
+          </div>
+        </>
+      );
+    },
+    proveedor: () => {
+      const x = proveedores.filas.find((y) => y.clave === pantalla.id);
+      if (!x) return <>{cab('Proveedor')}<p className="sf-m-vacio">Este proveedor ya no tiene cuenta.</p></>;
+      const estado = acciones.cuentaProveedor(x.prov.nombre);
+      const movimientos = (estado.movimientosDesc || []).slice(0, 80);
+      const wa = acciones.whatsapp(x.prov.telefono || '');
+      const aFavor = x.favor + x.anticipos;
+      return (
+        <>
+          {cab(x.prov.nombre, wa && <a className="sf-m-texto" href={wa} target="_blank" rel="noreferrer">WhatsApp</a>)}
+          <div className="sf-m-cont">
+            <div className="sf-m-saldo"><span>{x.saldo > 0.009 ? 'Le debés' : aFavor > 0.009 ? 'A tu favor' : 'Cuenta al día'}</span><b>{formatearDinero(x.saldo > 0.009 ? x.saldo : aFavor)}</b>{x.vencido > 0.009 && <small>{x.vencido >= x.saldo - 0.009 ? 'Todo vencido' : `${formatearDinero(x.vencido)} ya vencidos`}</small>}</div>
+            {x.anticipos > 0.009 && <p className="sf-m-pie">Anticipos sin vincular a una compra: {formatearDinero(x.anticipos)}.</p>}
+            <div className="sf-m-dos">
+              <button type="button" className="sf-m-btn" onClick={() => { acciones.pagoIniciar(x.prov); ir('pagar'); }}><Banknote size={20} /> Pagar</button>
+              {puede.compras ? <button type="button" className="sf-m-btn is-suave" onClick={() => empezarCompra(x.prov.nombre)}><ShoppingCart size={20} /> Comprarle</button> : <button type="button" className="sf-m-btn is-suave" onClick={() => abrirDocumento('cuentaProveedor', x.prov, 'Resumen de cuenta')}><FileText size={20} /> Resumen</button>}
+            </div>
+            {puede.compras && <button type="button" className="sf-m-btn is-suave" onClick={() => abrirDocumento('cuentaProveedor', x.prov, 'Resumen de cuenta')}><FileText size={20} /> Resumen de cuenta</button>}
+            {x.pendientes.length > 0 && <section><h2>Sin pagar</h2><div className="sf-m-tarjeta">{x.pendientes.map((cargo) => <FilaMovil key={cargo.pedidoId} titulo={nombreComprobanteCompra(cargo)} detalle={formatearFecha(cargo.fecha)} importe={formatearDinero(cargo.pendiente)} nota={cargo.vencimientoPago ? textoVencimiento(cargo.vencimientoPago) : ''} tono={cargo.dias !== null && cargo.dias < 0 ? 'mal' : ''} conFlecha onClick={() => ir('compraVer', { id: cargo.pedidoId })} />)}</div></section>}
+            {movimientos.length > 0 && <section><h2>Movimientos</h2><div className="sf-m-tarjeta">{movimientos.map((m) => (m.tipoMovimiento === 'pago'
+              ? <FilaMovil key={`p-${m.id}`} quieta titulo={m.pagoAnticipado ? 'Anticipo' : `Pago en ${obtenerEtiquetaMetodoPago(m.metodoPago).toLowerCase()}`} detalle={formatearFecha(m.fecha)} importe={`− ${formatearDinero(m.monto)}`} nota="Ver recibo" tono="link" onClick={() => abrirDocumento('pagoProveedor', acciones.pagoOriginal(m.id) || m, 'Recibo de pago')} />
+              : <FilaMovil key={m.id} quieta titulo={nombreComprobanteCompra(m)} detalle={`${formatearFecha(m.fecha)}${m.imputableSaldo ? '' : ' · Pedido sin recibir'}`} importe={formatearDinero(m.monto)} nota="Ver detalle" tono="link" onClick={() => ir('compraVer', { id: m.pedidoId })} />))}</div></section>}
+          </div>
+        </>
+      );
+    },
+    compraVer: () => {
+      const c = acciones.compraDetalle(pantalla.id);
+      if (!c) return <>{cab('Compra')}<p className="sf-m-vacio">Buscando la compra…</p></>;
+      return (
+        <>
+          {cab('Compra')}
+          <div className="sf-m-cont">
+            <div className="sf-m-titulo"><h2>{nombreComprobanteCompra(c)}</h2><small>{[c.proveedor, formatearFecha(c.fecha), `PC-${c.numero}`].join(' · ')}</small></div>
+            <div className="sf-m-tarjeta">{c.items.map((item, i) => <FilaMovil key={item.id || i} titulo={item.descripcion || 'Producto'} detalle={`${formatearCantidad(item.cantidad)} ${item.unidad || 'unid'} · neto ${formatearDinero(item.cantidad > 0 ? item.subtotal / item.cantidad : 0)} c/u`} importe={formatearDinero(item.subtotal)} />)}</div>
+            {datosPares([c.iva21 > 0.009 && ['IVA 21%', formatearDinero(c.iva21)], c.iva105 > 0.009 && ['IVA 10,5%', formatearDinero(c.iva105)], c.ingresosBrutos > 0.009 && ['Percepciones', formatearDinero(c.ingresosBrutos)], c.flete > 0.009 && ['Flete', formatearDinero(c.flete)], Math.abs(c.ajusteMonto) > 0.009 && ['Ajuste', formatearDinero(c.ajusteMonto)], ['Total', formatearDinero(c.monto), true], c.imputableSaldo && ['Falta pagar', formatearDinero(c.pendiente)], c.vencimientoPago && ['Vence', formatearFechaInputLocal(c.vencimientoPago)]])}
+            {c.pendiente > 0.009 && puede.proveedores && <button type="button" className="sf-m-btn" onClick={() => { acciones.pagoIniciar({ nombre: c.proveedor }, { id: c.pedidoId, numero: c.numero, estado: c.estadoPedido }); ir('pagar'); }}><Banknote size={20} /> Pagar esta compra</button>}
+            <p className="sf-m-pie">Las compras se corrigen desde la versión completa.</p>
+          </div>
+        </>
+      );
+    },
+    pagar: () => {
+      const f = pago.form;
+      const cheque = ['cheque', 'echeq'].includes(f.metodoPago);
+      const porComprobante = f.tipoAplicacion === 'ticket_multi';
+      const res = pago.resumen;
+      const sobra = porComprobante && (f.pedidoCompraIds || []).length > 0 && res.restanteAplicable > 0.009;
+      const pideFavor = sobra && !pago.dejarFavor && pago.cargos.some((c) => !f.pedidoCompraIds.includes(c.pedidoId));
+      const cajaFrena = f.impactaCaja !== false && f.metodoPago === 'efectivo' && !datos.caja.abierta;
+      const importe = parseNumeroBasico(f.monto) || 0;
+      const listo = (importe > 0 || res.descuentoProveedor > 0.009) && !cajaFrena && !pideFavor && (!porComprobante || (f.pedidoCompraIds || []).length > 0);
+      const guardar = async () => {
+        if (trabajando) return;
+        if (!(await acciones.confirmar(`${f.tipoAplicacion === 'anticipo' ? 'Anticipo' : 'Pago'} de ${formatearDinero(importe)} a ${f.proveedor}${f.impactaCaja === false ? ', sin tocar la caja' : ''}.`, { titulo: '¿Registrar el pago?', textoAceptar: 'Registrar' }))) return;
+        setTrabajando('Guardando el pago…');
+        try {
+          if (!(await haySenal(sinInternet))) { acciones.notificar('Sin señal no se puede registrar el pago.', { tipo: 'warning', titulo: 'Sin señal' }); return; }
+          const hecho = await acciones.pagoGuardar();
+          if (hecho?.id) reemplazar('listo', { titulo: hecho.pagoAnticipado ? 'Anticipo registrado' : 'Pago registrado', total: hecho.monto, cliente: hecho.proveedor, pago: hecho, nombre: 'Recibo de pago' });
+        } finally { setTrabajando(''); }
+      };
+      return (
+        <>
+          {cab(`Pagar a ${f.proveedor}`)}
+          <div className="sf-m-cont">
+            <div className="sf-m-seg is-clara" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>{[['general', 'A cuenta'], ['ticket_multi', 'Compras'], ['anticipo', 'Anticipo']].map(([clave, texto]) => <button key={clave} type="button" disabled={clave === 'ticket_multi' && !pago.cargos.length} aria-pressed={f.tipoAplicacion === clave} onClick={() => acciones.pagoCambiar({ tipoAplicacion: clave, pedidoCompraIds: clave === 'ticket_multi' ? f.pedidoCompraIds || [] : [], ...(clave === 'ticket_multi' ? {} : { descuentoProveedorPorcentaje: '' }) })}>{texto}</button>)}</div>
+            <p className="sf-m-pie">{porComprobante ? 'Elegí qué compras estás pagando. Se cubren en el orden en que las tildás.' : f.tipoAplicacion === 'anticipo' ? 'Todavía no cargaste la compra. Sale de la caja y después lo vinculás al cargarla.' : `Se descuenta de lo más viejo. Le debés ${formatearDinero(pago.cargos.reduce((acc, c) => acc + c.pendiente, 0))}.`}</p>
+            {porComprobante && <div className="sf-m-tarjeta">{pago.cargos.map((c) => { const va = res.aplicacionesPorId.get(c.pedidoId); const puesto = (f.pedidoCompraIds || []).includes(c.pedidoId); return <label key={c.pedidoId} className="sf-m-fila"><input type="checkbox" checked={puesto} onChange={() => acciones.pagoAlternar(c.pedidoId)} /><span className="sf-m-fila-txt"><span>{nombreComprobanteCompra(c)}</span><small>{puesto && va && va.aplicado > 0.009 ? `Se le aplican ${formatearDinero(va.aplicado)}` : c.vencimientoPago ? textoVencimiento(c.vencimientoPago) : formatearFecha(c.fecha)}</small></span><span className="sf-m-fila-num"><b>{formatearDinero(c.pendiente)}</b></span></label>; })}</div>}
+            <label className="sf-m-campo-txt">Importe<NumeroMovil className="is-grande" placeholder="$ 0,00" valor={f.monto} onCambio={(v) => acciones.pagoCambiar({ monto: v })} /></label>
+            {(() => { const tope = porComprobante ? Math.max(0, res.totalPendienteSeleccionado - res.descuentoProveedor) : f.tipoAplicacion === 'general' ? pago.cargos.reduce((acc, c) => acc + c.pendiente, 0) : 0; return tope > 0.009 && Math.abs(tope - importe) > 0.009 && <button type="button" className="sf-m-texto is-solo" onClick={() => acciones.pagoCambiar({ monto: tope.toFixed(2) })}>Poner {formatearDinero(tope)}</button>; })()}
+            {porComprobante && <label className="sf-m-campo-txt">Bonificación que te hacen %<NumeroMovil placeholder="0" valor={f.descuentoProveedorPorcentaje} onCambio={(v) => acciones.pagoCambiar({ descuentoProveedorPorcentaje: v })} /></label>}
+            {sobra && <label className="sf-m-tilde is-izq"><input type="checkbox" checked={pago.dejarFavor} onChange={(e) => acciones.pagoFavor(e.target.checked)} />Dejar {formatearDinero(res.restanteAplicable)} a favor</label>}
+            {pideFavor && <p className="sf-m-nota">Sobran {formatearDinero(res.restanteAplicable)}: tildá otra compra o dejalo a favor.</p>}
+            <section><h2>Cómo pagás</h2><div className="sf-m-medios">{[['transferencia', 'Transferencia'], ['efectivo', 'Efectivo'], ['cheque', 'Cheque'], ['echeq', 'E-Cheq']].map(([clave, texto]) => <button key={clave} type="button" aria-pressed={f.metodoPago === clave} onClick={() => acciones.pagoCambiar({ metodoPago: clave, ...(['cheque', 'echeq'].includes(clave) ? {} : { chequesRecibidosIds: [] }) })}>{texto}</button>)}</div></section>
+            {cajaFrena && avisoCaja('Abrila para sacar el efectivo, o destildá «Sale de la caja».')}
+            {cheque && pago.cheques.length > 0 && <section><h2>Cheques de clientes para entregar</h2><div className="sf-m-tarjeta">{pago.cheques.map((c) => <label key={c.id} className="sf-m-fila"><input type="checkbox" checked={(f.chequesRecibidosIds || []).includes(c.id)} onChange={() => acciones.pagoCheque(c)} /><span className="sf-m-fila-txt"><span>{[c.banco, c.numeroCheque].filter(Boolean).join(' ') || 'Cheque'}</span><small>{[c.clienteNombre, c.fechaCobro && `cobro ${formatearFechaInputLocal(c.fechaCobro)}`].filter(Boolean).join(' · ')}</small></span><span className="sf-m-fila-num"><b>{formatearDinero(c.monto)}</b></span></label>)}</div></section>}
+            <label className="sf-m-campo-txt">{cheque ? 'Número de cheque' : 'Número de comprobante (opcional)'}<input type="text" autoComplete="off" value={f.numeroComprobante || ''} onChange={(e) => acciones.pagoCambiar({ numeroComprobante: e.target.value })} /></label>
+            {cheque && <><label className="sf-m-campo-txt">Banco<input type="text" autoComplete="off" value={f.banco || ''} onChange={(e) => acciones.pagoCambiar({ banco: e.target.value })} /></label><label className="sf-m-campo-txt">Titular<input type="text" autoComplete="off" value={f.emisor || ''} onChange={(e) => acciones.pagoCambiar({ emisor: e.target.value })} /></label><div className="sf-m-dos"><label className="sf-m-campo-txt">Emitido el<input type="date" value={f.fechaEmision || ''} onChange={(e) => acciones.pagoCambiar({ fechaEmision: e.target.value })} /></label><label className="sf-m-campo-txt">Se cobra el<input type="date" value={f.fechaCobro || ''} onChange={(e) => acciones.pagoCambiar({ fechaCobro: e.target.value })} /></label></div></>}
+            <label className="sf-m-campo-txt">Fecha del pago<input type="date" value={f.fecha || ''} onChange={(e) => acciones.pagoCambiar({ fecha: e.target.value })} /></label>
+            <label className="sf-m-campo-txt">Notas (opcional)<textarea rows={2} value={f.notas || ''} onChange={(e) => acciones.pagoCambiar({ notas: e.target.value })} /></label>
+            {(f.adjuntos || []).length > 0 && <div className="sf-m-tarjeta">{f.adjuntos.map((a, i) => <div key={`${a.nombre}-${i}`} className="sf-m-fila"><span className="sf-m-fila-txt"><span>{a.nombre}</span></span><button type="button" className="sf-m-tacho" aria-label="Quitar adjunto" onClick={() => acciones.pagoQuitarAdjunto(i)}><Trash2 size={19} /></button></div>)}</div>}
+            <label className="sf-m-adjuntar"><Paperclip size={20} />Adjuntar comprobante<input type="file" accept="image/*,application/pdf" onChange={(e) => { acciones.pagoAdjuntar(Array.from(e.target.files || [])); e.target.value = ''; }} /></label>
+            <label className="sf-m-tilde is-izq"><input type="checkbox" checked={f.impactaCaja !== false} onChange={(e) => acciones.pagoCambiar({ impactaCaja: e.target.checked })} />Sale de la caja</label>
+          </div>
+          <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn is-total" disabled={!listo} onClick={guardar}><span>Registrar pago</span><span>{formatearDinero(importe)}</span></button></div>
+        </>
+      );
+    },
+    compra: () => {
+      if (compra.precios) return (
+        <>
+          {cab('Precios de venta')}
+          <div className="sf-m-cont">
+            <p className="sf-m-pie">Estos productos suben de costo. Tildá a cuáles también les actualizás el precio.</p>
+            <div className="sf-m-tarjeta">{compra.precios.map((c, i) => <label key={`${c.productoId}-${i}`} className="sf-m-fila"><input type="checkbox" checked={c.seleccionado} disabled={c.sinGanancia} onChange={() => acciones.compraPrecio(i)} /><span className="sf-m-fila-txt"><span>{c.descripcion}</span><small>{c.sinGanancia ? 'Sin ganancia cargada: el precio se revisa a mano' : `Costo ${formatearDinero(c.costoAnterior)} → ${formatearDinero(c.costoNuevo)}`}</small></span><span className="sf-m-fila-num"><b>{formatearDinero(c.seleccionado ? c.precioNuevo : c.precioAnterior)}</b>{c.seleccionado && <small>antes {formatearDinero(c.precioAnterior)}</small>}</span></label>)}</div>
+          </div>
+          <div className="sf-m-pie-fijo sf-m-pie-par"><button type="button" className="sf-m-btn is-suave" onClick={acciones.compraVolver}>Volver</button><button type="button" className="sf-m-btn" onClick={() => registrarCompra({ confirmarPrecios: true, productosSinActualizarPrecio: compra.precios.filter((c) => !c.seleccionado).map((c) => c.productoId) })}>Confirmar y registrar</button></div>
+        </>
+      );
+      if (compra.nuevos) return (
+        <>
+          {cab('Productos nuevos')}
+          <div className="sf-m-cont">
+            <p className="sf-m-pie">Se van a crear en el inventario. Poné la ganancia para calcular su precio de venta.</p>
+            <div className="sf-m-tarjeta">{compra.nuevos.map((x) => <div key={x.id} className="sf-m-fila"><span className="sf-m-fila-txt"><span>{x.descripcion}</span><small>Costo {formatearDinero(x.costoPesos)}</small></span><span className="sf-m-corto"><NumeroMovil aria-label={`Ganancia de ${x.descripcion}`} placeholder="0" valor={x.ganancia} onCambio={(v) => acciones.compraGanancia(x.id, v)} />%</span></div>)}</div>
+          </div>
+          <div className="sf-m-pie-fijo sf-m-pie-par"><button type="button" className="sf-m-btn is-suave" onClick={acciones.compraVolver}>Volver</button><button type="button" className="sf-m-btn" onClick={() => registrarCompra({ ganancias: true })}>Seguir</button></div>
+        </>
+      );
+      const editado = compra.items.find((item) => item.id === itemCompra);
+      return (
+        <>
+          {cab('Cargar compra', compra.items.length > 0 && <button type="button" className="sf-m-texto" onClick={async () => { if (await acciones.confirmar('Se borra lo cargado en esta compra.', { titulo: '¿Vaciar la compra?', textoAceptar: 'Vaciar' })) { guardarLocal(CLAVE_COMPRA_MOVIL, null); acciones.compraIniciar(''); } }}>Vaciar</button>)}
+          <div className="sf-m-cont">
+            <label className="sf-m-campo-txt">Proveedor<select value={compra.proveedor} onChange={(e) => acciones.compraProveedor(e.target.value)}><option value="">Elegir</option>{productoNuevo.proveedores.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+            {compra.proveedor && <>
+              <section><h2>Los costos que cargás</h2><div className="sf-m-seg is-clara"><button type="button" aria-pressed={compra.modoIva !== 'mas_iva'} onClick={() => acciones.compraModoIva('incluido')}>Tienen IVA</button><button type="button" aria-pressed={compra.modoIva === 'mas_iva'} onClick={() => acciones.compraModoIva('mas_iva')}>Son sin IVA</button></div></section>
+              <div className="sf-m-agregar"><button type="button" onClick={() => { setTextoVenta(''); ir('agregar', { para: 'compra' }); }}><Plus size={22} />Agregar producto</button><button type="button" aria-label="Escanear código" onClick={() => ir('escanear', { para: 'compra' })}><ScanBarcode size={24} /></button></div>
+              <button type="button" className="sf-m-texto is-solo" onClick={() => setItemCompra('nuevo')}>Agregar un producto que no está en el inventario</button>
+            </>}
+            {compra.items.length > 0 && <div className="sf-m-tarjeta">{compra.items.map((item) => (
+              <div key={item.id} className="sf-m-item">
+                <button type="button" onClick={() => setItemCompra(item.id)}><span>{item.descripcion}</span><small className={parseNumeroBasico(item.costoFacturaBruto ?? item.costoPesos) > 0 ? '' : 'is-aviso'}>{parseNumeroBasico(item.costoFacturaBruto ?? item.costoPesos) > 0 ? `${formatearDinero(parseNumeroBasico(item.costoFacturaBruto ?? item.costoPesos))} por ${item.unidad || 'unid'}${parseNumeroBasico(item.descuento) > 0 ? ` − ${formatearPorcentaje(parseNumeroBasico(item.descuento))}%` : ''}${compra.modoIva === 'mas_iva' && item.iva ? ` + IVA ${String(item.iva).replace('.', ',')}%` : ''}` : 'Tocá para poner el costo'}</small></button>
+                <div><CantidadMovil cantidad={parseNumeroBasico(item.cantidad) || 0} onCambio={(n) => acciones.compraItem(item.id, { cantidad: String(n) })} onQuitar={() => acciones.compraQuitar(item.id)} onEditar={() => setItemCompra(item.id)} /><b>{formatearDinero(compra.importes[item.id] || 0)}</b></div>
+              </div>
+            ))}</div>}
+            {compra.items.length > 0 && datosPares([['Neto', formatearDinero(compra.neto)], compra.iva21 > 0.009 && ['IVA 21%', formatearDinero(compra.iva21)], compra.iva105 > 0.009 && ['IVA 10,5%', formatearDinero(compra.iva105)], compra.percepciones > 0.009 && ['Percepciones', formatearDinero(compra.percepciones)], compra.flete > 0.009 && ['Flete', formatearDinero(compra.flete)], Math.abs(compra.ajuste) > 0.009 && ['Ajuste', formatearDinero(compra.ajuste)], ['Total', formatearDinero(compra.total), true]])}
+          </div>
+          <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn is-total" disabled={!compra.proveedor || !(compra.total > 0.009)} onClick={() => { const sinCosto = compra.items.filter((item) => !(parseNumeroBasico(item.costoFacturaBruto ?? item.costoPesos) > 0)); if (sinCosto.length) { acciones.notificar(`Falta el costo de ${sinCosto[0].descripcion}${sinCosto.length > 1 ? ` y ${sinCosto.length - 1} más` : ''}.`, { tipo: 'warning', titulo: 'Faltan costos' }); return; } ir('compraDatos'); }}><span>Continuar</span><span>{formatearDinero(compra.total)}</span></button></div>
+          {(itemCompra === 'nuevo' || editado) && <EditorCompraMovil key={itemCompra} item={editado || null} onCerrar={() => setItemCompra(null)} onGuardar={(v) => { if (editado) acciones.compraItem(editado.id, v); else acciones.compraManual(v); setItemCompra(null); }} onQuitar={() => { if (editado) acciones.compraQuitar(editado.id); setItemCompra(null); }} />}
+        </>
+      );
+    },
+    compraDatos: () => {
+      const poner = acciones.compraDato;
+      const contado = compra.metodo !== 'cuenta_corriente';
+      const cajaFrena = compra.metodo === 'efectivo' && !datos.caja.abierta;
+      return (
+        <>
+          {cab('Datos de la compra')}
+          <div className="sf-m-cont">
+            <div className="sf-m-titulo"><h2>{compra.proveedor}</h2><small>{compra.items.length} {compra.items.length === 1 ? 'producto' : 'productos'} · {formatearDinero(compra.total)}</small></div>
+            <section><h2>Cómo la pagás</h2><div className="sf-m-medios is-tres">{[['cuenta_corriente', 'A cuenta'], ['efectivo', 'Efectivo'], ['transferencia', 'Transf.']].map(([clave, texto]) => <button key={clave} type="button" aria-pressed={compra.metodo === clave} onClick={() => poner('metodo', clave)}>{texto}</button>)}</div></section>
+            {cajaFrena && avisoCaja('Abrila para sacar el efectivo, o elegí otra forma de pago.')}
+            {!contado && <label className="sf-m-campo-txt">Vence el (opcional)<input type="date" value={compra.vencimiento} onChange={(e) => poner('vencimiento', e.target.value)} /></label>}
+            {!contado && compra.anticipos.length > 0 && <section><h2>Anticipos para descontar</h2><div className="sf-m-tarjeta">{compra.anticipos.map((a) => <label key={a.id} className="sf-m-fila"><input type="checkbox" checked={compra.anticiposPuestos.includes(a.id)} onChange={() => acciones.compraAnticipo(a.id)} /><span className="sf-m-fila-txt"><span>{obtenerEtiquetaMetodoPago(a.metodoPago)}</span><small>{formatearFecha(a.fecha)}</small></span><span className="sf-m-fila-num"><b>{formatearDinero(parseNumeroBasico(a.monto))}</b></span></label>)}</div></section>}
+            <label className="sf-m-campo-txt">Comprobante<select value={compra.tipo} onChange={(e) => poner('tipo', e.target.value)}><option value="">Sin comprobante</option><option value="Factura A">Factura A</option><option value="Factura B">Factura B</option><option value="Factura C">Factura C</option><option value="Remito X">Remito X</option></select></label>
+            {compra.tipo && <label className="sf-m-campo-txt">Número<input type="text" inputMode="text" autoComplete="off" placeholder="0001-00001234" value={compra.numero} onChange={(e) => poner('numero', e.target.value)} /></label>}
+            <div className="sf-m-dos"><label className="sf-m-campo-txt">Fecha de compra<input type="date" value={compra.fecha} onChange={(e) => poner('fecha', e.target.value)} /></label><label className="sf-m-campo-txt">Recibida el<input type="date" value={compra.recepcion} onChange={(e) => poner('recepcion', e.target.value)} /></label></div>
+            <label className="sf-m-campo-txt">Precios de venta<select value={compra.modoPrecio} onChange={(e) => poner('modoPrecio', e.target.value)}><option value="siempre">Actualizar siempre</option><option value="solo_si_mayor">Actualizar si el costo sube</option><option value="no_modificar">No tocar los precios</option></select></label>
+            <label className="sf-m-tilde is-izq"><input type="checkbox" checked={compra.stock} onChange={(e) => poner('stock', e.target.checked)} />Sumar la mercadería al stock</label>
+            {!compra.stock && <p className="sf-m-pie">El stock no cambia. Los costos se actualizan igual y la compra queda en la cuenta del proveedor.</p>}
+            {masCompra || compra.percepciones > 0 || compra.flete > 0 || compra.notas ? <>
+              <div className="sf-m-dos"><label className="sf-m-campo-txt">Percepciones $<NumeroMovil placeholder="0" valor={compra.percepcionesTexto} onCambio={(v) => poner('percepciones', v)} /></label><label className="sf-m-campo-txt">Flete $<NumeroMovil placeholder="0" valor={compra.fleteTexto} onCambio={(v) => poner('flete', v)} /></label></div>
+              <label className="sf-m-campo-txt">Notas<textarea rows={2} value={compra.notas} onChange={(e) => poner('notas', e.target.value)} /></label>
+            </> : <button type="button" className="sf-m-texto is-solo" onClick={() => setMasCompra(true)}>Agregar percepciones, flete o notas</button>}
+          </div>
+          <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn is-total" disabled={cajaFrena} onClick={async () => {
+            if (!(await acciones.confirmar(`${formatearDinero(compra.total)} a ${compra.proveedor}, ${contado ? 'ya pagada' : 'a cuenta'}. ${compra.stock ? 'Suma stock' : 'No toca el stock'} y actualiza los costos.`, { titulo: '¿Registrar la compra?', textoAceptar: 'Registrar' }))) return;
+            volver();
+            registrarCompra();
+          }}><span>Registrar compra</span><span>{formatearDinero(compra.total)}</span></button></div>
+        </>
+      );
+    },
     presupuestoNuevo: () => {
       const f = presupuesto.form;
       const cliente = f.esNuevoCliente ? textoSeguroTrim(f.clienteNombre, '') : datos.clientes.find((c) => c.id === f.clienteId)?.nombre || '';
@@ -8035,11 +9800,13 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             {puede.comprobantes && <FilaMovil titulo="Comprobantes" onClick={() => ir('comprobantes')} />}
             {puede.vender && <FilaMovil titulo="Facturación ARCA" detalle={arca.activa ? '' : 'Apagada'} onClick={() => ir('arca')} />}
             {puede.presupuestos && <FilaMovil titulo="Presupuestos" onClick={() => ir('presupuestos')} />}
+            {puede.proveedores && <FilaMovil titulo="Proveedores" onClick={() => ir('proveedores')} />}
+            {puede.compras && <FilaMovil titulo="Cargar una compra" detalle={compra.items.length ? 'Hay una sin terminar' : ''} onClick={() => empezarCompra()} />}
             {puede.avisos && <FilaMovil titulo="Avisos" detalle={datos.avisos.length ? `${datos.avisos.length} pendientes` : ''} onClick={() => ir('avisos')} />}
           </div>
           <div className="sf-m-tarjeta">
             {!estaInstalada() && <FilaMovil titulo="Tenerla como una app" onClick={instalar} />}
-            <FilaMovil titulo="Abrir la versión completa" detalle="Cobros, compras, proveedores y ajustes" onClick={() => { window.location.href = urlDeApp('completa'); }} />
+            <FilaMovil titulo="Abrir la versión completa" detalle="Cobros de clientes, reportes y ajustes" onClick={() => { window.location.href = urlDeApp('completa'); }} />
             <FilaMovil titulo="Cerrar sesión" detalle={datos.usuario} onClick={acciones.salir} />
           </div>
           <p className="sf-m-version">SeniorFlow {ACTUALIZACIONES_SISTEMA[0].version}</p>
@@ -8069,6 +9836,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             {datosPares(visor.lectura.totales)}
           </div>}
         </div>
+        {visor.tipo === 'presupuesto' && <div className="sf-m-opciones">{[['imagenes', 'Imágenes'], visor.opciones?.imagenes && ['marca', 'Logo de marca'], ['soloPrecios', 'Solo precios']].filter(Boolean).map(([clave, texto]) => { const puesto = clave === 'marca' ? visor.opciones?.marca !== false : Boolean(visor.opciones?.[clave]); return <label key={clave}><input type="checkbox" checked={puesto} onChange={() => cambiarOpciones({ [clave]: !puesto })} />{texto}</label>; })}</div>}
         <footer><button type="button" className="sf-m-btn" onClick={() => enviar(visor.archivo)}><Send size={20} /> Enviar</button><div><button type="button" onClick={() => guardarArchivo(visor.archivo)}><Download size={22} />Guardar</button><button type="button" onClick={() => { setVisor({ ...visor, vista: 'hoja' }); window.setTimeout(() => window.print(), 80); }}><Printer size={22} />Imprimir</button>{corregible && <button type="button" onClick={corregir}><Undo2 size={22} />Corregir</button>}</div></footer>
       </div>
       );
@@ -8084,7 +9852,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
           {sinInternet && pantalla.p !== 'visor' && <p className="sf-m-sinred" role="status">Sin señal. Ves los últimos datos guardados.</p>}
           <main ref={cuerpo} key={pila.length}>{(pantallas[pantalla.p] || pantallas.inicio)()}</main>
           {pantalla.p === 'vender' && itemsVenta.length > 0 && datos.caja.abierta && <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn is-total" onClick={() => { if (venta.form.metodoPago === 'cuenta_corriente' && nombreClienteVenta === 'Consumidor final') acciones.ventaCambiar({ metodoPago: 'efectivo' }); ir('cobrar'); }}><span>Cobrar</span><span>{formatearDinero(venta.contado)}</span></button></div>}
-          {!['visor', 'cobrar', 'listo', 'elegirCliente', 'agregar', 'presupuestoNuevo', 'productoNuevo', 'productoProveedor', 'abrirCaja', 'facturar', 'nota', 'notaDetalle'].includes(pantalla.p) && <nav aria-label="Principal">{pestanas.map(([clave, texto, Icono]) => <button key={clave} type="button" aria-current={activa === clave ? 'page' : undefined} onClick={() => ir(clave)}><Icono size={24} strokeWidth={1.8} />{clave === 'vender' && !esNota && itemsVenta.length > 0 && <i>{itemsVenta.length}</i>}{texto}</button>)}</nav>}
+          {!['visor', 'cobrar', 'listo', 'elegirCliente', 'agregar', 'presupuestoNuevo', 'productoNuevo', 'productoProveedor', 'compra', 'compraDatos', 'pagar', 'abrirCaja', 'facturar', 'nota', 'notaDetalle'].includes(pantalla.p) && <nav aria-label="Principal">{pestanas.map(([clave, texto, Icono]) => <button key={clave} type="button" aria-current={activa === clave ? 'page' : undefined} onClick={() => ir(clave)}><Icono size={24} strokeWidth={1.8} />{clave === 'vender' && !esNota && itemsVenta.length > 0 && <i>{itemsVenta.length}</i>}{texto}</button>)}</nav>}
         </>
       )}
       {trabajando && <div className="sf-m-velo" role="status"><div className="sf-m-trabajo"><Loader2 size={30} className="animate-spin" />{trabajando}</div></div>}
@@ -24454,9 +26222,9 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       return;
     }
     const proveedorDoc = (proveedores || []).find((prov) => normalizarTextoBusqueda(prov?.nombre) === normalizarTextoBusqueda(proveedor));
-    const fechaPago = formPagoProveedor.fecha
-      ? new Date(`${formPagoProveedor.fecha}T12:00:00`).toISOString()
-      : new Date().toISOString();
+    // Con la hora real: antes quedaba a las 12:00 y, si la caja se había abierto
+    // después del mediodía, el pago en efectivo no se descontaba del turno.
+    const fechaPago = combinarFechaInputConHoraReferenciaISO(formPagoProveedor.fecha, pagoProveedorAEditar?.fecha || new Date());
     const tipoElegido = textoSeguroTrim(formPagoProveedor?.tipoAplicacion, 'general');
     const esAnticipo = tipoElegido === 'anticipo';
     const anticipoYaVinculado = esAnticipo && Boolean(pagoProveedorAEditar?.anticipoVinculado);
@@ -24582,10 +26350,11 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       setSobrantePagoProveedorDetectado(0);
       setConfirmarSaldoFavorPagoProveedor(false);
       setModalActivo(null);
-      await notificarSistema(esAnticipo ? 'Anticipo registrado en caja como gasto. Quedó disponible para vincularlo a la próxima compra de este proveedor.' : 'Pago registrado y distribuido en la cuenta del proveedor.', {
+      if (!MODO_MOVIL) await notificarSistema(esAnticipo ? 'Anticipo registrado en caja como gasto. Quedó disponible para vincularlo a la próxima compra de este proveedor.' : 'Pago registrado y distribuido en la cuenta del proveedor.', {
         tipo: 'success',
         titulo: 'Pago guardado'
       });
+      return { id: pagoId, ...payloadPagoProveedor };
     } catch (error) {
       console.error('No se pudo guardar el pago a proveedor.', error);
       await notificarSistema(`No se pudo guardar el pago. ${textoSeguroTrim(error?.message, 'Revisá la conexión e intentá nuevamente.')}`, {
@@ -24722,7 +26491,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     await sincronizarMovimientoPagoProveedor({ pagoId: pago.id, eliminar: true });
   };
 
-  const imprimirCuentaProveedor = async (proveedor = null) => {
+  const imprimirCuentaProveedor = async (proveedor = null, { soloArchivo = false } = {}) => {
     const prov = proveedor || proveedorCuentaSeleccionado;
     const nombreProveedor = textoSeguroTrim(prov?.nombre || prov, '');
     if (!nombreProveedor) return;
@@ -25239,7 +27008,9 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
 
     const nombreArchivoCuentaProveedor = `cuenta_proveedor_${normalizarTextoArchivo(nombreProveedor)}_${obtenerFechaInputLocal()}.pdf`;
     const blobCuentaProveedor = docPdf.output('blob');
-    descargarArchivoTemporal(new File([blobCuentaProveedor], nombreArchivoCuentaProveedor, { type: 'application/pdf' }));
+    const archivoCuentaProveedor = new File([blobCuentaProveedor], nombreArchivoCuentaProveedor, { type: 'application/pdf' });
+    if (soloArchivo) return archivoCuentaProveedor;
+    descargarArchivoTemporal(archivoCuentaProveedor);
   };
 
   const calcularRutaProveedor = async () => {
@@ -31127,7 +32898,7 @@ function obtenerCategoriaProducto(producto) {
     setGananciaNuevosParaTodos('');
     // Se pasa el mapa recién confirmado: el estado todavía no se actualizó en
     // esta pasada y, sin esto, el cuadro de ganancia volvía a aparecer.
-    guardarPedidoCompra({ gananciaMapa: mapa });
+    return guardarPedidoCompra({ gananciaMapa: mapa });
   };
 
   // Cada ítem se marca según la forma de IVA de la compra:
@@ -31183,7 +32954,7 @@ function obtenerCategoriaProducto(producto) {
     guardandoPedidoCompraRef.current = true;
     setGuardandoPedidoCompra(true);
     try {
-      await guardarPedidoCompraInterno(opciones);
+      return await guardarPedidoCompraInterno(opciones);
     } finally {
       guardandoPedidoCompraRef.current = false;
       setGuardandoPedidoCompra(false);
@@ -31613,7 +33384,7 @@ function obtenerCategoriaProducto(producto) {
       costoActualizadoAhora ? `Costo actualizado en ${contar(itemsAjustados.filter((item) => !item.temporal && actualizaCostoItem(item)).length, 'producto', 'productos')}.` : 'Los costos no cambiaron.',
       preciosDevueltos ? `${contar(preciosDevueltos, 'producto que salió de la compra volvió', 'productos que salieron de la compra volvieron')} a su precio anterior.` : ''
     ].filter(Boolean).join('\n');
-    await notificarSistema(esCorreccionCompra && !pedidoOrigenRecepcion
+    if (!MODO_MOVIL) await notificarSistema(esCorreccionCompra && !pedidoOrigenRecepcion
       ? `Los cambios de la compra quedaron guardados.\n\n${resumenCorreccion}`
       : pedidoOrigenRecepcion
       ? 'Pedido recibido: stock y costos actualizados según lo cargado.'
@@ -31627,6 +33398,7 @@ function obtenerCategoriaProducto(producto) {
     });
     setPedidoOrigenRecepcion(null);
     setModalActivo(null);
+    return { id: pedidoGuardadoId, numero: payload.numero, total: totalEstimado, proveedor: proveedorPrincipalCompra };
   };
 
   const cambiarEstadoPedidoCompra = async (pedido = null, estado = 'guardado') => {
@@ -34992,6 +36764,135 @@ function obtenerCategoriaProducto(producto) {
   };
 
   // La hoja del recibo se captura de acá para armar su PDF, también en el celular.
+  // La misma hoja para la computadora y la app del celular.
+  const hojaPresupuesto = modalActivo === 'imprimir_presupuesto' && presupuestoAImprimir && (
+        <div className="print-modal-root fixed inset-0 bg-gray-100 z-50 overflow-y-auto flex justify-center py-10 print:p-0 print:bg-white custom-scrollbar" data-hoja={[presupuestoAImprimir.id, incluirImagenesPdf, incluirLogoMarcaPresupuestoPdf, Boolean(presupuestoAImprimir.soloPreciosPorItem)].join('|')}>
+          
+          <div className="fixed top-4 right-4 flex gap-2 print:hidden z-50">
+            <button onClick={imprimirReporte} className="bg-orange-600 hover:bg-orange-700 text-white font-bold px-6 py-3 rounded-full shadow-lg flex items-center gap-2"><Printer size={20}/> Imprimir</button>
+            <button onClick={descargarPdfVistaImpresion} disabled={descargandoPdfVistaImpresion} className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white font-bold px-6 py-3 rounded-full shadow-lg flex items-center gap-2"><Download size={20}/>{descargandoPdfVistaImpresion ? 'Generando...' : 'Descargar PDF'}</button>
+            <button onClick={() => { const retorno = retornoPrevisualizadorPresupuesto; setModalActivo(retorno || null); setRetornoPrevisualizadorPresupuesto(''); setPresupuestoAImprimir(null); setIncluirImagenesPdf(false); setIncluirLogoMarcaPresupuestoPdf(true); setSoloPreciosPorItemPresupuestoPdf(false); }} className="bg-white text-gray-800 border border-gray-300 hover:bg-gray-100 p-3 rounded-full shadow-lg" title={retornoPrevisualizadorPresupuesto ? 'Volver al punto de venta' : 'Cerrar'}><X size={24}/></button>
+          </div>
+
+          <div className="print-modal-pages w-full max-w-[210mm] space-y-6 print:space-y-0">
+            {(paginasPresupuestoImpresion.length ? paginasPresupuestoImpresion : [{ items: [], esPrimera: true, esFinal: true, pagina: 1, totalPaginas: 1 }]).map((pagina) => (
+              <div key={`presupuesto-${pagina.pagina}`} className="print-a4-sheet box-border bg-white w-full max-w-[210mm] min-h-[297mm] shadow-2xl print:shadow-none p-6 sm:p-8 text-black font-sans relative">
+                {pagina.esPrimera && (
+                  <>
+                    <EncabezadoDocumentoPdf
+                      logo={obtenerLogoEmpresaPresupuesto(presupuestoAImprimir)}
+                      nombre={obtenerNombreEmpresaPresupuesto(presupuestoAImprimir)}
+                      contacto={contactoNegocioCabeceraPresupuesto}
+                      tipo="Presupuesto"
+                      numero={obtenerNumeroPresupuestoTexto(presupuestoAImprimir)}
+                      lineas={[`Fecha: ${formatearFecha(presupuestoAImprimir.fecha)}`, `Pág. ${pagina.pagina} de ${pagina.totalPaginas}`]}
+                    />
+
+                    <div className="bg-white border border-gray-300 p-3 rounded-lg mb-4">
+                      <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Presupuestado a nombre de:</p>
+                      <p className="text-lg font-black text-gray-900 uppercase">{presupuestoAImprimir.clienteNombre}</p>
+                      {presupuestoAImprimir.whatsapp && <p className="text-xs font-bold text-gray-600 mt-0.5">Tel/WhatsApp: {presupuestoAImprimir.whatsapp}</p>}
+                    </div>
+                  </>
+                )}
+
+                <table className={`w-full text-[12px] ${pagina.esFinal ? 'mb-4' : 'mb-2'} border-collapse table-fixed`}>
+                  <thead className="pdf-thead font-bold uppercase text-[10px] tracking-wider">
+                    <tr>
+                      <th className="py-1.5 px-1.5 text-left w-[9%]">Cód.</th>
+                      {incluirImagenesPdf && <th className="py-1.5 px-1.5 text-center w-[11%]">Imagen</th>}
+                      <th className={`py-1.5 px-1.5 text-left ${incluirImagenesPdf && incluirLogoMarcaPresupuestoPdf ? 'w-[29%]' : ''}`}>{incluirImagenesPdf ? 'Descripción' : 'Descripción del Producto/Servicio'}</th>
+                      {incluirImagenesPdf && incluirLogoMarcaPresupuestoPdf && <th className="py-1.5 px-1.5 text-center w-[9%]">Marca</th>}
+                      {!soloPreciosPorItemPresupuestoImpresion && <th className="py-1.5 px-1.5 text-center w-[7%]">Cant.</th>}
+                      {!soloPreciosPorItemPresupuestoImpresion && <th className="py-1.5 px-1.5 text-center w-[7%]">Unid.</th>}
+                      <th className="py-1.5 px-1.5 text-right w-[11%]">Precio U.</th>
+                      {mostrarDescuentoItemEnPdf && <th className="py-1.5 px-1.5 text-center w-[6%]">Desc.%</th>}
+                      {!soloPreciosPorItemPresupuestoImpresion && <th className="py-1.5 px-1.5 text-right w-[12%]">Subtotal</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="border-b-2 border-gray-800">
+                    {pagina.items.map((item, i) => {
+                      const imagenItem = incluirImagenesPdf ? obtenerImagenItemPresupuesto(item) : '';
+                      const logoMarcaItem = incluirLogoMarcaPresupuestoPdf ? obtenerLogoMarcaItem(item) : '';
+                      return (
+                        <tr key={`${pagina.pagina}-${i}`} className="border-b border-gray-200 print-no-break">
+                          <td className="py-1.5 px-1.5 text-gray-500 text-[10px] align-top break-words">{item.codigo || '-'}</td>
+                          {incluirImagenesPdf && (
+                            <td className="py-1 px-1.5 align-top">
+                              <div className="w-16 h-16 border border-gray-300 rounded-lg bg-white overflow-hidden flex items-center justify-center mx-auto relative">
+                                {imagenItem ? (
+                                  <img src={imagenItem} alt={item.descripcion || 'Producto'} className="w-full h-full object-contain" />
+                                ) : (
+                                  <span className="text-[9px] font-bold text-gray-400 uppercase">Sin foto</span>
+                                )}
+                              </div>
+                            </td>
+                          )}
+                          <td className="py-1.5 px-1.5 font-bold text-[10px] whitespace-normal break-words align-top leading-tight">
+                            {item.descripcion}
+                          </td>
+                          {incluirImagenesPdf && incluirLogoMarcaPresupuestoPdf && (
+                            <td className="py-1 px-1.5 align-top text-center">
+                              <div className="w-8 h-8 mx-auto border border-gray-200 rounded bg-white overflow-hidden flex items-center justify-center">
+                                {logoMarcaItem ? (
+                                  <img src={logoMarcaItem} alt="Logo marca" className="w-full h-full object-contain p-0.5" />
+                                ) : (
+                                  <span className="text-[8px] text-gray-400">—</span>
+                                )}
+                              </div>
+                            </td>
+                          )}
+                          {!soloPreciosPorItemPresupuestoImpresion && <td className="py-1.5 px-1.5 text-center font-bold text-[10px] align-top">{item.cantidad}</td>}
+                          {!soloPreciosPorItemPresupuestoImpresion && <td className="py-1.5 px-1.5 text-center text-[10px] uppercase align-top">{item.unidad}</td>}
+                          <td className="py-1.5 px-1.5 text-right text-[10px] align-top">{formatearDinero(item.precio)}</td>
+                          {mostrarDescuentoItemEnPdf && <td className="py-1.5 px-1.5 text-center font-bold text-[10px] align-top">{parseNumeroPresupuesto(item?.descuento) > 0 ? `${parseNumeroPresupuesto(item?.descuento)}%` : '-'}</td>}
+                          {!soloPreciosPorItemPresupuestoImpresion && <td className="py-1.5 px-1.5 text-right font-black text-[10px] align-top">{formatearDinero(calcularTotalItemPresupuesto(item))}</td>}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+
+                {!pagina.esFinal ? (
+                  <div className="mt-3 text-right">
+                    <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Continúa en la siguiente página</p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex flex-col sm:flex-row justify-between items-start gap-4 mt-4 print:block">
+                      <div className="w-full sm:w-1/2 sm:pr-6 print:w-full print:pr-0 print:mb-3">
+                        {presupuestoAImprimir.notas && (
+                          <div><p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Observaciones / Detalles:</p><p className="text-[10px] text-gray-700 whitespace-pre-wrap border-l-4 border-gray-200 pl-3">{presupuestoAImprimir.notas}</p></div>
+                        )}
+                      </div>
+                      {!soloPreciosPorItemPresupuestoImpresion && <div className="w-full sm:w-1/2 flex sm:justify-end print:w-full print:justify-start">
+                        <div className="bg-gray-100 p-4 rounded-xl border-2 border-gray-800 w-full max-w-[330px] text-right print-no-break">
+                          {resumenPresupuestoImpresion.descuentoItems > 0 && (
+                            <p className="text-[9px] font-bold text-gray-500 uppercase mb-1">Descuento por Ítems: -{formatearDinero(resumenPresupuestoImpresion.descuentoItems)}</p>
+                          )}
+                          {resumenPresupuestoImpresion.descuentoGeneralMonto > 0 && (
+                            <p className="text-[9px] font-bold text-gray-500 uppercase mb-1">Desc. General ({resumenPresupuestoImpresion.descuentoGeneralPct}%): -{formatearDinero(resumenPresupuestoImpresion.descuentoGeneralMonto)}</p>
+                          )}
+                          <p className="text-sm font-bold text-gray-600 uppercase tracking-widest mb-1">TOTAL PRESUPUESTO</p>
+                          <p className="text-3xl font-black text-gray-900 tracking-tight">{formatearDinero(resumenPresupuestoImpresion.total)}</p>
+                          <p className="text-[9px] font-bold text-gray-500 uppercase mt-1.5">{numeroALetras(resumenPresupuestoImpresion.total)}</p>
+                        </div>
+                      </div>}
+                    </div>
+
+                    <div className="mt-4 border-t border-gray-300 pt-3 text-center print-no-break">
+                      <p className="text-[10px] text-gray-400">Emitido por: {usuarioActual.nombre}</p>
+                      {pieEmpresaPresupuestoPdf && (
+                        <p className="text-[10px] text-gray-400 mt-0.5">{pieEmpresaPresupuestoPdf}</p>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
   const ventanaReciboCobro = modalActivo === 'recibo_cobro' && reciboCobroSeleccionado?.resumen && (
         <Modal
           titulo="Recibo de Cobro"
@@ -35239,7 +37140,55 @@ function obtenerCategoriaProducto(producto) {
       );
 
   if (MODO_MOVIL) {
-    const documentoMovil = async (tipo, dato) => {
+    const capturarHojaPresupuesto = async (p, { imagenes = false, marca = true, soloPrecios = false } = {}) => {
+      const clave = [p.id, imagenes, marca, soloPrecios].join('|');
+      let marco = null;
+      setIncluirImagenesPdf(imagenes); setIncluirLogoMarcaPresupuestoPdf(marca);
+      setPresupuestoAImprimir({ ...p, soloPreciosPorItem: soloPrecios });
+      setModalActivo('imprimir_presupuesto');
+      try {
+        const api = await asegurarHtmlToImage();
+        let raiz = null;
+        for (let i = 0; i < 60 && !raiz; i += 1) { await new Promise((ok) => window.setTimeout(ok, 50)); raiz = Array.from(document.querySelectorAll('.sf-m-fuera [data-hoja]')).find((x) => x.dataset.hoja === clave) || null; }
+        if (!raiz) throw new Error('La hoja del presupuesto no llegó a armarse.');
+        // En una pantalla angosta la tabla se convierte en tarjetas. Dentro de un
+        // marco del ancho de la computadora la hoja queda igual que allá.
+        marco = document.createElement('iframe');
+        marco.setAttribute('aria-hidden', 'true');
+        marco.style.cssText = 'position:fixed;left:-12000px;top:0;width:1280px;height:1800px;border:0;pointer-events:none;';
+        document.body.appendChild(marco);
+        const hojaDoc = marco.contentDocument;
+        hojaDoc.documentElement.className = document.documentElement.className;
+        hojaDoc.body.className = document.body.className;
+        Object.assign(hojaDoc.documentElement.dataset, { sfScreen: 'wide', sfOrientation: 'landscape', sfHeight: 'normal', sfDensity: 'normal', sfZoom: '1' });
+        await Promise.all(Array.from(document.querySelectorAll('link[rel="stylesheet"], style')).map((x) => new Promise((ok) => {
+          const copia = hojaDoc.importNode(x, true);
+          if (x.tagName === 'LINK') { copia.href = x.href; copia.onload = ok; copia.onerror = ok; window.setTimeout(ok, 8000); }
+          hojaDoc.head.appendChild(copia);
+          if (x.tagName !== 'LINK') ok();
+        })));
+        const base = hojaDoc.createElement('style');
+        base.textContent = CSS_SISTEMA;
+        hojaDoc.body.innerHTML = `<div class="sf-app-shell sf-enterprise-shell sf-screen-wide sf-density-normal font-sans">${raiz.outerHTML}</div>`;
+        hojaDoc.body.prepend(base);
+        await Promise.race([hojaDoc.fonts?.ready, new Promise((ok) => window.setTimeout(ok, 4000))]);
+        let pdf = null;
+        for (const hoja of hojaDoc.querySelectorAll('.print-a4-sheet')) {
+          await promesaConTimeout(esperarImagenesNodo(hoja), 15000, 'Las imágenes tardaron demasiado.').catch(() => {});
+          const { width, height } = hoja.getBoundingClientRect();
+          const canvas = await api.toCanvas(hoja, { pixelRatio: 2, cacheBust: true, backgroundColor: '#ffffff', width: Math.ceil(width), height: Math.ceil(height), canvasWidth: Math.ceil(width) * 2, canvasHeight: Math.ceil(height) * 2, style: { transform: 'none', margin: '0' } });
+          const primera = !pdf;
+          if (primera) pdf = crearPdfA4('portrait', { titulo: 'Presupuesto' });
+          agregarCanvasComoPaginasA4(pdf, canvas, 'portrait', primera);
+        }
+        return new File([pdf.output('blob')], obtenerNombreArchivoPresupuesto(p, true), { type: 'application/pdf' });
+      } catch (error) {
+        if (imagenes || soloPrecios) throw error;
+        console.warn('Se usa el PDF alternativo del presupuesto.', error);
+        return generarPdfPresupuestoFile(p);
+      } finally { marco?.remove(); setModalActivo(null); setPresupuestoAImprimir(null); setIncluirImagenesPdf(false); setIncluirLogoMarcaPresupuestoPdf(true); }
+    };
+    const documentoMovil = async (tipo, dato, opciones = {}) => {
       const linea = (item) => {
         const cantidad = parseNumeroBasico(item?.cantidad) || 0;
         const precio = parseNumeroBasico(item?.precio) || 0;
@@ -35247,11 +37196,16 @@ function obtenerCategoriaProducto(producto) {
         return { nombre: textoSeguroTrim(item?.descripcion, 'Producto'), detalle: `${formatearCantidad(cantidad)} × ${formatearDinero(precio)}${descuento ? ` − ${formatearPorcentaje(descuento)}%` : ''}`, importe: formatearDinero(cantidad * precio * (1 - descuento / 100)) };
       };
       if (tipo === 'cuenta') return { archivo: await generarPdfResumenCuentaClienteFile(dato, { orientacion: 'portrait' }), lectura: null };
+      if (tipo === 'cuentaProveedor') return { archivo: await imprimirCuentaProveedor(dato, { soloArchivo: true }), lectura: null };
+      if (tipo === 'pagoProveedor') {
+        const pdf = await construirPdfPagoProveedor(dato, { descargar: false });
+        return { archivo: new File([pdf.output('blob')], `pago_${normalizarTextoArchivo(dato.proveedor)}_${obtenerFechaInputLocal(dato.fecha)}.pdf`, { type: 'application/pdf' }), lectura: null };
+      }
       if (tipo === 'presupuesto') {
         const p = { ...dato, empresaNombre: textoSeguroTrim(dato?.empresaNombre, textoSeguroTrim(configuracion?.nombre, NOMBRE_EMPRESA_FALLBACK)), empresaLogo: textoSeguroTrim(dato?.empresaLogo, textoSeguroTrim(logoEmpresaRender, textoSeguroTrim(configuracion?.logo, ''))), soloPreciosPorItem: false };
         const resumen = calcularResumenPresupuesto(p.items || [], p.descuentoGeneral || 0);
         return {
-          archivo: await generarPdfPresupuestoFile(p),
+          archivo: await capturarHojaPresupuesto(p, opciones),
           lectura: { nombre: textoSeguroTrim(p.clienteNombre, 'Sin cliente'), fecha: formatearFecha(p.fecha), items: (p.items || []).map(linea), totales: [resumen.descuentoGeneralMonto > 0.009 && ['Descuento general', `− ${formatearDinero(resumen.descuentoGeneralMonto)}`], textoSeguroTrim(p.notas, '') && ['Nota', p.notas], ['Total', formatearDinero(resumen.total), true]] }
         };
       }
@@ -35313,7 +37267,29 @@ function obtenerCategoriaProducto(producto) {
                 neto: ed.esCompra ? sinIva : costoCondicionCompra(sinIva, { descuentos, gastos })
               };
             })(), marcas: marcasInventario, categorias: categoriasInventario }}
-          puede={{ crearProductos: puedeVerInventario, vender: puedeVerVentas, productos: puedeVerInventario || puedeVerVentas, costos: puedeVerInventario, stockBajo: puedeVerStockBajo, clientes: verCuentas, comprobantes: puedeVerVentas, presupuestos: puedeVerPresupuestos, caja: puedeVerCaja, resumenes: usuarioPuedeVerResumenes(), avisos: puedeVerNotificaciones }}
+          proveedores={{
+            filas: puedeVerProveedores ? filasProveedores.slice().sort((a, b) => b.vencido - a.vencido || b.saldo - a.saldo || String(a.prov.nombre).localeCompare(String(b.prov.nombre), 'es')) : [],
+            pago: { form: formPagoProveedor || {}, cargos: cargosPendientesPagoProveedor, resumen: resumenAplicacionPagoProveedor, dejarFavor: confirmarSaldoFavorPagoProveedor, cheques: modalActivo === 'pago_proveedor' ? chequesDisponiblesParaPagoProveedor : [] },
+            compra: (() => {
+              const items = compraDirectaActiva && !pedidoCompraEditandoId ? itemsPedidoCompra || [] : [];
+              const filas = items.length ? construirFilasPedidoCompra(items) : [];
+              const neto = filas.reduce((acc, item) => acc + (item.subtotal || 0), 0);
+              const iva21 = filas.length ? obtenerIvaCompraDirecta(filas, '21') : 0;
+              const iva105 = filas.length ? obtenerIvaCompraDirecta(filas, '10.5') : 0;
+              const percepciones = Math.max(0, parseNumeroConSigno(pedidoCompraIngresosBrutos));
+              const flete = Math.max(0, parseNumeroConSigno(pedidoCompraFlete));
+              const ajuste = parseNumeroConSigno(pedidoCompraAjusteMonto);
+              const borrador = { proveedor: proveedorCompraSeleccionado, items: items.map((item) => ({ ...item, imagen: '' })), modoIva: modoIvaCompra, metodo: compraDirectaMetodoPago, tipo: compraDirectaTipoComprobante, numero: compraDirectaNumeroComprobante, fecha: pedidoCompraFechaPedido, recepcion: pedidoCompraFechaRecepcion, notas: pedidoCompraNotas, flete: pedidoCompraFlete, percepciones: pedidoCompraIngresosBrutos, stock: compraImpactaInventario, modoPrecio: modoActualizacionPrecioCompra };
+              return {
+                abierta: modalActivo === 'pedido_compra' && Boolean(compraDirectaActiva), items, importes: Object.fromEntries(filas.map((item) => [item.id, (item.subtotal || 0) * (1 + (parseNumeroBasico(item.iva) || 0) / 100)])),
+                neto, iva21, iva105, percepciones, flete, ajuste, total: filas.length ? Math.max(0, neto + iva21 + iva105 + percepciones + flete + ajuste) : 0,
+                percepcionesTexto: pedidoCompraIngresosBrutos, fleteTexto: pedidoCompraFlete, vencimiento: pedidoCompraVencimiento,
+                anticipos: obtenerAnticiposDisponiblesCompra(proveedorCompraSeleccionado), anticiposPuestos: anticiposVincularCompra,
+                precios: vistaPreviaPreciosCompra, nuevos: vistaPreviaGananciaNuevos, ...borrador, items, borrador, huella: JSON.stringify(borrador)
+              };
+            })()
+          }}
+          puede={{ proveedores: puedeVerProveedores, compras: usuarioPuedeVerModulo('compras', usuarioActual), crearProductos: puedeVerInventario, vender: puedeVerVentas, productos: puedeVerInventario || puedeVerVentas, costos: puedeVerInventario, stockBajo: puedeVerStockBajo, clientes: verCuentas, comprobantes: puedeVerVentas, presupuestos: puedeVerPresupuestos, caja: puedeVerCaja, resumenes: usuarioPuedeVerResumenes(), avisos: puedeVerNotificaciones }}
           acciones={{
             // La venta usa el mismo formulario y el mismo guardado que la computadora. El
             // número queda vacío a propósito: se toma recién al guardar.
@@ -35388,6 +37364,69 @@ function obtenerCategoriaProducto(producto) {
             }),
             proveedorGuardar: guardarEditorProveedorProducto,
             proveedorQuitar: eliminarCostoProveedorProducto,
+            cuentaProveedor: calcularEstadoCuentaProveedor,
+            pagoOriginal: (id) => (pagosProveedores || []).find((x) => x.id === id) || null,
+            compraDetalle: (id) => Object.values(estadosCuentaProveedores || {}).flatMap((x) => x.cargosProcesados || []).find((c) => c.pedidoId === id) || null,
+            pagoIniciar: (prov, pedido = null) => abrirPagoProveedor(prov, pedido),
+            // Tocar el importe o las compras anula el «dejar a favor», igual que en la computadora.
+            pagoCambiar: (cambios) => {
+              if (['monto', 'descuentoProveedorPorcentaje', 'tipoAplicacion'].some((k) => k in cambios)) { setSobrantePagoProveedorDetectado(0); setConfirmarSaldoFavorPagoProveedor(false); }
+              setFormPagoProveedor((prev) => { const f = { ...prev, ...cambios }; return 'fechaEmision' in cambios || 'fechaCobro' in cambios ? { ...f, plazoDias: calcularPlazoEntreFechas(f.fechaEmision, f.fechaCobro) } : f; });
+            },
+            pagoAlternar: (id) => { setSobrantePagoProveedorDetectado(0); setConfirmarSaldoFavorPagoProveedor(false); setFormPagoProveedor((prev) => ({ ...prev, pedidoCompraIds: (prev.pedidoCompraIds || []).includes(id) ? prev.pedidoCompraIds.filter((x) => x !== id) : [...(prev.pedidoCompraIds || []), id] })); },
+            pagoFavor: setConfirmarSaldoFavorPagoProveedor,
+            pagoCheque: (cheque) => setFormPagoProveedor((prev) => {
+              const puestos = prev.chequesRecibidosIds || [];
+              const ids = puestos.includes(cheque.id) ? puestos.filter((id) => id !== cheque.id) : [...puestos, cheque.id];
+              const total = chequesDisponiblesParaPagoProveedor.filter((x) => ids.includes(x.id)).reduce((acc, x) => acc + Number(x.monto || 0), 0);
+              const base = ids.length ? chequesDisponiblesParaPagoProveedor.find((x) => x.id === ids[ids.length - 1]) : null;
+              return { ...prev, chequesRecibidosIds: ids, monto: total > 0 ? total.toFixed(2) : '', numeroComprobante: base?.numeroCheque || '', banco: base?.banco || '', emisor: base?.titular || base?.emisor || '', fechaEmision: base?.fechaEmision || '', fechaCobro: base?.fechaCobro || '', plazoDias: calcularPlazoEntreFechas(base?.fechaEmision, base?.fechaCobro) };
+            }),
+            // Una foto del celular pesa más de lo que admite la base: se achica antes de adjuntarla.
+            pagoAdjuntar: async (archivos) => {
+              for (const archivo of archivos) {
+                let dataUrl = await blobADataUrl(archivo);
+                if (dataUrl && /^image\//.test(archivo.type)) dataUrl = await comprimirImagenDataUrl(dataUrl, { maxAncho: 1100, calidad: 0.7 });
+                if (!dataUrl || dataUrl.length > 650000) { notificarSistema(`«${archivo.name}» es demasiado pesado para adjuntarlo.`, { tipo: 'warning', titulo: 'No se adjuntó' }); continue; }
+                setFormPagoProveedor((prev) => ({ ...prev, adjuntos: [...(prev.adjuntos || []), { nombre: archivo.name || 'comprobante', tipo: /^data:([^;]+)/.exec(dataUrl)?.[1] || archivo.type, dataUrl }].slice(0, 6) }));
+              }
+            },
+            pagoQuitarAdjunto: quitarAdjuntoPagoProveedor,
+            pagoGuardar: () => guardarPagoProveedor({ preventDefault: () => {} }),
+            compraIniciar: (nombre = '', borrador = null) => {
+              abrirModalCompraDirecta();
+              setVistaPreviaPreciosCompra(null); setVistaPreviaGananciaNuevos(null); setGananciaNuevosMapaConfirmado(null);
+              if (nombre) setProveedorCompraSeleccionado(nombre);
+              if (!borrador) return;
+              setProveedorCompraSeleccionado(borrador.proveedor || ''); setItemsPedidoCompra(borrador.items || []); setModoIvaCompra(borrador.modoIva === 'mas_iva' ? 'mas_iva' : 'incluido');
+              setCompraDirectaMetodoPago(borrador.metodo || 'cuenta_corriente'); setCompraDirectaTipoComprobante(borrador.tipo || ''); setCompraDirectaNumeroComprobante(borrador.numero || '');
+              setPedidoCompraFechaPedido(borrador.fecha || obtenerFechaInputLocal()); setPedidoCompraFechaRecepcion(borrador.recepcion || obtenerFechaInputLocal()); setPedidoCompraNotas(borrador.notas || '');
+              setPedidoCompraFlete(borrador.flete || ''); setPedidoCompraIngresosBrutos(borrador.percepciones || ''); setCompraImpactaInventario(borrador.stock !== false); setModoActualizacionPrecioCompra(borrador.modoPrecio || 'siempre');
+            },
+            compraRetomar: () => setModalActivo('pedido_compra'),
+            compraSuspender: () => { setVistaPreviaPreciosCompra(null); setVistaPreviaGananciaNuevos(null); setModalActivo((prev) => (prev === 'pedido_compra' ? null : prev)); },
+            compraVolver: () => { setVistaPreviaPreciosCompra(null); setVistaPreviaGananciaNuevos(null); },
+            compraLimpiar: () => setItemsPedidoCompra([]),
+            compraProveedor: setProveedorCompraSeleccionado,
+            compraModoIva: cambiarModoIvaCompra,
+            compraAgregar: agregarProductoAPedidoCompra,
+            compraQuitar: (id) => setItemsPedidoCompra((prev) => prev.filter((item) => item.id !== id)),
+            compraItem: (id, cambios) => {
+              if ('cantidad' in cambios) actualizarCantidadPedidoCompra(id, cambios.cantidad);
+              if ('costo' in cambios) actualizarCampoItemPedidoCompra(id, 'costoPesos', cambios.costo);
+              if ('descuento' in cambios) actualizarCampoItemPedidoCompra(id, 'descuento', cambios.descuento);
+              if ('iva' in cambios) setItemsPedidoCompra((prev) => prev.map((item) => (item.id === id ? { ...item, iva: cambios.iva } : item)));
+            },
+            compraManual: (v) => {
+              agregarItemManualPedidoCompra();
+              setItemsPedidoCompra((prev) => prev.map((item, i) => (i === prev.length - 1 ? { ...item, descripcion: v.descripcion.trim(), cantidad: v.cantidad, costo: v.costo, costoPesos: v.costo, costoBaseCompraPesos: v.costo, costoFacturaBruto: v.costo, descuento: v.descuento, iva: v.iva } : item)));
+            },
+            compraDato: (campo, valor) => ({ metodo: setCompraDirectaMetodoPago, tipo: setCompraDirectaTipoComprobante, numero: setCompraDirectaNumeroComprobante, fecha: setPedidoCompraFechaPedido, recepcion: setPedidoCompraFechaRecepcion, modoPrecio: setModoActualizacionPrecioCompra, stock: setCompraImpactaInventario, percepciones: setPedidoCompraIngresosBrutos, flete: setPedidoCompraFlete, notas: setPedidoCompraNotas, vencimiento: (v) => { vencimientoCompraManualRef.current = true; setPedidoCompraVencimiento(v); } })[campo](valor),
+            compraAnticipo: (id) => setAnticiposVincularCompra((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])),
+            compraPrecio: (i) => setVistaPreviaPreciosCompra((prev) => prev.map((c, k) => (k === i ? { ...c, seleccionado: !c.seleccionado } : c))),
+            compraGanancia: actualizarGananciaNuevoItemCompra,
+            compraGanancias: () => confirmarGananciaNuevosCompra(),
+            compraGuardar: (opciones) => guardarPedidoCompra(opciones),
             productoFoto: (e) => procesarImagenProducto(e, { reemplazarPrincipal: true }),
             productoGuardar: () => guardarProducto({ preventDefault: () => {} }),
             // Guarda lo que informa ARCA en la ficha del cliente; si no existe, lo crea.
@@ -35439,6 +37478,7 @@ function obtenerCategoriaProducto(producto) {
           eventoInstalar={eventoInstalacionPwa}
         />
         {ventanaReciboCobro && <div className="sf-app-shell sf-m-fuera" aria-hidden="true">{ventanaReciboCobro}</div>}
+        {hojaPresupuesto && <div className="sf-app-shell sf-m-fuera" aria-hidden="true">{hojaPresupuesto}</div>}
       </div>
     );
   }
@@ -35451,1504 +37491,7 @@ function obtenerCategoriaProducto(producto) {
           {`Sin internet · ${isDBReady ? 'datos locales listos' : 'sin datos locales'}`}
         </div>
       )}
-      <style>{`
-        .sf-app-shell table thead th {
-          white-space: nowrap;
-          vertical-align: middle;
-          line-height: 1.15;
-        }
-        .sf-app-shell table thead {
-          min-height: 2.5rem;
-        }
-        .sf-app-shell table td,
-        .sf-app-shell table th {
-          vertical-align: middle;
-        }
-        .sf-modal-fullscreen {
-          height: min(calc(96*var(--sf-1vh,1vh)), calc(calc(100*var(--sf-1vh,1vh)) - 1.5rem));
-        }
-        .sf-modal-fullscreen .sf-modal-body {
-          min-height: 0;
-        }
-        .sf-app-shell label {
-          line-height: 1.2;
-        }
-        .sf-app-shell .card {
-          position: relative;
-          background: #fff;
-          border: 1px solid #e5e7eb;
-          border-radius: 1rem;
-          box-shadow: 0 1px 3px rgba(15, 23, 42, .06);
-        }
-        .sf-app-shell .btn {
-          min-height: 42px;
-          border: 1px solid transparent;
-          border-radius: .75rem;
-          padding: .65rem 1rem;
-          font-size: 14px;
-          line-height: 1.25rem;
-          cursor: pointer;
-          user-select: none;
-        }
-        .sf-app-shell .btn-sm {
-          min-height: 36px;
-          padding: .5rem .75rem;
-          font-size: 12px;
-        }
-        .sf-app-shell .btn-primary {
-          background: #4f46e5;
-          color: #fff;
-          border-color: #4f46e5;
-          box-shadow: 0 4px 10px rgba(79, 70, 229, .18);
-        }
-        .sf-app-shell .btn-primary:hover { background: #4338ca; border-color: #4338ca; }
-        .sf-app-shell .btn-secondary {
-          background: #fff;
-          color: #475569;
-          border-color: #dbe3ef;
-        }
-        .sf-app-shell .btn-secondary:hover { background: #f8fafc; border-color: #cbd5e1; }
-        .sf-app-shell .btn-ghost { background: transparent; color: #475569; }
-        .sf-app-shell .btn-danger { background: #dc2626; color: #fff; border-color: #dc2626; }
-        .sf-app-shell .btn-soft { background: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
-        .sf-app-shell .btn:disabled { opacity: .55; cursor: not-allowed; box-shadow: none; }
-        .sf-app-shell .label {
-          display: block;
-          color: #475569;
-          font-size: 12px;
-          font-weight: 900;
-          line-height: 1.1;
-          text-transform: uppercase;
-          letter-spacing: .08em;
-        }
-        .sf-app-shell .input {
-          width: 100%;
-          border: 1px solid #dbe3ef;
-          border-radius: .75rem;
-          background: #fff;
-          color: #0f172a;
-          padding: .65rem .75rem;
-          font-size: 14px;
-          font-weight: 700;
-          outline: none;
-        }
-        .sf-app-shell .input:focus { border-color: #6366f1; box-shadow: 0 0 0 2px rgba(99, 102, 241, .18); }
-        .sf-punto-venta-items { height: clamp(220px, calc(38*var(--sf-1vh,1vh)), 430px); }
-        @media (max-width: 640px) { .sf-punto-venta-items { height: min(calc(40*var(--sf-1vh,1vh)), 340px); } }
-
-        /* Sistema visual empresarial */
-        .sf-enterprise-shell { --sf-navy:#071d41; --sf-navy-2:#102d5a; --sf-blue:#1769d5; --sf-green:#079669; --sf-border:#e3e9f2; --sf-bg:#f5f7fb; }
-        .sf-enterprise-shell { background:var(--sf-bg) !important; color:#17233c; }
-        .sf-enterprise-shell .sf-main { background:radial-gradient(circle at 88% 0%,rgba(47,120,213,.055),transparent 30rem),linear-gradient(180deg,#f7f9fc 0%,#f3f6fa 100%); }
-        .sf-enterprise-shell .sf-sidebar { background:linear-gradient(180deg,var(--sf-navy),#061633); color:#dbe7f7; }
-        .sf-enterprise-shell .sf-sidebar button { color:#cbd8eb; border:1px solid transparent; transition:background .18s ease,color .18s ease; }
-        .sf-enterprise-shell .sf-sidebar button:hover { background:rgba(255,255,255,.08); color:#fff; }
-        .sf-enterprise-shell .sf-sidebar button.sf-nav-active { background:linear-gradient(90deg,rgba(35,105,190,.72),rgba(35,105,190,.34)); color:#fff; box-shadow:inset 3px 0 #43c6a0; }
-        .sf-enterprise-shell .sf-topbar { background:rgba(255,255,255,.94); border-bottom:1px solid var(--sf-border); box-shadow:0 1px 10px rgba(15,34,67,.04); }
-        .sf-enterprise-shell .card { border-color:var(--sf-border); border-radius:1rem; box-shadow:0 2px 8px rgba(15,34,67,.045); }
-        .sf-enterprise-shell .card:hover { box-shadow:0 6px 18px rgba(15,34,67,.08); }
-        .sf-enterprise-shell table thead { background:#f7f9fc; }
-        .sf-enterprise-shell table thead th { color:#61708a; font-size:12px; letter-spacing:.055em; text-transform:uppercase; border-bottom:1px solid var(--sf-border); }
-        .sf-enterprise-shell table tbody tr { border-color:#edf1f6; }
-        .sf-enterprise-shell table tbody tr:hover { background:#f7fbff; }
-        .sf-enterprise-shell .btn-primary { background:var(--sf-green); border-color:var(--sf-green); box-shadow:0 4px 10px rgba(7,150,105,.16); }
-        .sf-enterprise-shell .btn-primary:hover { background:#07815c; border-color:#07815c; }
-        .sf-enterprise-shell .btn-secondary { border-color:#d6dfeb; color:#33445e; }
-        .sf-enterprise-shell .btn-soft { background:#edf4ff; border-color:#cfe0fb; color:#1459b8; }
-        .sf-enterprise-shell .sf-modal-overlay { background:rgba(4,17,39,.56); backdrop-filter:blur(5px); }
-        .sf-enterprise-shell .sf-modal-overlay { z-index:100 !important; }
-        .sf-enterprise-shell .sf-modal-panel { border:1px solid #e1e8f2; border-radius:1.15rem; box-shadow:0 24px 70px rgba(3,19,45,.28); }
-        .sf-enterprise-shell .sf-modal-panel > div:first-child { background:#fff; border-bottom-color:#edf1f6; padding:1rem 1.25rem; }
-        .sf-enterprise-shell .sf-modal-panel h2 { color:#17233c; font-weight:900; letter-spacing:-.02em; }
-        .sf-enterprise-shell input, .sf-enterprise-shell select, .sf-enterprise-shell textarea { border-color:#dbe3ee; }
-        .sf-enterprise-shell input:focus, .sf-enterprise-shell select:focus, .sf-enterprise-shell textarea:focus { border-color:#2f78d5; box-shadow:0 0 0 3px rgba(47,120,213,.13); }
-        .sf-enterprise-shell .sf-main { scrollbar-color:#c8d3e3 transparent; }
-        .sf-enterprise-shell button.bg-blue-600, .sf-enterprise-shell button.bg-emerald-600, .sf-enterprise-shell button.bg-green-600, .sf-enterprise-shell button.bg-indigo-600, .sf-enterprise-shell button.bg-purple-600, .sf-enterprise-shell button.bg-violet-600, .sf-enterprise-shell button.bg-teal-600, .sf-enterprise-shell button.bg-sky-600, .sf-enterprise-shell button.bg-orange-600, .sf-enterprise-shell button.bg-rose-600 { border-radius:.65rem; font-weight:900; box-shadow:0 2px 6px rgba(15,34,67,.08); }
-        .sf-enterprise-shell button.bg-blue-600, .sf-enterprise-shell button.bg-indigo-600 { background:#1769d5; }
-        .sf-enterprise-shell button.bg-blue-600:hover, .sf-enterprise-shell button.bg-indigo-600:hover { background:#1257b3; }
-        .sf-enterprise-shell button.bg-green-600, .sf-enterprise-shell button.bg-emerald-600 { background:#079669; }
-        .sf-enterprise-shell button.bg-green-600:hover, .sf-enterprise-shell button.bg-emerald-600:hover { background:#07815c; }
-        .sf-enterprise-shell button.bg-purple-600, .sf-enterprise-shell button.bg-violet-600 { background:#6546d9; }
-        .sf-enterprise-shell button.bg-purple-600:hover, .sf-enterprise-shell button.bg-violet-600:hover { background:#5638c3; }
-        .sf-enterprise-shell button.bg-red-600, .sf-enterprise-shell button.bg-rose-600 { background:#d64545; }
-        .sf-enterprise-shell .badge { border-radius:999px; font-weight:900; letter-spacing:.02em; }
-        .sf-enterprise-shell .table-container { border:1px solid var(--sf-border); border-radius:1rem; box-shadow:0 2px 8px rgba(15,34,67,.04); background:#fff; }
-        .sf-enterprise-shell .table-container table { background:#fff; }
-        .sf-enterprise-shell .sf-main h1 { color:#142441; letter-spacing:-.035em; }
-        .sf-enterprise-shell .sf-main h2 { color:#172844; letter-spacing:-.025em; }
-        .sf-enterprise-shell .sf-main h3 { color:#1d2e49; }
-        .sf-enterprise-shell .sf-main > section, .sf-enterprise-shell .sf-main > .card { border-color:var(--sf-border); }
-        .sf-enterprise-shell .sf-main .bg-white.border.rounded-xl,
-        .sf-enterprise-shell .sf-main .bg-white.border.rounded-2xl,
-        .sf-enterprise-shell .sf-main .bg-white.border.rounded-3xl { border-color:var(--sf-border); box-shadow:0 2px 8px rgba(15,34,67,.045); }
-        .sf-enterprise-shell .sf-main .bg-gray-50.border,
-        .sf-enterprise-shell .sf-main .bg-slate-50.border { border-color:#e2e9f2; }
-        .sf-enterprise-shell .sf-main .bg-slate-900 { background:#10284f; }
-        .sf-enterprise-shell .sf-main .bg-gray-900 { background:#152b50; }
-        .sf-enterprise-shell .sf-main .text-gray-900, .sf-enterprise-shell .sf-main .text-slate-900 { color:#172844; }
-        .sf-enterprise-shell .sf-main .text-gray-700, .sf-enterprise-shell .sf-main .text-slate-700 { color:#40516b; }
-        .sf-enterprise-shell .sf-main .text-gray-500, .sf-enterprise-shell .sf-main .text-slate-500 { color:#718098; }
-        .sf-enterprise-shell .sf-main button[class*="rounded-xl"], .sf-enterprise-shell .sf-main button[class*="rounded-lg"] { transition:transform .16s ease,box-shadow .16s ease,background .16s ease; }
-        .sf-enterprise-shell .sf-main button[class*="rounded-xl"]:hover, .sf-enterprise-shell .sf-main button[class*="rounded-lg"]:hover { box-shadow:0 3px 9px rgba(15,34,67,.09); }
-        .sf-enterprise-shell .sf-main .rounded-3xl { border-radius:1.15rem; }
-        .sf-enterprise-shell .sf-main .rounded-2xl { border-radius:1rem; }
-        .sf-enterprise-shell .sf-main .rounded-xl { border-radius:.75rem; }
-        .sf-enterprise-shell .sf-main label.block { color:#53637b; }
-        .sf-enterprise-shell .sf-main .uppercase { letter-spacing:.055em; }
-        .sf-enterprise-shell .sf-main .shadow-sm { box-shadow:0 2px 8px rgba(15,34,67,.05); }
-        .sf-enterprise-shell .sf-main .shadow-md, .sf-enterprise-shell .sf-main .shadow-lg { box-shadow:0 8px 22px rgba(15,34,67,.09); }
-        .sf-enterprise-shell .sf-stat-card { min-height:112px; border-color:#e0e8f2; box-shadow:0 3px 12px rgba(15,34,67,.055); }
-        .sf-enterprise-shell .sf-stat-card p:first-child { color:#687991; font-size:12px; font-weight:900; text-transform:uppercase; letter-spacing:.055em; }
-        .sf-enterprise-shell .sf-stat-card h3 { color:#142441; font-size:28px; letter-spacing:-.035em; }
-        .sf-enterprise-shell .sf-module-page > div:first-child { border-color:#dfe7f1; box-shadow:0 3px 12px rgba(15,34,67,.06); }
-        .sf-enterprise-shell .sf-module-sales > div:first-child, .sf-enterprise-shell .sf-module-inventory > div:first-child { background:linear-gradient(135deg,#fff 0%,#f7fbff 100%); border-left:4px solid #1769d5; padding-left:16px; }
-        .sf-enterprise-shell .sf-module-sales > div:first-child h2, .sf-enterprise-shell .sf-module-inventory > div:first-child h2 { font-size:20px; font-weight:900; }
-        .sf-enterprise-shell .sf-module-sales > div:nth-child(3), .sf-enterprise-shell .sf-module-inventory > div:nth-child(2) { border-color:#dfe7f1; box-shadow:0 3px 12px rgba(15,34,67,.045); }
-        .sf-enterprise-shell .sf-module-sales table tbody td, .sf-enterprise-shell .sf-module-inventory table tbody td { color:#3d4f68; }
-        .sf-enterprise-shell .sf-sales-hero { background:linear-gradient(135deg,#ffffff 0%,#f3fbf8 100%); border:1px solid #d8ece5; border-left:4px solid #079669; }
-        .sf-enterprise-shell .sf-sales-hero > div:first-child > div:first-child { background:#079669; box-shadow:0 8px 20px rgba(7,150,105,.2); }
-        .sf-enterprise-shell .sf-inventory-hero { background:linear-gradient(135deg,#fff 0%,#f3f8ff 100%); border:1px solid #d8e5f5; border-left:4px solid #1769d5; }
-        .sf-enterprise-shell .sf-inventory-hero > div:first-child > div:first-child { background:#1769d5; box-shadow:0 8px 20px rgba(23,105,213,.18); }
-        .sf-enterprise-shell .sf-clients-hero { background:linear-gradient(135deg,#fff 0%,#f8f5ff 100%); border-color:#e3daf9; border-left:4px solid #6546d9; }
-        .sf-enterprise-shell .sf-sales-filter { border-color:#dfe7f1; background:#fff; }
-        .sf-enterprise-shell .sf-sales-table { border-color:#dfe7f1; }
-        .sf-enterprise-shell .sf-sales-table thead { background:#f6f8fc; }
-        .sf-enterprise-shell .sf-sales-table tbody tr:hover { background:#f3fbf8; }
-        .sf-enterprise-shell .sf-sales-side { position:sticky; top:88px; }
-        @media (max-width:1279px) { .sf-enterprise-shell .sf-sales-side { position:static; } }
-        /* Encabezados operativos: permanecen visibles mientras se consulta el listado. */
-        .sf-enterprise-shell .sf-screen-header { position:sticky; top:0; z-index:35; }
-        .sf-enterprise-shell .sf-main > .sf-screen-header,
-        .sf-enterprise-shell .sf-main > div > .sf-screen-header { box-shadow:0 5px 18px rgba(15,34,67,.10); }
-        .sf-enterprise-shell .sf-main > div[class*="space-y-6"] > div:first-child { position:sticky; top:0; z-index:35; }
-        .sf-enterprise-shell .sf-main > div[class*="space-y-6"] > div:first-child { background-clip:padding-box; }
-        /* Densidad operativa: menos espacios vacíos y más registros visibles. */
-        .sf-enterprise-shell .sf-modal-fullscreen .sf-modal-body { padding:.75rem; }
-        .sf-enterprise-shell .sf-client-account-history { max-height:calc(calc(100*var(--sf-1vh,1vh)) - 23rem); min-height:14rem; }
-        .sf-enterprise-shell .sf-client-account-row { padding-top:.6rem; padding-bottom:.6rem; gap:.55rem; }
-        .sf-enterprise-shell .sf-client-account-row .mt-2 { margin-top:.4rem; }
-        .sf-enterprise-shell .sf-client-account-row .p-3 { padding:.55rem .7rem; }
-        .sf-enterprise-shell .sf-client-account-row .py-2 { padding-top:.35rem; padding-bottom:.35rem; }
-        .sf-enterprise-shell .sf-client-account-row .py-1\.5 { padding-top:.3rem; padding-bottom:.3rem; }
-        .sf-enterprise-shell .sf-main .p-5 { padding:1rem; }
-        .sf-enterprise-shell .sf-main .p-4 { padding:.875rem; }
-        .sf-enterprise-shell .sf-main .gap-4 { gap:.875rem; }
-        .sf-enterprise-shell .sf-main .space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top:1rem; }
-        .sf-enterprise-shell .sf-module-inventory table thead { background:#10284f !important; }
-        .sf-enterprise-shell .sf-module-inventory table thead th { color:#eaf2ff !important; border-color:rgba(255,255,255,.12) !important; }
-        .sf-enterprise-shell .sf-module-inventory table thead button { color:#fff; }
-        .sf-enterprise-shell .sf-module-inventory table thead button:hover { color:#a7f3d0; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-modal-body { display:flex; overflow:hidden; padding:.75rem; }
-        .sf-enterprise-shell .sf-client-account-layout { display:flex; flex:1; min-height:0; flex-direction:column; }
-        .sf-enterprise-shell .sf-client-account-history-card { display:flex; flex:1; min-height:0; flex-direction:column; }
-        .sf-enterprise-shell .sf-client-account-history { flex:1; min-height:0; max-height:none; }
-        .sf-enterprise-shell .sf-reports-page { min-height:0; }
-        .sf-enterprise-shell .sf-report-result { min-height:0; }
-        .sf-enterprise-shell .sf-report-list { flex:1; min-height:0; overflow:auto; }
-        .sf-enterprise-shell .sf-sales-list { flex:1; min-height:0; overflow:auto; }
-        .sf-enterprise-shell .sf-sales-list { min-width:0; overflow-x:hidden; }
-        .sf-enterprise-shell .sf-sales-data-table { width:100%; min-width:0; table-layout:fixed; }
-        .sf-enterprise-shell .sf-sales-data-table th,
-        .sf-enterprise-shell .sf-sales-data-table td { min-width:0; overflow:hidden; }
-        .sf-enterprise-shell .sf-sales-data-table td { overflow-wrap:anywhere; }
-        .sf-enterprise-shell .sf-sales-data-table td > div { min-width:0; }
-        .sf-enterprise-shell .sf-sales-data-table td button { flex:0 0 auto; }
-        .sf-enterprise-shell .sf-sales-data-table th:last-child,
-        .sf-enterprise-shell .sf-sales-data-table td:last-child { overflow:visible; }
-        @media (max-width:1500px) {
-          .sf-enterprise-shell .sf-sales-data-table td:last-child button { padding:.375rem !important; }
-        }
-        @media (max-width:1279px) {
-          .sf-enterprise-shell .sf-sales-data-table { font-size:12px; }
-          .sf-enterprise-shell .sf-sales-data-table th,
-          .sf-enterprise-shell .sf-sales-data-table td { padding-left:.55rem !important; padding-right:.55rem !important; }
-          .sf-enterprise-shell .sf-sales-data-table td:first-child { white-space:normal !important; line-height:1.25; }
-          .sf-enterprise-shell .sf-sales-data-table td:last-child > div { gap:.25rem; }
-          .sf-enterprise-shell .sf-sales-data-table td:last-child button { padding:.35rem !important; }
-        }
-        .sf-enterprise-shell .sf-module-sales > .sf-sales-workspace { align-items:stretch; }
-        .sf-enterprise-shell .sf-module-sales .sf-sales-column { height:100%; min-height:0; }
-        .sf-enterprise-shell .sf-module-inventory { height:100% !important; min-height:0 !important; }
-        .sf-enterprise-shell .sf-module-inventory .sf-inventory-table { overflow:auto; }
-        @media (min-width:1280px) { .sf-enterprise-shell .sf-module-inventory .sf-inventory-table { overflow-x:hidden; } }
-        .sf-enterprise-shell .sf-budget-list, .sf-enterprise-shell .sf-tracking-list { flex:1; min-height:0; overflow:auto; }
-        @media (min-width:768px) {
-          /* El panel principal nunca se desplaza: cada módulo entrega el scroll a su listado. */
-          .sf-enterprise-shell .sf-main { overflow:hidden !important; }
-          .sf-enterprise-shell .sf-main > .space-y-5,
-          .sf-enterprise-shell .sf-main > .space-y-6 {
-            height:100%; min-height:0; display:flex; flex-direction:column; gap:1rem;
-            overflow:hidden;
-          }
-          .sf-enterprise-shell .sf-main > .space-y-5 > :not([hidden]) ~ :not([hidden]),
-          .sf-enterprise-shell .sf-main > .space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top:0; }
-          .sf-enterprise-shell .sf-main > .space-y-5 > :last-child,
-          .sf-enterprise-shell .sf-main > .space-y-6 > :last-child {
-            flex:1; min-height:0; overflow:hidden;
-          }
-          .sf-enterprise-shell .sf-main:has(.sf-module-sales),
-          .sf-enterprise-shell .sf-main:has(.sf-module-cash),
-          .sf-enterprise-shell .sf-main:has(.sf-module-clients),
-          .sf-enterprise-shell .sf-main:has(.sf-module-inventory),
-          .sf-enterprise-shell .sf-main:has(.sf-module-budgets),
-          .sf-enterprise-shell .sf-main:has(.sf-module-tracking),
-          .sf-enterprise-shell .sf-main:has(.sf-module-providers),
-          .sf-enterprise-shell .sf-main:has(.sf-module-stock-low),
-          .sf-enterprise-shell .sf-main:has(.sf-module-price-variation),
-          .sf-enterprise-shell .sf-main:has(.sf-reports-page) { overflow:hidden; }
-        }
-        .sf-enterprise-shell .sf-main > div[class*="space-y-6"] > div:first-child { border-color:#dfe7f1; box-shadow:0 3px 12px rgba(15,34,67,.05); }
-        .sf-enterprise-shell .sf-main > div[class*="space-y-6"] > div:first-child h2,
-        .sf-enterprise-shell .sf-main > div[class*="space-y-6"] > div:first-child h3 { font-weight:900; letter-spacing:-.025em; }
-        .sf-enterprise-shell .sf-main input[type="checkbox"] { accent-color:var(--sf-green); }
-        .sf-enterprise-shell .sf-main .divide-y > * { border-color:#edf1f6; }
-        .sf-enterprise-shell .sf-main .sticky.top-0 { background:#f7f9fc; }
-        .sf-enterprise-shell .sf-main .bg-emerald-50 { background:#effaf6; }
-        .sf-enterprise-shell .sf-main .bg-blue-50 { background:#eff6ff; }
-        .sf-enterprise-shell .sf-main .bg-purple-50 { background:#f5f2ff; }
-        .sf-enterprise-shell .sf-main .bg-amber-50 { background:#fff9eb; }
-        .sf-enterprise-shell .sf-main .bg-red-50 { background:#fff3f3; }
-        .sf-enterprise-shell .sf-main .border-emerald-200 { border-color:#b8ead8; }
-        .sf-enterprise-shell .sf-main .border-blue-200 { border-color:#c4dcfa; }
-        .sf-enterprise-shell .sf-main .border-purple-200 { border-color:#ddd1ff; }
-        .sf-enterprise-shell .sf-main .border-amber-200 { border-color:#f4ddb0; }
-        .sf-enterprise-shell .sf-main .border-red-200 { border-color:#f4caca; }
-        .sf-enterprise-shell .sf-modal-body table thead { background:#f7f9fc; color:#5c6d85; }
-        .sf-enterprise-shell .sf-modal-body .bg-slate-900 { background:#10284f; }
-        .sf-enterprise-shell .sf-modal-body button.bg-blue-600, .sf-enterprise-shell .sf-modal-body button.bg-indigo-600 { background:#1769d5; }
-        .sf-enterprise-shell .sf-modal-body button.bg-emerald-600, .sf-enterprise-shell .sf-modal-body button.bg-green-600 { background:#079669; }
-        .sf-enterprise-shell .sf-modal-body button.bg-purple-600, .sf-enterprise-shell .sf-modal-body button.bg-violet-600 { background:#6546d9; }
-        .sf-enterprise-shell .sf-modal-body button.bg-red-600 { background:#d64545; }
-
-        /* SeniorFlow Design System · base visual compartida */
-        .sf-enterprise-shell {
-          --sf-canvas:#f8fafc;
-          --sf-surface:#ffffff;
-          --sf-surface-muted:#f4f7f8;
-          --sf-border-subtle:#e3e9ea;
-          --sf-border-strong:#cfdadc;
-          --sf-text:#1f2937;
-          --sf-text-secondary:#64748b;
-          --sf-text-muted:#94a3b8;
-          --sf-primary:#0f8d87;
-          --sf-primary-hover:#0b756f;
-          --sf-primary-soft:#e7f7f5;
-          --sf-success:#15803d;
-          --sf-warning:#b45309;
-          --sf-danger:#dc2626;
-          --sf-info:#2563eb;
-          background:var(--sf-canvas);
-          color:var(--sf-text);
-        }
-        .sf-enterprise-shell .sf-main {
-          background:var(--sf-canvas);
-          color:var(--sf-text);
-        }
-        .sf-enterprise-shell .sf-sidebar {
-          background:var(--sf-surface);
-          color:var(--sf-text);
-          border-right:1px solid var(--sf-border-subtle);
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .sf-sidebar > div:first-child {
-          border-bottom-color:var(--sf-border-subtle);
-        }
-        .sf-enterprise-shell .sf-sidebar button {
-          color:#475569;
-          border:1px solid transparent;
-          border-radius:6px;
-          font-weight:600;
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .sf-sidebar button:hover {
-          background:#f1f7f7;
-          color:#0f766e;
-        }
-        .sf-enterprise-shell .sf-sidebar button.sf-nav-active {
-          background:var(--sf-primary-soft);
-          color:#0f766e;
-          border-color:#c7e9e5;
-          box-shadow:inset 2px 0 var(--sf-primary);
-        }
-        .sf-enterprise-shell .sf-sidebar .sf-sidebar-label {
-          color:#94a3b8;
-          font-size:12px;
-          font-weight:700;
-          letter-spacing:.08em;
-        }
-        .sf-enterprise-shell .sf-sidebar .sf-brand-mark {
-          background:var(--sf-primary);
-          border-radius:8px;
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .sf-sidebar .sf-brand-mark-white {
-          background:transparent;
-          border-radius:0;
-          filter:brightness(0) invert(1);
-        }
-        .sf-enterprise-shell .sf-topbar {
-          background:rgba(255,255,255,.98);
-          border-bottom:1px solid var(--sf-border-subtle);
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .sf-breadcrumb {
-          color:var(--sf-text-secondary);
-          font-size:14px;
-          font-weight:500;
-        }
-        .sf-enterprise-shell .sf-breadcrumb-current {
-          color:#334155;
-          font-weight:600;
-        }
-        .sf-enterprise-shell .sf-user-menu {
-          color:#334155;
-          font-size:14px;
-          font-weight:600;
-        }
-        .sf-enterprise-shell .sf-user-avatar {
-          background:#eef2f3;
-          color:#475569;
-          border:1px solid var(--sf-border-subtle);
-        }
-        .sf-enterprise-shell .card,
-        .sf-enterprise-shell .table-container,
-        .sf-enterprise-shell .sf-main .bg-white.border.rounded-xl,
-        .sf-enterprise-shell .sf-main .bg-white.border.rounded-2xl,
-        .sf-enterprise-shell .sf-main .bg-white.border.rounded-3xl {
-          border-color:var(--sf-border-subtle);
-          border-radius:8px;
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .card:hover { box-shadow:none; }
-        .sf-enterprise-shell .sf-main .rounded-3xl,
-        .sf-enterprise-shell .sf-main .rounded-2xl,
-        .sf-enterprise-shell .sf-main .rounded-xl { border-radius:8px; }
-        .sf-enterprise-shell .sf-main .font-black { font-weight:700; }
-        .sf-enterprise-shell .sf-main .font-extrabold { font-weight:700; }
-        .sf-enterprise-shell .sf-main h1 { font-size:28px; font-weight:700; letter-spacing:-.025em; }
-        .sf-enterprise-shell .sf-main h2 { font-weight:700; letter-spacing:-.018em; }
-        .sf-enterprise-shell .sf-main h3 { font-weight:650; }
-        .sf-enterprise-shell .sf-main .text-gray-500,
-        .sf-enterprise-shell .sf-main .text-slate-500 { color:var(--sf-text-secondary); }
-        .sf-enterprise-shell input,
-        .sf-enterprise-shell select,
-        .sf-enterprise-shell textarea {
-          border-color:var(--sf-border-strong);
-          border-radius:6px;
-          box-shadow:none;
-        }
-        .sf-enterprise-shell input:focus,
-        .sf-enterprise-shell select:focus,
-        .sf-enterprise-shell textarea:focus {
-          border-color:var(--sf-primary);
-          box-shadow:0 0 0 3px rgba(15,141,135,.12);
-        }
-        .sf-enterprise-shell table thead,
-        .sf-enterprise-shell .sf-module-inventory table thead {
-          background:#f8fafc;
-        }
-        .sf-enterprise-shell table thead th,
-        .sf-enterprise-shell .sf-module-inventory table thead th {
-          color:#64748b;
-          border-color:var(--sf-border-subtle);
-          font-size:12px;
-          font-weight:700;
-          letter-spacing:.035em;
-        }
-        .sf-enterprise-shell table tbody td { border-color:#edf1f2; }
-        .sf-enterprise-shell table tbody tr:hover { background:#f8fcfc; }
-        .sf-enterprise-shell .badge {
-          border-radius:4px;
-          font-weight:600;
-          letter-spacing:0;
-        }
-        .sf-enterprise-shell button.bg-blue-600,
-        .sf-enterprise-shell button.bg-indigo-600,
-        .sf-enterprise-shell button.bg-emerald-600,
-        .sf-enterprise-shell button.bg-green-600,
-        .sf-enterprise-shell button.bg-teal-600 {
-          background:var(--sf-primary);
-          border-radius:6px;
-          box-shadow:none;
-          font-weight:700;
-        }
-        .sf-enterprise-shell button.bg-blue-600:hover,
-        .sf-enterprise-shell button.bg-indigo-600:hover,
-        .sf-enterprise-shell button.bg-emerald-600:hover,
-        .sf-enterprise-shell button.bg-green-600:hover,
-        .sf-enterprise-shell button.bg-teal-600:hover { background:var(--sf-primary-hover); }
-        .sf-enterprise-shell .btn {
-          min-height:38px;
-          border-radius:6px;
-          box-shadow:none;
-          font-weight:600;
-        }
-        .sf-enterprise-shell .btn-primary { background:var(--sf-primary); border-color:var(--sf-primary); }
-        .sf-enterprise-shell .btn-primary:hover { background:var(--sf-primary-hover); border-color:var(--sf-primary-hover); }
-        .sf-enterprise-shell .sf-modal-panel {
-          border-color:var(--sf-border-subtle);
-          border-radius:10px;
-          box-shadow:0 18px 45px rgba(15,23,42,.18);
-        }
-        .sf-enterprise-shell .sf-modal-panel h2 { font-weight:700; }
-
-        /* Caja diaria · dashboard operativo */
-        .sf-enterprise-shell .sf-cash-header {
-          background:transparent;
-          border:0;
-          border-radius:0;
-          box-shadow:none;
-          padding:0 0 4px;
-        }
-        .sf-enterprise-shell .sf-cash-header .sf-cash-kicker {
-          color:#0f766e;
-          font-size:12px;
-          font-weight:700;
-          letter-spacing:.06em;
-          text-transform:uppercase;
-        }
-        .sf-enterprise-shell .sf-cash-header h1 { margin-top:2px; font-size:20px; }
-        .sf-enterprise-shell .sf-cash-header p:last-child { color:var(--sf-text-secondary); font-size:14px; }
-        .sf-enterprise-shell .sf-cash-kpis { gap:12px; }
-        .sf-enterprise-shell .sf-cash-kpi,
-        .sf-enterprise-shell .sf-cash-kpis .sf-stat-card {
-          min-height:94px;
-          border-radius:8px;
-          padding:16px;
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .sf-cash-kpi:hover,
-        .sf-enterprise-shell .sf-cash-kpis .sf-stat-card:hover {
-          transform:none;
-          box-shadow:none;
-          border-color:#b8dcd9;
-        }
-        .sf-enterprise-shell .sf-cash-actions {
-          display:grid;
-          grid-template-columns:repeat(5,minmax(0,1fr));
-          gap:8px;
-          padding:0;
-        }
-        .sf-enterprise-shell .sf-cash-action {
-          min-height:38px;
-          padding:0 12px;
-          border-radius:6px;
-          box-shadow:none;
-          font-size:12px;
-          font-weight:600;
-          letter-spacing:0;
-          text-transform:none;
-        }
-        .sf-enterprise-shell .sf-cash-action.sf-cash-action-secondary {
-          background:#fff;
-          color:#334155;
-          border:1px solid var(--sf-border-strong);
-        }
-        .sf-enterprise-shell .sf-cash-action.sf-cash-action-danger { background:#dc2626; }
-        .sf-enterprise-shell .sf-cash-action.sf-cash-action-warning { background:#c2410c; }
-        .sf-enterprise-shell .sf-cash-panel {
-          border-radius:8px;
-          border-color:var(--sf-border-subtle);
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .sf-cash-list-header {
-          padding:14px 16px;
-          background:#fff;
-          border-bottom-color:var(--sf-border-subtle);
-        }
-        .sf-enterprise-shell .sf-cash-list-header h3 {
-          font-size:14px;
-          font-weight:700;
-          letter-spacing:0;
-          text-transform:none;
-        }
-        .sf-enterprise-shell .sf-cash-list-header input { min-height:32px; }
-        .sf-enterprise-shell .sf-cash-row {
-          padding:12px 16px;
-          gap:12px;
-        }
-        .sf-enterprise-shell .sf-cash-row:hover { background:#f8fcfc; }
-        .sf-enterprise-shell .sf-cash-row .sf-cash-amount { font-size:16px; font-weight:700; }
-        /* Ventas · panel comercial */
-        .sf-enterprise-shell .sf-sales-header {
-          background:transparent;
-          border:0;
-          border-radius:0;
-          box-shadow:none;
-          padding:0 0 4px;
-        }
-        .sf-enterprise-shell .sf-sales-header .sf-sales-kicker {
-          color:#0f766e;
-          font-size:12px;
-          font-weight:700;
-          letter-spacing:.06em;
-          text-transform:uppercase;
-        }
-        .sf-enterprise-shell .sf-sales-header h1 { margin-top:2px; font-size:20px; }
-        .sf-enterprise-shell .sf-sales-header p:last-child { color:var(--sf-text-secondary); font-size:14px; }
-        .sf-enterprise-shell .sf-sales-header .sf-sales-header-actions { display:flex; gap:8px; flex-wrap:wrap; }
-        .sf-enterprise-shell .sf-sales-header .sf-sales-header-actions button {
-          min-height:38px;
-          border-radius:6px;
-          padding:0 12px;
-          font-size:12px;
-          font-weight:600;
-          letter-spacing:0;
-          text-transform:none;
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .sf-sales-kpis { gap:12px; }
-        .sf-enterprise-shell .sf-sales-kpis .sf-stat-card {
-          min-height:94px;
-          border-radius:8px;
-          padding:16px;
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .sf-sales-filter,
-        .sf-enterprise-shell .sf-sales-table,
-        .sf-enterprise-shell .sf-sales-side > div {
-          border-color:var(--sf-border-subtle);
-          border-radius:8px;
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .sf-sales-filter { padding:14px 16px; }
-        .sf-enterprise-shell .sf-sales-filter h3 {
-          font-size:14px;
-          font-weight:700;
-          text-transform:none;
-          letter-spacing:0;
-        }
-        .sf-enterprise-shell .sf-sales-table > div:first-child {
-          padding:14px 16px;
-          background:#fff;
-          border-bottom-color:var(--sf-border-subtle);
-        }
-        .sf-enterprise-shell .sf-sales-table > div:first-child h3 { font-weight:700; }
-        .sf-enterprise-shell .sf-sales-side > div { padding:16px; }
-        .sf-enterprise-shell .sf-sales-side strong { font-weight:700; }
-
-        /* Rediseño integral · módulos restantes */
-        .sf-enterprise-shell .sf-sidebar {
-          background:linear-gradient(180deg,#071d41 0%,#061633 100%);
-          color:#dbe7f7;
-          border-right:1px solid rgba(148,163,184,.18);
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .sf-sidebar > div:first-child { border-bottom:1px solid rgba(226,232,240,.14); }
-        .sf-enterprise-shell .sf-sidebar .sf-brand-mark { background:transparent; border-radius:0; box-shadow:none; }
-        .sf-enterprise-shell .sf-sidebar button { color:#cbd8eb; border-color:transparent; border-radius:6px; }
-        .sf-enterprise-shell .sf-sidebar button:hover { background:rgba(255,255,255,.08); color:#fff; }
-        .sf-enterprise-shell .sf-sidebar button.sf-nav-active {
-          background:linear-gradient(90deg,rgba(35,105,190,.72),rgba(35,105,190,.34));
-          color:#fff;
-          box-shadow:inset 3px 0 #43c6a0;
-        }
-        .sf-enterprise-shell .sf-sidebar .text-slate-800 { color:#f8fafc; }
-        .sf-enterprise-shell .sf-sidebar .text-slate-400 { color:#9fb2cf; }
-        .sf-enterprise-shell .sf-sidebar .border-slate-800,
-        .sf-enterprise-shell .sf-sidebar .border-slate-700 { border-color:rgba(226,232,240,.14); }
-        .sf-enterprise-shell .sf-sidebar .bg-slate-800,
-        .sf-enterprise-shell .sf-sidebar .bg-slate-900 { background:rgba(255,255,255,.07); }
-        .sf-enterprise-shell .sf-topbar { background:rgba(255,255,255,.98); box-shadow:none; }
-        .sf-enterprise-shell .sf-main { background:#f7f9fc; }
-        .sf-enterprise-shell .sf-module-page > div:first-child:not(.sf-cash-header):not(.sf-sales-header),
-        .sf-enterprise-shell .sf-module-budgets > div:first-child,
-        .sf-enterprise-shell .sf-module-tracking > div:first-child,
-        .sf-enterprise-shell .sf-reports-page > div:first-child {
-          border-radius:8px;
-          border-color:var(--sf-border-subtle);
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .sf-module-page > div:first-child h2,
-        .sf-enterprise-shell .sf-module-budgets > div:first-child h2,
-        .sf-enterprise-shell .sf-module-tracking > div:first-child h2,
-        .sf-enterprise-shell .sf-reports-page > div:first-child h2 { font-weight:700; }
-        .sf-enterprise-shell .sf-module-providers > div,
-        .sf-enterprise-shell .sf-module-clients > div,
-        .sf-enterprise-shell .sf-module-budgets > div,
-        .sf-enterprise-shell .sf-module-tracking > div,
-        .sf-enterprise-shell .sf-reports-page > div {
-          border-radius:8px;
-          border-color:var(--sf-border-subtle);
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .sf-module-providers table thead,
-        .sf-enterprise-shell .sf-module-clients table thead,
-        .sf-enterprise-shell .sf-module-budgets table thead,
-        .sf-enterprise-shell .sf-module-tracking table thead,
-        .sf-enterprise-shell .sf-reports-page table thead,
-        .sf-enterprise-shell .sf-module-inventory table thead {
-          background:#edf8f7 !important;
-        }
-        .sf-enterprise-shell .sf-module-providers table thead th,
-        .sf-enterprise-shell .sf-module-clients table thead th,
-        .sf-enterprise-shell .sf-module-budgets table thead th,
-        .sf-enterprise-shell .sf-module-tracking table thead th,
-        .sf-enterprise-shell .sf-reports-page table thead th,
-        .sf-enterprise-shell .sf-module-inventory table thead th {
-          color:#356461 !important;
-          border-color:#d7ece9 !important;
-          font-size:12px;
-        }
-        .sf-enterprise-shell .sf-module-inventory table thead button { color:#356461; }
-        .sf-enterprise-shell .sf-module-inventory table thead button:hover { color:#0f766e; }
-        .sf-enterprise-shell .sf-module-providers table tbody tr:hover,
-        .sf-enterprise-shell .sf-module-clients table tbody tr:hover,
-        .sf-enterprise-shell .sf-module-budgets table tbody tr:hover,
-        .sf-enterprise-shell .sf-module-tracking table tbody tr:hover,
-        .sf-enterprise-shell .sf-module-inventory table tbody tr:hover { background:#f7fbfb; }
-        .sf-enterprise-shell .sf-module-providers .overflow-auto,
-        .sf-enterprise-shell .sf-module-clients .overflow-auto,
-        .sf-enterprise-shell .sf-module-budgets .sf-budget-list,
-        .sf-enterprise-shell .sf-module-tracking .sf-tracking-list,
-        .sf-enterprise-shell .sf-reports-page .sf-report-list,
-        .sf-enterprise-shell .sf-module-inventory .sf-inventory-table {
-          scrollbar-width:thin;
-          scrollbar-color:#b9d6d2 transparent;
-        }
-        .sf-enterprise-shell .sf-modal-panel { max-height:min(calc(88*var(--sf-1vh,1vh)),860px); }
-        .sf-enterprise-shell .sf-modal-panel .sf-modal-body { scrollbar-width:thin; scrollbar-color:#bfd2d9 transparent; }
-        .sf-enterprise-shell .sf-modal-panel .sf-modal-body > .space-y-5 > :not([hidden]) ~ :not([hidden]) { margin-top:.85rem; }
-        .sf-enterprise-shell .sf-module-stock-low .sf-stat-card,
-        .sf-enterprise-shell .sf-module-price-variation .sf-stat-card { min-height:88px; }
-        .sf-enterprise-shell .sf-screen-header.bg-slate-900 {
-          background:#fff;
-          border:1px solid var(--sf-border-subtle);
-          border-radius:8px;
-          box-shadow:none;
-          padding:10px;
-        }
-        .sf-enterprise-shell .sf-screen-header.bg-slate-900 > p { color:#64748b; }
-        .sf-enterprise-shell .sf-screen-header.bg-slate-900 .bg-slate-800 { background:#f7f9fc; color:#52627a; }
-        .sf-enterprise-shell .sf-screen-header.bg-slate-900 .bg-slate-700 { background:#eef7f6; color:#0f766e; }
-        .sf-enterprise-shell .sf-screen-header.bg-slate-900 button { border-radius:6px; min-height:52px; }
-        .sf-enterprise-shell .sf-screen-header.bg-slate-900 button:hover { box-shadow:none; }
-        .sf-enterprise-shell .sf-modal-panel > div:first-child { padding:14px 18px; }
-        .sf-enterprise-shell .sf-modal-panel .sf-modal-body { padding:16px 18px; }
-        .sf-enterprise-shell .sf-modal-panel button[type="submit"] { min-height:38px; border-radius:6px; box-shadow:none; }
-        .sf-enterprise-shell .sf-modal-panel form > .grid > label > span:first-child,
-        .sf-enterprise-shell .sf-modal-panel form > label > span:first-child {
-          color:#52627a;
-          font-size:12px;
-          font-weight:700;
-          letter-spacing:.055em;
-          text-transform:uppercase;
-        }
-        .sf-enterprise-shell .sf-modal-panel input,
-        .sf-enterprise-shell .sf-modal-panel select,
-        .sf-enterprise-shell .sf-modal-panel textarea { border-radius:6px; }
-        .sf-enterprise-shell .recibo-a4-sheet { border-color:#d9e6e5; border-radius:8px; box-shadow:none; }
-        .sf-enterprise-shell .recibo-a4-sheet .bg-slate-900 { background:#124b48; }
-        .sf-enterprise-shell .recibo-a4-sheet .border-slate-200 { border-color:#d9e6e5; }
-        /* Nueva venta / remito · workspace de operación */
-        .sf-enterprise-shell .sf-modal-panel:has(.sf-pv-workspace) { max-width:min(1420px,calc(calc(100*var(--sf-1vw,1vw)) - 1rem)); }
-        .sf-enterprise-shell .sf-modal-fullscreen .sf-modal-body:has(.sf-pv-workspace) {
-          display:flex;
-          overflow:hidden;
-          padding:0;
-          background:#f7f9fc;
-        }
-        .sf-enterprise-shell .sf-pv-workspace {
-          padding:16px;
-          gap:12px;
-          max-width:1420px;
-        }
-        .sf-enterprise-shell .sf-pv-display-toolbar {
-          min-height:52px;
-          width:fit-content;
-          border-radius:8px;
-          background:#12355d;
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .sf-pv-display-toolbar button {
-          min-height:32px;
-          border-radius:6px;
-          box-shadow:none;
-          font-size:12px;
-          letter-spacing:.025em;
-        }
-        .sf-enterprise-shell .sf-pv-context,
-        .sf-enterprise-shell .sf-pv-document { gap:10px; }
-        .sf-enterprise-shell .sf-pv-context .card,
-        .sf-enterprise-shell .sf-pv-document > div,
-        .sf-enterprise-shell .sf-pv-items,
-        .sf-enterprise-shell .sf-pv-summary > div {
-          border-color:#dbe7e6;
-          border-radius:8px;
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .sf-pv-context .card { padding:14px; }
-        .sf-enterprise-shell .sf-pv-context input,
-        .sf-enterprise-shell .sf-pv-context select,
-        .sf-enterprise-shell .sf-pv-document input,
-        .sf-enterprise-shell .sf-pv-document select {
-          min-height:34px;
-          border-radius:6px;
-          border-color:#cfdfdd;
-          box-shadow:none;
-        }
-        .sf-enterprise-shell .sf-pv-document {
-          padding:12px 14px;
-          background:#fff;
-          border:1px solid #dbe7e6;
-          border-radius:8px;
-        }
-        .sf-enterprise-shell .sf-pv-document label { color:#52627a; font-size:12px; letter-spacing:.055em; }
-        .sf-enterprise-shell .sf-punto-venta-items.sf-pv-items {
-          height:auto;
-          min-height:180px;
-          padding:12px;
-          border-radius:8px;
-        }
-        .sf-enterprise-shell .sf-pv-items h3 { font-size:16px; font-weight:700; }
-        .sf-enterprise-shell .sf-pv-items-scroll { border-color:#dfe8e7; border-radius:6px; scrollbar-width:thin; scrollbar-color:#aaccc8 transparent; }
-        .sf-enterprise-shell .sf-pv-items-scroll table thead { background:#edf8f7; }
-        .sf-enterprise-shell .sf-pv-items-scroll table thead th { color:#48716e; border-color:#d7ece9; }
-        .sf-enterprise-shell .sf-pv-items-scroll table tbody tr:hover { background:#f8fcfc; }
-        .sf-enterprise-shell .sf-pv-items-scroll input,
-        .sf-enterprise-shell .sf-pv-items-scroll select { border-radius:4px; }
-        .sf-enterprise-shell .sf-pv-summary { gap:12px; }
-        .sf-enterprise-shell .sf-pv-summary > div { padding:12px; }
-        .sf-enterprise-shell .sf-pv-summary textarea { min-height:50px; max-height:60px; border-radius:6px; }
-        .sf-enterprise-shell .sf-pv-summary > div:last-child {
-          border-left:3px solid #0f8d87;
-          background:#f4fbfa;
-        }
-        .sf-enterprise-shell .sf-pv-summary > div:last-child p:last-child { color:#087c76; font-size:28px !important; font-weight:800; }
-        .sf-enterprise-shell .sf-pv-actions {
-          margin-top:0;
-          padding:12px 0 0;
-          border-color:#dbe7e6;
-        }
-        .sf-enterprise-shell .sf-pv-actions .btn { min-height:38px; border-radius:6px; box-shadow:none; }
-        .sf-enterprise-shell .sf-pv-actions .btn-primary { min-width:190px; }
-        @media (max-width:767px) {
-          .sf-enterprise-shell .sf-modal-fullscreen .sf-modal-body:has(.sf-pv-workspace) { overflow:auto; }
-          .sf-enterprise-shell .sf-pv-workspace { height:auto; min-height:100%; padding:10px; }
-          .sf-enterprise-shell .sf-pv-display-toolbar { width:100%; }
-          .sf-enterprise-shell .sf-punto-venta-items.sf-pv-items { min-height:300px; flex:none; }
-          .sf-enterprise-shell .sf-pv-actions .btn-primary { min-width:0; }
-        }
-        /* Ajustes · centro de configuración unificado */
-        .sf-enterprise-shell .sf-settings-page { width:100%; max-width:1400px; margin:0 auto; }
-        .sf-enterprise-shell .sf-settings-page-header { padding:2px 0 4px; }
-        .sf-enterprise-shell .sf-settings-breadcrumb { color:#72829a; font-size:12px; font-weight:600; }
-        .sf-enterprise-shell .sf-settings-breadcrumb span { color:#a1afc1; padding:0 .42rem; }
-        .sf-enterprise-shell .sf-settings-page-header h1 { margin-top:6px; font-size:28px; font-weight:700; color:#17233c; }
-        .sf-enterprise-shell .sf-settings-page-header > p:last-child { color:#66778e; font-size:14px; margin-top:2px; }
-        .sf-enterprise-shell .sf-settings-nav {
-          position:relative;
-          top:auto;
-          z-index:auto;
-          background:#fff;
-          border-color:var(--sf-border-subtle);
-          border-radius:8px;
-          box-shadow:none;
-          padding:14px 16px;
-        }
-        .sf-enterprise-shell .sf-settings-nav > p { color:#52627a; padding:0 0 10px; font-size:12px; letter-spacing:.06em; }
-        .sf-enterprise-shell .sf-settings-nav > div { gap:8px; }
-        .sf-enterprise-shell .sf-settings-nav button {
-          min-height:72px;
-          background:#fff !important;
-          color:#506078 !important;
-          border:1px solid #e0e8ee !important;
-          border-radius:6px !important;
-          box-shadow:none !important;
-          font-size:12px;
-          letter-spacing:.025em;
-        }
-        .sf-enterprise-shell .sf-settings-nav button:hover { background:#f5faf9 !important; color:#0f766e !important; border-color:#b9dcd8 !important; }
-        .sf-enterprise-shell .sf-settings-nav button.bg-white,
-        .sf-enterprise-shell .sf-settings-nav button.bg-emerald-500,
-        .sf-enterprise-shell .sf-settings-nav button.bg-amber-500,
-        .sf-enterprise-shell .sf-settings-nav button.bg-violet-500,
-        .sf-enterprise-shell .sf-settings-nav button.bg-blue-500,
-        .sf-enterprise-shell .sf-settings-nav button.bg-slate-600,
-        .sf-enterprise-shell .sf-settings-nav button.bg-orange-500 {
-          background:#edf9f7 !important;
-          color:#087c76 !important;
-          border-color:#70c5bc !important;
-          box-shadow:inset 0 0 0 1px rgba(15,141,135,.05) !important;
-        }
-        .sf-enterprise-shell .sf-settings-content { max-width:none; margin:0; }
-        .sf-enterprise-shell .sf-settings-section {
-          border-color:var(--sf-border-subtle) !important;
-          border-radius:8px !important;
-          box-shadow:none !important;
-          background:#fff;
-        }
-        .sf-enterprise-shell .sf-settings-section-header {
-          background:#fff;
-          border-color:#e2eaef;
-          border-radius:6px;
-          padding:14px 16px;
-        }
-        .sf-enterprise-shell .sf-settings-section-header > div:first-child > p:first-child { color:#0f8d87; }
-        .sf-enterprise-shell .sf-settings-section-header button { min-height:34px; border-radius:6px; box-shadow:none; }
-        .sf-enterprise-shell .sf-settings-content form > div.space-y-4 > div[class*="border"] {
-          border-color:#dce8e7 !important;
-          border-radius:8px !important;
-          background:#fff !important;
-        }
-        .sf-enterprise-shell .sf-settings-content form > div.space-y-4 > div[class*="border"] > div {
-          background:#fff !important;
-          border-color:#dce8e7 !important;
-        }
-        .sf-enterprise-shell .sf-settings-content input,
-        .sf-enterprise-shell .sf-settings-content select,
-        .sf-enterprise-shell .sf-settings-content textarea { border-radius:6px !important; border-color:#cfdfdd !important; }
-        .sf-enterprise-shell .sf-settings-content input:focus,
-        .sf-enterprise-shell .sf-settings-content select:focus,
-        .sf-enterprise-shell .sf-settings-content textarea:focus { border-color:#0f8d87 !important; box-shadow:0 0 0 3px rgba(15,141,135,.12) !important; }
-        .sf-enterprise-shell .sf-settings-access > button { padding:18px 20px; border-bottom:1px solid #e3eceb; }
-        .sf-enterprise-shell .sf-settings-access > button > div > div:first-child { background:#edf9f7; color:#087c76; box-shadow:none; }
-        .sf-enterprise-shell .sf-settings-access > button > div > div:first-child svg { color:#087c76; }
-        .sf-enterprise-shell .sf-settings-access > div { padding:18px 20px 20px; }
-        .sf-enterprise-shell .sf-settings-primary-action { background:#0f8d87 !important; min-height:36px; border-radius:6px !important; box-shadow:none !important; }
-        .sf-enterprise-shell .sf-settings-primary-action:hover { background:#08766f !important; }
-        .sf-enterprise-shell .sf-settings-access table thead { background:#f6faf9; }
-        .sf-enterprise-shell .sf-settings-access table thead th { color:#5a7080; border-color:#dfe9e8; }
-        .sf-enterprise-shell .sf-settings-access table tbody tr:hover { background:#f8fcfc; }
-        .sf-enterprise-shell .sf-settings-access code { background:#edf9f7 !important; color:#087c76 !important; }
-        /* Nuevo producto · workspace de inventario */
-        .sf-enterprise-shell .sf-modal-fullscreen .sf-modal-body:has(.sf-product-workspace) {
-          padding:0;
-          background:#f7f9fc;
-        }
-        .sf-enterprise-shell .sf-product-workspace {
-          max-width:1480px;
-          padding:16px;
-          padding-bottom:86px;
-          margin:0 auto;
-          color:#24364e;
-        }
-        .sf-enterprise-shell .sf-product-workspace > div { margin-top:14px; }
-        .sf-enterprise-shell .sf-product-workspace h3 { color:#253952; font-size:12px; font-weight:700; letter-spacing:.06em; margin-bottom:9px; }
-        .sf-enterprise-shell .sf-product-workspace label { color:#5d6e84; font-size:12px; letter-spacing:.045em; }
-        .sf-enterprise-shell .sf-product-workspace input,
-        .sf-enterprise-shell .sf-product-workspace select,
-        .sf-enterprise-shell .sf-product-workspace textarea { border-color:#d5e1e0; border-radius:6px; box-shadow:none; }
-        .sf-enterprise-shell .sf-product-workspace input:focus,
-        .sf-enterprise-shell .sf-product-workspace select:focus,
-        .sf-enterprise-shell .sf-product-workspace textarea:focus { border-color:#0f8d87; box-shadow:0 0 0 3px rgba(15,141,135,.11); }
-        .sf-enterprise-shell .sf-product-images > .grid { gap:12px; }
-        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] {
-          min-height:98px;
-          padding:10px;
-          border-width:1px;
-          border-color:#cbdedc;
-          border-radius:8px;
-          background:#fff;
-        }
-        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] .min-h-\[126px\] { min-height:76px; }
-        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] .h-24 { height:62px; }
-        .sf-enterprise-shell .sf-product-images button,
-        .sf-enterprise-shell .sf-product-images label.btn { min-height:30px; border-radius:5px; box-shadow:none; }
-        .sf-enterprise-shell .sf-product-images > .grid > div > .mt-3 { margin-top:8px; display:flex; justify-content:flex-start; }
-        .sf-enterprise-shell .sf-product-images > .grid > div > .mt-3 button { min-height:30px; padding:.35rem .7rem; border-radius:5px; }
-        .sf-enterprise-shell .sf-product-stock,
-        .sf-enterprise-shell .sf-product-general,
-        .sf-enterprise-shell .sf-product-pricing {
-          background:#fff;
-          border:1px solid #dce8e7;
-          border-radius:8px;
-          padding:12px 14px;
-        }
-        .sf-enterprise-shell .sf-product-stock > .grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
-        .sf-enterprise-shell .sf-product-stock .sm\:col-span-2 { grid-column:span 1 / span 1; }
-        .sf-enterprise-shell .sf-product-stock .sm\:col-span-3 { grid-column:span 4 / span 4; }
-        .sf-enterprise-shell .sf-product-stock .space-y-2 { display:contents; }
-        .sf-enterprise-shell .sf-product-stock .grid.grid-cols-1.sm\:grid-cols-2 { display:contents; }
-        .sf-enterprise-shell .sf-product-stock input,
-        .sf-enterprise-shell .sf-product-stock select,
-        .sf-enterprise-shell .sf-product-general input,
-        .sf-enterprise-shell .sf-product-general textarea,
-        .sf-enterprise-shell .sf-product-pricing input,
-        .sf-enterprise-shell .sf-product-pricing select { min-height:34px; padding-top:.4rem; padding-bottom:.4rem; }
-        .sf-enterprise-shell .sf-product-stock label.inline-flex { padding:8px 10px; border-radius:6px; background:#f1f8f7; border-color:#cce7e3; color:#236b66; }
-        .sf-enterprise-shell .sf-product-general { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-        .sf-enterprise-shell .sf-product-general > h3,
-        .sf-enterprise-shell .sf-product-general > div:first-of-type,
-        .sf-enterprise-shell .sf-product-general > label { grid-column:1 / -1; }
-        .sf-enterprise-shell .sf-product-general textarea { min-height:46px; }
-        .sf-enterprise-shell .sf-product-pricing .grid { gap:10px; }
-        .sf-enterprise-shell .sf-product-providers { border-color:#cfe4e1; border-radius:8px; background:#fff; }
-        .sf-enterprise-shell .sf-product-providers > div:first-child { padding:10px 14px; border-bottom-color:#dcebe9; background:#f1faf8; }
-        .sf-enterprise-shell .sf-product-providers table thead { background:#f5faf9; }
-        .sf-enterprise-shell .sf-product-providers table thead th { color:#58716f; border-color:#dbeae8; font-size:12px; }
-        .sf-enterprise-shell .sf-product-providers table td { padding-top:.35rem; padding-bottom:.35rem; }
-        .sf-enterprise-shell .sf-product-providers table input,
-        .sf-enterprise-shell .sf-product-providers table select { min-height:30px; }
-        .sf-enterprise-shell .sf-product-final-price { background:#fff; border:1px solid #cfe4e1; border-radius:8px; padding:10px 14px; }
-        .sf-enterprise-shell .sf-product-final-price input { min-height:42px; border-color:#b9ded9; background:#f4fbfa; color:#087c76; font-size:20px; border-radius:6px; }
-        .sf-enterprise-shell .sf-product-actions {
-          position:sticky;
-          bottom:-1px;
-          z-index:10;
-          margin-top:14px !important;
-          padding:12px 0 0;
-          background:linear-gradient(180deg,rgba(247,249,252,0),#f7f9fc 24%,#f7f9fc);
-          border-color:#dce8e7;
-        }
-        .sf-enterprise-shell .sf-product-actions .btn { min-height:38px; border-radius:6px; box-shadow:none; }
-        .sf-enterprise-shell .sf-product-actions .btn-primary { min-width:188px; }
-        /* Regla global: cabecera y acciones pueden permanecer fuera del área variable. */
-        .sf-enterprise-shell .sf-modal-footer { z-index:5; box-shadow:0 -5px 16px rgba(15,35,55,.05); }
-        /* Punto de venta: los ítems son el área prioritaria del workspace. */
-        .sf-enterprise-shell .sf-pv-workspace { gap:8px; padding:10px 14px; }
-        .sf-enterprise-shell .sf-pv-context { gap:10px !important; }
-        .sf-enterprise-shell .sf-pv-context .card { padding:10px !important; border-color:#e5e7eb !important; background:#fff !important; }
-        .sf-enterprise-shell .sf-pv-payment-methods { display:flex; flex-wrap:wrap; gap:6px; }
-        .sf-enterprise-shell .sf-pv-payment-methods button { min-height:30px; padding:0 10px; border:1px solid #d1d5db; border-radius:6px; background:#f8fafc; color:#334155; font-size:12px; font-weight:700; }
-        .sf-enterprise-shell .sf-pv-payment-methods button.is-active { background:var(--sfw-accent); border-color:var(--sfw-accent); color:#fff; }
-        .sf-enterprise-shell .sf-pv-document { gap:8px !important; }
-        .sf-enterprise-shell .sf-punto-venta-items { border-color:#e5e7eb !important; background:#fff !important; }
-        .sf-enterprise-shell .sf-pv-display-toolbar { min-height:42px; padding:5px 8px; }
-        .sf-enterprise-shell .sf-pv-display-toolbar button { min-height:28px; padding:.28rem .55rem; font-size:12px; }
-        .sf-enterprise-shell .sf-pv-context { gap:8px; }
-        .sf-enterprise-shell .sf-pv-context .card { padding:9px 12px; }
-        .sf-enterprise-shell .sf-pv-context .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top:.45rem; }
-        .sf-enterprise-shell .sf-pv-context input,
-        .sf-enterprise-shell .sf-pv-context select { min-height:31px; padding-top:.3rem; padding-bottom:.3rem; }
-        .sf-enterprise-shell .sf-pv-context .min-h-\[24px\] { min-height:0; display:none; }
-        .sf-enterprise-shell .sf-pv-document { padding:8px 12px; gap:8px; }
-        .sf-enterprise-shell .sf-pv-document input,
-        .sf-enterprise-shell .sf-pv-document select { min-height:31px; padding-top:.3rem; padding-bottom:.3rem; }
-        .sf-enterprise-shell .sf-punto-venta-items.sf-pv-items {
-          min-height:260px;
-          flex:1 1 260px;
-          padding:9px 12px;
-        }
-        .sf-enterprise-shell .sf-pv-items h3 { margin:0; font-size:14px; }
-        .sf-enterprise-shell .sf-pv-items-scroll table thead th { padding-top:.42rem; padding-bottom:.42rem; }
-        .sf-enterprise-shell .sf-pv-items-scroll table tbody tr { height:36px; }
-        .sf-enterprise-shell .sf-pv-items-scroll table td { padding-top:2px; padding-bottom:2px; }
-        .sf-enterprise-shell .sf-pv-items-scroll input,
-        .sf-enterprise-shell .sf-pv-items-scroll select { background:transparent; border-color:transparent; }
-        .sf-enterprise-shell .sf-pv-items-scroll input:hover,
-        .sf-enterprise-shell .sf-pv-items-scroll input:focus,
-        .sf-enterprise-shell .sf-pv-items-scroll select:hover,
-        .sf-enterprise-shell .sf-pv-items-scroll select:focus { background:#fff; border-color:#b9dcd8; box-shadow:none; }
-        .sf-pv-item-actions { display:flex; flex:0 0 auto; align-items:center; justify-content:flex-end; gap:8px; white-space:nowrap; }
-        .sf-modal-panel .sf-pv-item-actions button { display:inline-flex !important; flex:0 0 auto; min-height:34px !important; height:34px !important; padding:0 14px !important; border-radius:6px !important; font-size:14px !important; font-weight:600 !important; letter-spacing:0; text-transform:none; white-space:nowrap; color:#fff !important; box-shadow:0 2px 5px rgba(15,23,42,.14); transition:background-color .15s ease,transform .15s ease,box-shadow .15s ease !important; }
-        .sf-modal-panel .sf-pv-item-actions button:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 5px 12px rgba(15,23,42,.16) !important; }
-        .sf-modal-panel .sf-pv-item-actions button:active:not(:disabled) { transform:translateY(0); }
-        .sf-modal-panel .sf-pv-item-actions .sf-pv-add-product { width:104px !important; min-width:104px !important; border:1px solid #16a34a !important; background:#16a34a !important; }
-        .sf-modal-panel .sf-pv-item-actions .sf-pv-add-product:hover { background:#15803d !important; }
-        .sf-modal-panel .sf-pv-item-actions .sf-pv-add-service { width:120px !important; min-width:120px !important; border:1px solid #2563eb !important; background:#2563eb !important; }
-        .sf-modal-panel .sf-pv-item-actions .sf-pv-add-service:hover { background:#1d4ed8 !important; }
-        .sf-purchase-item-header { display:flex !important; flex-wrap:wrap !important; align-items:center !important; justify-content:space-between !important; gap:8px 12px !important; width:100%; min-width:0; min-height:48px !important; height:auto !important; padding:8px 14px !important; box-sizing:border-box !important; overflow:visible !important; }
-        .sf-purchase-item-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-        .sf-purchase-actions-grid { display:flex !important; flex-wrap:wrap !important; align-items:center !important; justify-content:flex-end !important; gap:6px !important; width:auto !important; min-width:0 !important; max-width:100% !important; overflow:visible !important; }
-        .sf-purchase-actions-grid > .sf-purchase-action { appearance:none !important; display:inline-flex !important; position:static !important; inset:auto !important; transform:none !important; margin:0 !important; box-sizing:border-box !important; width:auto !important; min-width:78px !important; flex:0 0 auto !important; height:34px !important; min-height:34px !important; padding:0 12px !important; align-items:center !important; justify-content:center !important; gap:6px !important; border-radius:7px !important; font-size:12px !important; line-height:1 !important; font-weight:800 !important; letter-spacing:0 !important; text-transform:none !important; white-space:nowrap !important; overflow:hidden !important; }
-        .sf-enterprise-shell .sf-purchase-actions-grid > .sf-purchase-action-add { width:auto !important; min-width:78px !important; height:34px !important; min-height:34px !important; padding:0 12px !important; border:1px solid #16a34a !important; background:#16a34a !important; color:#fff !important; }
-        .sf-purchase-actions-grid > .sf-purchase-action-manual { border:1px solid #2563eb !important; background:#2563eb !important; color:#fff !important; }
-        .sf-purchase-actions-grid > .sf-purchase-action-clear { border:1px solid #dbe3ee !important; background:#fff !important; color:#475569 !important; }
-        .sf-purchase-actions-grid > .sf-purchase-action-excel { border:1px solid #86efac !important; background:#f0fdf4 !important; color:#166534 !important; }
-        .sf-purchase-actions-grid > .sf-purchase-action:disabled { cursor:not-allowed !important; opacity:.45 !important; }
-        @media (max-width:680px) {
-          .sf-purchase-item-header { align-items:flex-start !important; min-height:0 !important; }
-          .sf-purchase-actions-grid { width:100% !important; justify-content:flex-start !important; }
-        }
-        .sf-enterprise-shell .sf-pv-item-header { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px; width:100%; margin-bottom:8px; flex:0 0 auto; }
-        .sf-enterprise-shell .sf-pv-item-header h3 { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-        @media (max-width:680px) {
-          .sf-enterprise-shell .sf-pv-items > div:first-child { align-items:flex-start; flex-wrap:wrap; }
-          .sf-enterprise-shell .sf-pv-item-actions { width:100%; justify-content:flex-start; }
-          .sf-enterprise-shell .sf-pv-item-header { grid-template-columns:1fr; align-items:flex-start; }
-        }
-        .sf-enterprise-shell .sf-pv-summary { grid-template-columns:minmax(0,1fr)_170px; gap:8px; }
-        .sf-enterprise-shell .sf-pv-summary > div { padding:8px 10px; }
-        .sf-enterprise-shell .sf-pv-summary textarea { min-height:32px; max-height:42px; margin-top:4px; }
-        .sf-enterprise-shell .sf-pv-summary > div > p:last-child { margin-top:0; }
-        .sf-enterprise-shell .sf-pv-summary > div:last-child p:last-child { font-size:20px !important; }
-        .sf-enterprise-shell .sf-pv-actions { padding-top:8px; gap:8px; }
-        .sf-enterprise-shell .sf-pv-actions .btn { min-height:34px; }
-        /* Selector de inventario: sólo se desplaza la lista; búsqueda y acciones quedan visibles. */
-        .sf-enterprise-shell .sf-modal-fullscreen .sf-modal-body:has(.sf-inventory-selector) { display:flex; overflow:hidden; padding:12px; background:#f7f9fc; }
-        .sf-enterprise-shell .sf-inventory-selector { width:min(1320px,100%); margin:0 auto; }
-        .sf-enterprise-shell .sf-inventory-selector > .relative { flex:0 0 auto; }
-        .sf-enterprise-shell .sf-inventory-selector > .relative input { min-height:36px; border-color:#cfe0de; border-radius:6px; box-shadow:none; }
-        .sf-enterprise-shell .sf-inventory-selector-list { border-color:#dce8e7; border-radius:8px; scrollbar-width:thin; scrollbar-color:#aaccc8 transparent; }
-        .sf-enterprise-shell .sf-inventory-selector-row { min-height:52px; padding:7px 12px; }
-        .sf-enterprise-shell .sf-inventory-selector-row:hover { background:#f5fbfa !important; }
-        .sf-enterprise-shell .sf-inventory-selector-row.bg-indigo-50 { background:#eef9f7 !important; box-shadow:inset 3px 0 #0f8d87; }
-        .sf-enterprise-shell .sf-inventory-selector-row input[type="checkbox"] { accent-color:#0f8d87; }
-        .sf-enterprise-shell .sf-inventory-selector-row .h-10,
-        .sf-enterprise-shell .sf-inventory-selector-row .w-10 { height:36px; width:36px; }
-        .sf-enterprise-shell .sf-inventory-selector-row .text-base { font-size:14px; }
-        .sf-enterprise-shell .sf-inventory-selector-row > span:last-child { color:#087c76; font-size:14px; }
-        .sf-enterprise-shell .sf-inventory-selector-actions { flex:0 0 auto; min-height:48px; padding:8px 0 0; border-top:1px solid #dce8e7; }
-        .sf-enterprise-shell .sf-inventory-selector-actions button { min-height:34px; border-radius:6px; box-shadow:none; padding:.45rem .8rem; }
-        .sf-enterprise-shell .sf-inventory-selector-actions button.bg-indigo-600 { background:#0f8d87; }
-        .sf-enterprise-shell .sf-inventory-selector-actions button.bg-indigo-600:hover { background:#08766f; }
-        /* Cuentas corrientes: grilla financiera compacta, sin acciones ni datos repetidos. */
-        .sf-enterprise-shell .sf-clients-hero { background:linear-gradient(135deg,#fff 0%,#f4fbfa 100%); border-color:#d5ebe7; border-left:4px solid #0f8d87; }
-        .sf-enterprise-shell .sf-clients-kpis .sf-stat-card { min-height:70px; padding:.65rem .85rem; border-radius:8px; box-shadow:none; }
-        .sf-enterprise-shell .sf-clients-kpis .sf-stat-card h3 { font-size:20px; line-height:1.1; }
-        .sf-enterprise-shell .sf-clients-kpis .sf-stat-card p:first-child { font-size:12px; }
-        .sf-enterprise-shell .sf-clients-kpis .sf-stat-card svg { width:20px; height:20px; }
-        .sf-enterprise-shell .sf-clients-table-panel { border-color:#dfe8ee; }
-        .sf-enterprise-shell .sf-clients-toolbar { background:#fbfcfd; }
-        .sf-enterprise-shell .sf-clients-list { scrollbar-width:thin; scrollbar-color:#b9d6d2 transparent; overflow-x:auto; overflow-y:auto; }
-        .sf-enterprise-shell .sf-clients-export-button { display:inline-flex !important; align-items:center; justify-content:center; flex:0 0 38px; width:38px !important; min-width:38px !important; height:38px !important; padding:0 !important; border:1px solid #0f8d87 !important; border-radius:6px !important; background:#0f8d87 !important; color:#fff !important; box-shadow:0 2px 5px rgba(15,141,135,.18); transition:background-color .15s ease,transform .15s ease,box-shadow .15s ease !important; }
-        .sf-enterprise-shell .sf-clients-export-button:hover:not(:disabled) { background:#08766f !important; transform:translateY(-1px); box-shadow:0 5px 12px rgba(15,141,135,.22) !important; }
-        .sf-enterprise-shell .sf-clients-export-button:active:not(:disabled) { transform:translateY(0); }
-        .sf-enterprise-shell .sf-clients-export-button svg { width:18px !important; height:18px !important; stroke-width:2 !important; }
-        .sf-enterprise-shell .sf-clients-table thead { background:#edf8f7 !important; }
-        .sf-enterprise-shell .sf-clients-table th { height:34px; padding:0 .8rem; border-bottom:1px solid #d7ece9; color:#356461; font-size:12px; font-weight:900; letter-spacing:.055em; text-transform:uppercase; white-space:nowrap; }
-        .sf-enterprise-shell .sf-clients-table td { height:52px; padding:.35rem .8rem; border-bottom:1px solid #edf1f4; vertical-align:middle; }
-        .sf-enterprise-shell .sf-clients-table tbody tr:hover { background:#f6fbfa; }
-        .sf-enterprise-shell .sf-client-avatar { display:grid; place-items:center; flex:0 0 auto; width:29px; height:29px; border-radius:50%; background:#e4f4f2; color:#087c76; font-size:12px; font-weight:900; }
-        .sf-enterprise-shell .sf-client-status { display:inline-flex; align-items:center; min-height:21px; padding:0 .46rem; border-radius:999px; font-size:12px; font-weight:900; letter-spacing:.035em; text-transform:uppercase; white-space:nowrap; }
-        .sf-enterprise-shell .sf-client-status-ok { color:#13805c; background:#e9f8ef; }
-        .sf-enterprise-shell .sf-client-recargo { display:inline-flex; align-items:center; min-height:20px; padding:0 .4rem; border-radius:999px; color:#a85a10; background:#fff4df; font-size:12px; font-weight:900; }
-        .sf-enterprise-shell .sf-client-icon-action { display:grid; place-items:center; width:31px; height:31px; border:1px solid #dce7ec; border-radius:6px; background:#fff; color:#49617a; font-weight:900; line-height:1; }
-        .sf-enterprise-shell .sf-client-icon-action:hover { color:#087c76; border-color:#a8d7d0; background:#f1fbfa; box-shadow:none; }
-        /* Sistema global de acciones: lineal, semántico y sin cajas permanentes. */
-        .sf-enterprise-shell .sf-icon-action,
-        .sf-enterprise-shell .sf-client-icon-action,
-        .sf-enterprise-shell button[title]:not(.sf-has-text):has(> svg:only-child) {
-          display:inline-flex !important;
-          width:32px !important;
-          min-width:32px !important;
-          height:32px !important;
-          min-height:32px !important;
-          align-items:center !important;
-          justify-content:center !important;
-          padding:0 !important;
-          border:0 !important;
-          border-color:transparent !important;
-          border-radius:6px !important;
-          background:transparent !important;
-          box-shadow:none !important;
-          color:#1f2a44 !important;
-          line-height:1 !important;
-          transition:background-color .15s ease,color .15s ease,opacity .15s ease !important;
-        }
-        .sf-enterprise-shell .sf-icon-action svg,
-        .sf-enterprise-shell .sf-client-icon-action svg,
-        .sf-enterprise-shell button[title]:not(.sf-has-text):has(> svg:only-child) svg { width:18px !important; height:18px !important; stroke-width:1.75 !important; }
-        .sf-enterprise-shell .sf-icon-action:hover:not(:disabled),
-        .sf-enterprise-shell .sf-client-icon-action:hover:not(:disabled),
-        .sf-enterprise-shell button[title]:not(.sf-has-text):has(> svg:only-child):hover:not(:disabled) {
-          background:#f1f5f9 !important;
-          box-shadow:none !important;
-        }
-        .sf-enterprise-shell .sf-icon-action:focus-visible,
-        .sf-enterprise-shell .sf-client-icon-action:focus-visible,
-        .sf-enterprise-shell button[title]:not(.sf-has-text):has(> svg:only-child):focus-visible {
-          outline:2px solid rgba(15,141,135,.42) !important;
-          outline-offset:1px;
-        }
-        .sf-enterprise-shell .sf-icon-action:disabled,
-        .sf-enterprise-shell .sf-client-icon-action:disabled,
-        .sf-enterprise-shell button[title]:not(.sf-has-text):has(> svg:only-child):disabled { color:#94a3b8 !important; opacity:1 !important; cursor:not-allowed !important; }
-        .sf-enterprise-shell .sf-icon-action-edit,
-        .sf-enterprise-shell button[title^="Editar"]:has(> svg:only-child) { color:#2563eb !important; }
-        .sf-enterprise-shell .sf-icon-action-edit:hover:not(:disabled),
-        .sf-enterprise-shell button[title^="Editar"]:has(> svg:only-child):hover:not(:disabled) { background:#eff6ff !important; }
-        .sf-enterprise-shell .sf-icon-action-delete,
-        .sf-enterprise-shell button[title^="Eliminar"]:has(> svg:only-child),
-        .sf-enterprise-shell button[title^="Quitar"]:has(> svg:only-child) { color:#dc2626 !important; }
-        .sf-enterprise-shell .sf-icon-action-delete:hover:not(:disabled),
-        .sf-enterprise-shell button[title^="Eliminar"]:has(> svg:only-child):hover:not(:disabled),
-        .sf-enterprise-shell button[title^="Quitar"]:has(> svg:only-child):hover:not(:disabled) { background:#fef2f2 !important; }
-        .sf-enterprise-shell .sf-icon-action-copy,
-        .sf-enterprise-shell button[title^="Duplicar"]:has(> svg:only-child),
-        .sf-enterprise-shell button[title^="Copiar"]:has(> svg:only-child) { color:#7c3aed !important; }
-        .sf-enterprise-shell .sf-icon-action-copy:hover:not(:disabled),
-        .sf-enterprise-shell button[title^="Duplicar"]:has(> svg:only-child):hover:not(:disabled),
-        .sf-enterprise-shell button[title^="Copiar"]:has(> svg:only-child):hover:not(:disabled) { background:#f5f3ff !important; }
-        .sf-enterprise-shell .sf-icon-action-view,
-        .sf-enterprise-shell button[title^="Ver"]:has(> svg:only-child),
-        .sf-enterprise-shell button[title^="Buscar"]:has(> svg:only-child),
-        .sf-enterprise-shell button[title^="Filtrar"]:has(> svg:only-child) { color:#334155 !important; }
-        .sf-enterprise-shell .sf-icon-action-confirm,
-        .sf-enterprise-shell button[title^="Confirmar"]:has(> svg:only-child),
-        .sf-enterprise-shell button[title^="Enviar"]:has(> svg:only-child) { color:#16a34a !important; }
-        .sf-enterprise-shell .sf-icon-action-confirm:hover:not(:disabled),
-        .sf-enterprise-shell button[title^="Confirmar"]:has(> svg:only-child):hover:not(:disabled),
-        .sf-enterprise-shell button[title^="Enviar"]:has(> svg:only-child):hover:not(:disabled) { background:#f0fdf4 !important; }
-        .sf-enterprise-shell .sf-icon-action-warning,
-        .sf-enterprise-shell button[title^="Advertir"]:has(> svg:only-child) { color:#d97706 !important; }
-        .sf-enterprise-shell .sf-icon-action-secondary { color:#7c3aed !important; }
-        .sf-enterprise-shell table td:has(button[title]:not(.sf-has-text):has(> svg:only-child)) > div.flex { gap:3px !important; }
-        .sf-enterprise-shell .sf-client-more { position:relative; }
-        .sf-enterprise-shell .sf-client-more > summary { list-style:none; cursor:pointer; font-size:20px; }
-        .sf-enterprise-shell .sf-client-more > summary::-webkit-details-marker { display:none; }
-        .sf-enterprise-shell .sf-client-more-menu { position:absolute; z-index:25; right:0; top:36px; display:none; width:190px; padding:5px; border:1px solid #dce7ec; border-radius:8px; background:#fff; box-shadow:0 12px 24px rgba(15,34,67,.14); }
-        .sf-enterprise-shell .sf-client-more[open] .sf-client-more-menu { display:block; }
-        .sf-enterprise-shell .sf-client-more-menu button { display:flex; align-items:center; width:100%; gap:.5rem; padding:.48rem .55rem; border-radius:5px; color:#40516b; font-size:12px; font-weight:800; text-align:left; }
-        .sf-enterprise-shell .sf-client-more-menu button:hover { background:#f1f7f7; box-shadow:none; }
-        .sf-enterprise-shell .sf-client-more-menu button:disabled { opacity:.45; cursor:not-allowed; }
-        .sf-enterprise-shell .sf-client-more-menu .sf-client-more-danger { color:#c53535; }
-        /* Paginación administrativa unificada: las listas grandes no usan scroll infinito. */
-        .sf-enterprise-shell .sf-pagination { background:#fff; }
-        .sf-enterprise-shell .sf-pagination button { display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:28px; padding:0 .45rem; border:1px solid #e1e8ee; border-radius:5px; background:#fff; color:#52647b; font-size:12px; font-weight:800; line-height:1; box-shadow:none; }
-        .sf-enterprise-shell .sf-pagination button:hover:not(:disabled) { border-color:#99d1c9; background:#f1fbfa; color:#087c76; }
-        .sf-enterprise-shell .sf-pagination button:disabled { opacity:.4; cursor:not-allowed; }
-        .sf-enterprise-shell .sf-pagination .sf-pagination-active { border-color:#0f8d87; background:#0f8d87; color:#fff; }
-        .sf-enterprise-shell .sf-pagination .sf-pagination-active:hover { background:#08766f; color:#fff; }
-        /* Sidebar único: jerarquía compacta, grupos expandibles y ruta activa visible. */
-        .sf-enterprise-shell .sf-sidebar-nav { scrollbar-width:thin; scrollbar-color:rgba(203,216,235,.45) transparent; }
-        .sf-enterprise-shell .sf-sidebar-group { margin-bottom:3px; }
-        .sf-enterprise-shell .sf-sidebar-group-trigger,
-        .sf-enterprise-shell .sf-sidebar-entry { display:flex; align-items:center; width:100%; min-height:40px; gap:.7rem; padding:0 .7rem; border-radius:6px; color:#cbd8eb; font-size:12px; font-weight:800; text-align:left; }
-        .sf-enterprise-shell .sf-sidebar-group-trigger:hover,
-        .sf-enterprise-shell .sf-sidebar-entry:hover { background:rgba(255,255,255,.08); color:#fff; box-shadow:none; }
-        .sf-enterprise-shell .sf-sidebar-group-active { color:#fff; background:rgba(35,105,190,.34); }
-        .sf-enterprise-shell .sf-sidebar-children { display:grid; gap:1px; margin:.15rem 0 .35rem 1.05rem; padding-left:.7rem; border-left:1px solid rgba(203,216,235,.22); }
-        .sf-enterprise-shell .sf-sidebar-child { position:relative; display:flex; align-items:center; min-height:33px; padding:0 .65rem; border-radius:5px; color:#aebed6; font-size:12px; font-weight:700; text-align:left; }
-        .sf-enterprise-shell .sf-sidebar-child:hover { color:#fff; background:rgba(255,255,255,.07); box-shadow:none; }
-        .sf-enterprise-shell .sf-sidebar-child-active { color:#fff; background:rgba(67,198,160,.13); font-weight:900; }
-        .sf-enterprise-shell .sf-sidebar-child-active::before { position:absolute; left:-.76rem; width:2px; height:18px; border-radius:2px; background:#43c6a0; content:''; }
-        .sf-enterprise-shell .sf-sidebar-section { margin-top:.7rem; padding-top:.65rem; border-top:1px solid rgba(226,232,240,.14); }
-        .sf-enterprise-shell .sf-sidebar-section > p { margin:0 0 .22rem; padding:0 .7rem; color:#8095b5; font-size:12px; font-weight:900; letter-spacing:.09em; text-transform:uppercase; }
-        .sf-enterprise-shell .sf-sidebar-count { display:inline-flex; min-width:18px; height:18px; align-items:center; justify-content:center; border-radius:999px; background:#e84b4b; padding:0 .3rem; color:#fff; font-size:12px; font-weight:900; }
-        /* Arquitectura global de ventanas: los workspaces ocupan la altura útil y sólo su body puede desplazarse. */
-        .sf-enterprise-shell .sf-modal-overlay { isolation:isolate; }
-        .sf-enterprise-shell .sf-modal-panel { max-height:calc(calc(100*var(--sf-1vh,1dvh)) - 2rem); min-height:0; }
-        /* Avisos y confirmaciones: un único patrón para todo SeniorFlow. */
-        .sf-enterprise-shell .sf-modal-panel.sf-system-dialog { width:min(480px,calc(calc(100*var(--sf-1vw,1vw)) - 2rem)); border:1px solid #e5e7eb; border-radius:12px; box-shadow:0 10px 30px rgba(15,23,42,.08); }
-        .sf-enterprise-shell .sf-system-dialog > .sf-modal-header { min-height:108px; padding:20px 18px 20px 34px; border-bottom:1px solid #e5e7eb; }
-        .sf-enterprise-shell .sf-system-dialog .sf-modal-header h2 { color:#182642; font-size:16px; font-weight:800; }
-        .sf-enterprise-shell .sf-system-dialog .sf-modal-header-icon { background:#eef5ff; color:#2563eb; }
-        .sf-enterprise-shell .sf-system-dialog-warning .sf-modal-header-icon { background:#fff6df; color:#c96a00; }
-        .sf-enterprise-shell .sf-system-dialog-error .sf-modal-header-icon { background:#fff0f0; color:#dc2626; }
-        .sf-enterprise-shell .sf-system-dialog-success .sf-modal-header-icon { background:#e8f8f2; color:#07856e; }
-        .sf-enterprise-shell .sf-system-dialog > .sf-modal-header > button { width:34px; height:34px; padding:0; border-radius:6px; color:#94a3b8; }
-        .sf-enterprise-shell .sf-system-dialog > .sf-modal-header > button:hover { background:#f1f5f9; color:#475569; }
-        .sf-enterprise-shell .sf-system-dialog > .sf-modal-body { padding:26px 34px 0; overflow:visible; }
-        .sf-enterprise-shell .sf-system-dialog-content { min-height:92px; }
-        .sf-enterprise-shell .sf-system-dialog-actions { margin:24px -34px 0; padding:20px 34px 26px; border-top:1px solid #e5e7eb; }
-        .sf-enterprise-shell .sf-system-dialog-accept { min-width:104px; border:1px solid #087b73; background:#0b827a; box-shadow:0 4px 10px rgba(11,130,122,.16); }
-        .sf-enterprise-shell .sf-system-dialog-accept:hover { background:#076e68; }
-        .sf-enterprise-shell .sf-system-dialog-cancel { min-width:94px; }
-        @media (max-width:520px) {
-          .sf-enterprise-shell .sf-system-dialog > .sf-modal-header { min-height:auto; padding:16px 16px; }
-          .sf-enterprise-shell .sf-system-dialog > .sf-modal-body { padding:20px 20px 0; }
-          .sf-enterprise-shell .sf-system-dialog-actions { margin:20px -20px 0; padding:16px 20px 20px; }
-        }
-        .sf-enterprise-shell .sf-modal-panel.sf-modal-fullscreen { width:calc(calc(100*var(--sf-1vw,1vw)) - 1rem); height:calc(calc(100*var(--sf-1vh,1dvh)) - 1rem); max-width:none; max-height:calc(calc(100*var(--sf-1vh,1dvh)) - 1rem); min-height:0; }
-        .sf-enterprise-shell .sf-modal-panel.sf-modal-fullscreen > .sf-modal-body { display:flex; flex:1 1 auto; min-width:0; min-height:0; overflow:auto; }
-        .sf-enterprise-shell .sf-modal-panel > .sf-modal-body { min-width:0; min-height:0; }
-        .sf-enterprise-shell .sf-modal-panel > .sf-modal-footer { flex:0 0 auto; }
-        .sf-enterprise-shell .sf-modal-header h2 { min-width:0; line-height:1.2; overflow-wrap:anywhere; }
-        .sf-enterprise-shell .sf-modal-body button:not([aria-label]),
-        .sf-enterprise-shell .sf-modal-footer button:not([aria-label]) { min-width:0; max-width:100%; height:auto; min-height:2rem; white-space:normal; overflow-wrap:anywhere; text-align:center; line-height:1.2; }
-        .sf-enterprise-shell .sf-modal-body button:not([aria-label]) > span,
-        .sf-enterprise-shell .sf-modal-footer button:not([aria-label]) > span { min-width:0; overflow-wrap:anywhere; }
-        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal { border:3px solid #f59e0b; box-shadow:0 24px 70px rgba(146,64,14,.34); }
-        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-header { background:#fef3c7 !important; border-bottom-color:#f59e0b !important; }
-        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-header h2 { color:#92400e !important; }
-        .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal > .sf-modal-header { background:#eff6ff !important; border-bottom-color:#bfdbfe !important; }
-        .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal > .sf-modal-header { background:#ecfdf5 !important; border-bottom-color:#a7f3d0 !important; }
-        .sf-enterprise-shell .sf-modal-fullscreen .sf-product-workspace { width:100%; max-width:none; min-height:100%; margin:0; padding:14px clamp(14px,calc(2*var(--sf-1vw,1vw)),34px) 76px; }
-        .sf-enterprise-shell .sf-modal-fullscreen .sf-product-workspace > div { max-width:none; }
-        .sf-enterprise-shell .sf-modal-fullscreen .sf-client-account-layout,
-        .sf-enterprise-shell .sf-modal-fullscreen .sf-pv-workspace { width:100%; max-width:none; }
-        /* Extracto de cuenta: una fila compacta por movimiento y detalle sólo al expandir. */
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout { gap:10px; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child { border:1px solid #dce8e7; border-radius:8px; background:#fff; padding:12px 14px; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .mt-3.grid { display:flex; gap:0; margin-top:10px; border-top:1px solid #e5eeed; border-bottom:1px solid #e5eeed; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .mt-3.grid > div { flex:1; border:0; border-radius:0; background:transparent; padding:7px 12px; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .mt-3.grid > div + div { border-left:1px solid #e5eeed; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .mt-3.flex { margin-top:10px; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions { display:flex !important; flex-wrap:wrap !important; align-items:center !important; column-gap:8px !important; row-gap:8px !important; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions > button { flex:0 0 auto !important; min-width:max-content !important; width:max-content !important; display:inline-flex !important; margin:0 !important; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions > .sf-client-update-price-action { margin-left:12px !important; position:relative !important; z-index:1 !important; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .mt-3.flex > button { min-height:31px; padding:.38rem .6rem; border-radius:5px; border-color:#d8e4e6; background:#fff; color:#52647b; box-shadow:none; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .mt-3.flex > button:nth-child(5) { border-color:#0f8d87; background:#0f8d87; color:#fff; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .sf-client-account-actions > .sf-client-update-price-action { min-width:max-content !important; width:max-content !important; min-height:31px !important; padding:.38rem .75rem !important; border:1px solid #dc2626 !important; border-radius:5px !important; background:#dc2626 !important; color:#fff !important; opacity:1 !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .sf-client-account-actions > .sf-client-update-price-action:hover:not(:disabled) { background:#b91c1c !important; border-color:#b91c1c !important; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-layout > div:first-child > .sf-client-account-actions > .sf-client-update-price-action:disabled { background:#fecaca !important; border-color:#fca5a5 !important; color:#991b1b !important; opacity:1 !important; cursor:not-allowed !important; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions > .sf-client-follow-up-action { border-color:#4338ca !important; background:#4f46e5 !important; color:#fff !important; box-shadow:0 1px 2px rgba(49,46,129,.24) !important; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions > .sf-client-follow-up-action:hover { border-color:#3730a3 !important; background:#3730a3 !important; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions > .sf-client-invoice-action { border-color:#075985 !important; background:#0369a1 !important; color:#fff !important; box-shadow:0 1px 2px rgba(7,89,133,.24) !important; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions > .sf-client-invoice-action:hover:not(:disabled) { border-color:#0c4a6e !important; background:#075985 !important; }
-        .sf-enterprise-shell .sf-client-account-modal .sf-client-account-actions > .sf-client-invoice-action:disabled { border-color:#cbd5e1 !important; background:#e2e8f0 !important; color:#64748b !important; opacity:1 !important; cursor:not-allowed !important; }
-        .sf-enterprise-shell .sf-client-receipt-open-button { display:inline-flex !important; flex:0 0 auto !important; align-items:center !important; justify-content:center !important; min-width:76px !important; width:auto !important; height:30px !important; padding:0 9px !important; white-space:nowrap !important; line-height:1 !important; }
-        .sf-enterprise-shell .sf-receipt-preview-actions { flex:0 0 auto; min-width:max-content; }
-        .sf-enterprise-shell .sf-receipt-preview-pdf-button { display:inline-flex !important; flex:0 0 auto !important; align-items:center !important; justify-content:center !important; min-width:118px !important; width:auto !important; height:40px !important; padding:0 12px !important; white-space:nowrap !important; line-height:1 !important; }
-        .sf-enterprise-shell .sf-client-account-history-card { border-radius:8px; border-color:#dfe8ee; }
-        .sf-enterprise-shell .sf-client-account-history { overflow-x:hidden !important; overflow-y:auto !important; }
-        @media (min-width:1024px) {
-          .sf-enterprise-shell .sf-clients-toolbar { display:grid !important; grid-template-columns:minmax(320px,1fr) max-content; align-items:center; }
-          .sf-enterprise-shell .sf-clients-toolbar > .w-full { width:100% !important; max-width:none !important; }
-          .sf-enterprise-shell .sf-clients-toolbar-actions { margin-left:0 !important; flex-wrap:nowrap !important; justify-content:flex-end; }
-          .sf-enterprise-shell .sf-clients-toolbar-actions button { white-space:nowrap; }
-        }
-        .sf-enterprise-shell .sf-client-account-row { min-height:52px; padding:7px 12px; border-bottom:1px solid #edf1f4; gap:8px; }
-        .sf-enterprise-shell .sf-client-account-row:hover { background:#f7fbfb; }
-        .sf-enterprise-shell .sf-account-expand { display:inline-grid; width:24px; height:24px; place-items:center; border:1px solid #dce7ec; border-radius:5px; background:#fff; color:#547088; }
-        .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .min-w-0.flex-1 > :nth-child(n+3),
-        .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .shrink-0 > :nth-child(n+3) { display:none; }
-        .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .min-w-0.flex-1 > p { margin-top:0; font-size:12px; }
-        .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .shrink-0 > p:first-child { display:none; }
-        .sf-enterprise-shell .sf-client-account-row:not(.is-expanded) > .shrink-0 > p:nth-child(2) { font-variant-numeric:tabular-nums; font-size:14px; }
-        .sf-enterprise-shell .sf-client-account-row.is-expanded { background:#fbfdfd; padding-top:12px; padding-bottom:12px; }
-        /* Lenguaje visual Windows 11: una jerarquía tranquila, superficies neutras y un solo acento. */
-        .sf-enterprise-shell { --sf-win-accent:var(--sfw-accent); --sf-win-accent-hover:var(--sfw-accent-hover); --sf-win-surface:#ffffff; --sf-win-canvas:#f5f6f8; --sf-win-border:#d1d5db; font-family:Manrope,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; font-weight:500; }
-        .sf-enterprise-shell .font-black { font-weight:600 !important; }
-        .sf-enterprise-shell .font-bold { font-weight:500 !important; }
-        .sf-enterprise-shell h1, .sf-enterprise-shell h2, .sf-enterprise-shell h3, .sf-enterprise-shell .sf-modal-header h2 { font-weight:600 !important; }
-        .sf-enterprise-shell button, .sf-enterprise-shell .btn { font-weight:600; }
-        .sf-enterprise-shell .sf-modal-overlay { background:rgba(29,35,46,.42) !important; backdrop-filter:blur(10px) saturate(1.04); }
-        .sf-enterprise-shell .sf-modal-panel { border:1px solid rgba(255,255,255,.72); border-radius:10px; box-shadow:0 24px 64px rgba(15,23,42,.28),0 2px 8px rgba(15,23,42,.12); }
-        .sf-enterprise-shell .sf-modal-panel > .sf-modal-header { min-height:56px; padding:0 14px 0 18px; border-bottom:1px solid #e5e7eb; background:rgba(255,255,255,.96) !important; }
-        .sf-enterprise-shell .sf-modal-header h2 { font-size:14px; font-weight:600; letter-spacing:0; }
-        .sf-enterprise-shell .sf-modal-header > button { display:grid; width:32px; height:32px; place-items:center; padding:0; border-radius:5px; color:#526070; }
-        .sf-enterprise-shell .sf-modal-header > button:hover { background:#c42b1c; color:#fff; }
-        .sf-enterprise-shell .sf-modal-body { background:var(--sf-win-canvas); }
-        .sf-enterprise-shell .sf-modal-panel input:not([type="checkbox"]):not([type="radio"]),
-        .sf-enterprise-shell .sf-modal-panel select,
-        .sf-enterprise-shell .sf-modal-panel textarea { border-color:#cfd4dc !important; border-radius:5px !important; background:#fff; box-shadow:inset 0 0 0 1px rgba(15,23,42,.015); }
-        .sf-enterprise-shell .sf-modal-panel input:not([type="checkbox"]):not([type="radio"]):focus,
-        .sf-enterprise-shell .sf-modal-panel select:focus,
-        .sf-enterprise-shell .sf-modal-panel textarea:focus { border-color:var(--sf-win-accent) !important; box-shadow:0 0 0 2px rgba(var(--sfw-accent-rgb), .18) !important; }
-        .sf-enterprise-shell .sf-modal-panel button.bg-blue-600,
-        .sf-enterprise-shell .sf-modal-panel button.bg-indigo-600 { background:var(--sf-win-accent) !important; border-radius:5px !important; box-shadow:none !important; }
-        .sf-enterprise-shell .sf-modal-panel button.bg-blue-600:hover,
-        .sf-enterprise-shell .sf-modal-panel button.bg-indigo-600:hover { background:var(--sf-win-accent-hover) !important; }
-        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal { border:1px solid #d1d5db; border-left:4px solid #d97706; box-shadow:0 24px 64px rgba(15,23,42,.28),0 2px 8px rgba(15,23,42,.12); }
-        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-header { background:#fff !important; border-bottom-color:#e5e7eb !important; }
-        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-header h2 { color:#1f2937 !important; }
-        .sf-enterprise-shell .sf-product-workspace { gap:0; padding-top:12px; background:#f5f6f8; }
-        .sf-enterprise-shell .sf-product-workspace > div { margin-top:10px; }
-        .sf-enterprise-shell .sf-product-workspace > div:first-child { border-color:#f3c77d !important; background:#fff8e8 !important; border-radius:7px; }
-        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] { min-height:78px; border-color:#d6dbe2; border-radius:7px; background:#fff; }
-        .sf-enterprise-shell .sf-product-stock,
-        .sf-enterprise-shell .sf-product-general,
-        .sf-enterprise-shell .sf-product-pricing,
-        .sf-enterprise-shell .sf-product-providers,
-        .sf-enterprise-shell .sf-product-final-price { border-color:#d8dde5; border-radius:7px; box-shadow:none; }
-        .sf-enterprise-shell .sf-product-providers > div:first-child { background:#f8fafc; border-bottom-color:#d8dde5; }
-        /* Producto: modal compacto. Conserva todos los controles, pero les da una jerarquía de trabajo clara. */
-        .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal,
-        .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal,
-        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal { width:min(1240px,calc(calc(100*var(--sf-1vw,1vw)) - 32px)) !important; max-width:1240px !important; max-height:calc(92*var(--sf-1vh,1dvh)) !important; border:1px solid #e5e7eb !important; border-radius:12px !important; background:#fff !important; }
-        .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal > .sf-modal-header,
-        .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal > .sf-modal-header,
-        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-header { min-height:58px !important; padding:0 20px !important; background:#fff !important; border-bottom-color:#e5e7eb !important; }
-        .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal .sf-modal-header h2,
-        .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal .sf-modal-header h2,
-        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal .sf-modal-header h2 { color:#1f2937 !important; font-size:20px !important; font-weight:700 !important; }
-        .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal > .sf-modal-body,
-        .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal > .sf-modal-body,
-        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-body { padding:0 !important; background:#f3f3f3 !important; overflow-y:auto !important; }
-        .sf-enterprise-shell .sf-product-workspace { display:flex !important; flex-direction:column; max-width:none !important; margin:0 !important; padding:14px 16px 12px !important; background:#f3f3f3 !important; }
-        .sf-enterprise-shell .sf-product-workspace > div { margin-top:10px !important; }
-        .sf-enterprise-shell .sf-product-notice { order:0; min-height:38px; padding:8px 11px !important; background:#fff8e8 !important; border-color:#f1c97d !important; }
-        .sf-enterprise-shell .sf-product-notice svg { width:17px; height:17px; }
-        .sf-enterprise-shell .sf-product-notice p:first-child { font-size:12px !important; }
-        .sf-enterprise-shell .sf-product-notice p:last-child { font-size:12px !important; }
-        .sf-enterprise-shell .sf-product-general { order:1; grid-template-columns:minmax(0,1.45fr) minmax(220px,.65fr) minmax(220px,.65fr) !important; gap:9px !important; padding:12px !important; background:#fff !important; border:1px solid #e1e5ea !important; border-radius:8px !important; }
-        .sf-enterprise-shell .sf-product-general > h3 { color:#334155 !important; font-size:12px !important; margin-bottom:0 !important; }
-        .sf-enterprise-shell .sf-product-general textarea { min-height:40px !important; }
-        .sf-enterprise-shell .sf-product-stock { order:2; padding:10px 12px !important; background:#fff !important; border:1px solid #e1e5ea !important; border-radius:8px !important; }
-        .sf-enterprise-shell .sf-product-stock h3 { margin-bottom:8px !important; font-size:12px !important; color:#334155 !important; }
-        .sf-enterprise-shell .sf-product-stock > .grid { grid-template-columns:1.15fr 1.35fr .7fr .7fr !important; gap:9px !important; }
-        .sf-enterprise-shell .sf-product-stock .sm\:col-span-3 { grid-column:1 / -1 !important; }
-        .sf-enterprise-shell .sf-product-stock label.inline-flex { padding:6px 8px !important; background:#f8fafc !important; border-color:#dbe3ec !important; color:#334155 !important; }
-        .sf-enterprise-shell .sf-product-images { order:3; padding:10px 12px 11px !important; background:#fff !important; border:1px solid #e1e5ea !important; border-radius:8px !important; }
-        .sf-enterprise-shell .sf-product-images h3 { margin-bottom:7px !important; font-size:12px !important; color:#334155 !important; }
-        .sf-enterprise-shell .sf-product-images > .grid { grid-template-columns:1.45fr .9fr !important; gap:10px !important; }
-        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] { min-height:82px !important; padding:8px !important; background:#fafafa !important; border-color:#d8dee6 !important; }
-        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] .min-h-\[126px\] { min-height:62px !important; }
-        .sf-enterprise-shell .sf-product-images > .grid > div > .mt-3 { margin-top:6px !important; }
-        .sf-enterprise-shell .sf-product-pricing { order:4; padding:10px 12px !important; background:#fff !important; border:1px solid #e1e5ea !important; border-radius:8px !important; }
-        .sf-enterprise-shell .sf-product-pricing h3 { margin-bottom:8px !important; font-size:12px !important; color:#334155 !important; }
-        .sf-enterprise-shell .sf-product-cost-hint { order:5; min-height:0 !important; padding:0 4px; }
-        .sf-enterprise-shell .sf-product-providers { order:6; background:#fff !important; border-color:#dce3ea !important; }
-        .sf-enterprise-shell .sf-product-providers > div:first-child { min-height:48px; padding:8px 11px !important; background:#f8fafc !important; }
-        .sf-enterprise-shell .sf-product-average-cost { order:7; padding:8px 11px !important; background:#f8fafc !important; border-color:#dbe3ec !important; }
-        .sf-enterprise-shell .sf-product-final-price { order:8; padding:10px 12px !important; background:#fff !important; border-color:#b9d7ee !important; }
-        .sf-enterprise-shell .sf-product-final-price input { min-height:38px !important; font-size:20px !important; background:#f5f9ff !important; border-color:#9fc8ef !important; color:#075aa5 !important; }
-        .sf-enterprise-shell .sf-product-final-price > .mt-2 { margin-top:7px !important; padding:6px 8px !important; }
-        .sf-enterprise-shell .sf-product-actions { order:9; position:sticky; bottom:-12px; z-index:12; margin:10px -16px -12px !important; padding:10px 16px !important; background:rgba(255,255,255,.97) !important; border-top:1px solid #dbe3ec !important; box-shadow:0 -7px 16px rgba(15,23,42,.08); }
-        .sf-enterprise-shell .sf-product-actions .btn { min-height:38px !important; border-radius:6px !important; }
-        /* Ajuste final de densidad y contraste del formulario de producto. */
-        .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal > .sf-modal-body,
-        .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal > .sf-modal-body,
-        .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal > .sf-modal-body,
-        .sf-enterprise-shell .sf-product-workspace { background:#e9edf1 !important; }
-        .sf-enterprise-shell .sf-product-general,
-        .sf-enterprise-shell .sf-product-stock,
-        .sf-enterprise-shell .sf-product-images,
-        .sf-enterprise-shell .sf-product-pricing,
-        .sf-enterprise-shell .sf-product-providers,
-        .sf-enterprise-shell .sf-product-final-price { background:#f8fafc !important; border-color:#bec8d3 !important; }
-        .sf-enterprise-shell .sf-product-general { grid-template-columns:repeat(3,minmax(0,1fr)) !important; align-items:end; }
-        .sf-enterprise-shell .sf-product-general > h3,
-        .sf-enterprise-shell .sf-product-general > div:first-of-type { grid-column:1 / -1 !important; }
-        .sf-enterprise-shell .sf-product-general .sf-product-details-field { grid-column:1 / 2; min-width:0; }
-        .sf-enterprise-shell .sf-product-general .sf-product-taxonomy { display:contents !important; }
-        .sf-enterprise-shell .sf-product-general .sf-product-taxonomy > div { min-width:0; }
-        .sf-enterprise-shell .sf-product-general .sf-product-details-field,
-        .sf-enterprise-shell .sf-product-general .sf-product-taxonomy > div { display:flex !important; flex-direction:column !important; align-self:stretch !important; min-width:0; }
-        .sf-enterprise-shell .sf-product-general .sf-product-details-field textarea,
-        .sf-enterprise-shell .sf-product-general .sf-product-taxonomy input { height:36px !important; min-height:36px !important; }
-        .sf-enterprise-shell .sf-product-general .sf-product-taxonomy > div > .flex { flex:1 1 auto; align-items:stretch; }
-        .sf-enterprise-shell .sf-product-general .sf-product-details-field textarea { min-height:36px !important; height:36px !important; padding-top:.45rem !important; padding-bottom:.45rem !important; }
-        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] { min-height:68px !important; height:68px; }
-        .sf-enterprise-shell .sf-product-images > .grid > div:nth-child(2) > div:first-child label > span.block { display:none !important; }
-        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] { border-color:#bfcad5 !important; background:#f4f6f8 !important; }
-        .sf-enterprise-shell .sf-product-images > .grid > div > .mt-3 { margin-top:5px !important; }
-        .sf-enterprise-shell .sf-product-images > .grid > div > .mt-3 button,
-        .sf-enterprise-shell .sf-product-images > .grid > div > .mt-3 label { min-height:28px !important; }
-        .sf-enterprise-shell .sf-product-upload-plus { width:36px !important; height:36px !important; min-height:36px !important; margin:5px auto 0 !important; display:inline-flex !important; align-items:center; justify-content:center; border:1px solid #aebbc8; border-radius:7px; background:#fff; color:#52677d; cursor:pointer; transition:background .15s,border-color .15s,color .15s; }
-        .sf-enterprise-shell .sf-product-upload-plus:hover { background:#eaf3fb; border-color:#6e9dcc; color:#075aa5; }
-        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] { min-height:112px !important; height:auto !important; overflow:visible !important; }
-        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] > .text-center { width:100%; height:100%; display:flex; align-items:center; justify-content:center; }
-        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] > .text-center > div:first-child,
-        .sf-enterprise-shell .sf-product-images > .grid > div > div[class*="min-h"] > .text-center > p { display:none !important; }
-        .sf-enterprise-shell .sf-product-images .min-h-\[126px\] { min-height:58px !important; height:58px !important; }
-        .sf-enterprise-shell .sf-product-images .min-h-\[126px\] .h-24 { height:36px !important; }
-        .sf-enterprise-shell .sf-product-images .min-h-\[126px\] > span { margin-top:2px !important; }
-        .sf-enterprise-shell .sf-product-general input,
-        .sf-enterprise-shell .sf-product-general textarea,
-        .sf-enterprise-shell .sf-product-stock input,
-        .sf-enterprise-shell .sf-product-stock select { border-color:#b9c4cf !important; }
-        @media (max-width:900px) { .sf-enterprise-shell .sf-product-general .sf-product-details-field, .sf-enterprise-shell .sf-product-general .sf-product-taxonomy { grid-column:1 / -1; display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)) !important; } }
-        @media (max-width:900px) {
-          .sf-enterprise-shell .sf-product-general { grid-template-columns:1fr 1fr !important; }
-          .sf-enterprise-shell .sf-product-images > .grid { grid-template-columns:1fr !important; }
-          .sf-enterprise-shell .sf-product-stock > .grid { grid-template-columns:1fr 1fr !important; }
-        }
-        @media (max-width:640px) {
-          .sf-enterprise-shell .sf-modal-panel.sf-product-new-modal,
-          .sf-enterprise-shell .sf-modal-panel.sf-product-edit-modal,
-          .sf-enterprise-shell .sf-modal-panel.sf-product-duplicate-modal { width:calc(100*var(--sf-1vw,1vw)) !important; max-height:calc(100*var(--sf-1vh,1dvh)) !important; border-radius:0 !important; }
-          .sf-enterprise-shell .sf-product-workspace { padding:10px !important; }
-          .sf-enterprise-shell .sf-product-general,
-          .sf-enterprise-shell .sf-product-stock > .grid { grid-template-columns:1fr !important; }
-          .sf-enterprise-shell .sf-product-actions { margin-right:-10px !important; margin-left:-10px !important; padding-right:10px !important; padding-left:10px !important; }
-        }
-        .sf-enterprise-shell .sf-purchase-modal .sf-modal-body { padding:12px; background:#f5f6f8; }
-        .sf-enterprise-shell .sf-purchase-workspace { height:min(calc(82*var(--sf-1vh,1dvh)),820px); }
-        .sf-enterprise-shell .sf-purchase-workspace:has(.sf-purchase-empty) { height:auto; min-height:0; }
-        .sf-enterprise-shell .sf-purchase-modal .bg-emerald-50,
-        .sf-enterprise-shell .sf-purchase-modal .bg-emerald-50\/70,
-        .sf-enterprise-shell .sf-purchase-modal .bg-emerald-100\/60 { background:#fff !important; }
-        .sf-enterprise-shell .sf-purchase-modal [class*="border-emerald"] { border-color:#d8dde5 !important; }
-        .sf-enterprise-shell .sf-purchase-modal [class*="text-emerald-8"] { color:#334155 !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-item-header { min-height:46px !important; background:#f8fafc; border-bottom-color:#d8dde5; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-empty { padding:38px 16px; color:#64748b; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action-add { background:var(--sf-win-accent) !important; border-color:var(--sf-win-accent) !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action-manual { background:#fff !important; border-color:#9abfe8 !important; color:#075aa5 !important; }
-        /* Compra directa: variante Fluent Windows 11. Sólo presentación; no modifica flujos ni cálculos. */
-        .sf-enterprise-shell .sf-modal-panel.sf-purchase-modal { width:min(880px,calc(calc(100*var(--sf-1vw,1vw)) - 32px)) !important; max-width:880px !important; border:1px solid #e6e6e6 !important; border-radius:12px !important; box-shadow:0 8px 32px rgba(0,0,0,.12) !important; font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif !important; }
-        .sf-enterprise-shell .sf-purchase-modal > .sf-modal-header { min-height:72px !important; padding:0 22px 0 24px !important; background:#fff !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-modal-header h2 { color:#1f1f1f !important; font-size:28px !important; font-weight:700 !important; }
-        .sf-enterprise-shell .sf-purchase-modal > .sf-modal-body { padding:20px 24px 18px !important; background:#f3f3f3 !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace { gap:16px !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace > .space-y-2 { padding:16px !important; border:1px solid #e6e6e6 !important; border-radius:8px !important; background:#fff !important; }
-        .sf-enterprise-shell .sf-purchase-modal label { color:#605e5c !important; font-size:12px !important; font-weight:600 !important; letter-spacing:.5px !important; }
-        .sf-enterprise-shell .sf-purchase-modal input:not([type="checkbox"]), .sf-enterprise-shell .sf-purchase-modal select { min-height:36px !important; height:36px !important; border-color:#d1d1d1 !important; border-radius:6px !important; color:#1f1f1f !important; font-size:14px !important; box-shadow:none !important; }
-        .sf-enterprise-shell .sf-purchase-modal input:not([type="checkbox"]):hover, .sf-enterprise-shell .sf-purchase-modal select:hover { border-color:#8a8886 !important; }
-        .sf-enterprise-shell .sf-purchase-modal input:not([type="checkbox"]):focus, .sf-enterprise-shell .sf-purchase-modal select:focus { border-color:var(--sfw-accent) !important; box-shadow:0 0 0 1px var(--sfw-accent) !important; }
-        .sf-enterprise-shell .sf-purchase-modal input[type="checkbox"] { width:18px !important; height:18px !important; accent-color:var(--sfw-accent); }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-item-header { min-height:48px !important; padding:10px 16px !important; background:#fff !important; border-bottom:1px solid #edebe9 !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-item-title { color:#1f1f1f !important; font-size:14px !important; font-weight:700 !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action { height:32px !important; min-height:32px !important; border:1px solid #d1d1d1 !important; border-radius:6px !important; background:#f3f3f3 !important; color:#1f1f1f !important; font-size:14px !important; font-weight:600 !important; box-shadow:none !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action-add { background:var(--sfw-accent) !important; border-color:var(--sfw-accent) !important; color:#fff !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-actions-grid > .sf-purchase-action-add:hover { background:var(--sfw-accent-hover) !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-empty { display:grid !important; min-height:220px !important; place-items:center !important; border:1.5px dashed #c8c6c4 !important; border-radius:8px !important; background:#fafafa !important; color:#605e5c !important; font-size:14px !important; font-weight:500 !important; }
-        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid { border:0 !important; border-top:1px solid #edebe9 !important; border-radius:0 !important; background:#fff !important; padding:16px 0 0 !important; }
-        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid button { min-height:36px !important; border-radius:6px !important; background:var(--sfw-accent) !important; box-shadow:none !important; font-size:14px !important; font-weight:600 !important; }
-        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid button:hover:not(:disabled) { background:var(--sfw-accent-hover) !important; }
-        /* Ajuste de densidad: la tabla es el área central del modal, nunca una franja comprimida. */
-        .sf-enterprise-shell .sf-modal-panel.sf-purchase-modal { width:min(1160px,calc(calc(100*var(--sf-1vw,1vw)) - 32px)) !important; max-width:1160px !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-modal-header h2 { font-size:28px !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace,
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace:has(.sf-purchase-empty) { height:auto !important; min-height:0 !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-items-panel { flex:0 0 auto !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-items-scroll { height:min(360px,calc(36*var(--sf-1vh,1dvh))) !important; max-height:min(360px,calc(36*var(--sf-1vh,1dvh))) !important; min-height:0 !important; flex:0 0 auto !important; overflow-y:auto !important; scrollbar-gutter:stable; overscroll-behavior:contain; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-items-scroll::-webkit-scrollbar { width:12px; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-items-scroll::-webkit-scrollbar-thumb { background:#94a3b8; border:2px solid #e5e7eb; border-radius:8px; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace > .space-y-2,
-        .sf-enterprise-shell .sf-purchase-modal .bg-emerald-100\/60,
-        .sf-enterprise-shell .sf-purchase-modal .bg-emerald-100\/70,
-        .sf-enterprise-shell .sf-purchase-modal .bg-emerald-50 { background:#f9fafb !important; border-color:#e5e7eb !important; }
-        .sf-enterprise-shell .sf-purchase-modal .flex-1.min-h-0.overflow-y-auto { min-height:280px !important; overflow-x:auto !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-empty { min-height:0 !important; height:min(390px,calc(40*var(--sf-1vh,1dvh))) !important; margin:0 !important; }
-        .sf-enterprise-shell .sf-purchase-modal .hidden.lg\\:grid,
-        .sf-enterprise-shell .sf-purchase-modal .divide-y > div > .grid { grid-template-columns:var(--sf-pu-cols, 64px minmax(170px,1.4fr) 92px 58px 54px 100px 58px 70px 140px 32px) !important; min-width:868px !important; }
-        .sf-enterprise-shell .sf-purchase-modal .hidden.lg\\:grid { background:#f3f4f6 !important; color:#374151 !important; font-size:12px !important; }
-        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid { background:#fff !important; }
-        .sf-enterprise-shell .sf-purchase-modal .shrink-0.grid > div:first-child { min-width:310px; }
-        /* Compra directa: opciones compactas, sin tarjetas menta ni secciones duplicadas. */
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-workspace > .space-y-2 > .bg-emerald-50 { background:#f9fafb !important; border-color:#e5e7eb !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:9px 2px 2px; border-top:1px solid #e5e7eb; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options > label { display:inline-flex; align-items:center; gap:7px; color:#374151 !important; font-size:12px !important; font-weight:600 !important; letter-spacing:0 !important; white-space:nowrap; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options input[type="checkbox"] { width:16px !important; height:16px !important; margin:0 !important; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options .sf-purchase-price-mode { display:grid !important; grid-template-columns:auto minmax(180px,1fr); align-items:center; min-width:320px; margin-left:auto; white-space:normal; }
-        .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options .sf-purchase-price-mode span { color:#605e5c; }
-        @media (max-width:900px) { .sf-enterprise-shell .sf-purchase-modal .sf-purchase-options .sf-purchase-price-mode { width:100%; margin-left:0; } }
-        @media (max-width:767px) {
-          .sf-enterprise-shell .sf-modal-overlay { padding:0; }
-          .sf-enterprise-shell .sf-modal-panel.sf-modal-fullscreen { width:calc(100*var(--sf-1vw,1vw)); height:calc(100*var(--sf-1vh,1dvh)); max-height:calc(100*var(--sf-1vh,1dvh)); border-radius:0; }
-          .sf-enterprise-shell .sf-modal-fullscreen .sf-product-workspace { padding:10px 10px 74px; }
-        }
-        @media (max-width:767px) {
-          .sf-enterprise-shell .sf-module-clients { overflow:auto; }
-          .sf-enterprise-shell .sf-clients-list { overflow-x:auto; }
-          .sf-enterprise-shell .sf-clients-kpis .sf-stat-card { min-height:66px; }
-        }
-        @media (max-height:800px) and (min-width:768px) {
-          .sf-enterprise-shell .sf-pv-workspace { padding-top:7px; padding-bottom:7px; gap:6px; }
-          .sf-enterprise-shell .sf-pv-context .card { padding:7px 10px; }
-          .sf-enterprise-shell .sf-pv-context .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top:.3rem; }
-          .sf-enterprise-shell .sf-punto-venta-items.sf-pv-items { min-height:220px; }
-          .sf-enterprise-shell .sf-pv-summary > div { padding:6px 9px; }
-        }
-        @media (max-width:900px) {
-          .sf-enterprise-shell .sf-product-stock > .grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
-          .sf-enterprise-shell .sf-product-stock .sm\:col-span-3 { grid-column:1 / -1; }
-          .sf-enterprise-shell .sf-product-general { grid-template-columns:1fr; }
-        }
-        @media (max-width:640px) {
-          .sf-enterprise-shell .sf-product-workspace { padding:10px; padding-bottom:76px; }
-          .sf-enterprise-shell .sf-product-stock > .grid { grid-template-columns:1fr; }
-          .sf-enterprise-shell .sf-product-stock .sm\:col-span-2,
-          .sf-enterprise-shell .sf-product-stock .sm\:col-span-3 { grid-column:auto; }
-          .sf-enterprise-shell .sf-product-actions .btn-primary { min-width:0; }
-          .sf-enterprise-shell .sf-pv-summary { grid-template-columns:1fr; }
-          .sf-enterprise-shell .sf-punto-venta-items.sf-pv-items { min-height:300px; }
-          .sf-enterprise-shell .sf-modal-fullscreen .sf-modal-body:has(.sf-inventory-selector) { overflow:auto; padding:8px; }
-          .sf-enterprise-shell .sf-inventory-selector { min-height:520px; }
-        }
-        @media (max-width:1023px) {
-          .sf-enterprise-shell .sf-cash-actions { grid-template-columns:repeat(3,minmax(0,1fr)); }
-        }
-        @media (max-width:767px) {
-          .sf-enterprise-shell .sf-cash-actions { display:none; }
-        }
-        @media (max-width:767px) {
-          .sf-enterprise-shell .sf-sidebar { display:none; }
-          .sf-enterprise-shell .sf-mobile-nav { display:flex; }
-          .sf-enterprise-shell .sf-main { margin-left:0; max-height:none; overflow:visible; padding-bottom:5rem; }
-        }
-        @media (min-width:768px) {
-          .sf-enterprise-shell { height:calc(100*var(--sf-1vh,1vh)); min-height:calc(100*var(--sf-1vh,1vh)); overflow:hidden; padding-bottom:0 !important; }
-          .sf-enterprise-shell .sf-topbar { height:70px; min-height:70px; }
-          .sf-enterprise-shell .sf-main { margin-left:var(--sf-menu-ancho,248px); width:calc(100% - var(--sf-menu-ancho,248px)); height:calc(calc(100*var(--sf-1vh,1vh)) - 70px); min-height:calc(calc(100*var(--sf-1vh,1vh)) - 70px); max-height:calc(calc(100*var(--sf-1vh,1vh)) - 70px); box-sizing:border-box; }
-          .sf-enterprise-shell .sf-topbar { margin-left:var(--sf-menu-ancho,248px); }
-          .sf-enterprise-shell .sf-mobile-nav { display:none; }
-        }
-        @media (min-width:768px) and (max-height:820px) {
-          .sf-enterprise-shell { height:calc(100*var(--sf-1vh,1dvh)); min-height:calc(100*var(--sf-1vh,1dvh)); }
-          .sf-enterprise-shell .sf-sidebar > div:first-child { height:58px !important; }
-          .sf-enterprise-shell .sf-topbar { height:58px !important; min-height:58px !important; }
-          .sf-enterprise-shell .sf-topbar > div:first-child { min-height:58px !important; padding-top:0 !important; padding-bottom:0 !important; }
-          .sf-enterprise-shell .sf-main { height:calc(calc(100*var(--sf-1vh,1dvh)) - 58px) !important; min-height:calc(calc(100*var(--sf-1vh,1dvh)) - 58px) !important; max-height:calc(calc(100*var(--sf-1vh,1dvh)) - 58px) !important; padding-top:12px !important; padding-bottom:12px !important; }
-          .sf-enterprise-shell .sf-main > .space-y-5,
-          .sf-enterprise-shell .sf-main > .space-y-6 { gap:.75rem !important; }
-          .sf-enterprise-shell .sf-screen-header { padding-top:.75rem !important; padding-bottom:.75rem !important; }
-        }
-      `}</style>
+      <style>{CSS_SISTEMA}</style>
       
       {/* NAVEGACIÓN EMPRESARIAL */}
 <aside className="sf-sidebar fixed left-0 top-0 bottom-0 z-[55] hidden w-[248px] flex-col print:hidden md:flex">
@@ -46699,134 +47242,7 @@ function obtenerCategoriaProducto(producto) {
       )}
 
       {/* Modal IMPRIMIR PRESUPUESTO (Ocupa toda la pantalla al imprimir) */}
-      {modalActivo === 'imprimir_presupuesto' && presupuestoAImprimir && (
-        <div className="print-modal-root fixed inset-0 bg-gray-100 z-50 overflow-y-auto flex justify-center py-10 print:p-0 print:bg-white custom-scrollbar">
-          
-          <div className="fixed top-4 right-4 flex gap-2 print:hidden z-50">
-            <button onClick={imprimirReporte} className="bg-orange-600 hover:bg-orange-700 text-white font-bold px-6 py-3 rounded-full shadow-lg flex items-center gap-2"><Printer size={20}/> Imprimir</button>
-            <button onClick={descargarPdfVistaImpresion} disabled={descargandoPdfVistaImpresion} className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white font-bold px-6 py-3 rounded-full shadow-lg flex items-center gap-2"><Download size={20}/>{descargandoPdfVistaImpresion ? 'Generando...' : 'Descargar PDF'}</button>
-            <button onClick={() => { const retorno = retornoPrevisualizadorPresupuesto; setModalActivo(retorno || null); setRetornoPrevisualizadorPresupuesto(''); setPresupuestoAImprimir(null); setIncluirImagenesPdf(false); setIncluirLogoMarcaPresupuestoPdf(true); setSoloPreciosPorItemPresupuestoPdf(false); }} className="bg-white text-gray-800 border border-gray-300 hover:bg-gray-100 p-3 rounded-full shadow-lg" title={retornoPrevisualizadorPresupuesto ? 'Volver al punto de venta' : 'Cerrar'}><X size={24}/></button>
-          </div>
-
-          <div className="print-modal-pages w-full max-w-[210mm] space-y-6 print:space-y-0">
-            {(paginasPresupuestoImpresion.length ? paginasPresupuestoImpresion : [{ items: [], esPrimera: true, esFinal: true, pagina: 1, totalPaginas: 1 }]).map((pagina) => (
-              <div key={`presupuesto-${pagina.pagina}`} className="print-a4-sheet box-border bg-white w-full max-w-[210mm] min-h-[297mm] shadow-2xl print:shadow-none p-6 sm:p-8 text-black font-sans relative">
-                {pagina.esPrimera && (
-                  <>
-                    <EncabezadoDocumentoPdf
-                      logo={obtenerLogoEmpresaPresupuesto(presupuestoAImprimir)}
-                      nombre={obtenerNombreEmpresaPresupuesto(presupuestoAImprimir)}
-                      contacto={contactoNegocioCabeceraPresupuesto}
-                      tipo="Presupuesto"
-                      numero={obtenerNumeroPresupuestoTexto(presupuestoAImprimir)}
-                      lineas={[`Fecha: ${formatearFecha(presupuestoAImprimir.fecha)}`, `Pág. ${pagina.pagina} de ${pagina.totalPaginas}`]}
-                    />
-
-                    <div className="bg-white border border-gray-300 p-3 rounded-lg mb-4">
-                      <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Presupuestado a nombre de:</p>
-                      <p className="text-lg font-black text-gray-900 uppercase">{presupuestoAImprimir.clienteNombre}</p>
-                      {presupuestoAImprimir.whatsapp && <p className="text-xs font-bold text-gray-600 mt-0.5">Tel/WhatsApp: {presupuestoAImprimir.whatsapp}</p>}
-                    </div>
-                  </>
-                )}
-
-                <table className={`w-full text-[12px] ${pagina.esFinal ? 'mb-4' : 'mb-2'} border-collapse table-fixed`}>
-                  <thead className="pdf-thead font-bold uppercase text-[10px] tracking-wider">
-                    <tr>
-                      <th className="py-1.5 px-1.5 text-left w-[9%]">Cód.</th>
-                      {incluirImagenesPdf && <th className="py-1.5 px-1.5 text-center w-[11%]">Imagen</th>}
-                      <th className={`py-1.5 px-1.5 text-left ${incluirImagenesPdf && incluirLogoMarcaPresupuestoPdf ? 'w-[29%]' : ''}`}>Descripción del Producto/Servicio</th>
-                      {incluirImagenesPdf && incluirLogoMarcaPresupuestoPdf && <th className="py-1.5 px-1.5 text-center w-[9%]">Marca</th>}
-                      {!soloPreciosPorItemPresupuestoImpresion && <th className="py-1.5 px-1.5 text-center w-[7%]">Cant.</th>}
-                      {!soloPreciosPorItemPresupuestoImpresion && <th className="py-1.5 px-1.5 text-center w-[7%]">Unid.</th>}
-                      <th className="py-1.5 px-1.5 text-right w-[11%]">Precio U.</th>
-                      {mostrarDescuentoItemEnPdf && <th className="py-1.5 px-1.5 text-center w-[6%]">Desc.%</th>}
-                      {!soloPreciosPorItemPresupuestoImpresion && <th className="py-1.5 px-1.5 text-right w-[12%]">Subtotal</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="border-b-2 border-gray-800">
-                    {pagina.items.map((item, i) => {
-                      const imagenItem = incluirImagenesPdf ? obtenerImagenItemPresupuesto(item) : '';
-                      const logoMarcaItem = incluirLogoMarcaPresupuestoPdf ? obtenerLogoMarcaItem(item) : '';
-                      return (
-                        <tr key={`${pagina.pagina}-${i}`} className="border-b border-gray-200 print-no-break">
-                          <td className="py-1.5 px-1.5 text-gray-500 text-[10px] align-top break-words">{item.codigo || '-'}</td>
-                          {incluirImagenesPdf && (
-                            <td className="py-1 px-1.5 align-top">
-                              <div className="w-16 h-16 border border-gray-300 rounded-lg bg-white overflow-hidden flex items-center justify-center mx-auto relative">
-                                {imagenItem ? (
-                                  <img src={imagenItem} alt={item.descripcion || 'Producto'} className="w-full h-full object-contain" />
-                                ) : (
-                                  <span className="text-[9px] font-bold text-gray-400 uppercase">Sin foto</span>
-                                )}
-                              </div>
-                            </td>
-                          )}
-                          <td className="py-1.5 px-1.5 font-bold text-[10px] whitespace-normal break-words align-top leading-tight">
-                            {item.descripcion}
-                          </td>
-                          {incluirImagenesPdf && incluirLogoMarcaPresupuestoPdf && (
-                            <td className="py-1 px-1.5 align-top text-center">
-                              <div className="w-8 h-8 mx-auto border border-gray-200 rounded bg-white overflow-hidden flex items-center justify-center">
-                                {logoMarcaItem ? (
-                                  <img src={logoMarcaItem} alt="Logo marca" className="w-full h-full object-contain p-0.5" />
-                                ) : (
-                                  <span className="text-[8px] text-gray-400">—</span>
-                                )}
-                              </div>
-                            </td>
-                          )}
-                          {!soloPreciosPorItemPresupuestoImpresion && <td className="py-1.5 px-1.5 text-center font-bold text-[10px] align-top">{item.cantidad}</td>}
-                          {!soloPreciosPorItemPresupuestoImpresion && <td className="py-1.5 px-1.5 text-center text-[10px] uppercase align-top">{item.unidad}</td>}
-                          <td className="py-1.5 px-1.5 text-right text-[10px] align-top">{formatearDinero(item.precio)}</td>
-                          {mostrarDescuentoItemEnPdf && <td className="py-1.5 px-1.5 text-center font-bold text-[10px] align-top">{parseNumeroPresupuesto(item?.descuento) > 0 ? `${parseNumeroPresupuesto(item?.descuento)}%` : '-'}</td>}
-                          {!soloPreciosPorItemPresupuestoImpresion && <td className="py-1.5 px-1.5 text-right font-black text-[10px] align-top">{formatearDinero(calcularTotalItemPresupuesto(item))}</td>}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-
-                {!pagina.esFinal ? (
-                  <div className="mt-3 text-right">
-                    <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Continúa en la siguiente página</p>
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex flex-col sm:flex-row justify-between items-start gap-4 mt-4 print:block">
-                      <div className="w-full sm:w-1/2 sm:pr-6 print:w-full print:pr-0 print:mb-3">
-                        {presupuestoAImprimir.notas && (
-                          <div><p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Observaciones / Detalles:</p><p className="text-[10px] text-gray-700 whitespace-pre-wrap border-l-4 border-gray-200 pl-3">{presupuestoAImprimir.notas}</p></div>
-                        )}
-                      </div>
-                      {!soloPreciosPorItemPresupuestoImpresion && <div className="w-full sm:w-1/2 flex sm:justify-end print:w-full print:justify-start">
-                        <div className="bg-gray-100 p-4 rounded-xl border-2 border-gray-800 w-full max-w-[330px] text-right print-no-break">
-                          {resumenPresupuestoImpresion.descuentoItems > 0 && (
-                            <p className="text-[9px] font-bold text-gray-500 uppercase mb-1">Descuento por Ítems: -{formatearDinero(resumenPresupuestoImpresion.descuentoItems)}</p>
-                          )}
-                          {resumenPresupuestoImpresion.descuentoGeneralMonto > 0 && (
-                            <p className="text-[9px] font-bold text-gray-500 uppercase mb-1">Desc. General ({resumenPresupuestoImpresion.descuentoGeneralPct}%): -{formatearDinero(resumenPresupuestoImpresion.descuentoGeneralMonto)}</p>
-                          )}
-                          <p className="text-sm font-bold text-gray-600 uppercase tracking-widest mb-1">TOTAL PRESUPUESTO</p>
-                          <p className="text-3xl font-black text-gray-900 tracking-tight">{formatearDinero(resumenPresupuestoImpresion.total)}</p>
-                          <p className="text-[9px] font-bold text-gray-500 uppercase mt-1.5">{numeroALetras(resumenPresupuestoImpresion.total)}</p>
-                        </div>
-                      </div>}
-                    </div>
-
-                    <div className="mt-4 border-t border-gray-300 pt-3 text-center print-no-break">
-                      <p className="text-[10px] text-gray-400">Emitido por: {usuarioActual.nombre}</p>
-                      {pieEmpresaPresupuestoPdf && (
-                        <p className="text-[10px] text-gray-400 mt-0.5">{pieEmpresaPresupuestoPdf}</p>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {hojaPresupuesto}
 
       {(modalActivo === 'venta' || modalActivo === 'gasto' || modalActivo === 'ingreso_extra' || modalActivo === 'retiro_caja') && (
         <Modal titulo={modalActivo === 'venta' ? 'Registrar Venta (Ingreso)' : (modalActivo === 'gasto' ? 'Registrar Gasto (Egreso)' : (modalActivo === 'retiro_caja' ? 'Retiro de Efectivo (Solo afecta caja física)' : 'Otro Ingreso'))} onClose={() => setModalActivo(null)}>
