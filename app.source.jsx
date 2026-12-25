@@ -1598,6 +1598,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-291',
+    fecha: '2026-12-25',
+    titulo: 'App para el celular: detalles',
+    cambios: ['Vender: «Cambiar» quedó a la altura del nombre del cliente.']
+  },
+  {
     version: '2026.12.22-290',
     fecha: '2026-12-25',
     titulo: 'App para el celular: Vender',

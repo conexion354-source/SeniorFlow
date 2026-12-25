@@ -6122,11 +6122,11 @@ html body .sf-app-shell.sf-m-fuera:not(#_a) .recibo-a4-sheet table .text-right {
 .sf-m > nav button { position: relative; }
 .sf-m > nav i { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #c42b1c; color: #fff; font-style: normal; font-size: 12px; font-weight: 600; line-height: 18px; }
 .sf-m .sf-m-texto { min-height: 44px; padding: 0 4px; color: var(--m-azul); font-size: 16px; }
-.sf-m .sf-m-cliente { min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; }
+.sf-m .sf-m-cliente { min-height: 48px; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; text-align: left; }
 .sf-m-cliente > span { min-width: 0; }
 .sf-m-cliente small, .sf-m-cliente b { display: block; }
 .sf-m-cliente b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sf-m-cliente em { flex: none; font-style: normal; color: var(--m-azul); }
+.sf-m-cliente em { flex: none; line-height: 22px; font-style: normal; color: var(--m-azul); }
 .sf-m-item { padding: 14px 16px; border-top: 1px solid var(--m-linea); }
 .sf-m-item:first-child { border-top: 0; }
 .sf-m .sf-m-item > button { width: 100%; text-align: left; }
