@@ -1598,6 +1598,19 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-284',
+    fecha: '2026-12-25',
+    titulo: 'Logística nueva',
+    cambios: [
+      'En camino: los pedidos enviados con su fecha de llegada, los atrasados y los que llegan esta semana. Se cargan transporte, guía y bultos, y se consulta al proveedor por WhatsApp. Avisa en Notificaciones cuando uno se atrasa.',
+      'Proveedores: desde dónde despachan, el mapa, y cuánto tardan y cuánto flete cobran de verdad, comparado con lo que tenés cargado.',
+      'A quién comprarle: el precio de cada producto en todos los proveedores, con IVA y flete. Compara comprar todo a uno o repartir, y arma el pedido a cada proveedor.',
+      'Corregido: comparaba productos distintos entre sí y marcaba uno como mejor.',
+      'Corregido: el flete que mostraba podía no ser el que estaba sumado al costo.',
+      'Corregido: una parada con provincia, como «Sáenz Peña, Chaco», se tomaba como dos paradas y la ruta salía mal.'
+    ]
+  },
+  {
     version: '2026.12.22-283',
     fecha: '2026-12-25',
     titulo: 'Buscador avanzado nuevo',
@@ -3856,12 +3869,13 @@ const AYUDA_SECCIONES = [
   },
   {
     id: 'logistica', titulo: 'Logística', icono: 'BarChart2',
-    resumen: 'Comparar costos de varios productos entre proveedores.',
-    paraQue: 'Te ayuda a decidir a quién comprarle cada cosa mirando costo, flete y condiciones de varios productos a la vez.',
+    resumen: 'Qué viene en camino, cómo cumple cada proveedor y a quién comprarle.',
+    paraQue: 'Te avisa qué pedidos están atrasados, cuánto tarda y cuánto flete te cuesta de verdad cada proveedor, y a quién te conviene comprarle cada producto.',
     tareas: [
-      { titulo: 'Cómo comparar proveedores', pasos: ['Entrá a Logística.', 'Buscá y marcá hasta 5 productos.', 'Elegí el proveedor de cada uno.', 'Compará el costo final y usá el resultado para armar el pedido.'] }
+      { titulo: 'Cómo seguir un pedido', pasos: ['Marcá el pedido de compra como enviado.', 'En Logística, tocá «Datos del envío» y cargá transporte, guía y fecha de llegada.', 'Cuando llega, tocá «Llegó: recibir mercadería».'] },
+      { titulo: 'Cómo elegir a quién comprarle', pasos: ['Entrá a «A quién comprarle» y agregá los productos con su cantidad.', 'Tocá el precio del proveedor que quieras para cada uno.', 'Tocá «Armar pedido» y revisalo antes de guardar. Sale uno por proveedor.'] }
     ],
-    claves: ['Es solo para comparar: no modifica ningún producto.']
+    claves: ['Comparar no modifica ningún producto.', 'La llegada se calcula sola con la demora cargada en el proveedor.']
   },
   {
     id: 'reportes', titulo: 'Reportes', icono: 'BarChart2',
@@ -4114,6 +4128,7 @@ const AREAS_NOTIFICACION = [
   { id: 'stock', prefijo: 'stock-', etiqueta: 'Stock', accion: 'Ver producto' },
   { id: 'clientes', prefijo: 'cliente-', etiqueta: 'Clientes', accion: 'Ver cuenta' },
   { id: 'proveedores', prefijo: 'proveedor-', etiqueta: 'Proveedores', accion: 'Ver cuenta' },
+  { id: 'envios', prefijo: 'envio-', etiqueta: 'Envíos', accion: 'Ver envío' },
   { id: 'precios', prefijo: 'precio-', etiqueta: 'Precios', accion: 'Ver lista' },
   { id: 'presupuestos', prefijo: 'presupuesto-', etiqueta: 'Presupuestos', accion: 'Ver presupuestos' },
   { id: 'otras', prefijo: '', etiqueta: 'Otras', accion: 'Abrir' }
@@ -6582,6 +6597,11 @@ class AppErrorBoundary extends React.Component {
   }
 }
 
+const PROVINCIAS_RUTA = new Set(['buenos aires', 'caba', 'catamarca', 'chaco', 'chubut', 'cordoba', 'corrientes', 'entre rios', 'formosa', 'jujuy', 'la pampa', 'la rioja', 'mendoza', 'misiones', 'neuquen', 'rio negro', 'salta', 'san juan', 'san luis', 'santa cruz', 'santa fe', 'santiago del estero', 'tierra del fuego', 'tucuman', 'argentina']);
+// «Sáenz Peña, Chaco; Resistencia, Chaco» son dos paradas: la provincia acompaña a
+// la localidad. Las cargadas solo con comas («Rosario, Resistencia») siguen valiendo.
+const separarParadasRuta = (valor = '') => String(valor || '').split(';').flatMap((bloque) => bloque.split(',').map((parte) => parte.trim()).filter(Boolean)
+  .reduce((lista, parte) => (lista.length && PROVINCIAS_RUTA.has(normalizarTextoBusqueda(parte)) ? [...lista.slice(0, -1), `${lista[lista.length - 1]}, ${parte}`] : [...lista, parte]), []));
 const construirUrlGoogleMapsRuta = (origen, destino, paradas = []) => {
   const puntos = [origen, ...(paradas || []), destino].filter(Boolean).map((punto) => textoSeguroTrim(punto, ''));
   if (puntos.length < 2) return '';
@@ -7454,9 +7474,13 @@ function AppInterna() {
   // Vista previa de PDF antes de descargar: { pdf, nombreArchivo, url }.
   const [pdfPreview, setPdfPreview] = useState(null);
   const [busquedaComparativa, setBusquedaComparativa] = useState('');
-  const [busquedaComparativaParalela, setBusquedaComparativaParalela] = useState('');
-  const [productosComparativaParalelaIds, setProductosComparativaParalelaIds] = useState([]);
-  const [proveedoresComparativaParalela, setProveedoresComparativaParalela] = useState({});
+  const [logisticaVista, setLogisticaVista] = useState('camino');
+  const [filtroEnvios, setFiltroEnvios] = useState('todos');
+  const [busquedaLogistica, setBusquedaLogistica] = useState('');
+  const [envioActivoId, setEnvioActivoId] = useState('');
+  const [rutaActivaClave, setRutaActivaClave] = useState('');
+  const [editorEnvio, setEditorEnvio] = useState(null);
+  const [listaComparar, setListaComparar] = useState([]);
   const [calculandoRutaProveedor, setCalculandoRutaProveedor] = useState(false);
   const [mensajeRutaProveedor, setMensajeRutaProveedor] = useState('');
   const [busquedaModMasiva, setBusquedaModMasiva] = useState('');
@@ -10786,6 +10810,7 @@ function AppInterna() {
   const abrirNotificacion = (alerta) => {
     setNotificacionesLeidas((prev) => Array.from(new Set([...prev, alerta.id])));
     if (alerta.vista === 'inventario' && alerta.busquedaProducto) setBusquedaInventario(alerta.busquedaProducto);
+    if (alerta.envioId) { setLogisticaVista('camino'); setFiltroEnvios('atrasado'); setEnvioActivoId(alerta.envioId); }
     if (alerta.vista === 'proveedores' && alerta.proveedorNombre) {
       abrirCuentaProveedor((proveedores || []).find((prov) => normalizarTextoBusqueda(prov?.nombre || '') === normalizarTextoBusqueda(alerta.proveedorNombre)) || { nombre: alerta.proveedorNombre });
       return;
@@ -11331,70 +11356,6 @@ function AppInterna() {
         return (a.producto?.descripcion || '').toString().localeCompare((b.producto?.descripcion || '').toString(), 'es', { sensitivity: 'base' });
       });
   }, [productosComparativaVisualizados]);
-
-  const productosComparativaParalelaDisponibles = useMemo(() => {
-    const termino = normalizarTextoBusqueda(busquedaComparativaParalela);
-    if (!termino) return [];
-    return (productos || [])
-      .filter((producto) => coincideBusquedaCompuesta([
-        producto?.descripcion,
-        producto?.codigo,
-        producto?.codigoInterno,
-        producto?.codigoBarras,
-        producto?.marca,
-        producto?.categoria
-      ], termino))
-      .sort((a, b) => (a?.descripcion || '').localeCompare(b?.descripcion || '', 'es'))
-      .slice(0, 80);
-  }, [productos, busquedaComparativaParalela]);
-
-  const datosComparativaParalela = useMemo(() => {
-    return productosComparativaParalelaIds
-      .map((productoId) => (productos || []).find((producto) => producto.id === productoId))
-      .filter(Boolean)
-      .map((producto) => {
-        const costos = obtenerCostosProveedorProducto(producto)
-          .map((costo, index) => normalizarProveedorCosto(costo, index))
-          .map((costo) => ({
-            ...costo,
-            costoPesos: convertirCostoProveedorRealAPesos(costo, producto?.iva, producto)
-          }))
-          .filter((costo) => costo.proveedor && costo.costoPesos > 0)
-          .sort((a, b) => a.costoPesos - b.costoPesos);
-        const proveedorSeleccionado = proveedoresComparativaParalela[producto.id] || costos[0]?.proveedor || '';
-        const costo = costos.find((item) => normalizarTextoBusqueda(item.proveedor) === normalizarTextoBusqueda(proveedorSeleccionado)) || costos[0] || null;
-        const proveedorMaestro = (proveedores || []).find((proveedor) => normalizarClaveProveedorFlexible(proveedor?.nombre) === normalizarClaveProveedorFlexible(costo?.proveedor || '')) || null;
-        const condiciones = obtenerCondicionesMaestrasProveedor(proveedorMaestro);
-        const fletePct = Math.max(0, parseNumeroBasico(condiciones.gastoCosto || costo?.gastoCosto || 0));
-        const costoSinFlete = costo ? (costo.costoPesos / (1 + (fletePct / 100))) : 0;
-        const paradas = textoSeguroTrim(proveedorMaestro?.paradasLogisticas, '').split(/[;,]/).map((item) => item.trim()).filter(Boolean);
-        const origen = textoSeguroTrim(proveedorMaestro?.origenLogistico, proveedorMaestro?.direccion || 'Origen sin cargar');
-        const destino = textoSeguroTrim(proveedorMaestro?.destinoLogistico, 'Destino sin cargar');
-        return {
-          producto,
-          costos,
-          costo,
-          proveedorMaestro,
-          costoSinFlete,
-          fletePct,
-          fleteMonto: Math.max(0, (costo?.costoPesos || 0) - costoSinFlete),
-          precioVenta: obtenerPrecioVentaComparativa(producto),
-          origen,
-          destino,
-          paradas,
-          puntosRuta: [origen, ...paradas, destino],
-          transportista: textoSeguroTrim(proveedorMaestro?.transportista, 'Transporte sin cargar'),
-          distanciaKm: Math.max(0, parseNumeroBasico(proveedorMaestro?.distanciaKm)),
-          demoraDias: Math.max(0, parseNumeroBasico(proveedorMaestro?.demoraDias)),
-          rutaCoordenadas: Array.isArray(proveedorMaestro?.rutaCoordenadas) ? proveedorMaestro.rutaCoordenadas : [],
-          rutaParadasCoordenadas: Array.isArray(proveedorMaestro?.rutaParadasCoordenadas) ? proveedorMaestro.rutaParadasCoordenadas : [],
-          googleMapsUrl: construirUrlGoogleMapsRuta(origen, destino, paradas),
-          mapaOpenStreetMap: construirDatosMapaOpenStreetMap(proveedorMaestro?.rutaParadasCoordenadas || [], proveedorMaestro?.rutaCoordenadas || []),
-          ganancia: parseNumeroBasico(producto?.ganancia),
-          iva: producto?.iva || 'sin_iva'
-        };
-      });
-  }, [productos, proveedores, productosComparativaParalelaIds, proveedoresComparativaParalela, cotizacionDolarBna?.venta, cotizacionDolarBlue?.venta]);
 
   const productosComboVisualizados = useMemo(() => {
     return productos.filter((p) => {
@@ -12174,6 +12135,57 @@ function AppInterna() {
     return mapa;
   }, [productos]);
 
+  // --- LOGÍSTICA: pedidos que todavía no llegaron y cómo cumple cada proveedor.
+  const datosLogistica = useMemo(() => {
+    const fichaPorClave = new Map(filasProveedores.map((fila) => [normalizarClaveProveedorFlexible(fila.prov?.nombre || ''), fila]));
+    const montoPorPedido = new Map();
+    Object.values(estadosCuentaProveedores || {}).forEach((estado) => (estado?.cargosProcesados || []).forEach((cargo) => montoPorPedido.set(cargo.pedidoId, (montoPorPedido.get(cargo.pedidoId) || 0) + Number(cargo.monto || 0))));
+    const aDia = (valor) => (esFechaInputValida(valor) ? valor : (valor && !Number.isNaN(new Date(valor).getTime()) ? obtenerFechaInputLocal(new Date(valor)) : ''));
+    const historia = new Map();
+    const envios = [];
+    (pedidosCompra || []).forEach((pedido) => {
+      const proveedor = textoSeguroTrim((pedido?.proveedores || []).filter(Boolean)[0] || (pedido?.items || []).find((item) => textoSeguroTrim(item?.proveedor, ''))?.proveedor, 'Sin proveedor');
+      const clave = normalizarClaveProveedorFlexible(proveedor);
+      const ficha = fichaPorClave.get(clave) || null;
+      const envio = pedido?.envio || {};
+      const pedidoEl = aDia(pedido?.fechaPedido || pedido?.fechaComprobante || pedido?.fechaCreacion);
+      const salida = aDia(envio.fechaDespacho) || aDia(envio.fechaEnviado) || pedidoEl;
+      if (textoSeguroTrim(pedido?.estado, 'guardado') === 'recibido') {
+        const dato = historia.get(clave) || { dias: [], flete: 0, neto: 0 };
+        const demora = diasEntreFechasInput(aDia(envio.fechaEnviado) || pedidoEl, aDia(pedido?.fechaRemitoProveedor || pedido?.fechaRecepcion));
+        // Una compra cargada el mismo día no dice nada sobre la demora.
+        if (demora > 0 && demora <= 180) dato.dias.push(demora);
+        const flete = Math.max(0, parseNumeroBasico(pedido?.flete) || 0);
+        if (flete > 0) { dato.flete += flete; dato.neto += (pedido?.items || []).reduce((acc, item) => acc + (parseNumeroBasico(item?.subtotal) || (parseNumeroBasico(item?.cantidad) || 0) * (parseNumeroBasico(item?.costoPesos) || 0)), 0); }
+        historia.set(clave, dato);
+        return;
+      }
+      const enviado = textoSeguroTrim(pedido?.estado, 'guardado') === 'enviado';
+      const demoraFicha = Math.max(0, parseNumeroBasico(ficha?.prov?.demoraDias) || 0);
+      const llegada = aDia(envio.llegadaEstimada) || (enviado && demoraFicha > 0 && salida ? sumarDiasFechaInputLocal(salida, demoraFicha) : '');
+      envios.push({
+        id: pedido.id, pedido, proveedor, ficha, enviado, pedidoEl, salida, llegada, estimadaAMano: Boolean(envio.llegadaEstimada),
+        dias: llegada ? diasEntreFechasInput(hoyInput, llegada) : null, haceDias: Math.max(0, diasEntreFechasInput(salida, hoyInput) || 0),
+        transporte: textoSeguroTrim(envio.transporte, textoSeguroTrim(pedido?.transporte, textoSeguroTrim(ficha?.prov?.transportista, ''))), guia: textoSeguroTrim(envio.guia, ''), bultos: textoSeguroTrim(envio.bultos, ''), notaEnvio: textoSeguroTrim(envio.nota, ''),
+        despacho: aDia(envio.fechaDespacho), monto: montoPorPedido.get(pedido.id) ?? (parseNumeroBasico(pedido?.totalEstimado) || 0)
+      });
+    });
+    envios.sort((a, b) => Number(b.enviado) - Number(a.enviado) || (a.dias === null) - (b.dias === null) || a.dias - b.dias || b.haceDias - a.haceDias);
+    const rutas = filasProveedores.filter((fila) => !fila.sinFicha).map((fila) => {
+      const { prov } = fila;
+      const dato = historia.get(normalizarClaveProveedorFlexible(prov.nombre || '')) || { dias: [], flete: 0, neto: 0 };
+      const origen = textoSeguroTrim(prov.origenLogistico, '');
+      const destino = textoSeguroTrim(prov.destinoLogistico, '');
+      return {
+        clave: fila.clave, prov, fila, origen, destino, paradas: separarParadasRuta(prov.paradasLogisticas), km: Math.max(0, parseNumeroBasico(prov.distanciaKm) || 0), demora: Math.max(0, parseNumeroBasico(prov.demoraDias) || 0),
+        demoraReal: dato.dias.length ? Math.round(dato.dias.reduce((acc, n) => acc + n, 0) / dato.dias.length) : null, llegadas: dato.dias.length,
+        fletePct: Math.max(0, parseNumeroBasico(obtenerCondicionesMaestrasProveedor(prov).gastoCosto) || 0), fleteReal: dato.neto > 0 ? (dato.flete / dato.neto) * 100 : null, fletePagado: dato.flete,
+        enCamino: envios.filter((envio) => envio.enviado && envio.ficha?.clave === fila.clave)
+      };
+    });
+    return { envios, rutas };
+  }, [pedidosCompra, filasProveedores, estadosCuentaProveedores, hoyInput]);
+
   const notificacionesBase = useMemo(() => {
     if (configuracion?.notificacionesActivas === false) return [];
     const alertas = [];
@@ -12184,6 +12196,10 @@ function AppInterna() {
       if (cheque.fechaCobro === hoy) alertas.push({ id: `cheque-cobro-${cheque.id}`, prioridad: 'urgente', vista: 'rastreo', titulo: 'Cheque para cobrar hoy', detalle: `${cheque.clienteNombre} · ${formatearDinero(cheque.monto)}` });
       if (cheque.diasHastaVencimiento !== null && cheque.diasHastaVencimiento >= 0 && cheque.diasHastaVencimiento <= 10) alertas.push({ id: `cheque-vencimiento-${cheque.id}`, prioridad: cheque.diasHastaVencimiento <= 3 ? 'urgente' : 'atencion', vista: 'rastreo', titulo: `Cheque vence en ${cheque.diasHastaVencimiento} día(s)`, detalle: `${cheque.numeroCheque ? `N° ${cheque.numeroCheque} · ` : ''}${cheque.clienteNombre}` });
     });
+    if (usuarioPuedeVerModulo('comparativa', usuarioActual)) datosLogistica.envios.filter((envio) => envio.enviado && envio.dias !== null && envio.dias < 0).forEach((envio) => alertas.push({
+      id: `envio-atrasado-${envio.id}-${envio.llegada}`, prioridad: 'atencion', vista: 'comparativa_paralela', envioId: envio.id, titulo: 'Pedido atrasado',
+      detalle: `${envio.proveedor} · PC-${envio.pedido.numero || '000000'} · tenía que llegar el ${formatearFechaInputLocal(envio.llegada)}`
+    }));
     productosStockBajo.slice(0, 60).forEach(({ producto, stockActual, stockMinimo }) => alertas.push({ id: `stock-${producto.id}`, prioridad: 'urgente', vista: 'inventario', productoId: producto.id, busquedaProducto: producto.codigo || producto.codigoInterno || producto.descripcion || '', titulo: 'Stock bajo', detalle: `${producto.descripcion || 'Producto'} · ${formatearCantidad(stockActual)} de mínimo ${formatearCantidad(stockMinimo)}` }));
     clientes.forEach((cliente) => {
       const estado = estadoCuentaClientes[cliente.id];
@@ -12228,7 +12244,7 @@ function AppInterna() {
       });
     }
     return alertas.sort((a, b) => (a.prioridad === 'urgente' ? -1 : 1) - (b.prioridad === 'urgente' ? -1 : 1));
-  }, [configuracion?.notificacionesActivas, configuracion?.alertaActualizacionPreciosActiva, configuracion?.alertaActualizacionPreciosDias, obtenerRegistrosRastreoCheques, productosStockBajo, clientes, estadoCuentaClientes, productos, presupuestos, usuarioActual, estadosCuentaProveedores, diaHoy]);
+  }, [configuracion?.notificacionesActivas, configuracion?.alertaActualizacionPreciosActiva, configuracion?.alertaActualizacionPreciosDias, obtenerRegistrosRastreoCheques, datosLogistica, productosStockBajo, clientes, estadoCuentaClientes, productos, presupuestos, usuarioActual, estadosCuentaProveedores, diaHoy]);
   const notificacionesSistema = useMemo(
     () => notificacionesBase.filter((alerta) => !notificacionesDescartadas.includes(alerta.id) && !(Number(notificacionesPospuestas[alerta.id]) > Date.now())),
     [notificacionesBase, notificacionesDescartadas, notificacionesPospuestas]
@@ -23744,10 +23760,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     if (calculandoRutaProveedor) return;
     const origen = textoSeguroTrim(formProveedor?.origenLogistico, '');
     const destino = textoSeguroTrim(formProveedor?.destinoLogistico, '');
-    const paradas = textoSeguroTrim(formProveedor?.paradasLogisticas, '')
-      .split(/[;,]/)
-      .map((item) => item.trim())
-      .filter(Boolean);
+    const paradas = separarParadasRuta(formProveedor?.paradasLogisticas);
     if (!origen || !destino) {
       setMensajeRutaProveedor('Completá origen y destino para calcular la ruta.');
       return;
@@ -29470,6 +29483,49 @@ function obtenerCategoriaProducto(producto) {
     setModalActivo('pedido_compra');
   };
 
+  const abrirEditorEnvio = (envio) => setEditorEnvio({
+    id: envio.id, titulo: `PC-${envio.pedido.numero || '000000'} de ${envio.proveedor}`, previo: envio.pedido.envio || {}, enviado: envio.enviado,
+    fechaDespacho: envio.despacho, llegadaEstimada: envio.estimadaAMano ? envio.llegada : '', sugerida: envio.estimadaAMano ? '' : envio.llegada, transporte: envio.transporte, guia: envio.guia, bultos: envio.bultos, nota: envio.notaEnvio, guardando: false
+  });
+  const guardarEnvio = async (e) => {
+    e.preventDefault();
+    if (!editorEnvio || editorEnvio.guardando) return;
+    const { id, previo, enviado, fechaDespacho, llegadaEstimada, transporte, guia, bultos, nota } = editorEnvio;
+    if (fechaDespacho && llegadaEstimada && llegadaEstimada < fechaDespacho) {
+      await notificarSistema('La llegada no puede ser anterior al despacho.', { tipo: 'warning', titulo: 'Revisá las fechas' });
+      return;
+    }
+    setEditorEnvio((prev) => ({ ...prev, guardando: true }));
+    try {
+      await updateDoc(doc(db, 'pedidos_compra', id), limpiarDatoFirestore({
+        envio: { ...previo, fechaEnviado: previo.fechaEnviado || (enviado ? '' : obtenerFechaInputLocal()), fechaDespacho, llegadaEstimada, transporte: transporte.trim(), guia: guia.trim(), bultos: bultos.trim(), nota: nota.trim() },
+        transporte: transporte.trim(), estado: 'enviado', fechaActualizacion: new Date().toISOString()
+      }));
+      setEditorEnvio(null);
+    } catch (error) {
+      console.error('No se pudieron guardar los datos del envío', error);
+      setEditorEnvio((prev) => (prev ? { ...prev, guardando: false } : prev));
+      await notificarSistema('No se pudieron guardar los datos del envío. Revisá la conexión e intentá de nuevo.', { tipo: 'error', titulo: 'No se guardó' });
+    }
+  };
+  // Arma un pedido nuevo con lo elegido en la comparación; queda para revisar antes de guardarlo.
+  const armarPedidoDesdeComparacion = (elegidos = []) => {
+    abrirModalNuevaCompra();
+    setItemsPedidoCompra(elegidos.map(({ producto, costo, cantidad }, index) => {
+      const equivalencia = obtenerEquivalenciaCompra(producto, costo.proveedor || '');
+      return normalizarItemPedidoCompra({
+        productoId: producto.id, codigo: producto.codigo || '', descripcion: producto.descripcion || '',
+        unidad: equivalencia.factor > 1 ? equivalencia.unidad : (producto.unidad || 'unid'), factorCompra: equivalencia.factor,
+        cantidad: equivalencia.factor > 1 ? Math.max(1, Math.ceil(cantidad / equivalencia.factor)) : cantidad,
+        proveedor: costo.proveedor, codigoProveedor: costo.codigoProveedor || '',
+        costo: (equivalencia.factor > 1 && String(costo.costo ?? '').trim() !== '') ? String(Math.round(parseNumeroBasico(costo.costo) * equivalencia.factor * 10000) / 10000) : (costo.costo ?? ''),
+        moneda: costo.moneda || 'ARS', costoPesos: convertirCostoProveedorNetoParaPedidoCompra(costo, producto) * equivalencia.factor, iva: producto.iva ?? '', imagen: producto.imagen || ''
+      }, index);
+    }));
+    const unicos = Array.from(new Set(elegidos.map(({ costo }) => costo.proveedor)));
+    if (unicos.length === 1) setProveedorCompraSeleccionado(unicos[0]);
+  };
+
   const abrirPedidoCompraDesdeSugerencias = async () => {
     const seleccionadas = (sugerenciasProductosVendidos || []).filter((fila) => seleccionSugerenciasPedido[fila.id] !== false);
     if (!seleccionadas.length) {
@@ -30390,6 +30446,7 @@ function obtenerCategoriaProducto(producto) {
     try {
       await updateDoc(doc(db, 'pedidos_compra', pedido.id), {
         estado: estadoNormalizado,
+        ...(estadoNormalizado === 'enviado' && !esFechaInputValida(pedido?.envio?.fechaEnviado) ? { envio: { ...(pedido?.envio || {}), fechaEnviado: obtenerFechaInputLocal() } } : {}),
         fechaActualizacion: new Date().toISOString()
       });
     } catch (error) {
@@ -36540,139 +36597,287 @@ function obtenerCategoriaProducto(producto) {
 
         {/* --- VISTA: LOGÍSTICA --- */}
         {puedeVerComparativa && vista === 'comparativa_paralela' && (() => {
-          const filasLog = datosComparativaParalela;
-          const minimo = (valores) => { const v = valores.filter((n) => Number.isFinite(n) && n > 0); return v.length > 1 ? Math.min(...v) : null; };
-          const mejorCosto = minimo(filasLog.map((f) => (f.costo ? f.costo.costoPesos : NaN)));
-          const mejorPlazo = minimo(filasLog.map((f) => Number(f.demoraDias)));
-          const quitarProducto = (id) => setProductosComparativaParalelaIds((prev) => prev.filter((x) => x !== id));
-          const alternarProducto = (id, marcar) => setProductosComparativaParalelaIds((prev) => (marcar ? (prev.includes(id) ? prev : [...prev, id].slice(0, 5)) : prev.filter((x) => x !== id)));
-          const llena = productosComparativaParalelaIds.length >= 5;
-          const conCosto = filasLog.filter((f) => f.costo);
-          const menorCosto = conCosto.length > 1 ? conCosto.reduce((a2, b2) => (b2.costo.costoPesos < a2.costo.costoPesos ? b2 : a2)) : null;
-          const conPlazo = filasLog.filter((f) => Number(f.demoraDias) > 0);
-          const masRapido = conPlazo.length > 1 ? conPlazo.reduce((a2, b2) => (Number(b2.demoraDias) < Number(a2.demoraDias) ? b2 : a2)) : null;
-          const conGanancia = filasLog.filter((f) => f.ganancia > 0);
-          const mayorGanancia = conGanancia.length > 1 ? conGanancia.reduce((a2, b2) => (b2.ganancia > a2.ganancia ? b2 : a2)) : null;
-          const tiles = [
-            ['Menor costo final', menorCosto, menorCosto ? formatearDinero(menorCosto.costo.costoPesos) : ''],
-            ['Entrega más rápida', masRapido, masRapido ? `${formatearCantidad(masRapido.demoraDias)} días` : ''],
-            ['Mayor ganancia', mayorGanancia, mayorGanancia ? `${formatearPorcentaje(mayorGanancia.ganancia)}%` : '']
-          ];
-          const miniatura = (producto) => (obtenerImagenesProducto(producto)[0] ? <img src={obtenerImagenesProducto(producto)[0]} alt="" /> : <Package size={20} />);
-          return (
-          <div className="sf-lg print:hidden">
-            <header className="sf-lg-head">
-              <span className="sf-lg-ico"><Truck size={20} /></span>
-              <div>
-                <h1>Logística</h1>
-                <p>Compará costo, flete, ganancia y plazo de entrega de hasta 5 productos.</p>
-              </div>
-              <span className="sf-lg-count">{productosComparativaParalelaIds.length} / 5 productos</span>
-              <button type="button" className="sf-ca-btn" disabled={!productosComparativaParalelaIds.length} onClick={() => { setProductosComparativaParalelaIds([]); setProveedoresComparativaParalela({}); }}>Limpiar</button>
-            </header>
+          const { envios, rutas } = datosLogistica;
+          const estadoEnvio = (envio) => (!envio.enviado ? 'borrador' : envio.dias === null ? 'sin_fecha' : envio.dias < 0 ? 'atrasado' : envio.dias <= 7 ? 'semana' : 'camino');
+          const textoLlegada = (envio) => {
+            if (!envio.enviado) return 'Falta enviarlo al proveedor';
+            if (envio.dias === null) return `Hace ${formatearTextoDias(envio.haceDias)} que se pidió`;
+            return envio.dias === 0 ? 'Llega hoy' : envio.dias === 1 ? 'Llega mañana' : envio.dias > 0 ? `Llega en ${formatearTextoDias(envio.dias)}` : `Atrasado ${formatearTextoDias(-envio.dias)}`;
+          };
+          const NOMBRES_ESTADO = { borrador: 'Sin enviar', sin_fecha: 'Sin fecha', atrasado: 'Atrasado', semana: 'Por llegar', camino: 'En camino' };
+          const reunir = (filtro) => { const lista = envios.filter(filtro); return { cantidad: lista.length, importe: lista.reduce((acc, envio) => acc + envio.monto, 0) }; };
+          const resumen = { todos: reunir((e) => e.enviado), atrasado: reunir((e) => estadoEnvio(e) === 'atrasado'), semana: reunir((e) => estadoEnvio(e) === 'semana'), borrador: reunir((e) => !e.enviado) };
+          const buscando = Boolean(busquedaLogistica.trim());
+          const enviosVisibles = envios.filter((envio) => (buscando
+            ? coincideBusquedaCompuesta([envio.proveedor, envio.pedido.numero, envio.transporte, envio.guia, ...(envio.pedido.items || []).map((item) => item?.descripcion)], busquedaLogistica)
+            : filtroEnvios === 'todos' ? envio.enviado : filtroEnvios === 'borrador' ? !envio.enviado : estadoEnvio(envio) === filtroEnvios));
+          const envioActivo = enviosVisibles.find((envio) => envio.id === envioActivoId) || enviosVisibles[0] || null;
+          const rutasVisibles = rutas.filter((ruta) => !buscando || coincideBusquedaCompuesta([ruta.prov.nombre, ruta.origen, ruta.destino, ruta.prov.transportista], busquedaLogistica))
+            .sort((a, b) => b.enCamino.length - a.enCamino.length || (b.origen && b.destino ? 1 : 0) - (a.origen && a.destino ? 1 : 0) || a.prov.nombre.localeCompare(b.prov.nombre, 'es'));
+          const rutaActiva = rutasVisibles.find((ruta) => ruta.clave === rutaActivaClave) || rutasVisibles[0] || null;
 
-            <section className="sf-lg-picker">
-              <div className="sf-lg-picker-top">
-                <div className="sf-lg-search">
-                  <Search size={15} />
-                  <input value={busquedaComparativaParalela} onChange={(e) => setBusquedaComparativaParalela(e.target.value)} placeholder="Buscar producto por nombre, código o marca…" />
-                  {busquedaComparativaParalela && <button type="button" aria-label="Borrar búsqueda" onClick={() => setBusquedaComparativaParalela('')}><X size={14} /></button>}
-                </div>
-                <div className="sf-lg-chips">
-                  {filasLog.map((fila) => (
-                    <span key={`lg-chip-${fila.producto.id}`} className="sf-lg-chip"><b title={fila.producto.descripcion}>{fila.producto.descripcion || 'Producto'}</b><button type="button" aria-label="Quitar de la comparación" onClick={() => quitarProducto(fila.producto.id)}><X size={12} /></button></span>
+          // Comparación: cada producto contra todos los proveedores que lo venden.
+          const comparados = logisticaVista !== 'comparar' ? [] : listaComparar.map((linea) => {
+            const producto = (productos || []).find((item) => item.id === linea.id);
+            if (!producto) return null;
+            const costos = obtenerCostosProveedorProducto(producto).map((costo, index) => normalizarProveedorCosto(costo, index))
+              .map((costo) => ({ ...costo, clave: normalizarClaveProveedorFlexible(costo.proveedor), final: convertirCostoProveedorRealAPesos(costo, producto?.iva, producto) }))
+              .filter((costo) => costo.clave && costo.final > 0).sort((a, b) => a.final - b.final);
+            const cantidad = Math.max(0, parseNumeroBasico(linea.cantidad) || 0);
+            const elegido = costos.find((costo) => costo.clave === linea.proveedor) || costos[0] || null;
+            return { linea, producto, costos, cantidad, mejor: costos[0] || null, elegido };
+          }).filter(Boolean);
+          const conPrecio = comparados.filter((fila) => fila.costos.length);
+          const columnas = Array.from(comparados.reduce((mapa, fila) => { fila.costos.forEach((costo) => { if (!mapa.has(costo.clave)) mapa.set(costo.clave, { clave: costo.clave, nombre: costo.proveedor, tiene: 0, total: 0 }); const col = mapa.get(costo.clave); col.tiene += 1; col.total += costo.final * fila.cantidad; }); return mapa; }, new Map()).values())
+            .map((col) => ({ ...col, ruta: rutas.find((ruta) => normalizarClaveProveedorFlexible(ruta.prov.nombre) === col.clave) || null }))
+            .sort((a, b) => b.tiene - a.tiene || a.total - b.total);
+          const totalElegido = conPrecio.reduce((acc, fila) => acc + fila.elegido.final * fila.cantidad, 0);
+          const totalMejor = conPrecio.reduce((acc, fila) => acc + fila.mejor.final * fila.cantidad, 0);
+          const completos = columnas.filter((col) => col.tiene === conPrecio.length && conPrecio.length > 0).sort((a, b) => a.total - b.total);
+          const demoraDe = (col) => (col.ruta?.demoraReal ?? (col.ruta?.demora || null));
+          const agregarAComparar = (nuevos) => { setListaComparar((prev) => [...prev, ...nuevos.filter((nuevo) => !prev.some((linea) => linea.id === nuevo.id))].slice(0, 40)); setBusquedaLogistica(''); };
+          const cambiarLinea = (id, cambios) => setListaComparar((prev) => prev.map((linea) => (linea.id === id ? { ...linea, ...cambios } : linea)));
+          const sugeridos = logisticaVista === 'comparar' && buscando ? (productos || []).filter((producto) => !producto.esProductoCompuesto && coincideBusquedaCompuesta([producto.descripcion, producto.codigo, producto.codigoInterno, producto.codigoBarras, producto.marca], busquedaLogistica)).slice(0, 30) : [];
+          const SOLAPAS = [['camino', 'En camino', resumen.todos.cantidad], ['rutas', 'Proveedores', null], ['comparar', 'A quién comprarle', listaComparar.length || null]];
+          return (
+          <div className="sf-module-page sf-trk sf-lo h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
+            <div className="sf-trk-bar sf-screen-header shrink-0">
+              <div className="sf-trk-title"><span className="sf-trk-ico"><Truck size={16} /></span><h2>Logística</h2></div>
+              <div className="sf-trk-tabs" role="tablist">
+                {SOLAPAS.map(([clave, nombre, cantidad]) => <button key={clave} type="button" role="tab" aria-selected={logisticaVista === clave} className={logisticaVista === clave ? 'is-on' : ''} onClick={() => { setLogisticaVista(clave); setBusquedaLogistica(''); }}>{nombre}{cantidad !== null && <em>{cantidad}</em>}</button>)}
+              </div>
+              <div className="sf-trk-search sf-lo-buscar">
+                <Search size={15} />
+                <input type="text" value={busquedaLogistica} onChange={(e) => setBusquedaLogistica(e.target.value)} placeholder={{ camino: 'Buscar por proveedor, pedido, guía o producto', rutas: 'Buscar por proveedor, localidad o transporte', comparar: 'Agregar un producto: nombre, código o marca' }[logisticaVista]} />
+                {buscando && <button type="button" className="sf-trk-clear" onClick={() => setBusquedaLogistica('')} aria-label="Limpiar búsqueda"><X size={14} /></button>}
+                {logisticaVista === 'comparar' && buscando && (
+                  <div className="sf-lo-sugeridos">
+                    {sugeridos.map((producto) => { const puesto = listaComparar.some((linea) => linea.id === producto.id); return <button key={producto.id} type="button" disabled={puesto} onClick={() => agregarAComparar([{ id: producto.id, cantidad: '1', proveedor: '' }])}><span>{producto.descripcion}</span><small>{puesto ? 'Ya está en la lista' : [producto.codigo, producto.marca].filter(Boolean).join(' · ')}</small></button>; })}
+                    {!sugeridos.length && <p>Ningún producto coincide.</p>}
+                  </div>
+                )}
+              </div>
+              {logisticaVista === 'camino' && puedeVerCompras && <button type="button" className="sf-bud-new" onClick={abrirModalNuevaCompra}><Plus size={16} /> Nuevo pedido</button>}
+            </div>
+
+            {logisticaVista === 'camino' && (
+              <>
+                <div className="sf-ch-resumen sf-lo-resumen shrink-0">
+                  {[['todos', 'En camino', 'Pedidos enviados sin recibir'], ['atrasado', 'Atrasados', 'Ya tendrían que haber llegado'], ['semana', 'Llegan en 7 días', 'Preparate para recibirlos'], ['borrador', 'Sin enviar', 'Guardados, falta mandarlos']].map(([clave, etiqueta, detalle]) => (
+                    <button key={clave} type="button" aria-pressed={filtroEnvios === clave && !buscando} onClick={() => { setBusquedaLogistica(''); setFiltroEnvios(clave); }} className={`sf-ch-kpi is-${clave} ${filtroEnvios === clave && !buscando ? 'is-active' : ''} ${resumen[clave].cantidad ? '' : 'is-cero'}`}>
+                      <span>{etiqueta} <b>{resumen[clave].cantidad}</b></span><strong>{formatearDinero(resumen[clave].importe)}</strong><em>{detalle}</em>
+                    </button>
                   ))}
-                  {!filasLog.length && <span className="sf-lg-chips-empty">Los productos que elijas aparecen acá.</span>}
+                </div>
+                <div className="sf-ch-cuerpo flex-1 min-h-0">
+                  <div className="sf-trk-panel sf-ch-lista">
+                    {enviosVisibles.length === 0 ? (
+                      <div className="sf-trk-empty"><Truck size={26} /><p>{buscando ? 'Ningún pedido coincide con la búsqueda.' : { todos: 'No hay pedidos en camino.', atrasado: 'Ningún pedido está atrasado.', semana: 'No llega nada en los próximos 7 días.', borrador: 'No hay pedidos sin enviar.' }[filtroEnvios]}</p>{!buscando && filtroEnvios === 'todos' && <p>Aparecen acá cuando marcás un pedido de compra como enviado.</p>}</div>
+                    ) : (
+                      <div className="sf-trk-scroll flex-1 min-h-0 overflow-auto">
+                        <table className="sf-trk-table sf-ch-tabla">
+                          <thead><tr><th>Llegada</th><th>Proveedor</th><th>Pedido</th><th>Transporte</th><th className="sf-r">Ítems</th><th>Estado</th><th className="sf-r">Importe</th></tr></thead>
+                          <tbody>
+                            {enviosVisibles.map((envio) => {
+                              const estado = estadoEnvio(envio);
+                              return (
+                                <tr key={envio.id} className={`sf-trk-row ${envioActivo?.id === envio.id ? 'is-open' : ''}`} aria-selected={envioActivo?.id === envio.id} onClick={() => setEnvioActivoId(envio.id)}>
+                                  <td className="sf-nowrap sf-ch-doble"><span>{envio.llegada ? formatearFechaInputLocal(envio.llegada) : 'Sin fecha'}</span><em className={estado === 'atrasado' ? 'is-rojo' : ''}>{textoLlegada(envio)}</em></td>
+                                  <td>{envio.proveedor}</td>
+                                  <td className="sf-ch-doble"><span>PC-{envio.pedido.numero || '000000'}</span><em>Pedido el {formatearFechaInputLocal(envio.pedidoEl)}</em></td>
+                                  <td className="sf-ch-doble"><span>{envio.transporte || <i className="sf-muted">Sin cargar</i>}</span>{envio.guia && <em>Guía {envio.guia}</em>}</td>
+                                  <td className="sf-r">{(envio.pedido.items || []).length}</td>
+                                  <td><span className={`sf-trk-state is-${estado}`}>{NOMBRES_ESTADO[estado]}</span></td>
+                                  <td className="sf-r sf-nowrap">{formatearDinero(envio.monto)}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                  {envioActivo && (() => {
+                    const envio = envioActivo;
+                    const estado = estadoEnvio(envio);
+                    const whatsapp = construirUrlWhatsApp(envio.ficha?.prov?.telefono || '', `Hola, ¿cómo están? Les consulto por el pedido PC-${envio.pedido.numero || ''} del ${formatearFechaInputLocal(envio.pedidoEl)}. ¿Me confirman cuándo llega?`);
+                    const pasos = [
+                      ['Pedido hecho', envio.pedidoEl, '', true],
+                      ['Enviado al proveedor', envio.enviado ? textoSeguroTrim(envio.pedido?.envio?.fechaEnviado, '') : '', envio.enviado ? '' : 'Falta mandarlo', envio.enviado],
+                      ['Despachado', envio.despacho, envio.despacho ? [envio.transporte, envio.guia && `guía ${envio.guia}`, envio.bultos && `${envio.bultos} bulto(s)`].filter(Boolean).join(' · ') : 'Sin confirmar', Boolean(envio.despacho)],
+                      ['Llegada', envio.llegada, envio.llegada ? (envio.estimadaAMano ? 'Fecha cargada por vos' : `Según la demora de ${envio.proveedor}`) : 'Cargá una fecha o la demora del proveedor', false]
+                    ];
+                    return (
+                      <aside className="sf-trk-panel sf-ch-ficha" aria-label="Detalle del envío">
+                        <div className="sf-ch-ficha-scroll">
+                          <div className="sf-ch-ficha-cab"><div><span>PC-{envio.pedido.numero || '000000'}</span><strong className="sf-lo-nombre">{envio.proveedor}</strong></div><span className={`sf-trk-state is-${estado}`}>{NOMBRES_ESTADO[estado]}</span></div>
+                          <p className={`sf-ch-plazo ${estado === 'atrasado' ? 'is-alerta' : ''}`}>{textoLlegada(envio)}{envio.monto > 0 ? ` · ${formatearDinero(envio.monto)}` : ''}</p>
+                          {puedeVerCompras && <button type="button" className="sf-bud-new sf-ch-principal" onClick={() => (envio.enviado ? abrirCargaCompraDesdePedido(envio.pedido) : cambiarEstadoPedidoCompra(envio.pedido, 'enviado'))}>{envio.enviado ? 'Llegó: recibir mercadería' : 'Marcar como enviado'}</button>}
+                          <div className="sf-ch-acciones">
+                            {puedeVerCompras && <button type="button" className="sf-bud-btn" onClick={() => abrirEditorEnvio(envio)}>Datos del envío</button>}
+                            {whatsapp && <button type="button" className="sf-bud-btn" onClick={() => window.open(whatsapp, '_blank', 'noopener,noreferrer')}>Consultar por WhatsApp</button>}
+                            {puedeVerCompras && <button type="button" className="sf-bud-btn" onClick={() => abrirPedidoCompraGuardado(envio.pedido)}>Abrir pedido</button>}
+                          </div>
+                          <h4>Recorrido</h4>
+                          <ol className="sf-ch-pasos">{pasos.map(([nombre, fecha, detalle, hecho]) => <li key={nombre} className={hecho ? '' : 'is-futuro'}><div><strong>{nombre}</strong><span>{fecha ? formatearFechaInputLocal(fecha) : ''}</span></div>{detalle && <small>{detalle}</small>}</li>)}</ol>
+                          {envio.notaEnvio && <p className="sf-ch-plazo">{envio.notaEnvio}</p>}
+                          <h4>Qué viene</h4>
+                          <ul className="sf-ch-aplicado">{(envio.pedido.items || []).slice(0, 20).map((item, i) => <li key={i}><span>{textoSeguroTrim(item?.descripcion, 'Ítem')}</span><b>{formatearCantidad(parseNumeroBasico(item?.cantidad) || 0)} {textoSeguroTrim(item?.unidad, '')}</b></li>)}</ul>
+                          {(envio.pedido.items || []).length > 20 && <p className="sf-ch-plazo">Y {envio.pedido.items.length - 20} más.</p>}
+                        </div>
+                      </aside>
+                    );
+                  })()}
+                </div>
+              </>
+            )}
+
+            {logisticaVista === 'rutas' && (
+              <div className="sf-ch-cuerpo flex-1 min-h-0">
+                <div className="sf-trk-panel sf-ch-lista">
+                  {rutasVisibles.length === 0 ? <div className="sf-trk-empty"><Building2 size={26} /><p>{buscando ? 'Ningún proveedor coincide con la búsqueda.' : 'Todavía no cargaste proveedores.'}</p></div> : (
+                    <div className="sf-trk-scroll flex-1 min-h-0 overflow-auto">
+                      <table className="sf-trk-table sf-ch-tabla">
+                        <thead><tr><th>Proveedor</th><th>Desde dónde</th><th className="sf-r">Distancia</th><th className="sf-r">Demora cargada</th><th className="sf-r">Demora real</th><th className="sf-r">Flete cargado</th><th className="sf-r">Flete pagado</th><th className="sf-r">En camino</th></tr></thead>
+                        <tbody>
+                          {rutasVisibles.map((ruta) => (
+                            <tr key={ruta.clave} className={`sf-trk-row ${rutaActiva?.clave === ruta.clave ? 'is-open' : ''}`} aria-selected={rutaActiva?.clave === ruta.clave} onClick={() => setRutaActivaClave(ruta.clave)}>
+                              <td className="sf-ch-doble"><span>{ruta.prov.nombre}</span>{ruta.prov.transportista && <em>{ruta.prov.transportista}</em>}</td>
+                              <td>{ruta.origen || <span className="sf-muted">Sin cargar</span>}</td>
+                              <td className="sf-r sf-nowrap">{ruta.km ? `${formatearCantidad(ruta.km)} km` : <span className="sf-muted">—</span>}</td>
+                              <td className="sf-r sf-nowrap">{ruta.demora ? formatearTextoDias(ruta.demora) : <span className="sf-muted">—</span>}</td>
+                              <td className="sf-r sf-nowrap">{ruta.demoraReal === null ? <span className="sf-muted">—</span> : <span className={ruta.demora && ruta.demoraReal > ruta.demora ? 'sf-pr-sube' : ''}>{formatearTextoDias(ruta.demoraReal)}</span>}</td>
+                              <td className="sf-r">{ruta.fletePct ? `${formatearPorcentaje(ruta.fletePct)}%` : <span className="sf-muted">—</span>}</td>
+                              <td className="sf-r">{ruta.fleteReal === null ? <span className="sf-muted">—</span> : <span className={ruta.fleteReal > ruta.fletePct + 0.5 ? 'sf-pr-sube' : ''}>{ruta.fleteReal.toFixed(1).replace('.', ',')}%</span>}</td>
+                              <td className="sf-r">{ruta.enCamino.length || <span className="sf-muted">—</span>}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+                {rutaActiva && (() => {
+                  const ruta = rutaActiva;
+                  const mapa = construirDatosMapaOpenStreetMap(ruta.prov.rutaParadasCoordenadas || [], ruta.prov.rutaCoordenadas || []);
+                  // Una ruta larga se achica para entrar: el trazo crece en la misma proporción.
+                  const [, , anchoMapa = 360, altoMapa = 260] = String(mapa?.viewBox || '').split(/\s+/).map(Number);
+                  const escala = Math.max(1, anchoMapa / 360, altoMapa / 260);
+                  const puntos = [ruta.origen, ...ruta.paradas, ruta.destino].filter(Boolean);
+                  const enlaceMapa = puntos.length > 1 ? `https://www.google.com/maps/dir/${puntos.map((punto) => encodeURIComponent(punto)).join('/')}` : '';
+                  return (
+                    <aside className="sf-trk-panel sf-ch-ficha" aria-label="Ruta del proveedor">
+                      <div className="sf-ch-ficha-scroll">
+                        <div className="sf-pr-cab"><h3>{ruta.prov.nombre}</h3>{puedeVerProveedores && <button type="button" className="sf-ch-enlace" onClick={() => editarProveedor(ruta.prov)}><Pencil size={13} /> Editar</button>}</div>
+                        {mapa ? (
+                          <div className="sf-lg-map sf-lo-mapa">
+                            <svg viewBox={mapa.viewBox} preserveAspectRatio="xMidYMid meet" role="img" aria-label={`Mapa de ${ruta.origen} a ${ruta.destino}`}>
+                              {mapa.tiles.map((tile) => <image key={tile.src} href={tile.src} x={tile.x} y={tile.y} width="256" height="256" preserveAspectRatio="none" />)}
+                              <path d={mapa.rutaPath} fill="none" stroke="#ffffff" strokeWidth={7 * escala} strokeLinecap="round" strokeLinejoin="round" opacity="0.9" />
+                              <path d={mapa.rutaPath} fill="none" stroke="#2563eb" strokeWidth={3.5 * escala} strokeLinecap="round" strokeLinejoin="round" />
+                              {mapa.paradas.map((punto, i) => <circle key={i} cx={punto.x} cy={punto.y} r={7 * escala} fill={i === 0 ? '#059669' : i === mapa.paradas.length - 1 ? '#dc2626' : '#f59e0b'} stroke="white" strokeWidth={2.5 * escala} />)}
+                            </svg>
+                            <span className="sf-lg-osm">© OpenStreetMap</span>
+                          </div>
+                        ) : <p className="sf-ch-plazo is-alerta">{puntos.length > 1 ? 'Falta calcular la ruta. Editá el proveedor y tocá «Calcular ruta y kilómetros».' : 'Falta cargar desde dónde despacha. Se carga en la ficha del proveedor.'}</p>}
+                        {enlaceMapa && <button type="button" className="sf-bud-btn sf-lo-maps" onClick={() => window.open(enlaceMapa, '_blank', 'noopener,noreferrer')}><MapPin size={15} /> Abrir en Google Maps</button>}
+                        {puntos.length > 0 && <><h4>Por dónde pasa</h4><ol className="sf-ch-pasos">{puntos.map((punto, i) => <li key={`${punto}-${i}`}><div><strong>{punto}</strong><span>{i === 0 && ruta.origen ? 'Sale' : i === puntos.length - 1 && ruta.destino ? 'Llega' : ''}</span></div></li>)}</ol></>}
+                        <h4>Cómo cumple</h4>
+                        <dl>
+                          <div><dt>Transporte</dt><dd className={ruta.prov.transportista ? '' : 'is-vacio'}>{ruta.prov.transportista || 'Sin cargar'}</dd></div>
+                          <div><dt>Distancia</dt><dd className={ruta.km ? '' : 'is-vacio'}>{ruta.km ? `${formatearCantidad(ruta.km)} km` : 'Sin cargar'}</dd></div>
+                          <div><dt>Demora cargada</dt><dd className={ruta.demora ? '' : 'is-vacio'}>{ruta.demora ? formatearTextoDias(ruta.demora) : 'Sin cargar'}</dd></div>
+                          <div><dt>Demora real</dt><dd className={ruta.demoraReal === null ? 'is-vacio' : ''}>{ruta.demoraReal === null ? 'Sin compras para medir' : `${formatearTextoDias(ruta.demoraReal)}, en ${ruta.llegadas} compra(s)`}</dd></div>
+                          <div><dt>Flete en el costo</dt><dd>{formatearPorcentaje(ruta.fletePct)}%</dd></div>
+                          <div><dt>Flete pagado</dt><dd className={ruta.fleteReal === null ? 'is-vacio' : ''}>{ruta.fleteReal === null ? 'Sin fletes cargados' : `${ruta.fleteReal.toFixed(1).replace('.', ',')}% (${formatearDinero(ruta.fletePagado)})`}</dd></div>
+                        </dl>
+                        {ruta.fleteReal !== null && ruta.fleteReal > ruta.fletePct + 0.5 && <p className="sf-ch-plazo is-alerta">Pagás más flete del que estás sumando al costo. Los productos de este proveedor te dejan menos ganancia de la que muestra el sistema.</p>}
+                        {ruta.demora > 0 && ruta.demoraReal !== null && ruta.demoraReal > ruta.demora && <p className="sf-ch-plazo is-alerta">Tarda más de lo cargado. Pedile con {formatearTextoDias(ruta.demoraReal)} de anticipación.</p>}
+                      </div>
+                    </aside>
+                  );
+                })()}
+              </div>
+            )}
+
+            {logisticaVista === 'comparar' && (!comparados.length ? (
+              <div className="sf-trk-panel sf-bx-inicio flex-1 min-h-0">
+                <h2>¿A quién te conviene comprarle?</h2>
+                <p>Agregá los productos que necesitás y cuántos. Vas a ver qué cobra cada proveedor por cada uno, con IVA y flete, y cuánto gastás comprando todo a uno o repartiendo.</p>
+                <div className="sf-lo-inicio">
+                  <button type="button" className="sf-bud-new" onClick={() => document.querySelector('.sf-lo-buscar input')?.focus()}><Search size={15} /> Buscar un producto</button>
+                  {productosStockBajo.length > 0 && <button type="button" className="sf-bud-btn" onClick={() => agregarAComparar(productosStockBajo.slice(0, 40).map(({ producto, stockActual, stockMinimo }) => ({ id: producto.id, cantidad: String(Math.max(1, Math.ceil((Number(stockMinimo) || 0) + 1 - (Number(stockActual) || 0)))), proveedor: '' })))}>Traer los que tienen stock bajo ({Math.min(40, productosStockBajo.length)})</button>}
                 </div>
               </div>
-              {busquedaComparativaParalela.trim() && (
-                <div className="sf-lg-list">
-                  <div className="sf-lg-list-head">{productosComparativaParalelaDisponibles.length} resultado{productosComparativaParalelaDisponibles.length === 1 ? '' : 's'}{llena ? ' · llegaste al máximo de 5 productos' : ''}</div>
-                  <div className="sf-lg-list-body">
-                    {productosComparativaParalelaDisponibles.map((producto) => {
-                      const seleccionado = productosComparativaParalelaIds.includes(producto.id);
-                      const bloqueado = !seleccionado && llena;
-                      return (
-                        <label key={`paralela-producto-${producto.id}`} className={`${seleccionado ? 'is-on' : ''} ${bloqueado ? 'is-disabled' : ''}`}>
-                          <input type="checkbox" checked={seleccionado} disabled={bloqueado} onChange={(e) => alternarProducto(producto.id, e.target.checked)} />
-                          <span className="sf-lg-name">{producto.descripcion || 'Producto'}</span>
-                          <span className="sf-lg-code">{producto.codigo || producto.codigoInterno || '-'}</span>
-                        </label>
-                      );
-                    })}
-                    {!productosComparativaParalelaDisponibles.length && <p className="sf-lg-hint">No encontramos productos con esa búsqueda.</p>}
+            ) : (
+              <div className="sf-ch-cuerpo flex-1 min-h-0">
+                <div className="sf-trk-panel sf-ch-lista">
+                  <div className="sf-trk-panel-head shrink-0"><p className="sf-ch-total">Costo por unidad, con IVA y flete. Tocá un precio para elegir ese proveedor.</p><div className="sf-trk-filters"><button type="button" className="sf-bud-btn" onClick={() => setListaComparar((prev) => prev.map((linea) => ({ ...linea, proveedor: '' })))}>Volver a lo más barato</button><button type="button" className="sf-bud-btn" onClick={() => setListaComparar([])}>Vaciar</button></div></div>
+                  <div className="sf-trk-scroll flex-1 min-h-0 overflow-auto">
+                    <table className="sf-trk-table sf-ch-tabla sf-lo-matriz">
+                      <thead><tr><th>Producto</th><th>Cantidad</th>{columnas.map((col) => <th key={col.clave} className="sf-r">{col.nombre}</th>)}<th aria-label="Quitar" /></tr></thead>
+                      <tbody>
+                        {comparados.map((fila) => (
+                          <tr key={fila.producto.id}>
+                            <td className="sf-ch-doble"><span title={fila.producto.descripcion}>{fila.producto.descripcion}</span><em>{fila.producto.codigo} · {formatearCantidad(obtenerStockActualProducto(fila.producto))} en stock</em></td>
+                            <td><input type="text" inputMode="decimal" aria-label={`Cantidad de ${fila.producto.descripcion}`} value={fila.linea.cantidad} onChange={(e) => cambiarLinea(fila.producto.id, { cantidad: e.target.value })} /></td>
+                            {columnas.map((col) => {
+                              const costo = fila.costos.find((item) => item.clave === col.clave);
+                              if (!costo) return <td key={col.clave} className="sf-r"><span className="sf-muted">—</span></td>;
+                              const masCaro = fila.mejor.final > 0 ? (costo.final / fila.mejor.final - 1) * 100 : 0;
+                              return <td key={col.clave} className="sf-r"><button type="button" aria-pressed={fila.elegido?.clave === col.clave} className={`sf-lo-precio ${fila.elegido?.clave === col.clave ? 'is-on' : ''}`} onClick={() => cambiarLinea(fila.producto.id, { proveedor: col.clave })}><b>{formatearDinero(costo.final)}</b><small className={masCaro < 0.05 ? 'is-mejor' : ''}>{fila.costos.length === 1 ? 'Único' : masCaro < 0.05 ? 'Más barato' : `+${masCaro.toFixed(1).replace('.', ',')}%`}</small></button></td>;
+                            })}
+                            <td className="sf-r"><button type="button" className="sf-ch-enlace" aria-label={`Quitar ${fila.producto.descripcion}`} title="Quitar" onClick={() => setListaComparar((prev) => prev.filter((linea) => linea.id !== fila.producto.id))}><X size={15} /></button></td>
+                          </tr>
+                        ))}
+                        {columnas.length > 0 && <>
+                          <tr className="sf-trk-group"><td colSpan="2">Comprando todo a cada uno</td>{columnas.map((col) => <td key={col.clave} className="sf-r"><b>{formatearDinero(col.total)}</b><span>{col.tiene === conPrecio.length ? 'Tiene todo' : `Tiene ${col.tiene} de ${conPrecio.length}`}</span></td>)}<td /></tr>
+                          <tr className="sf-trk-group"><td colSpan="2">Cuánto tarda</td>{columnas.map((col) => <td key={col.clave} className="sf-r">{demoraDe(col) ? formatearTextoDias(demoraDe(col)) : <span>Sin datos</span>}</td>)}<td /></tr>
+                        </>}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
-              )}
-            </section>
+                <aside className="sf-trk-panel sf-ch-ficha" aria-label="Resumen de la compra">
+                  <div className="sf-ch-ficha-scroll">
+                    <p className="sf-pr-saldo"><span>Lo que elegiste cuesta</span><strong>{formatearDinero(totalElegido)}</strong></p>
+                    {totalElegido - totalMejor > 0.5 && <p className="sf-ch-plazo is-alerta">Son {formatearDinero(totalElegido - totalMejor)} más que eligiendo lo más barato de cada producto.</p>}
+                    {comparados.length > conPrecio.length && <p className="sf-ch-plazo is-alerta">{comparados.length - conPrecio.length} producto(s) no tienen costo cargado y no se suman.</p>}
+                    {(() => {
+                      const reparto = columnas.map((col) => ({ col, filas: conPrecio.filter((fila) => fila.elegido.clave === col.clave) })).filter(({ filas }) => filas.length);
+                      const armar = (filas) => armarPedidoDesdeComparacion(filas.filter((fila) => fila.cantidad > 0).map((fila) => ({ producto: fila.producto, costo: fila.elegido, cantidad: fila.cantidad })));
+                      return (
+                        <>
+                          {puedeVerCompras && reparto.length === 1 && <button type="button" className="sf-bud-new sf-ch-principal" disabled={!reparto[0].filas.some((fila) => fila.cantidad > 0)} onClick={() => armar(reparto[0].filas)}>Armar pedido a {reparto[0].col.nombre}</button>}
+                          <h4>{reparto.length > 1 ? 'Un pedido a cada uno' : 'Se compra a'}</h4>
+                          <ul className="sf-lo-reparto">{reparto.map(({ col, filas }) => <li key={col.clave}><div><span>{col.nombre}</span><small>{filas.length} producto(s) · {formatearDinero(filas.reduce((acc, fila) => acc + fila.elegido.final * fila.cantidad, 0))}</small></div>{puedeVerCompras && reparto.length > 1 && <button type="button" className="sf-bud-btn" disabled={!filas.some((fila) => fila.cantidad > 0)} onClick={() => armar(filas)}>Armar pedido</button>}</li>)}</ul>
+                        </>
+                      );
+                    })()}
+                    <h4>Tus opciones</h4>
+                    <ul className="sf-ch-aplicado">
+                      <li><span>Lo más barato de cada uno</span><b>{formatearDinero(totalMejor)}</b></li>
+                      {completos.map((col) => <li key={col.clave}><span>Todo a {col.nombre}{demoraDe(col) ? `, ${formatearTextoDias(demoraDe(col))}` : ''}</span><b>{formatearDinero(col.total)}</b></li>)}
+                    </ul>
+                    {completos.length > 0 && conPrecio.length > 1 && completos[0].total - totalMejor > 0.5 && <p className="sf-ch-plazo">Repartir la compra te ahorra {formatearDinero(completos[0].total - totalMejor)}. Fijate si no lo perdés en más fletes.</p>}
+                    {!completos.length && conPrecio.length > 1 && <p className="sf-ch-plazo">Ningún proveedor tiene todos los productos.</p>}
+                  </div>
+                </aside>
+              </div>
+            ))}
 
-            {!filasLog.length ? (
-              <section className="sf-lg-empty">
-                <Truck size={34} />
-                <strong>Elegí productos para comparar</strong>
-                <span>Buscá arriba y tildá entre 2 y 5 productos. Vas a ver costo, flete, ganancia, plazo y ruta de cada uno lado a lado.</span>
-              </section>
-            ) : (
-              <>
-                {filasLog.length > 1 && (
-                  <section className="sf-lg-tiles">
-                    {tiles.map(([titulo, fila, valor]) => (
-                      <div key={`lg-tile-${titulo}`}>
-                        <small>{titulo}</small>
-                        {fila ? <><b>{valor}</b><span title={fila.producto.descripcion}>{fila.producto.descripcion}</span></> : <span>Sin datos cargados</span>}
-                      </div>
+            {editorEnvio && (
+              <Modal titulo="Datos del envío" onClose={() => setEditorEnvio(null)}>
+                <form onSubmit={guardarEnvio} className="sf-ch-form">
+                  <p>{editorEnvio.titulo}{editorEnvio.enviado ? '' : '. Al guardar queda marcado como enviado.'}</p>
+                  <div className="sf-ch-campos">
+                    {[['fechaDespacho', 'Lo despacharon el', 'date'], ['llegadaEstimada', 'Llega el', 'date'], ['transporte', 'Transporte'], ['guia', 'N.º de guía o seguimiento'], ['bultos', 'Bultos'], ['nota', 'Nota']].map(([campo, nombre, tipo = 'text']) => (
+                      <label key={campo}><span>{nombre}</span><input type={tipo} value={editorEnvio[campo]} onChange={(e) => setEditorEnvio((prev) => ({ ...prev, [campo]: e.target.value }))} />{campo === 'llegadaEstimada' && editorEnvio.sugerida && !editorEnvio.llegadaEstimada && <small className="sf-pr-pista">Sin fecha se calcula sola: {formatearFechaInputLocal(editorEnvio.sugerida)}</small>}</label>
                     ))}
-                  </section>
-                )}
-                <section className="sf-lg-cards">
-                  {filasLog.map((fila, index) => {
-                    const puntos = fila.puntosRuta.length > 1 ? fila.puntosRuta : ['Ruta sin configurar'];
-                    const mapa = fila.mapaOpenStreetMap;
-                    const mejorC = fila.costo && mejorCosto !== null && fila.costo.costoPesos === mejorCosto;
-                    const mejorP = mejorPlazo !== null && Number(fila.demoraDias) === mejorPlazo;
-                    return (
-                      <article key={`comparativa-paralela-card-${fila.producto.id}`} className="sf-lg-pc">
-                        <header>
-                          <span className="sf-lg-thumb">{miniatura(fila.producto)}</span>
-                          <div><small>Producto {index + 1} · Cód. {fila.producto.codigo || fila.producto.codigoInterno || '-'}</small><h3 title={fila.producto.descripcion}>{fila.producto.descripcion || 'Producto'}</h3></div>
-                          <button type="button" aria-label="Quitar de la comparación" title="Quitar de la comparación" onClick={() => quitarProducto(fila.producto.id)}><X size={15} /></button>
-                        </header>
-                        <div className="sf-lg-price"><div><small>Precio de venta</small><b>{formatearDinero(fila.precioVenta)}</b></div><span>{fila.ganancia > 0 ? `Ganancia ${formatearPorcentaje(fila.ganancia)}%` : 'Ganancia sin cargar'}</span></div>
-                        <label className="sf-lg-field"><small>Proveedor</small>
-                          <SelectSF value={fila.costo?.proveedor || ''} onChange={(e) => setProveedoresComparativaParalela((prev) => ({ ...prev, [fila.producto.id]: e.target.value }))}>
-                            {fila.costos.length === 0 ? <option value="">Sin costos de proveedor cargados</option> : fila.costos.map((costo) => <option key={`${fila.producto.id}-${costo.id}`} value={costo.proveedor}>{costo.proveedor} · {formatearDinero(costo.costoPesos)}</option>)}
-                          </SelectSF>
-                        </label>
-                        <dl className="sf-lg-dl">
-                          <div><dt>Costo del producto</dt><dd>{fila.costo ? formatearDinero(fila.costoSinFlete) : '—'}</dd></div>
-                          <div><dt>Flete ({formatearPorcentaje(fila.fletePct)}%)</dt><dd>{formatearDinero(fila.fleteMonto)}</dd></div>
-                          <div className={`is-total ${mejorC ? 'is-best' : ''}`}><dt>Costo final {mejorC && <em className="sf-lg-best">Mejor</em>}</dt><dd>{fila.costo ? formatearDinero(fila.costo.costoPesos) : '—'}</dd></div>
-                          <div className={mejorP ? 'is-best' : ''}><dt>Entrega {mejorP && <em className="sf-lg-best">Más rápida</em>}</dt><dd>{fila.demoraDias ? `${formatearCantidad(fila.demoraDias)} días` : '—'}</dd></div>
-                          <div><dt>Distancia</dt><dd>{fila.distanciaKm ? `${formatearCantidad(fila.distanciaKm)} km` : '—'}</dd></div>
-                          <div><dt>Transporte</dt><dd>{fila.transportista || '—'}</dd></div>
-                        </dl>
-                        <details className="sf-lg-route" open>
-                          <summary>Ruta logística<ChevronDown size={15} /></summary>
-                          {mapa ? (
-                            <div className="sf-lg-map">
-                              <svg viewBox={mapa.viewBox} preserveAspectRatio="xMidYMid meet" role="img" aria-label={`Mapa de ruta ${fila.origen} a ${fila.destino}`}>
-                                {mapa.tiles.map((tile) => <image key={`${fila.producto.id}-${tile.src}`} href={tile.src} x={tile.x} y={tile.y} width="256" height="256" preserveAspectRatio="none" />)}
-                                <path d={mapa.rutaPath} fill="none" stroke="#ffffff" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" opacity="0.9" />
-                                <path d={mapa.rutaPath} fill="none" stroke="#2563eb" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
-                                {mapa.paradas.map((punto, puntoIndex) => <circle key={`${fila.producto.id}-mapa-parada-${puntoIndex}`} cx={punto.x} cy={punto.y} r="10" fill={puntoIndex === 0 ? '#059669' : puntoIndex === mapa.paradas.length - 1 ? '#dc2626' : '#f59e0b'} stroke="white" strokeWidth="4" />)}
-                              </svg>
-                              <span className="sf-lg-osm">© OpenStreetMap</span>
-                            </div>
-                          ) : (
-                            <div className="sf-lg-map is-empty">Configurá la ruta del proveedor para ver el mapa.</div>
-                          )}
-                          <div className="sf-lg-stops">{puntos.map((punto, puntoIndex) => <span key={`${fila.producto.id}-chip-${puntoIndex}`} className={puntoIndex === 0 ? 'is-start' : (puntoIndex === puntos.length - 1 ? 'is-end' : '')}>{puntoIndex + 1}. {punto}</span>)}</div>
-                        </details>
-                      </article>
-                    );
-                  })}
-                </section>
-              </>
+                  </div>
+                  <PieVentanaSF onCancelar={() => setEditorEnvio(null)}><button type="submit" className="sf-bud-new" disabled={editorEnvio.guardando}>{editorEnvio.guardando ? 'Guardando…' : 'Guardar'}</button></PieVentanaSF>
+                </form>
+              </Modal>
             )}
           </div>
           );
