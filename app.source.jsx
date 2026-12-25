@@ -7,7 +7,7 @@ import {
   Trash2, Save, PlusCircle, Calendar, Filter, Printer, BarChart2, FileSpreadsheet, 
   LogOut, User, UserCog, UserPlus, ShieldCheck, Settings, Image as ImageIcon,
   Search, Loader2, ClipboardList, Send, FilePlus2, Check, CheckCircle, XCircle, Package, Truck,
-  Eye, EyeOff, Copy, Monitor, ShoppingCart, Layers, BookOpen,
+  Eye, EyeOff, Copy, Monitor, Smartphone, ShoppingCart, Layers, BookOpen,
   Camera, Pencil, FileDown, Receipt, Banknote, ChevronsUpDown, ScanBarcode, ArrowDownCircle, Mail, MapPin, Globe, History, Download, Upload, Paperclip, ChevronDown, ChevronRight, Bell, Landmark, Undo2, RefreshCw,
   Percent, Boxes, PiggyBank, CalendarClock, ArrowUp, ArrowDown, ArrowUpDown, MessageSquare,
   MoreVertical, Menu as IconoMenuLateral, Palette, Building2, ScanSearch
@@ -1597,6 +1597,18 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-287',
+    fecha: '2026-12-25',
+    titulo: 'App para el celular: primera parte',
+    cambios: [
+      'En Ajustes → App para celular hay un código QR. Al escanearlo se abre una versión hecha para el teléfono, que se puede dejar en la pantalla de inicio como una app.',
+      'Productos: precio y stock escaneando el código de barras con la cámara, o buscando.',
+      'Clientes: quién debe, qué está vencido, sus comprobantes y sus recibos.',
+      'Comprobantes, recibos y presupuestos se ven en la hoja PDF o en letra grande, y se envían desde ahí.',
+      'Cada usuario entra con su clave y ve lo mismo que tiene permitido en la computadora. Por ahora es para consultar y enviar: vender y cobrar viene en la próxima parte.'
+    ]
+  },
   {
     version: '2026.12.22-286',
     fecha: '2026-12-25',
@@ -5514,6 +5526,7 @@ const SECCIONES_AJUSTES = [
   ] },
   { grupo: 'Uso diario', items: [
     { clave: 'inventario', nombre: 'Inventario', icono: Package, detalle: 'Avisos de costos viejos y app de stock para el celular.' },
+    { clave: 'app', nombre: 'App para celular', icono: Smartphone, detalle: 'Escaneá el código y usá SeniorFlow en el teléfono.' },
     { clave: 'historialCaja', nombre: 'Caja', icono: History, detalle: 'Quién puede ver el historial de caja.' },
     { clave: 'accesos', nombre: 'Usuarios', icono: Users, detalle: 'Quién entra al sistema y con qué permisos.' }
   ] },
@@ -5670,7 +5683,7 @@ const aplicarPerfilPantallaDocumento = (perfil) => {
   // Pantallas chicas de escritorio (HD, notebooks): se achica un poco para que entre lo mismo sin pisarse.
   const factorAncho = perfil.ancho >= 1440 || perfil.ancho < 1024 ? 1 : Math.max(0.82, perfil.ancho / 1440);
   const factorAlto = perfil.ancho < 1024 || perfil.alto >= 800 ? 1 : Math.max(0.85, perfil.alto / 800);
-  const factor = Math.round(Math.min(factorAncho, factorAlto) * 100) / 100;
+  const factor = MODO_MOVIL ? 1 : Math.round(Math.min(factorAncho, factorAlto) * 100) / 100;
   if (factor !== 1) {
     root.style.zoom = String(factor);
     root.style.setProperty('--sf-1vh', `${(perfil.alto / factor) / 100}px`);
@@ -6840,6 +6853,545 @@ const construirDatosMapaOpenStreetMap = (rutaParadasCoordenadas = [], rutaCoorde
   };
 };
 
+// ===================== APP PARA CELULAR =====================
+// Diseño propio, con el mismo ingreso, permisos, cálculos y PDF del sistema. Se
+// abre con ?app=movil (el QR de Ajustes) y queda recordada en ese celular.
+const CLAVE_APP_MOVIL = 'seniorflow-app-movil';
+const CLAVE_SESION_MOVIL = 'seniorflow-app-sesion';
+const leerLocal = (clave) => { try { return window.localStorage.getItem(clave); } catch { return null; } };
+const guardarLocal = (clave, valor) => { try { if (valor === null) window.localStorage.removeItem(clave); else window.localStorage.setItem(clave, valor); } catch { /* sin almacenamiento */ } };
+const MODO_MOVIL = (() => {
+  if (typeof window === 'undefined') return false;
+  const pedido = new URLSearchParams(window.location.search).get('app');
+  if (pedido === 'movil') guardarLocal(CLAVE_APP_MOVIL, '1');
+  if (pedido === 'completa') guardarLocal(CLAVE_APP_MOVIL, null);
+  return pedido === 'movil' || (pedido !== 'completa' && leerLocal(CLAVE_APP_MOVIL) === '1');
+})();
+const urlDeApp = (modo = 'movil') => new URL(`./index.html?app=${modo}`, window.location.href).href;
+const esAppleMovil = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const estaInstalada = () => window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+if (MODO_MOVIL) {
+  document.documentElement.classList.add('sf-m-activa');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#0b2a4a');
+  const manifiesto = document.querySelector('link[rel="manifest"]');
+  // iPhone guarda la dirección abierta; Android usa el manifiesto de la app.
+  if (esAppleMovil()) manifiesto?.remove();
+  else if (manifiesto) {
+    fetch('./manifest-movil.json', { method: 'HEAD' }).then((r) => {
+      if (r.ok) { manifiesto.href = './manifest-movil.json'; return; }
+      const icono = (n) => ({ src: new URL(`./icons/icon-${n}.png`, window.location.href).href, sizes: `${n}x${n}`, type: 'image/png', purpose: 'any' });
+      manifiesto.href = URL.createObjectURL(new Blob([JSON.stringify({ id: urlDeApp(), name: 'SeniorFlow', short_name: 'SeniorFlow', start_url: urlDeApp(), scope: new URL('./', window.location.href).href, display: 'standalone', background_color: '#f3f5f8', theme_color: '#0b2a4a', icons: [icono(192), icono(512)] })], { type: 'application/manifest+json' }));
+    }).catch(() => { /* sin señal: queda el manifiesto común */ });
+  }
+}
+// La sesión guardada depende de la contraseña: si se cambia, deja de servir.
+const huellaSesion = async (usuario = {}) => {
+  const bytes = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${usuario.id}|${textoSeguro(usuario.password, '')}|seniorflow`));
+  return Array.from(new Uint8Array(bytes)).map((b) => b.toString(16).padStart(2, '0')).join('');
+};
+
+const cargarScriptUnaVez = (id, src, listo) => new Promise((resolve, reject) => {
+  if (listo()) { resolve(); return; }
+  document.getElementById(id)?.remove();
+  const script = document.createElement('script');
+  script.id = id; script.src = src; script.async = true;
+  script.onload = () => (listo() ? resolve() : reject(new Error('No cargó.')));
+  script.onerror = () => { script.remove(); reject(new Error('Sin conexión.')); };
+  document.head.appendChild(script);
+});
+const BASE_PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+const cargarPdfJs = async () => {
+  await cargarScriptUnaVez('sf-pdfjs-lib', `${BASE_PDFJS}pdf.min.js`, () => Boolean(window.pdfjsLib));
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = `${BASE_PDFJS}pdf.worker.min.js`;
+  return window.pdfjsLib;
+};
+
+// Dibuja el PDF hoja por hoja: Android no muestra un PDF dentro de una página.
+const HojasPdf = ({ archivo }) => {
+  const caja = useRef(null);
+  const [estado, setEstado] = useState('cargando');
+  useEffect(() => {
+    let vigente = true;
+    let documento = null;
+    (async () => {
+      try {
+        const pdfjs = await cargarPdfJs();
+        documento = await pdfjs.getDocument({ data: await archivo.arrayBuffer() }).promise;
+        const hojas = [];
+        for (let n = 1; n <= documento.numPages; n += 1) {
+          const pagina = await documento.getPage(n);
+          const base = pagina.getViewport({ scale: 1 });
+          const vista = pagina.getViewport({ scale: 1400 / base.width });
+          const lienzo = document.createElement('canvas');
+          lienzo.width = Math.round(vista.width); lienzo.height = Math.round(vista.height);
+          lienzo.setAttribute('role', 'img'); lienzo.setAttribute('aria-label', `Hoja ${n} de ${documento.numPages}`);
+          await pagina.render({ canvasContext: lienzo.getContext('2d'), viewport: vista }).promise;
+          if (!vigente) return;
+          hojas.push(lienzo);
+        }
+        caja.current?.replaceChildren(...hojas);
+        setEstado('listo');
+      } catch (error) {
+        console.warn('No se pudo mostrar el PDF', error);
+        if (vigente) setEstado('error');
+      }
+    })();
+    return () => { vigente = false; documento?.destroy?.(); };
+  }, [archivo]);
+  return (
+    <>
+      {estado === 'cargando' && <p className="sf-m-pdf-nota"><Loader2 size={20} className="animate-spin" /> Abriendo la hoja…</p>}
+      {estado === 'error' && <p className="sf-m-pdf-nota">No se pudo mostrar la hoja, pero el PDF está listo: podés enviarlo o guardarlo.</p>}
+      <div ref={caja} className="sf-m-hojas" />
+    </>
+  );
+};
+
+const LectorCodigoMovil = ({ onLeer, onCerrar }) => {
+  const [error, setError] = useState('');
+  const alLeer = useRef(onLeer);
+  alLeer.current = onLeer;
+  useEffect(() => {
+    let lector = null;
+    let cerrado = false;
+    let leido = false;
+    const parar = async () => { try { await lector?.stop(); } catch { /* no arrancó */ } try { lector?.clear(); } catch { /* ya limpio */ } };
+    (async () => {
+      try {
+        await cargarScriptUnaVez('html5-qrcode-lib', 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js', () => Boolean(window.Html5Qrcode));
+      } catch { setError('No se pudo abrir el lector. Revisá la señal e intentá de nuevo.'); return; }
+      if (cerrado) return;
+      lector = new window.Html5Qrcode('sf-m-lector', { verbose: false, experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
+      const alEncontrar = (texto) => {
+        const codigo = String(texto || '').trim();
+        if (!codigo || leido) return;
+        leido = true;
+        navigator.vibrate?.(60);
+        alLeer.current(codigo);
+      };
+      try {
+        await lector.start({ facingMode: 'environment' }, { fps: 12, qrbox: (ancho, alto) => ({ width: Math.floor(ancho * 0.84), height: Math.floor(Math.min(alto * 0.5, ancho * 0.5)) }) }, alEncontrar, () => {});
+        if (cerrado) await parar();
+      } catch (e) {
+        console.warn('Cámara no disponible', e);
+        setError('No se pudo usar la cámara. Fijate que el navegador tenga permiso para usarla.');
+      }
+    })();
+    return () => { cerrado = true; parar(); };
+  }, []);
+  return (
+    <div className="sf-m-lector">
+      <div className="sf-m-cab is-oscura"><button type="button" className="sf-m-icono" aria-label="Volver" onClick={onCerrar}><ChevronRight size={26} className="sf-m-gira" /></button><h1>Escanear</h1></div>
+      <div id="sf-m-lector" />
+      <p>{error || 'Apuntá al código de barras del producto.'}</p>
+    </div>
+  );
+};
+
+const DialogoMovil = ({ dialogo, onResolver }) => {
+  const [valor, setValor] = useState(dialogo.inputValue || '');
+  const conCancelar = dialogo.confirmar || dialogo.prompt;
+  return (
+    <div className="sf-m-velo" role="alertdialog" aria-modal="true" aria-label={dialogo.titulo || 'Aviso'}>
+      <div className="sf-m-dialogo">
+        <h2>{dialogo.titulo || 'Aviso'}</h2>
+        <p>{dialogo.mensaje}</p>
+        {dialogo.prompt && <input type={dialogo.inputType || 'text'} aria-label={dialogo.inputLabel || dialogo.titulo} placeholder={dialogo.inputPlaceholder || ''} value={valor} onChange={(e) => setValor(e.target.value)} />}
+        <div>
+          {conCancelar && <button type="button" className="sf-m-btn is-suave" onClick={() => onResolver(dialogo.prompt ? null : false)}>{dialogo.textoCancelar || 'Cancelar'}</button>}
+          <button type="button" className="sf-m-btn" autoFocus onClick={() => onResolver(dialogo.prompt ? valor : true)}>{dialogo.textoAceptar || 'Aceptar'}</button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const PantallaIngresoMovil = ({ empresa, form, setForm, recordar, setRecordar, onIngresar }) => {
+  const [ver, setVer] = useState(false);
+  return (
+    <div className="sf-m sf-m-ingreso">
+      <img src="./assets/seniorflow-white.png" alt="SeniorFlow" />
+      <form onSubmit={onIngresar}>
+        <h1>{empresa || 'Iniciar sesión'}</h1>
+        {form.error && <p role="alert" className="sf-m-error">{form.error}</p>}
+        <label>Usuario<input name="sf-login-usuario" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" required value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value, error: '' })} /></label>
+        <label>Contraseña<span className="sf-m-clave"><input name="sf-login-clave" type={ver ? 'text' : 'password'} autoComplete="current-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value, error: '' })} /><button type="button" aria-label={ver ? 'Ocultar contraseña' : 'Ver contraseña'} onClick={() => setVer(!ver)}>{ver ? <EyeOff size={22} /> : <Eye size={22} />}</button></span></label>
+        <label className="sf-m-tilde"><input type="checkbox" checked={recordar} onChange={(e) => setRecordar(e.target.checked)} />Mantener la sesión en este celular</label>
+        <button type="submit" className="sf-m-btn">Ingresar</button>
+      </form>
+    </div>
+  );
+};
+const PantallaEsperaMovil = ({ titulo, detalle = '', children = null }) => (
+  <div className="sf-m sf-m-espera"><img src="./assets/seniorflow-white.png" alt="SeniorFlow" /><Loader2 size={34} className="animate-spin" /><p>{titulo}</p>{detalle && <small>{detalle}</small>}{children}</div>
+);
+
+const TANDA_MOVIL = 40;
+const ListaMovil = ({ items, vacio, children }) => {
+  const [limite, setLimite] = useState(TANDA_MOVIL);
+  if (!items.length) return <p className="sf-m-vacio">{vacio}</p>;
+  return (
+    <>
+      <div className="sf-m-tarjeta">{items.slice(0, limite).map(children)}</div>
+      {items.length > limite && <button type="button" className="sf-m-btn is-suave" onClick={() => setLimite(limite + TANDA_MOVIL * 2)}>Mostrar más</button>}
+    </>
+  );
+};
+const FilaMovil = ({ titulo, detalle, importe, nota, tono = '', onClick, foto = null, quieta = false }) => {
+  const Etiqueta = onClick ? 'button' : 'div';
+  return (
+    <Etiqueta type={onClick ? 'button' : undefined} className="sf-m-fila" onClick={onClick}>
+      {foto}
+      <span className="sf-m-fila-txt"><span>{titulo}</span>{detalle && <small>{detalle}</small>}</span>
+      {(importe || nota) && <span className="sf-m-fila-num">{importe && <b>{importe}</b>}{nota && <small className={tono ? `is-${tono}` : ''}>{nota}</small>}</span>}
+      {onClick && !importe && !nota && !quieta && <ChevronRight size={20} className="sf-m-flecha" />}
+    </Etiqueta>
+  );
+};
+const BuscadorMovil = ({ valor, onCambio, texto, onEscanear = null }) => (
+  <div className="sf-m-buscar">
+    <label><Search size={20} /><input type="search" enterKeyHint="search" autoComplete="off" autoCorrect="off" aria-label={texto} placeholder={texto} value={valor} onChange={(e) => onCambio(e.target.value)} /></label>
+    {onEscanear && <button type="button" aria-label="Escanear código" onClick={onEscanear}><ScanBarcode size={24} /></button>}
+  </div>
+);
+const FotoMovil = ({ producto, grande = false }) => (
+  <span className={`sf-m-foto ${grande ? 'is-grande' : ''}`}>{producto.imagen ? <img src={producto.imagen} alt={grande ? producto.descripcion : ''} loading="lazy" /> : <span aria-hidden="true">{inicialesDeProducto(producto.descripcion)}</span>}</span>
+);
+
+const AppMovil = ({ datos, puede, acciones, dialogo, onResolverDialogo, sinInternet, eventoInstalar }) => {
+  const [pila, setPila] = useState([{ p: 'inicio' }]);
+  const [visor, setVisor] = useState(null);
+  const [trabajando, setTrabajando] = useState('');
+  const [textoProductos, setTextoProductos] = useState('');
+  const [filtroProductos, setFiltroProductos] = useState('todos');
+  const [textoClientes, setTextoClientes] = useState('');
+  const [filtroClientes, setFiltroClientes] = useState('');
+  const [textoComprobantes, setTextoComprobantes] = useState('');
+  const [textoPresupuestos, setTextoPresupuestos] = useState('');
+  const pantalla = pila[pila.length - 1];
+  const cuerpo = useRef(null);
+
+  // El botón «atrás» del celular vuelve una pantalla en vez de cerrar la app.
+  const nivel = useRef(0);
+  useEffect(() => {
+    window.history.replaceState({ sfm: 0 }, '');
+    const alVolver = (e) => {
+      const destino = Math.max(0, Number(e.state?.sfm) || 0);
+      nivel.current = destino;
+      setVisor(null);
+      setPila((prev) => (prev.length > destino + 1 ? prev.slice(0, destino + 1) : prev));
+    };
+    window.addEventListener('popstate', alVolver);
+    return () => window.removeEventListener('popstate', alVolver);
+  }, []);
+  const ir = (p, extra = {}) => {
+    if (p === pantalla.p && !extra.id) { cuerpo.current?.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    nivel.current += 1;
+    window.history.pushState({ sfm: nivel.current }, '');
+    setPila((prev) => [...prev.slice(0, nivel.current), { p, ...extra }]);
+  };
+  const volver = () => window.history.back();
+  // El lector se reemplaza por el resultado: «atrás» no vuelve a prender la cámara.
+  const reemplazar = (p, extra = {}) => setPila((prev) => [...prev.slice(0, -1), { p, ...extra }]);
+  useEffect(() => { cuerpo.current?.scrollTo(0, 0); }, [pila]);
+
+  const productosIndice = useMemo(() => (puede.productos ? datos.productos.filter((p) => p?.descripcion).map((p) => ({ p, busqueda: prepararCamposBusqueda([p.descripcion, p.codigo, p.codigoInterno, p.codigoBarras, p.marca, p.categoria, ...(p.proveedoresCostos || []).map((c) => c?.codigoProveedor)]) })) : []), [datos.productos, puede.productos]);
+  const nivelStock = (p) => { const actual = obtenerStockActualProducto(p); const minimo = obtenerStockMinimoProducto(p); return actual <= 0 ? 'mal' : minimo !== null && actual <= minimo ? 'aviso' : 'bien'; };
+  const bajos = useMemo(() => datos.stockBajo.map(({ producto }) => producto), [datos.stockBajo]);
+  const productosVista = useMemo(() => {
+    const tokens = tokenizarBusquedaCompuesta(textoProductos);
+    if (filtroProductos === 'bajos') return bajos.filter((p) => !tokens.length || coincidePreparado(prepararCamposBusqueda([p.descripcion, p.codigo, p.marca]), tokens));
+    return productosIndice.filter(({ busqueda }) => !tokens.length || coincidePreparado(busqueda, tokens)).map(({ p }) => p).sort((a, b) => a.descripcion.localeCompare(b.descripcion, 'es', { sensitivity: 'base', numeric: true }));
+  }, [productosIndice, bajos, textoProductos, filtroProductos]);
+
+  const clientesVista = useMemo(() => datos.clientes.map((c) => {
+    const e = datos.estados[c.id] || {};
+    const debe = Math.max(0, Number(e.saldoPendiente ?? c.saldo ?? 0));
+    // Con plazo cuenta el vencimiento; sin plazo, más de 30 días desde la venta.
+    const vencida = debe > 0.009 && (e.conPlazo ? (e.ticketsVencidos || []).length > 0 : Boolean(e.vencido30));
+    const vencido = vencida ? Math.min(debe, e.conPlazo ? (e.ticketsVencidos || []).reduce((acc, t) => acc + Number(t.pendiente || 0), 0) : debe) : 0;
+    return { c, debe, vencida, vencido, dias: e.diasAtraso, busqueda: prepararCamposBusqueda([c.nombre, c.whatsapp, c.documento, c.numero]) };
+  }), [datos.clientes, datos.estados]);
+  const vencidas = useMemo(() => clientesVista.filter((x) => x.vencida).sort((a, b) => b.vencido - a.vencido), [clientesVista]);
+  const conDeuda = useMemo(() => clientesVista.filter((x) => x.debe > 0.009).sort((a, b) => b.debe - a.debe), [clientesVista]);
+  const totalVencido = vencidas.reduce((acc, x) => acc + x.vencido, 0);
+
+  const etiquetaVenta = (mov) => {
+    const d = mov?.detallesPago || {};
+    const tipo = OPCIONES_COMPROBANTE_VENTA.find((o) => o.value === d.tipoComprobante)?.label || (d.origen === 'remito_r' ? 'Remito R' : 'Comprobante');
+    return `${tipo} ${textoSeguroTrim(d.numeroComprobante, '')}`.trim();
+  };
+  const comprobantes = useMemo(() => [
+    ...datos.ventas.map((mov) => ({ id: mov.id, tipo: 'venta', dato: mov, fecha: mov.fecha, titulo: etiquetaVenta(mov), cliente: textoSeguroTrim(mov?.detallesPago?.cliente, 'Consumidor final'), monto: Number(mov.monto || 0), resta: mov?.detallesPago?.tipoComprobante === 'nota_credito' })),
+    ...datos.facturas.map((f) => ({ id: f.id, tipo: 'factura', dato: f, fecha: f.fechaCreacion || f.fechaFactura || '', titulo: `${obtenerEtiquetaFactura(textoSeguroTrim(f.tipoComprobante, 'factura_b'))} ${f.numeroFactura || ''}`.trim(), cliente: textoSeguroTrim(f.clienteNombre, 'Cliente'), monto: Number(f.total || 0), resta: f.esNotaCredito === true || f.tipoComprobante === 'nota_credito' }))
+  ].map((x) => ({ ...x, busqueda: prepararCamposBusqueda([x.titulo, x.cliente]) })).sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0)), [datos.ventas, datos.facturas]);
+  const filtrar = (lista, texto) => { const tokens = tokenizarBusquedaCompuesta(texto); return tokens.length ? lista.filter((x) => coincidePreparado(x.busqueda, tokens)) : lista; };
+  const presupuestos = useMemo(() => (puede.presupuestos ? datos.presupuestos : []).map((p) => ({ p, busqueda: prepararCamposBusqueda([p.clienteNombre, p.numero, p.notas]) })).sort((a, b) => new Date(b.p.fecha || 0) - new Date(a.p.fecha || 0)), [datos.presupuestos, puede.presupuestos]);
+
+  const abrirDocumento = async (tipo, dato, titulo) => {
+    if (trabajando) return;
+    setTrabajando('Preparando el PDF…');
+    try {
+      const doc = await acciones.documento(tipo, dato);
+      nivel.current += 1;
+      window.history.pushState({ sfm: nivel.current }, '');
+      setPila((prev) => [...prev, { p: 'visor' }]);
+      setVisor({ ...doc, titulo, vista: 'hoja' });
+    } catch (error) {
+      console.error('No se pudo armar el PDF', error);
+      acciones.notificar('No se pudo armar el PDF. Revisá la señal e intentá de nuevo.', { tipo: 'error', titulo: 'PDF no disponible' });
+    } finally { setTrabajando(''); }
+  };
+  const guardarArchivo = (archivo) => {
+    const url = URL.createObjectURL(archivo);
+    const a = document.createElement('a');
+    a.href = url; a.download = archivo.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+  const enviar = async (archivo) => {
+    if (navigator.canShare?.({ files: [archivo] })) {
+      try { await navigator.share({ files: [archivo], title: archivo.name }); } catch (e) { if (e?.name !== 'AbortError') acciones.notificar('No se pudo abrir la lista de apps. Guardá el PDF y mandalo desde WhatsApp.', { tipo: 'warning', titulo: 'No se pudo enviar' }); }
+      return;
+    }
+    guardarArchivo(archivo);
+    acciones.notificar('Este navegador no permite enviar archivos directo. Se guardó el PDF para que lo adjuntes en WhatsApp.', { tipo: 'info', titulo: 'PDF guardado' });
+  };
+  const buscarCodigo = (codigo) => {
+    const clave = normalizarCodigoParaComparar(codigo);
+    const encontrado = datos.productos.find((p) => [p.codigoBarras, p.codigo, p.codigoInterno].some((x) => x && normalizarCodigoParaComparar(x) === clave));
+    if (encontrado) { reemplazar('producto', { id: encontrado.id }); return; }
+    setFiltroProductos('todos'); setTextoProductos(codigo);
+    reemplazar('productos', { noEsta: codigo });
+  };
+  const instalar = async () => {
+    if (eventoInstalar) { eventoInstalar.prompt(); return; }
+    acciones.notificar(esAppleMovil() ? 'En Safari tocá el botón Compartir y elegí «Agregar a inicio».' : 'Abrí el menú del navegador (los tres puntitos) y elegí «Instalar app» o «Agregar a pantalla principal».', { tipo: 'info', titulo: 'Tenerla como una app' });
+  };
+
+  const cab = (titulo, derecha = null) => (
+    <header className="sf-m-cab">{pila.length > 1 && !['productos', 'clientes', 'comprobantes', 'mas'].includes(pantalla.p) && <button type="button" className="sf-m-icono" aria-label="Volver" onClick={volver}><ChevronRight size={26} className="sf-m-gira" /></button>}<h1>{titulo}</h1>{derecha}</header>
+  );
+  const chips = (opciones, valor, cambiar) => <div className="sf-m-chips">{opciones.map(([clave, texto]) => <button key={clave} type="button" aria-pressed={valor === clave} onClick={() => cambiar(clave)}>{texto}</button>)}</div>;
+  const datosPares = (pares) => <dl className="sf-m-tarjeta sf-m-pares">{pares.filter(Boolean).map(([k, v, fuerte]) => <div key={k} className={fuerte ? 'is-total' : ''}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+
+  const pantallas = {
+    inicio: () => {
+      const accesos = [
+        puede.productos && ['Ver precio', ScanBarcode, () => ir('escanear')],
+        puede.clientes && ['Clientes', Users, () => { setFiltroClientes('deuda'); ir('clientes'); }],
+        puede.presupuestos && ['Presupuestos', FileText, () => ir('presupuestos')],
+        puede.comprobantes && ['Comprobantes', Receipt, () => ir('comprobantes')],
+        !puede.presupuestos && puede.productos && ['Productos', Package, () => { setFiltroProductos('todos'); ir('productos'); }]
+      ].filter(Boolean).slice(0, 4);
+      const sinStock = bajos.filter((p) => obtenerStockActualProducto(p) <= 0).length;
+      const urgentes = datos.avisos.filter((a) => a.prioridad === 'urgente').length;
+      const pendientes = [
+        puede.clientes && vencidas.length > 0 && ['v', `${vencidas.length} ${vencidas.length === 1 ? 'cuenta vencida' : 'cuentas vencidas'}`, `${formatearDinero(totalVencido)} para cobrar`, () => { setFiltroClientes('vencidas'); ir('clientes'); }],
+        puede.stockBajo && bajos.length > 0 && ['s', `${bajos.length} ${bajos.length === 1 ? 'producto' : 'productos'} con stock bajo`, sinStock ? `${sinStock} ya no ${sinStock === 1 ? 'tiene' : 'tienen'} stock` : 'Llegaron al mínimo', () => { setTextoProductos(''); setFiltroProductos('bajos'); ir('productos'); }],
+        puede.avisos && urgentes > 0 && ['a', `${urgentes} ${urgentes === 1 ? 'aviso urgente' : 'avisos urgentes'}`, 'Vencimientos, cheques y pagos', () => ir('avisos')]
+      ].filter(Boolean);
+      return (
+        <>
+          <header className="sf-m-portada">
+            <div><span><h1>Hola, {String(datos.usuario).split(' ')[0]}</h1><small>{datos.empresa}</small></span>{puede.avisos && <button type="button" aria-label={`Avisos: ${datos.avisos.length}`} onClick={() => ir('avisos')}><Bell size={22} />{urgentes > 0 && <i />}</button>}</div>
+            {puede.caja && <button type="button" className="sf-m-portada-caja" onClick={() => ir('caja')}><span><small>{puede.resumenes ? 'Vendido en este turno' : 'Efectivo en caja'}</small><b>{datos.caja.abierta ? formatearDinero(puede.resumenes ? datos.caja.ventas : datos.caja.efectivo) : '—'}</b></span><em className={datos.caja.abierta ? 'is-abierta' : ''}>{datos.caja.abierta ? 'Caja abierta' : 'Caja cerrada'}</em></button>}
+          </header>
+          <div className="sf-m-cont">
+            <div className="sf-m-accesos">{accesos.map(([texto, Icono, accion], i) => <button key={texto} type="button" className={i === 0 ? 'is-principal' : ''} onClick={accion}><Icono size={26} strokeWidth={1.8} />{texto}</button>)}</div>
+            {pendientes.length > 0 && <section><h2>Para resolver</h2><div className="sf-m-tarjeta">{pendientes.map(([k, t, d, a]) => <FilaMovil key={k} titulo={t} detalle={d} onClick={a} />)}</div></section>}
+            {!estaInstalada() && <button type="button" className="sf-m-instalar" onClick={instalar}><Download size={20} /><span>Tenela como una app<small>Queda en la pantalla de inicio del celular</small></span></button>}
+          </div>
+        </>
+      );
+    },
+    productos: () => (
+      <>
+        {cab('Productos')}
+        <div className="sf-m-cont">
+          <BuscadorMovil valor={textoProductos} onCambio={setTextoProductos} texto="Buscar producto o código" onEscanear={() => ir('escanear')} />
+          {pantalla.noEsta && textoProductos === pantalla.noEsta && <p className="sf-m-nota">El código {pantalla.noEsta} no está cargado en ningún producto.</p>}
+          {puede.stockBajo && chips([['todos', 'Todos'], ['bajos', `Stock bajo ${bajos.length}`]], filtroProductos, setFiltroProductos)}
+          <ListaMovil key={`${filtroProductos}-${textoProductos}`} items={productosVista} vacio="No hay productos que coincidan.">{(p) => <FilaMovil key={p.id} foto={<FotoMovil producto={p} />} titulo={p.descripcion} detalle={[p.codigo, p.marca].filter(Boolean).join(' · ')} importe={formatearDinero(acciones.precio(p))} nota={obtenerStockActualProducto(p) <= 0 ? 'Sin stock' : `Quedan ${formatearCantidad(obtenerStockActualProducto(p))}`} tono={nivelStock(p)} onClick={() => ir('producto', { id: p.id })} />}</ListaMovil>
+        </div>
+      </>
+    ),
+    producto: () => {
+      const p = datos.productos.find((x) => x.id === pantalla.id);
+      if (!p) return <>{cab('Producto')}<div className="sf-m-cont"><p className="sf-m-vacio">Este producto ya no existe.</p></div></>;
+      const minimo = obtenerStockMinimoProducto(p);
+      const ganancia = textoSeguroTrim(p.ganancia, '');
+      const costo = puede.costos ? acciones.costo(p) : 0;
+      return (
+        <>
+          {cab('Producto', <button type="button" className="sf-m-lente" aria-label="Escanear otro" onClick={() => ir('escanear')}><ScanBarcode size={24} /></button>)}
+          <div className="sf-m-cont">
+            {p.imagen && <FotoMovil producto={p} grande />}
+            <div className="sf-m-titulo"><h2>{p.descripcion}</h2><small>{[p.codigo && `Código ${p.codigo}`, p.marca, p.categoria].filter(Boolean).join(' · ')}</small></div>
+            <b className="sf-m-precio">{formatearDinero(acciones.precio(p))}</b>
+            <div className="sf-m-tarjeta sf-m-tres">
+              <span><small>Stock</small><b className={`is-${nivelStock(p)}`}>{formatearCantidad(obtenerStockActualProducto(p))}</b></span>
+              <span><small>Mínimo</small><b>{minimo === null ? '—' : formatearCantidad(minimo)}</b></span>
+              {puede.costos && <span><small>Ganancia</small><b>{ganancia === '' ? '—' : `${formatearPorcentaje(parseNumeroBasico(ganancia))}%`}</b></span>}
+            </div>
+            {puede.costos && costo > 0 && datosPares([['Costo sin IVA', formatearDinero(costo)], p.proveedor && ['Proveedor', p.proveedor]])}
+          </div>
+        </>
+      );
+    },
+    clientes: () => {
+      const filtro = filtroClientes || (vencidas.length ? 'vencidas' : 'todos');
+      const base = filtro === 'vencidas' ? vencidas : filtro === 'deuda' ? conDeuda : clientesVista.slice().sort((a, b) => String(a.c.nombre || '').localeCompare(String(b.c.nombre || ''), 'es', { sensitivity: 'base' }));
+      const lista = filtrar(textoClientes ? clientesVista : base, textoClientes);
+      return (
+        <>
+          {cab('Clientes')}
+          <div className="sf-m-cont">
+            <BuscadorMovil valor={textoClientes} onCambio={setTextoClientes} texto="Buscar cliente" />
+            {!textoClientes && chips([['vencidas', `Vencidas ${vencidas.length}`], ['deuda', `Con deuda ${conDeuda.length}`], ['todos', 'Todos']], filtro, setFiltroClientes)}
+            {!textoClientes && filtro !== 'todos' && lista.length > 0 && <p className="sf-m-suma"><span>{filtro === 'vencidas' ? 'Vencido en total' : 'Te deben en total'}</span><b>{formatearDinero(filtro === 'vencidas' ? totalVencido : conDeuda.reduce((acc, x) => acc + x.debe, 0))}</b></p>}
+            <ListaMovil key={`${filtro}-${textoClientes}`} items={lista} vacio={filtro === 'vencidas' && !textoClientes ? 'No hay cuentas vencidas.' : 'No hay clientes que coincidan.'}>{({ c, debe, vencida, vencido, dias }) => <FilaMovil key={c.id} titulo={c.nombre || 'Sin nombre'} detalle={vencida ? `Atrasada ${formatearTextoDias(dias || 0)}` : debe > 0.009 ? 'Al día' : 'No debe'} importe={debe > 0.009 ? formatearDinero(filtro === 'vencidas' && !textoClientes ? vencido : debe) : ''} onClick={() => ir('cuenta', { id: c.id })} />}</ListaMovil>
+          </div>
+        </>
+      );
+    },
+    cuenta: () => {
+      const c = datos.clientes.find((x) => x.id === pantalla.id);
+      if (!c) return <>{cab('Cuenta')}<div className="sf-m-cont"><p className="sf-m-vacio">Este cliente ya no existe.</p></div></>;
+      const x = clientesVista.find((y) => y.c.id === c.id);
+      const estado = acciones.cuenta(c);
+      const favor = Number(estado.saldoFavor || 0);
+      const wa = acciones.whatsapp(c.whatsapp || c.telefono || '');
+      const pendientes = estado.ticketsPendientes || [];
+      const movimientos = (estado.movimientosDesc || []).slice(0, 60);
+      const nombreMov = (m) => (m.tipo === 'cobro' ? 'Pago' : esRecargoMoraMovimiento(m) ? 'Recargo por mora' : m?.detallesPago?.tipoComprobante ? etiquetaVenta(m) : textoSeguroTrim(m.descripcion, 'Movimiento'));
+      const hoy = obtenerFechaInputLocal();
+      return (
+        <>
+          {cab(c.nombre || 'Cliente')}
+          <div className="sf-m-cont">
+            <div className="sf-m-saldo"><span>{x.debe > 0.009 ? 'Debe' : favor > 0.009 ? 'A favor' : 'Cuenta al día'}</span><b>{formatearDinero(x.debe > 0.009 ? x.debe : favor)}</b>{x.vencida && <small>{x.vencido >= x.debe - 0.009 ? 'Todo vencido' : `${formatearDinero(x.vencido)} ya vencidos`}</small>}</div>
+            <div className="sf-m-dos">
+              {wa ? <a className="sf-m-btn" href={wa} target="_blank" rel="noreferrer"><MessageSquare size={20} /> WhatsApp</a> : <button type="button" className="sf-m-btn" disabled>Sin WhatsApp</button>}
+              <button type="button" className="sf-m-btn is-suave" onClick={() => abrirDocumento('cuenta', c, 'Resumen de cuenta')}><FileText size={20} /> Resumen</button>
+            </div>
+            {pendientes.length > 0 && <section><h2>Sin pagar</h2><div className="sf-m-tarjeta">{pendientes.map((t) => <FilaMovil key={t.id} titulo={nombreMov(t)} detalle={formatearFecha(t.fecha)} importe={formatearDinero(t.pendiente)} nota={esFechaInputValida(t.fechaVencimiento) ? (t.fechaVencimiento < hoy ? 'Vencido' : `Vence el ${formatearFechaInputLocal(t.fechaVencimiento)}`) : ''} tono={esFechaInputValida(t.fechaVencimiento) && t.fechaVencimiento < hoy ? 'mal' : ''} />)}</div></section>}
+            {movimientos.length > 0 && <section><h2>Movimientos</h2><div className="sf-m-tarjeta">{movimientos.map((m) => {
+              const abre = m.tipo === 'cobro' ? 'recibo' : ['punto_venta', 'remito_r'].includes(m?.detallesPago?.origen) ? 'venta' : '';
+              return <FilaMovil key={m.id} quieta titulo={nombreMov(m)} detalle={formatearFecha(m.fecha)} importe={`${m.tipo === 'cobro' ? '− ' : ''}${formatearDinero(Number(m.monto || 0))}`} nota={abre ? (abre === 'recibo' ? 'Ver recibo' : 'Ver comprobante') : ''} tono={abre ? 'link' : ''} onClick={abre ? () => abrirDocumento(abre, m, abre === 'recibo' ? 'Recibo de pago' : nombreMov(m)) : undefined} />;
+            })}</div></section>}
+          </div>
+        </>
+      );
+    },
+    comprobantes: () => {
+      const lista = filtrar(comprobantes, textoComprobantes);
+      return <>{cab('Comprobantes')}<div className="sf-m-cont"><BuscadorMovil valor={textoComprobantes} onCambio={setTextoComprobantes} texto="Buscar cliente o número" /><ListaMovil key={textoComprobantes} items={lista} vacio={textoComprobantes ? 'No hay comprobantes que coincidan.' : 'Todavía no hay comprobantes.'}>{(x) => <FilaMovil key={`${x.tipo}-${x.id}`} titulo={x.cliente} detalle={x.titulo} importe={`${x.resta ? '− ' : ''}${formatearDinero(x.monto)}`} nota={formatearFecha(x.fecha)} onClick={() => abrirDocumento(x.tipo, x.dato, x.titulo)} />}</ListaMovil></div></>;
+    },
+    presupuestos: () => {
+      const lista = filtrar(presupuestos, textoPresupuestos);
+      return <>{cab('Presupuestos')}<div className="sf-m-cont"><BuscadorMovil valor={textoPresupuestos} onCambio={setTextoPresupuestos} texto="Buscar cliente o número" /><ListaMovil key={textoPresupuestos} items={lista} vacio={textoPresupuestos ? 'No hay presupuestos que coincidan.' : 'Todavía no hay presupuestos.'}>{({ p }) => <FilaMovil key={p.id} titulo={textoSeguroTrim(p.clienteNombre, 'Sin cliente')} detalle={`${acciones.numeroPresupuesto(p)} · ${formatearFecha(p.fecha)}`} importe={formatearDinero(p.total)} nota={etiquetaEstadoPresupuesto(p.estado)} onClick={() => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`)} />}</ListaMovil></div></>;
+    },
+    caja: () => (
+      <>
+        {cab('Caja', <em className={`sf-m-estado ${datos.caja.abierta ? 'is-abierta' : ''}`}>{datos.caja.abierta ? 'Abierta' : 'Cerrada'}</em>)}
+        <div className="sf-m-cont">
+          {!datos.caja.abierta ? <p className="sf-m-vacio">La caja está cerrada. Por ahora se abre desde la versión completa.</p> : (
+            <>
+              <div className="sf-m-efectivo"><span>Efectivo en caja</span><b>{formatearDinero(datos.caja.efectivo)}</b>{datos.caja.desde && <small>Abierta {formatearFecha(datos.caja.desde)}, {formatearHora(datos.caja.desde)} · Inició con {formatearDinero(datos.caja.inicial)}</small>}</div>
+              {puede.resumenes && datosPares([['Ventas', formatearDinero(datos.caja.ventas)], ['Otros ingresos', formatearDinero(datos.caja.otrosIngresos)], ['Gastos', formatearDinero(datos.caja.gastos)], ['Pagos a proveedores', formatearDinero(datos.caja.pagosProveedores)]])}
+            </>
+          )}
+        </div>
+      </>
+    ),
+    avisos: () => <>{cab('Avisos')}<div className="sf-m-cont"><ListaMovil items={datos.avisos} vacio="No hay avisos pendientes.">{(a) => <FilaMovil key={a.id} titulo={a.titulo} detalle={a.detalle} nota={a.prioridad === 'urgente' ? 'Urgente' : ''} tono="mal" onClick={a.clienteId && puede.clientes ? () => ir('cuenta', { id: a.clienteId }) : undefined} />}</ListaMovil></div></>,
+    mas: () => (
+      <>
+        {cab('Más')}
+        <div className="sf-m-cont">
+          <div className="sf-m-tarjeta">
+            {puede.caja && <FilaMovil titulo="Caja" onClick={() => ir('caja')} />}
+            {puede.presupuestos && <FilaMovil titulo="Presupuestos" onClick={() => ir('presupuestos')} />}
+            {puede.avisos && <FilaMovil titulo="Avisos" detalle={datos.avisos.length ? `${datos.avisos.length} pendientes` : ''} onClick={() => ir('avisos')} />}
+          </div>
+          <div className="sf-m-tarjeta">
+            {!estaInstalada() && <FilaMovil titulo="Tenerla como una app" onClick={instalar} />}
+            <FilaMovil titulo="Abrir la versión completa" detalle="Para vender, cobrar y cargar" onClick={() => { window.location.href = urlDeApp('completa'); }} />
+            <FilaMovil titulo="Cerrar sesión" detalle={datos.usuario} onClick={acciones.salir} />
+          </div>
+          <p className="sf-m-version">SeniorFlow {ACTUALIZACIONES_SISTEMA[0].version}</p>
+        </div>
+      </>
+    ),
+    visor: () => visor && (
+      <div className="sf-m-visor">
+        <header className="sf-m-cab is-oscura"><button type="button" className="sf-m-icono" aria-label="Volver" onClick={volver}><ChevronRight size={26} className="sf-m-gira" /></button><h1>{visor.titulo}</h1></header>
+        {visor.lectura && <div className="sf-m-seg"><button type="button" aria-pressed={visor.vista === 'hoja'} onClick={() => setVisor({ ...visor, vista: 'hoja' })}>Hoja PDF</button><button type="button" aria-pressed={visor.vista === 'leer'} onClick={() => setVisor({ ...visor, vista: 'leer' })}>Leer cómodo</button></div>}
+        <div className="sf-m-visor-cuerpo">
+          <div hidden={visor.vista !== 'hoja'}><HojasPdf archivo={visor.archivo} /></div>
+          {visor.vista === 'leer' && visor.lectura && <div className="sf-m-lectura">
+            <div className="sf-m-titulo"><h2>{visor.lectura.nombre}</h2><small>{visor.lectura.fecha}</small></div>
+            {visor.lectura.items.length > 0 && <div className="sf-m-tarjeta">{visor.lectura.items.map((it, i) => <FilaMovil key={`${it.nombre}-${i}`} titulo={it.nombre} detalle={it.detalle} importe={it.importe} />)}</div>}
+            {datosPares(visor.lectura.totales)}
+          </div>}
+        </div>
+        <footer><button type="button" className="sf-m-btn" onClick={() => enviar(visor.archivo)}><Send size={20} /> Enviar</button><div><button type="button" onClick={() => guardarArchivo(visor.archivo)}><Download size={22} />Guardar</button><button type="button" onClick={() => { setVisor({ ...visor, vista: 'hoja' }); window.setTimeout(() => window.print(), 80); }}><Printer size={22} />Imprimir</button></div></footer>
+      </div>
+    )
+  };
+
+  const pestanas = [['inicio', 'Inicio', Store], puede.clientes && ['clientes', 'Clientes', Users], puede.productos && ['productos', 'Productos', Package], puede.comprobantes && ['comprobantes', 'Ventas', Receipt], ['mas', 'Más', IconoMenuLateral]].filter(Boolean);
+  const activa = [...pila].reverse().find((x) => pestanas.some(([clave]) => clave === x.p))?.p;
+  return (
+    <div className="sf-m">
+      {pantalla.p === 'escanear' ? <LectorCodigoMovil onLeer={buscarCodigo} onCerrar={volver} /> : (
+        <>
+          {sinInternet && pantalla.p !== 'visor' && <p className="sf-m-sinred" role="status">Sin señal. Ves los últimos datos guardados.</p>}
+          <main ref={cuerpo} key={pila.length}>{(pantallas[pantalla.p] || pantallas.inicio)()}</main>
+          {pantalla.p !== 'visor' && <nav aria-label="Principal">{pestanas.map(([clave, texto, Icono]) => <button key={clave} type="button" aria-current={activa === clave ? 'page' : undefined} onClick={() => ir(clave)}><Icono size={24} strokeWidth={1.8} />{texto}</button>)}</nav>}
+        </>
+      )}
+      {trabajando && <div className="sf-m-velo" role="status"><div className="sf-m-trabajo"><Loader2 size={30} className="animate-spin" />{trabajando}</div></div>}
+      {dialogo && <DialogoMovil key={`${dialogo.titulo}-${dialogo.mensaje}`} dialogo={dialogo} onResolver={onResolverDialogo} />}
+    </div>
+  );
+};
+
+// Ajustes → App para celular.
+const AjusteAppCelular = ({ notificar }) => {
+  const local = /^(localhost|127\.|192\.168\.|10\.)/.test(window.location.hostname) || window.location.protocol === 'file:';
+  const url = urlDeApp();
+  const [qr, setQr] = useState('');
+  const [fallo, setFallo] = useState(false);
+  useEffect(() => { if (!local) generarQrDataUrl(url).then(setQr).catch(() => setFallo(true)); }, []);
+  const copiar = async () => {
+    try { await navigator.clipboard.writeText(url); notificar('Enlace copiado. Pegalo en WhatsApp para mandárselo a quien la va a usar.', { tipo: 'success', titulo: 'Listo' }); }
+    catch { notificar(url, { tipo: 'info', titulo: 'Copiá este enlace' }); }
+  };
+  const imprimir = () => {
+    const hoja = window.open('', '_blank');
+    if (!hoja) return;
+    hoja.document.write(`<title>SeniorFlow en el celular</title><body style="font-family:Arial,sans-serif;text-align:center;padding:60px"><h1 style="font-size:30px">SeniorFlow en el celular</h1><p style="font-size:18px">Apuntá la cámara al código</p><img src="${qr}" style="width:340px;height:340px"></body>`);
+    hoja.document.close();
+    hoja.setTimeout(() => hoja.print(), 300);
+  };
+  return (
+    <div className="sf-aj-app">
+      {local ? <p className="sf-aj-app-aviso">Abriste el sistema desde esta computadora. Para ver el código, entrá desde su dirección de internet: el celular no puede llegar a esta.</p> : (
+        <div className="sf-aj-app-qr">
+          <div>{qr ? <img src={qr} alt="Código QR para abrir SeniorFlow en el celular" width="232" height="232" /> : <span>{fallo ? 'No se pudo dibujar el código. Copiá el enlace.' : 'Preparando el código…'}</span>}</div>
+          <section><h2>Llevá SeniorFlow en el celular</h2><p>Apuntá la cámara al código. Cada persona entra con su usuario y ve lo mismo que tiene permitido acá.</p><p>Por ahora sirve para consultar precios, stock, clientes y caja, y para enviar comprobantes, recibos y presupuestos.</p><div><button type="button" className="sf-aj-btn is-primario" onClick={copiar}><Copy size={16} /> Copiar enlace</button><button type="button" className="sf-aj-btn" disabled={!qr} onClick={imprimir}><Printer size={16} /> Imprimir código</button></div></section>
+        </div>
+      )}
+      <div className="sf-aj-app-pasos">
+        <section><h3>En iPhone</h3><ol><li>Abrí el código con la cámara, en Safari.</li><li>Tocá Compartir.</li><li>Elegí «Agregar a inicio».</li></ol></section>
+        <section><h3>En Android</h3><ol><li>Abrí el código con la cámara, en Chrome.</li><li>Tocá «Tenela como una app».</li><li>Queda con las demás apps.</li></ol></section>
+      </div>
+    </div>
+  );
+};
+
 function AppInterna() {
   const perfilPantalla = usarPerfilPantalla();
 
@@ -7021,7 +7573,7 @@ function AppInterna() {
   
   const [usuarioActual, setUsuarioActual] = useState(null);
   const [loginForm, setLoginForm] = useState({ username: '', password: '', error: '' });
-  const [recordarme, setRecordarme] = useState(false);
+  const [recordarme, setRecordarme] = useState(MODO_MOVIL);
   const [verClaveLogin, setVerClaveLogin] = useState(false);
   const credencialesConsultadasRef = useRef(false);
   const [vista, setVista] = useState('caja'); 
@@ -12579,6 +13131,9 @@ function AppInterna() {
           await navigator.credentials.preventSilentAccess();
         }
       } catch {}
+      if (MODO_MOVIL) {
+        try { guardarLocal(CLAVE_SESION_MOVIL, recordarme ? JSON.stringify({ id: user.id, huella: await huellaSesion(user) }) : null); } catch { /* sin https no se guarda */ }
+      }
       setUsuarioActual(user);
       setLoginForm({ username: '', password: '', error: '' });
       setVista(obtenerVistaInicialUsuario(user));
@@ -12586,13 +13141,28 @@ function AppInterna() {
     else { setLoginForm({ ...loginForm, error: 'Usuario o contraseña incorrectos.' }); }
   };
 
+  // App de celular: vuelve a entrar sola mientras la contraseña no cambie.
+  const [revisandoSesionMovil, setRevisandoSesionMovil] = useState(() => MODO_MOVIL && Boolean(leerLocal(CLAVE_SESION_MOVIL)));
+  useEffect(() => {
+    if (!revisandoSesionMovil || !usuariosCargados) return;
+    (async () => {
+      try {
+        const guardada = JSON.parse(leerLocal(CLAVE_SESION_MOVIL) || 'null');
+        const usuario = usuarios.find((u) => u.id === guardada?.id);
+        if (usuario && await huellaSesion(usuario) === guardada.huella) setUsuarioActual((actual) => actual || usuario);
+        else guardarLocal(CLAVE_SESION_MOVIL, null);
+      } catch { guardarLocal(CLAVE_SESION_MOVIL, null); }
+      setRevisandoSesionMovil(false);
+    })();
+  }, [revisandoSesionMovil, usuariosCargados, usuarios]);
+
   const cerrarSesion = async () => {
     const confirmar = await confirmarSistema('¿Estás seguro de que quieres cerrar sesión?', {
       tipo: 'warning',
       titulo: 'Cerrar sesión',
       textoAceptar: 'Cerrar sesión'
     });
-    if (confirmar) setUsuarioActual(null);
+    if (confirmar) { guardarLocal(CLAVE_SESION_MOVIL, null); setUsuarioActual(null); }
   };
 
   useEffect(() => {
@@ -33376,6 +33946,9 @@ function obtenerCategoriaProducto(producto) {
   }, [vista]);
 
   // --- PANTALLAS DE CARGA Y LOGIN ---
+  if (MODO_MOVIL && estadoConexion === 'error') {
+    return <PantallaEsperaMovil titulo="No se pudo conectar" detalle="Revisá la señal del celular."><button type="button" className="sf-m-btn" onClick={() => window.location.reload()}>Reintentar</button></PantallaEsperaMovil>;
+  }
   if (estadoConexion === 'error') {
     return (
       <div className={`sf-app-shell sf-screen-${perfilPantalla.tipo} sf-density-${perfilPantalla.densidad} min-h-screen flex flex-col items-center justify-center bg-slate-50 font-sans px-4 text-center`}>
@@ -33405,6 +33978,9 @@ function obtenerCategoriaProducto(producto) {
   const datosEsencialesFaltantes = DATOS_ESENCIALES.filter((dato) => !coleccionesCargadas[dato.clave]);
   const esperandoDatos = datosEsencialesFaltantes.length > 0 && !omitirEsperaDatos;
 
+  if (MODO_MOVIL && (!isDBReady || !usuariosCargados || revisandoSesionMovil || (usuarioActual && esperandoDatos))) {
+    return <PantallaEsperaMovil titulo={usuarioActual ? 'Cargando tus datos…' : 'Conectando…'} />;
+  }
   if (!isDBReady || !usuariosCargados || (usuarioActual && esperandoDatos)) {
     const conectando = !isDBReady || !usuariosCargados;
     const listos = DATOS_ESENCIALES.length - datosEsencialesFaltantes.length;
@@ -33454,6 +34030,9 @@ function obtenerCategoriaProducto(producto) {
     );
   }
 
+  if (MODO_MOVIL && !usuarioActual) {
+    return <PantallaIngresoMovil empresa={configuracion.nombre} form={loginForm} setForm={setLoginForm} recordar={recordarme} setRecordar={setRecordarme} onIngresar={manejarLogin} />;
+  }
   if (!usuarioActual) {
     return (
       <div className={`sf-auth-screen sf-screen-${perfilPantalla.tipo} sf-density-${perfilPantalla.densidad} min-h-[calc(100*var(--sf-1vh,1dvh))] flex items-center justify-center p-4 font-sans`}>
@@ -33667,6 +34246,305 @@ function obtenerCategoriaProducto(producto) {
     ImageIcon,
     Settings
   };
+
+  // La hoja del recibo se captura de acá para armar su PDF, también en el celular.
+  const ventanaReciboCobro = modalActivo === 'recibo_cobro' && reciboCobroSeleccionado?.resumen && (
+        <Modal
+          titulo="Recibo de Cobro"
+          onClose={() => {
+            setReciboCobroSeleccionado(null);
+            setModalActivo(clienteSeleccionado ? 'cliente_detalle' : null);
+          }}
+          customWidth="max-w-5xl"
+        >
+          {(() => {
+            const resumen = reciboCobroSeleccionado.resumen;
+            const logoRecibo = textoSeguroTrim(logoEmpresaRender, textoSeguroTrim(logoEmpresaFallbackRender, ''));
+            const facturaDeItemRecibo = (item = {}) => {
+              const f = (facturasEmitidas || []).find((fa) => Array.isArray(fa?.remitoIds) && fa.remitoIds.includes(item.cargoId));
+              return f ? `${obtenerEtiquetaFactura(textoSeguroTrim(f.tipoComprobante, 'factura_b'))}${f.numeroFactura ? ` ${f.numeroFactura}` : ''}` : '';
+            };
+            const contactoNegocioRecibo = obtenerContactoNegocio(configuracion);
+            const estadoRecibo = resumen.saldoDespues > 0.009 ? 'Pago parcial' : 'Cuenta saldada';
+            const metodoLabel = obtenerEtiquetaMetodoPago(resumen.metodoPago);
+            const movimientoRecibo = reciboCobroSeleccionado.movimiento
+              || (reciboCobroSeleccionado.movimientoId ? movimientos.find((mov) => mov.id === reciboCobroSeleccionado.movimientoId) : null);
+            const usuarioEmisorRecibo = textoSeguroTrim(movimientoRecibo?.usuario, usuarioActual?.nombre || 'Sistema');
+            const filasRecibo = Array.isArray(resumen.itemsAplicados) && resumen.itemsAplicados.length
+              ? resumen.itemsAplicados
+              : [{
+                  cargoId: 'general',
+                  fechaRemito: resumen.fechaPago,
+                  numeroRemito: '-',
+                  descripcion: 'Abono general de cuenta corriente',
+                  pendienteAntes: resumen.saldoAntes,
+                  aplicado: resumen.montoCobro,
+                  pendienteDespues: resumen.saldoDespues
+                }];
+            const metadatosRecibo = [
+              { icono: Wallet, label: 'Forma de pago', valor: metodoLabel },
+              { icono: FileText, label: 'Aplicación', valor: resumen.tipoAbono === 'ticket'
+                ? 'Un remito específico'
+                : (resumen.tipoAbono === 'ticket_multi' ? 'Remitos seleccionados' : 'Abono general a la deuda (remitos más antiguos primero)') }
+            ].concat(resumen.esCheque ? [
+              { icono: ClipboardList, label: 'Cheque', valor: resumen.numeroCheque || 'Sin número' },
+              { icono: Calendar, label: 'Emisión / cobro', valor: `${resumen.fechaEmision ? formatearFecha(`${resumen.fechaEmision}T12:00:00`) : '-'} / ${resumen.fechaCobro ? formatearFecha(`${resumen.fechaCobro}T12:00:00`) : '-'}` },
+              { icono: Wallet, label: 'Banco / emisor', valor: `${resumen.banco || 'Sin banco'} / ${resumen.emisor || 'Sin emisor'}` }
+            ] : []).concat(resumen.facturaExternaLabel
+              ? [{ icono: FileText, label: 'Factura externa', valor: resumen.facturaExternaLabel }]
+              : []);
+            const dimensionesHojaRecibo = {
+              width: 'calc(210mm - 10mm)',
+              maxWidth: 'calc(210mm - 10mm)',
+              height: 'calc(297mm - 10mm)',
+              minHeight: 'calc(297mm - 10mm)'
+            };
+            const calcularPesoFilaRecibo = (item = {}) => {
+              const detalle = textoSeguroTrim(item.descripcion, 'Remito pendiente');
+              return 1 + Math.max(0, Math.ceil(detalle.length / 58) - 1) * 0.55;
+            };
+            const paginasRecibo = (() => {
+              const paginas = [];
+              let pagina = [];
+              let pesoPagina = 0;
+              filasRecibo.forEach((item) => {
+                const limite = paginas.length === 0 ? 7.8 : 15.5;
+                const peso = calcularPesoFilaRecibo(item);
+                if (pagina.length && pesoPagina + peso > limite) {
+                  paginas.push(pagina);
+                  pagina = [];
+                  pesoPagina = 0;
+                }
+                pagina.push(item);
+                pesoPagina += peso;
+              });
+              if (pagina.length) paginas.push(pagina);
+              return paginas.length ? paginas : [[]];
+            })();
+            const totalPaginasRecibo = paginasRecibo.length;
+            const renderFilasTablaRecibo = (filasPagina = [], paginaIndex = 0) => (
+              filasPagina.length ? filasPagina.map((item, index) => (
+                <tr key={`${item.cargoId || 'fila'}-${paginaIndex}-${index}`}>
+                  <td className="px-2 py-2.5 whitespace-nowrap align-top border-b border-slate-200 tabular-nums">{formatearFecha(item.fechaRemito || resumen.fechaPago)}</td>
+                  <td className="px-2 py-2.5 whitespace-nowrap align-top border-b border-slate-200 tabular-nums">{textoSeguroTrim(item.numeroRemito, '-')}</td>
+                  <td className="px-2 py-2.5 align-top leading-snug break-words border-b border-slate-200">{facturaDeItemRecibo(item) || '-'}</td>
+                  <td className="px-2 py-2.5 align-top leading-snug break-words border-b border-slate-200">
+                    {item.descripcion || 'Remito pendiente'}
+                    {Number(item.pendienteDespues || 0) > 0.009 && (
+                      <span className="ml-2 inline-flex px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[9px] font-black uppercase">Parcial</span>
+                    )}
+                  </td>
+                  <td className="px-2 py-2.5 text-right whitespace-nowrap align-top border-b border-slate-200 tabular-nums">{formatearDinero(Number(item.pendienteAntes || 0))}</td>
+                  <td className="px-2 py-2.5 text-right whitespace-nowrap align-top border-b border-slate-200 tabular-nums font-bold" style={{ color: '#18794e' }}>{formatearDinero(Number(item.aplicado || 0))}</td>
+                  <td className="px-2 py-2.5 text-right whitespace-nowrap align-top border-b border-slate-200 tabular-nums" style={{ color: Number(item.pendienteDespues || 0) > 0.009 ? '#c2410c' : '#18794e', fontWeight: 700 }}>{formatearDinero(Number(item.pendienteDespues || 0))}</td>
+                </tr>
+              )) : (
+                <tr>
+                  <td colSpan={7} className="px-3 py-8 text-center text-xs font-bold text-slate-500">
+                    Sin detalle aplicado para este recibo.
+                  </td>
+                </tr>
+              )
+            );
+            return (
+              <div className="bg-[#eef2f7] -m-4 sm:-m-5 p-3 sm:p-4 rounded-2xl space-y-3">
+                <div className="overflow-auto max-h-[calc(72*var(--sf-1vh,1vh))] rounded-2xl border border-slate-200 bg-slate-200/60 p-3">
+                  <div ref={reciboCobroPreviewRef} className="sf-hoja w-max mx-auto space-y-3">
+                    {paginasRecibo.map((filasPagina, paginaIndex) => {
+                      const esPrimeraPagina = paginaIndex === 0;
+                      return (
+                        <div
+                          key={`recibo-pagina-${paginaIndex}`}
+                          className="recibo-a4-sheet bg-white overflow-hidden border border-slate-200 flex flex-col text-slate-900 px-[52px] pt-11"
+                          style={dimensionesHojaRecibo}
+                        >
+                          {esPrimeraPagina ? (
+                            <>
+                              <div className="flex items-start justify-between gap-6">
+                                <div className="min-w-0">
+                                  {logoRecibo
+                                    ? <img src={logoRecibo} alt="" crossOrigin="anonymous" className="h-[50px] max-w-[200px] object-contain object-left" />
+                                    : <p className="text-[24px] leading-none font-extrabold tracking-tight text-black">{textoSeguroTrim(configuracion?.nombre, NOMBRE_EMPRESA_FALLBACK)}</p>}
+                                  <div className="mt-2.5 grid gap-px text-[10.5px] leading-snug text-slate-600">
+                                    {contactoNegocioRecibo.direccion ? <span>{contactoNegocioRecibo.direccion}</span> : null}
+                                    <span>{[contactoNegocioRecibo.whatsapp, contactoNegocioRecibo.correo, contactoNegocioRecibo.web].filter(Boolean).join(' · ')}</span>
+                                  </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Recibo de pago</p>
+                                  <p className="mt-1 text-[16px] font-bold tabular-nums">{resumen.numeroRecibo}</p>
+                                  <p className="mt-1 text-[10.5px] text-slate-600 tabular-nums">{formatearFecha(resumen.fechaPago)} · {formatearHora(resumen.fechaPago)} h · Emitido por {usuarioEmisorRecibo}</p>
+                                </div>
+                              </div>
+
+                              <div className="mt-9 mb-1.5">
+                                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Total cobrado</p>
+                                <p className="mt-1.5 mb-2.5 text-[60px] leading-[1.05] font-bold tracking-[-0.04em] tabular-nums whitespace-nowrap">{formatearDinero(resumen.montoCobro)}</p>
+                                <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold" style={estadoRecibo === 'Cuenta saldada' ? { color: '#18794e', background: '#e6f5ed' } : { color: '#c2410c', background: '#fff1e6' }}>
+                                  <i style={{ width: 6, height: 6, borderRadius: '50%', background: estadoRecibo === 'Cuenta saldada' ? '#18794e' : '#c2410c', display: 'inline-block' }} />
+                                  {estadoRecibo}
+                                </span>
+                              </div>
+
+                              <div className="mt-7 grid grid-cols-4" style={{ borderTop: '1px solid #0f1722' }}>
+                                {[
+                                  { k: 'Saldo anterior', v: formatearDinero(resumen.saldoAntes) },
+                                  { k: 'Abonado', v: `- ${formatearDinero(resumen.montoCobro)}`, c: '#18794e' },
+                                  { k: 'Saldo actual', v: formatearDinero(resumen.saldoDespues), c: resumen.saldoDespues > 0.009 ? '#c2410c' : undefined },
+                                  { k: 'Forma de pago', v: metodoLabel }
+                                ].map(({ k, v, c }) => (
+                                  <div key={k} className="py-3 pr-3 min-w-0">
+                                    <p className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-500 whitespace-nowrap">{k}</p>
+                                    <p className="mt-1 text-[13.5px] font-semibold tabular-nums whitespace-nowrap" style={c ? { color: c } : undefined}>{v}</p>
+                                  </div>
+                                ))}
+                              </div>
+
+                              <div className="mt-3 py-3.5 grid grid-cols-2 gap-4 border-y border-slate-200">
+                                <div className="min-w-0">
+                                  <p className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-500">Cliente</p>
+                                  <p className="mt-0.5 text-[16px] font-bold leading-tight break-words">{resumen.clienteNombre}</p>
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-500">Contacto</p>
+                                  <p className="mt-0.5 text-[13px] text-slate-800">WhatsApp {resumen.clienteWhatsapp || 'Sin teléfono'}</p>
+                                </div>
+                              </div>
+
+                              {metadatosRecibo.slice(1).length > 0 && (
+                                <div className="mt-2.5 grid gap-0.5 text-[11px] leading-snug text-slate-700">
+                                  {metadatosRecibo.slice(1).map(({ label, valor }, index) => (
+                                    <p key={`meta-recibo-${index}`}><span className="font-semibold">{label}:</span> {valor}</p>
+                                  ))}
+                                </div>
+                              )}
+
+                              <p className="mt-6 mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Detalle de la aplicación del pago</p>
+                            </>
+                          ) : (
+                            <div className="flex items-center justify-between gap-4 pb-3 mb-4 border-b border-slate-300">
+                              <p className="text-[14px] font-bold text-slate-900 truncate">{textoSeguroTrim(configuracion?.nombre, NOMBRE_EMPRESA_FALLBACK)}</p>
+                              <div className="min-w-0 text-center">
+                                <p className="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-slate-500">Continuación de detalle</p>
+                                <p className="text-[13px] font-bold text-slate-900 truncate">{resumen.clienteNombre}</p>
+                              </div>
+                              <p className="text-[13px] font-bold tabular-nums">{resumen.numeroRecibo}</p>
+                            </div>
+                          )}
+
+                          <table className="w-full text-[11px] table-fixed border-collapse">
+                            <colgroup>
+                              <col style={{ width: '11%' }} />
+                              <col style={{ width: '11%' }} />
+                              <col style={{ width: '15%' }} />
+                              <col style={{ width: '23%' }} />
+                              <col style={{ width: '13%' }} />
+                              <col style={{ width: '13%' }} />
+                              <col style={{ width: '14%' }} />
+                            </colgroup>
+                            <thead>
+                              <tr>
+                                {['Fecha', 'Remito', 'Factura', 'Detalle', 'Antes', 'Abonado', 'Ahora'].map((titulo, i) => (
+                                  <th key={titulo} className={`px-2 py-1.5 font-semibold uppercase tracking-[0.1em] text-[9.5px] whitespace-nowrap text-slate-500 ${i >= 4 ? 'text-right' : 'text-left'}`} style={{ borderBottom: '1px solid #0f1722' }}>{titulo}</th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {renderFilasTablaRecibo(filasPagina, paginaIndex)}
+                            </tbody>
+                          </table>
+
+
+                          <div className="mt-auto py-6 flex items-center justify-between gap-3 text-[10px] text-slate-500">
+                            <span className="inline-flex items-center"><i style={{ display: 'inline-block', width: 18, height: 3, background: '#0aa5c8', marginRight: 8 }} />Constancia del pago registrado en cuenta corriente</span>
+                            <span className="whitespace-nowrap">Página {paginaIndex + 1} de {totalPaginasRecibo}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="sf-receipt-preview-actions flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => ejecutarConCarga('Generando el recibo…', () => descargarReciboCobro(movimientoRecibo))}
+                    disabled={descargandoPdfVistaImpresion}
+                    className="sf-receipt-preview-pdf-button h-10 px-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all hover:-translate-y-0.5 text-[11px] font-black uppercase tracking-wide"
+                    title={descargandoPdfVistaImpresion ? 'Generando PDF' : 'Descargar PDF'}
+                    aria-label={descargandoPdfVistaImpresion ? 'Generando PDF' : 'Descargar PDF'}
+                  >
+                    {descargandoPdfVistaImpresion ? <Loader2 size={15} className="animate-spin" /> : <FileText size={15} />}
+                    PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => capturarPantallaReciboCobro(movimientoRecibo)}
+                    disabled={descargandoImagenReciboCobro}
+                    className="w-10 h-10 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl flex items-center justify-center shadow-sm transition-all hover:-translate-y-0.5"
+                    title={descargandoImagenReciboCobro ? 'Capturando comprobante' : 'Descargar comprobante'}
+                    aria-label={descargandoImagenReciboCobro ? 'Capturando comprobante' : 'Descargar comprobante'}
+                  >
+                    {descargandoImagenReciboCobro ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+        </Modal>
+      );
+
+  if (MODO_MOVIL) {
+    const documentoMovil = async (tipo, dato) => {
+      const linea = (item) => {
+        const cantidad = parseNumeroBasico(item?.cantidad) || 0;
+        const precio = parseNumeroBasico(item?.precio) || 0;
+        const descuento = Math.min(100, Math.max(0, parseNumeroBasico(item?.descuento) || 0));
+        return { nombre: textoSeguroTrim(item?.descripcion, 'Producto'), detalle: `${formatearCantidad(cantidad)} × ${formatearDinero(precio)}${descuento ? ` − ${formatearPorcentaje(descuento)}%` : ''}`, importe: formatearDinero(cantidad * precio * (1 - descuento / 100)) };
+      };
+      if (tipo === 'cuenta') return { archivo: await generarPdfResumenCuentaClienteFile(dato, { orientacion: 'portrait' }), lectura: null };
+      if (tipo === 'presupuesto') {
+        const p = { ...dato, empresaNombre: textoSeguroTrim(dato?.empresaNombre, textoSeguroTrim(configuracion?.nombre, NOMBRE_EMPRESA_FALLBACK)), empresaLogo: textoSeguroTrim(dato?.empresaLogo, textoSeguroTrim(logoEmpresaRender, textoSeguroTrim(configuracion?.logo, ''))), soloPreciosPorItem: false };
+        const resumen = calcularResumenPresupuesto(p.items || [], p.descuentoGeneral || 0);
+        return {
+          archivo: await generarPdfPresupuestoFile(p),
+          lectura: { nombre: textoSeguroTrim(p.clienteNombre, 'Sin cliente'), fecha: formatearFecha(p.fecha), items: (p.items || []).map(linea), totales: [resumen.descuentoGeneralMonto > 0.009 && ['Descuento general', `− ${formatearDinero(resumen.descuentoGeneralMonto)}`], textoSeguroTrim(p.notas, '') && ['Nota', p.notas], ['Total', formatearDinero(resumen.total), true]] }
+        };
+      }
+      if (tipo === 'recibo') {
+        const resumen = construirResumenReciboCobro(dato);
+        try {
+          return {
+            archivo: await promesaConTimeout(generarPdfReciboCobroFile(dato), 45000, 'El recibo tardó demasiado.'),
+            lectura: resumen && { nombre: resumen.clienteNombre, fecha: `${formatearFecha(resumen.fechaPago)} · ${resumen.numeroRecibo}`, items: (resumen.itemsAplicados || []).map((item) => ({ nombre: textoSeguroTrim(item.descripcion, 'Remito'), detalle: `${formatearFecha(item.fechaRemito || resumen.fechaPago)} · queda ${formatearDinero(Number(item.pendienteDespues || 0))}`, importe: formatearDinero(Number(item.aplicado || 0)) })), totales: [['Recibido', formatearDinero(resumen.montoCobro), true], ['Forma de pago', obtenerEtiquetaMetodoPago(resumen.metodoPago)], ['Debía', formatearDinero(resumen.saldoAntes)], ['Ahora debe', formatearDinero(resumen.saldoDespues)]] }
+          };
+        } finally { setReciboCobroSeleccionado(null); setModalActivo(null); }
+      }
+      const mov = tipo === 'factura' ? construirMovimientoDesdeFacturaEmitida(dato) : dato;
+      const arca = mov?.detallesPago?.arca;
+      const total = Math.abs(Number(mov?.monto || 0));
+      return {
+        archivo: await generarArchivoComprobante(mov),
+        lectura: { nombre: textoSeguroTrim(mov?.detallesPago?.cliente, 'Consumidor final'), fecha: `${formatearFecha(mov.fecha)} · ${formatearHora(mov.fecha)}`, items: (obtenerItemsDocumentoVenta(mov) || []).map(linea), totales: [mov.metodoPago && ['Pago', obtenerEtiquetaMetodoPago(mov.metodoPago)], arca?.cae && ['CAE', arca.cae], ['Total', formatearDinero(total), true]] }
+      };
+    };
+    const verCuentas = puedeVerClientes || puedeVerCuentasCorrientes;
+    return (
+      <div className="sf-m-raiz" onClickCapture={protegerDobleClick}>
+        <AppMovil
+          datos={{ usuario: usuarioActualSeguro.nombre, empresa: textoSeguroTrim(configuracion?.nombre, ''), productos, stockBajo: puedeVerStockBajo ? productosStockBajo : [], clientes: verCuentas ? clientesVisiblesSegunAcceso : [], estados: estadoCuentaClientes, ventas: puedeVerVentas ? movimientosPuntoVenta : [], facturas: puedeVerVentas ? (facturasEmitidas || []) : [], presupuestos, avisos: puedeVerNotificaciones ? notificacionesSistema : [],
+            caja: { abierta: cajaSegura.estado === 'abierta', efectivo: saldoActual, inicial: cajaSegura.efectivoInicial, desde: cajaSegura.fechaApertura, ventas: totales.ventas, gastos: totales.gastos, pagosProveedores: totales.pagosProveedores, otrosIngresos: totales.otrosIngresos } }}
+          puede={{ productos: puedeVerInventario || puedeVerVentas, costos: puedeVerInventario, stockBajo: puedeVerStockBajo, clientes: verCuentas, comprobantes: puedeVerVentas, presupuestos: puedeVerPresupuestos, caja: puedeVerCaja, resumenes: usuarioPuedeVerResumenes(), avisos: puedeVerNotificaciones }}
+          acciones={{ documento: documentoMovil, notificar: notificarSistema, salir: cerrarSesion, precio: obtenerPrecioVentaProductoActualizado, costo: (producto) => { const costo = obtenerMejorProveedorProducto(producto); return costo ? costoComparableProveedor(costo, producto) : 0; }, cuenta: calcularEstadoCuentaCliente, whatsapp: (numero) => construirUrlWhatsApp(numero), numeroPresupuesto: obtenerNumeroPresupuestoTexto }}
+          dialogo={dialogoSistema}
+          onResolverDialogo={resolverDialogoSistema}
+          sinInternet={estadoConexion === 'sin_internet'}
+          eventoInstalar={eventoInstalacionPwa}
+        />
+        {ventanaReciboCobro && <div className="sf-app-shell sf-m-fuera" aria-hidden="true">{ventanaReciboCobro}</div>}
+      </div>
+    );
+  }
 
   // --- RENDER PRINCIPAL ---
   return (
@@ -40163,7 +41041,7 @@ function obtenerCategoriaProducto(producto) {
           (() => {
           const activa = seccionConfiguracionActiva;
           const seccion = SECCIONES_AJUSTES.flatMap((g) => g.items).find((item) => item.clave === activa) || SECCIONES_AJUSTES[0].items[0];
-          const conEdicion = !['backup', 'diagnostico', 'actualizaciones', 'accesos'].includes(activa);
+          const conEdicion = !['app', 'backup', 'diagnostico', 'actualizaciones', 'accesos'].includes(activa);
           const cambiar = (campo, valor) => setConfiguracion((prev) => ({ ...prev, [campo]: valor }));
           const digitosCbu = String(configuracion.pagoCbu || '').replace(/\D/g, '').length;
           const ultimaVersion = ACTUALIZACIONES_SISTEMA[0];
@@ -40439,6 +41317,8 @@ function obtenerCategoriaProducto(producto) {
                   </FilaAjuste>
                 </GrupoAjuste>
               )}
+
+              {activa === 'app' && <AjusteAppCelular notificar={notificarSistema} />}
 
               {activa === 'arca' && (() => {
                 const arca = normalizarConfigArca(configuracion);
@@ -46289,251 +47169,7 @@ function obtenerCategoriaProducto(producto) {
         </Modal>
       )}
 
-      {modalActivo === 'recibo_cobro' && reciboCobroSeleccionado?.resumen && (
-        <Modal
-          titulo="Recibo de Cobro"
-          onClose={() => {
-            setReciboCobroSeleccionado(null);
-            setModalActivo(clienteSeleccionado ? 'cliente_detalle' : null);
-          }}
-          customWidth="max-w-5xl"
-        >
-          {(() => {
-            const resumen = reciboCobroSeleccionado.resumen;
-            const logoRecibo = textoSeguroTrim(logoEmpresaRender, textoSeguroTrim(logoEmpresaFallbackRender, ''));
-            const facturaDeItemRecibo = (item = {}) => {
-              const f = (facturasEmitidas || []).find((fa) => Array.isArray(fa?.remitoIds) && fa.remitoIds.includes(item.cargoId));
-              return f ? `${obtenerEtiquetaFactura(textoSeguroTrim(f.tipoComprobante, 'factura_b'))}${f.numeroFactura ? ` ${f.numeroFactura}` : ''}` : '';
-            };
-            const contactoNegocioRecibo = obtenerContactoNegocio(configuracion);
-            const estadoRecibo = resumen.saldoDespues > 0.009 ? 'Pago parcial' : 'Cuenta saldada';
-            const metodoLabel = obtenerEtiquetaMetodoPago(resumen.metodoPago);
-            const movimientoRecibo = reciboCobroSeleccionado.movimiento
-              || (reciboCobroSeleccionado.movimientoId ? movimientos.find((mov) => mov.id === reciboCobroSeleccionado.movimientoId) : null);
-            const usuarioEmisorRecibo = textoSeguroTrim(movimientoRecibo?.usuario, usuarioActual?.nombre || 'Sistema');
-            const filasRecibo = Array.isArray(resumen.itemsAplicados) && resumen.itemsAplicados.length
-              ? resumen.itemsAplicados
-              : [{
-                  cargoId: 'general',
-                  fechaRemito: resumen.fechaPago,
-                  numeroRemito: '-',
-                  descripcion: 'Abono general de cuenta corriente',
-                  pendienteAntes: resumen.saldoAntes,
-                  aplicado: resumen.montoCobro,
-                  pendienteDespues: resumen.saldoDespues
-                }];
-            const metadatosRecibo = [
-              { icono: Wallet, label: 'Forma de pago', valor: metodoLabel },
-              { icono: FileText, label: 'Aplicación', valor: resumen.tipoAbono === 'ticket'
-                ? 'Un remito específico'
-                : (resumen.tipoAbono === 'ticket_multi' ? 'Remitos seleccionados' : 'Abono general a la deuda (remitos más antiguos primero)') }
-            ].concat(resumen.esCheque ? [
-              { icono: ClipboardList, label: 'Cheque', valor: resumen.numeroCheque || 'Sin número' },
-              { icono: Calendar, label: 'Emisión / cobro', valor: `${resumen.fechaEmision ? formatearFecha(`${resumen.fechaEmision}T12:00:00`) : '-'} / ${resumen.fechaCobro ? formatearFecha(`${resumen.fechaCobro}T12:00:00`) : '-'}` },
-              { icono: Wallet, label: 'Banco / emisor', valor: `${resumen.banco || 'Sin banco'} / ${resumen.emisor || 'Sin emisor'}` }
-            ] : []).concat(resumen.facturaExternaLabel
-              ? [{ icono: FileText, label: 'Factura externa', valor: resumen.facturaExternaLabel }]
-              : []);
-            const dimensionesHojaRecibo = {
-              width: 'calc(210mm - 10mm)',
-              maxWidth: 'calc(210mm - 10mm)',
-              height: 'calc(297mm - 10mm)',
-              minHeight: 'calc(297mm - 10mm)'
-            };
-            const calcularPesoFilaRecibo = (item = {}) => {
-              const detalle = textoSeguroTrim(item.descripcion, 'Remito pendiente');
-              return 1 + Math.max(0, Math.ceil(detalle.length / 58) - 1) * 0.55;
-            };
-            const paginasRecibo = (() => {
-              const paginas = [];
-              let pagina = [];
-              let pesoPagina = 0;
-              filasRecibo.forEach((item) => {
-                const limite = paginas.length === 0 ? 7.8 : 15.5;
-                const peso = calcularPesoFilaRecibo(item);
-                if (pagina.length && pesoPagina + peso > limite) {
-                  paginas.push(pagina);
-                  pagina = [];
-                  pesoPagina = 0;
-                }
-                pagina.push(item);
-                pesoPagina += peso;
-              });
-              if (pagina.length) paginas.push(pagina);
-              return paginas.length ? paginas : [[]];
-            })();
-            const totalPaginasRecibo = paginasRecibo.length;
-            const renderFilasTablaRecibo = (filasPagina = [], paginaIndex = 0) => (
-              filasPagina.length ? filasPagina.map((item, index) => (
-                <tr key={`${item.cargoId || 'fila'}-${paginaIndex}-${index}`}>
-                  <td className="px-2 py-2.5 whitespace-nowrap align-top border-b border-slate-200 tabular-nums">{formatearFecha(item.fechaRemito || resumen.fechaPago)}</td>
-                  <td className="px-2 py-2.5 whitespace-nowrap align-top border-b border-slate-200 tabular-nums">{textoSeguroTrim(item.numeroRemito, '-')}</td>
-                  <td className="px-2 py-2.5 align-top leading-snug break-words border-b border-slate-200">{facturaDeItemRecibo(item) || '-'}</td>
-                  <td className="px-2 py-2.5 align-top leading-snug break-words border-b border-slate-200">
-                    {item.descripcion || 'Remito pendiente'}
-                    {Number(item.pendienteDespues || 0) > 0.009 && (
-                      <span className="ml-2 inline-flex px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[9px] font-black uppercase">Parcial</span>
-                    )}
-                  </td>
-                  <td className="px-2 py-2.5 text-right whitespace-nowrap align-top border-b border-slate-200 tabular-nums">{formatearDinero(Number(item.pendienteAntes || 0))}</td>
-                  <td className="px-2 py-2.5 text-right whitespace-nowrap align-top border-b border-slate-200 tabular-nums font-bold" style={{ color: '#18794e' }}>{formatearDinero(Number(item.aplicado || 0))}</td>
-                  <td className="px-2 py-2.5 text-right whitespace-nowrap align-top border-b border-slate-200 tabular-nums" style={{ color: Number(item.pendienteDespues || 0) > 0.009 ? '#c2410c' : '#18794e', fontWeight: 700 }}>{formatearDinero(Number(item.pendienteDespues || 0))}</td>
-                </tr>
-              )) : (
-                <tr>
-                  <td colSpan={7} className="px-3 py-8 text-center text-xs font-bold text-slate-500">
-                    Sin detalle aplicado para este recibo.
-                  </td>
-                </tr>
-              )
-            );
-            return (
-              <div className="bg-[#eef2f7] -m-4 sm:-m-5 p-3 sm:p-4 rounded-2xl space-y-3">
-                <div className="overflow-auto max-h-[calc(72*var(--sf-1vh,1vh))] rounded-2xl border border-slate-200 bg-slate-200/60 p-3">
-                  <div ref={reciboCobroPreviewRef} className="sf-hoja w-max mx-auto space-y-3">
-                    {paginasRecibo.map((filasPagina, paginaIndex) => {
-                      const esPrimeraPagina = paginaIndex === 0;
-                      return (
-                        <div
-                          key={`recibo-pagina-${paginaIndex}`}
-                          className="recibo-a4-sheet bg-white overflow-hidden border border-slate-200 flex flex-col text-slate-900 px-[52px] pt-11"
-                          style={dimensionesHojaRecibo}
-                        >
-                          {esPrimeraPagina ? (
-                            <>
-                              <div className="flex items-start justify-between gap-6">
-                                <div className="min-w-0">
-                                  {logoRecibo
-                                    ? <img src={logoRecibo} alt="" crossOrigin="anonymous" className="h-[50px] max-w-[200px] object-contain object-left" />
-                                    : <p className="text-[24px] leading-none font-extrabold tracking-tight text-black">{textoSeguroTrim(configuracion?.nombre, NOMBRE_EMPRESA_FALLBACK)}</p>}
-                                  <div className="mt-2.5 grid gap-px text-[10.5px] leading-snug text-slate-600">
-                                    {contactoNegocioRecibo.direccion ? <span>{contactoNegocioRecibo.direccion}</span> : null}
-                                    <span>{[contactoNegocioRecibo.whatsapp, contactoNegocioRecibo.correo, contactoNegocioRecibo.web].filter(Boolean).join(' · ')}</span>
-                                  </div>
-                                </div>
-                                <div className="text-right shrink-0">
-                                  <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Recibo de pago</p>
-                                  <p className="mt-1 text-[16px] font-bold tabular-nums">{resumen.numeroRecibo}</p>
-                                  <p className="mt-1 text-[10.5px] text-slate-600 tabular-nums">{formatearFecha(resumen.fechaPago)} · {formatearHora(resumen.fechaPago)} h · Emitido por {usuarioEmisorRecibo}</p>
-                                </div>
-                              </div>
-
-                              <div className="mt-9 mb-1.5">
-                                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Total cobrado</p>
-                                <p className="mt-1.5 mb-2.5 text-[60px] leading-[1.05] font-bold tracking-[-0.04em] tabular-nums whitespace-nowrap">{formatearDinero(resumen.montoCobro)}</p>
-                                <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold" style={estadoRecibo === 'Cuenta saldada' ? { color: '#18794e', background: '#e6f5ed' } : { color: '#c2410c', background: '#fff1e6' }}>
-                                  <i style={{ width: 6, height: 6, borderRadius: '50%', background: estadoRecibo === 'Cuenta saldada' ? '#18794e' : '#c2410c', display: 'inline-block' }} />
-                                  {estadoRecibo}
-                                </span>
-                              </div>
-
-                              <div className="mt-7 grid grid-cols-4" style={{ borderTop: '1px solid #0f1722' }}>
-                                {[
-                                  { k: 'Saldo anterior', v: formatearDinero(resumen.saldoAntes) },
-                                  { k: 'Abonado', v: `- ${formatearDinero(resumen.montoCobro)}`, c: '#18794e' },
-                                  { k: 'Saldo actual', v: formatearDinero(resumen.saldoDespues), c: resumen.saldoDespues > 0.009 ? '#c2410c' : undefined },
-                                  { k: 'Forma de pago', v: metodoLabel }
-                                ].map(({ k, v, c }) => (
-                                  <div key={k} className="py-3 pr-3 min-w-0">
-                                    <p className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-500 whitespace-nowrap">{k}</p>
-                                    <p className="mt-1 text-[13.5px] font-semibold tabular-nums whitespace-nowrap" style={c ? { color: c } : undefined}>{v}</p>
-                                  </div>
-                                ))}
-                              </div>
-
-                              <div className="mt-3 py-3.5 grid grid-cols-2 gap-4 border-y border-slate-200">
-                                <div className="min-w-0">
-                                  <p className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-500">Cliente</p>
-                                  <p className="mt-0.5 text-[16px] font-bold leading-tight break-words">{resumen.clienteNombre}</p>
-                                </div>
-                                <div className="min-w-0">
-                                  <p className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-500">Contacto</p>
-                                  <p className="mt-0.5 text-[13px] text-slate-800">WhatsApp {resumen.clienteWhatsapp || 'Sin teléfono'}</p>
-                                </div>
-                              </div>
-
-                              {metadatosRecibo.slice(1).length > 0 && (
-                                <div className="mt-2.5 grid gap-0.5 text-[11px] leading-snug text-slate-700">
-                                  {metadatosRecibo.slice(1).map(({ label, valor }, index) => (
-                                    <p key={`meta-recibo-${index}`}><span className="font-semibold">{label}:</span> {valor}</p>
-                                  ))}
-                                </div>
-                              )}
-
-                              <p className="mt-6 mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Detalle de la aplicación del pago</p>
-                            </>
-                          ) : (
-                            <div className="flex items-center justify-between gap-4 pb-3 mb-4 border-b border-slate-300">
-                              <p className="text-[14px] font-bold text-slate-900 truncate">{textoSeguroTrim(configuracion?.nombre, NOMBRE_EMPRESA_FALLBACK)}</p>
-                              <div className="min-w-0 text-center">
-                                <p className="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-slate-500">Continuación de detalle</p>
-                                <p className="text-[13px] font-bold text-slate-900 truncate">{resumen.clienteNombre}</p>
-                              </div>
-                              <p className="text-[13px] font-bold tabular-nums">{resumen.numeroRecibo}</p>
-                            </div>
-                          )}
-
-                          <table className="w-full text-[11px] table-fixed border-collapse">
-                            <colgroup>
-                              <col style={{ width: '11%' }} />
-                              <col style={{ width: '11%' }} />
-                              <col style={{ width: '15%' }} />
-                              <col style={{ width: '23%' }} />
-                              <col style={{ width: '13%' }} />
-                              <col style={{ width: '13%' }} />
-                              <col style={{ width: '14%' }} />
-                            </colgroup>
-                            <thead>
-                              <tr>
-                                {['Fecha', 'Remito', 'Factura', 'Detalle', 'Antes', 'Abonado', 'Ahora'].map((titulo, i) => (
-                                  <th key={titulo} className={`px-2 py-1.5 font-semibold uppercase tracking-[0.1em] text-[9.5px] whitespace-nowrap text-slate-500 ${i >= 4 ? 'text-right' : 'text-left'}`} style={{ borderBottom: '1px solid #0f1722' }}>{titulo}</th>
-                                ))}
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {renderFilasTablaRecibo(filasPagina, paginaIndex)}
-                            </tbody>
-                          </table>
-
-
-                          <div className="mt-auto py-6 flex items-center justify-between gap-3 text-[10px] text-slate-500">
-                            <span className="inline-flex items-center"><i style={{ display: 'inline-block', width: 18, height: 3, background: '#0aa5c8', marginRight: 8 }} />Constancia del pago registrado en cuenta corriente</span>
-                            <span className="whitespace-nowrap">Página {paginaIndex + 1} de {totalPaginasRecibo}</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="sf-receipt-preview-actions flex flex-wrap justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => ejecutarConCarga('Generando el recibo…', () => descargarReciboCobro(movimientoRecibo))}
-                    disabled={descargandoPdfVistaImpresion}
-                    className="sf-receipt-preview-pdf-button h-10 px-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all hover:-translate-y-0.5 text-[11px] font-black uppercase tracking-wide"
-                    title={descargandoPdfVistaImpresion ? 'Generando PDF' : 'Descargar PDF'}
-                    aria-label={descargandoPdfVistaImpresion ? 'Generando PDF' : 'Descargar PDF'}
-                  >
-                    {descargandoPdfVistaImpresion ? <Loader2 size={15} className="animate-spin" /> : <FileText size={15} />}
-                    PDF
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => capturarPantallaReciboCobro(movimientoRecibo)}
-                    disabled={descargandoImagenReciboCobro}
-                    className="w-10 h-10 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl flex items-center justify-center shadow-sm transition-all hover:-translate-y-0.5"
-                    title={descargandoImagenReciboCobro ? 'Capturando comprobante' : 'Descargar comprobante'}
-                    aria-label={descargandoImagenReciboCobro ? 'Capturando comprobante' : 'Descargar comprobante'}
-                  >
-                    {descargandoImagenReciboCobro ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
-                  </button>
-                </div>
-              </div>
-            );
-          })()}
-        </Modal>
-      )}
+      {ventanaReciboCobro}
 
       {modalActivo === 'imagen_recibo_cobro' && vistaImagenRecibo?.url && (
         <Modal
