@@ -1595,6 +1595,20 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-280',
+    fecha: '2026-12-25',
+    titulo: 'Rastreo de cheques renovado',
+    cambios: [
+      'Pantalla nueva: resumen por estado, cuándo se cobra lo que tenés en cartera, listado ordenable y una ficha con los datos, el recorrido y las fotos de cada cheque.',
+      'Estados reales: En cartera, Para depositar, Depositado, Cobrado, Entregado, Rechazado y Sin confirmar, con fecha, aclaración y quién lo marcó. Se pueden marcar varios juntos.',
+      'Los datos de un cheque se corrigen desde su ficha. Avisa si hay dos cheques con el mismo número y banco. PDF y Excel de cualquier listado.',
+      'Corregido: a los 30 días el sistema daba por depositado un cheque que nadie había depositado. Ahora queda «Sin confirmar».',
+      'Corregido: avisaba «cheque para cobrar hoy» por cheques ya entregados a proveedores, y un día de más en la cuenta de los días.',
+      'Corregido: un cheque cobrado se podía usar para pagar a un proveedor, y uno con la fecha cumplida pero vigente no aparecía.',
+      'Corregido: al editar una venta con cheque se perdía si estaba cobrado o entregado.'
+    ]
+  },
+  {
     version: '2026.12.22-279',
     fecha: '2026-12-25',
     titulo: 'No se vende con la caja cerrada',
@@ -5090,6 +5104,27 @@ const diasEntreFechasInput = (desde = '', hasta = '') => (
     ? Math.round((new Date(`${hasta}T12:00:00`) - new Date(`${desde}T12:00:00`)) / MS_POR_DIA)
     : null
 );
+const DIAS_PRESENTACION_CHEQUE = 30;
+const ESTADOS_CHEQUE = { cartera: 'En cartera', depositar: 'Para depositar', depositado: 'Depositado', cobrado: 'Cobrado', entregado: 'Entregado a proveedor', rechazado: 'Rechazado', sin_confirmar: 'Sin confirmar' };
+const ACCIONES_CHEQUE = {
+  depositado: { titulo: 'Depositar', boton: 'Depositar', etiqueta: 'Banco o cuenta', ayuda: 'Queda como depositado hasta que confirmes que se acreditó.' },
+  cobrado: { titulo: 'Marcar como cobrado', boton: 'Marcar cobrado', etiqueta: 'Aclaración', ayuda: 'La plata ya entró. El cheque sale de la cartera.' },
+  rechazado: { titulo: 'Marcar como rechazado', boton: 'Marcar rechazado', etiqueta: 'Motivo', ayuda: 'Queda registrado el rechazo. La deuda del cliente no cambia sola: cargala desde su cuenta corriente.' },
+  deshacer: { titulo: 'Deshacer el último paso', boton: 'Deshacer', etiqueta: '', ayuda: 'El cheque vuelve al estado que tenía antes.' }
+};
+const sumarDiasAFechaInput = (fecha = '', dias = 0) => {
+  const base = new Date(`${fecha}T12:00:00`);
+  base.setDate(base.getDate() + dias);
+  return obtenerFechaInputLocal(base);
+};
+const plazoCheque = (registro) => {
+  const { estado, diasHastaCobro: cobro, diasHastaVencimiento: vence } = registro;
+  if (cobro === null) return 'Sin fecha de cobro';
+  if (estado === 'cartera') return cobro === 1 ? 'Se cobra mañana' : `Se cobra en ${formatearTextoDias(cobro)}`;
+  if (estado === 'depositar') return vence === 0 ? 'Último día para depositar' : `${cobro === 0 ? 'Se cobra hoy' : `Quedan ${formatearTextoDias(vence)}`}`;
+  if (estado === 'sin_confirmar') return `Venció hace ${formatearTextoDias(-vence)}`;
+  return '';
+};
 const textoVencimiento = (fecha = '') => {
   const dias = diasEntreFechasInput(obtenerFechaInputLocal(), fecha);
   if (dias === null) return '';
@@ -6849,7 +6884,14 @@ function AppInterna() {
     if (modalActivo !== 'punto_venta' && asignacionVendedorPuntoVentaAbierta) setAsignacionVendedorPuntoVentaAbierta(false);
   }, [modalActivo, asignacionVendedorPuntoVentaAbierta]);
   const [busquedaRastreoCheques, setBusquedaRastreoCheques] = useState('');
-  const [filtroEstadoRastreoCheques, setFiltroEstadoRastreoCheques] = useState('todos');
+  const [filtroEstadoRastreoCheques, setFiltroEstadoRastreoCheques] = useState('en_mano');
+  const [tipoRastreoCheques, setTipoRastreoCheques] = useState('');
+  const [ordenRastreoCheques, setOrdenRastreoCheques] = useState({ campo: 'fechaCobro', asc: true });
+  const [chequeActivoId, setChequeActivoId] = useState('');
+  const [chequesMarcados, setChequesMarcados] = useState([]);
+  const [accionCheque, setAccionCheque] = useState(null);
+  const [edicionCheque, setEdicionCheque] = useState(null);
+  const [fotoCheque, setFotoCheque] = useState(null);
   const [rastreoVista, setRastreoVista] = useState('cartera');
   const [filtroInformeEntregados, setFiltroInformeEntregados] = useState({ proveedor: '', desde: '', hasta: '' });
   const [busquedaAvanzada, setBusquedaAvanzada] = useState({ tipo: 'cliente', texto: '' });
@@ -6869,7 +6911,6 @@ function AppInterna() {
   const [cantidadesReponer, setCantidadesReponer] = useState({});
   const [minimosNuevos, setMinimosNuevos] = useState({});
   const [guardandoMinimos, setGuardandoMinimos] = useState(false);
-  const [rastreoChequesAbiertos, setRastreoChequesAbiertos] = useState({});
 
   const [formData, setFormData] = useState({ monto: '', efectivo: '', cheques: '', tieneCheques: false, descripcion: '', metodoPago: 'efectivo', detallesPago: {}, impactaCajaReportes: true });
   const [montoCierreReal, setMontoCierreReal] = useState('');
@@ -9074,6 +9115,7 @@ function AppInterna() {
     });
   };
 
+  const hoyInput = obtenerFechaInputLocal();
   const obtenerRegistrosRastreoCheques = useMemo(() => {
     // Un cheque entregado queda registrado en el pago al proveedor (pagos_proveedores.chequesRecibidosIds).
     // Se toma de ahí además de la marca guardada en el cheque, para que figure aunque esa marca no se haya podido escribir.
@@ -9094,9 +9136,10 @@ function AppInterna() {
           detalles.cliente,
           textoSeguroTrim(recibo.clienteNombre, textoSeguroTrim(clienteDoc?.nombre, textoSeguroTrim(detalles.clienteNombre, 'Sin cliente')))
         );
+        // En una venta el número de comprobante es el del remito, no el del cheque.
         const numeroCheque = textoSeguroTrim(
           detalles.numeroCheque,
-          textoSeguroTrim(detalles.numeroComprobante, textoSeguroTrim(detalles.comprobante, textoSeguroTrim(detalles.referencia, '')))
+          mov.tipo === 'venta' ? '' : textoSeguroTrim(detalles.numeroComprobante, textoSeguroTrim(detalles.comprobante, textoSeguroTrim(detalles.referencia, '')))
         );
         const itemsAplicados = Array.isArray(recibo.itemsAplicados) ? recibo.itemsAplicados : [];
         const remitosProveedorTexto = textoSeguroTrim(detalles.pedidoCompraNumero, Array.isArray(detalles.pedidoCompraIds) && detalles.pedidoCompraIds.length ? detalles.pedidoCompraIds.join(', ') : '');
@@ -9105,14 +9148,20 @@ function AppInterna() {
           : textoSeguroTrim(remitosProveedorTexto, textoSeguroTrim(detalles.numeroComprobante, textoSeguroTrim(mov.descripcion, '')));
         const adjuntos = obtenerAdjuntosChequeMovimiento(mov);
         const fechaCobroValor = textoSeguroTrim(detalles.fechaCobro, textoSeguroTrim(recibo.fechaCobro, ''));
-        const fechaCobroDate = fechaCobroValor ? new Date(`${fechaCobroValor}T23:59:59`) : null;
-        const fechaVencimientoDate = fechaCobroDate && !Number.isNaN(fechaCobroDate.getTime()) ? new Date(fechaCobroDate.getTime() + (30 * MS_POR_DIA)) : null;
-        const diasHastaCobro = fechaCobroDate && !Number.isNaN(fechaCobroDate.getTime()) ? Math.max(0, Math.ceil((fechaCobroDate.getTime() - Date.now()) / MS_POR_DIA)) : null;
-        const diasHastaVencimiento = fechaVencimientoDate && !Number.isNaN(fechaVencimientoDate.getTime()) ? Math.ceil((fechaVencimientoDate.getTime() - Date.now()) / MS_POR_DIA) : null;
-        const vencido = diasHastaVencimiento !== null && diasHastaVencimiento < 0;
+        // Los días se cuentan por fecha, no por hora: el que se cobra hoy da 0.
+        const fechaCobroOk = esFechaInputValida(fechaCobroValor);
+        const fechaVencimiento = fechaCobroOk ? sumarDiasAFechaInput(fechaCobroValor, DIAS_PRESENTACION_CHEQUE) : '';
+        const diasHastaCobro = fechaCobroOk ? diasEntreFechasInput(hoyInput, fechaCobroValor) : null;
+        const diasHastaVencimiento = fechaCobroOk ? diasEntreFechasInput(hoyInput, fechaVencimiento) : null;
         const pagoEntrega = pagoPorCheque.get(mov.id) || null;
         const entregadoProveedor = Boolean(detalles.entregadoAProveedor || detalles.proveedorEntregaId || pagoEntrega);
-        const estadoCheque = detalles.estadoChequeManual === 'cobrado' ? 'Cobrado' : (entregadoProveedor ? 'Entregado a proveedor' : (vencido ? 'Depositado' : 'Disponible'));
+        // Nunca se da por depositado un cheque solo porque pasó el tiempo.
+        const manual = ['depositado', 'cobrado', 'rechazado'].includes(detalles.estadoChequeManual) ? detalles.estadoChequeManual : '';
+        const estado = ['cobrado', 'rechazado'].includes(manual) ? manual
+          : entregadoProveedor ? 'entregado'
+            : manual || (diasHastaVencimiento !== null && diasHastaVencimiento < 0 ? 'sin_confirmar'
+              : (diasHastaCobro !== null && diasHastaCobro <= 0 ? 'depositar' : 'cartera'));
+        const historial = Array.isArray(detalles.historialCheque) ? detalles.historialCheque : [];
         const aplicacionesEntrega = Array.isArray(pagoEntrega?.aplicacionesComprobantes) ? pagoEntrega.aplicacionesComprobantes : [];
         const remitosEntregaTexto = aplicacionesEntrega.length
           ? aplicacionesEntrega.map((aplicacion) => `${aplicacion.comprobante || aplicacion.pedidoCompraNumero || '-'} (${formatearDinero(Number(aplicacion.montoAplicado || 0))})`).join(', ')
@@ -9134,12 +9183,14 @@ function AppInterna() {
           fechaEntrega: textoSeguroTrim(detalles.fechaEntregaProveedor, textoSeguroTrim(pagoEntrega?.fecha, '')),
           remitosEntregaTexto,
           pagoProveedorId: textoSeguroTrim(detalles.pagoProveedorId, textoSeguroTrim(pagoEntrega?.id, '')),
-          diasRestantes: diasHastaCobro,
+          cuit: textoSeguroTrim(detalles.cuitEmisor, ''),
           diasHastaCobro,
           diasHastaVencimiento,
-          fechaVencimiento: fechaVencimientoDate ? fechaVencimientoDate.toISOString() : '',
-          estadoCheque,
-          cobradoManualmente: detalles.estadoChequeManual === 'cobrado',
+          fechaVencimiento,
+          estado,
+          estadoManual: manual,
+          estadoCheque: ESTADOS_CHEQUE[estado],
+          historial: historial.length || !manual ? historial : [{ estado: manual, fecha: textoSeguroTrim(detalles.fechaCobroManual, '').slice(0, 10) }],
           monto: Math.max(0, Number(mov.monto || recibo.cobroTotal || 0)),
           descripcion: textoSeguroTrim(mov.descripcion, 'Cheque recibido'),
           remitosTexto,
@@ -9148,39 +9199,61 @@ function AppInterna() {
         };
       })
       .sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
-  }, [movimientos, clientes, pagosProveedores]);
+  }, [movimientos, clientes, pagosProveedores, hoyInput]);
 
-  const claseEstadoRastreoCheque = (registro) => (
-    registro?.estadoCheque === 'Entregado a proveedor' ? 'entregado'
-      : (['Depositado', 'Cobrado'].includes(registro?.estadoCheque) ? 'depositado' : 'vigente')
-  );
+  // Mismo número y mismo banco en dos cobros: casi siempre es el mismo cheque cargado dos veces.
+  const chequesRepetidos = useMemo(() => {
+    const vistos = new Map();
+    obtenerRegistrosRastreoCheques.forEach((registro) => {
+      const numero = String(registro.numeroCheque || '').replace(/\D/g, '').replace(/^0+/, '');
+      if (!numero) return;
+      const clave = `${numero}|${normalizarTextoBusqueda(registro.banco)}`;
+      vistos.set(clave, [...(vistos.get(clave) || []), registro.id]);
+    });
+    return new Set(Array.from(vistos.values()).filter((ids) => ids.length > 1).flat());
+  }, [obtenerRegistrosRastreoCheques]);
 
   const registrosRastreoChequesFiltrados = useMemo(() => {
     const query = textoSeguroTrim(busquedaRastreoChequesDiferida, '');
+    const { campo, asc } = ordenRastreoCheques;
+    const valor = (registro) => (campo === 'monto' ? registro.monto : campo === 'cliente' ? normalizarTextoBusqueda(registro.clienteNombre) : campo === 'fecha' ? new Date(registro.fecha).getTime() : registro.fechaCobro);
     return obtenerRegistrosRastreoCheques.filter((registro) => {
-      if (filtroEstadoRastreoCheques !== 'todos' && claseEstadoRastreoCheque(registro) !== filtroEstadoRastreoCheques) return false;
-      if (!query) return true;
-      return coincideBusquedaCompuesta([
-        registro.numeroCheque,
-        registro.clienteNombre,
-        registro.titular,
-        registro.banco,
-        registro.descripcion,
-        registro.remitosTexto,
-        formatearDinero(registro.monto)
-      ], query);
+      if (tipoRastreoCheques && registro.tipo !== tipoRastreoCheques) return false;
+      // Al buscar se mira en todos los estados: si no, un cheque cobrado parece no existir.
+      if (query) {
+        return coincideBusquedaCompuesta([
+          registro.numeroCheque, registro.clienteNombre, registro.titular, registro.cuit, registro.banco, registro.proveedorEntrega,
+          registro.descripcion, registro.remitosTexto, registro.estadoCheque, formatearDinero(registro.monto)
+        ], query);
+      }
+      if (filtroEstadoRastreoCheques === 'todos') return true;
+      if (filtroEstadoRastreoCheques === 'en_mano') return ['cartera', 'depositar'].includes(registro.estado);
+      return registro.estado === filtroEstadoRastreoCheques;
+    }).sort((a, b) => {
+      const x = valor(a); const y = valor(b);
+      if (x === y) return new Date(b.fecha) - new Date(a.fecha);
+      if (x === '' || y === '') return x === '' ? 1 : -1;
+      return (x > y ? 1 : -1) * (asc ? 1 : -1);
     });
-  }, [obtenerRegistrosRastreoCheques, busquedaRastreoChequesDiferida, filtroEstadoRastreoCheques]);
+  }, [obtenerRegistrosRastreoCheques, busquedaRastreoChequesDiferida, filtroEstadoRastreoCheques, tipoRastreoCheques, ordenRastreoCheques]);
 
   const resumenRastreoCheques = useMemo(() => {
-    const resumen = { total: 0, importe: 0, vigente: { cantidad: 0, importe: 0 }, depositado: { cantidad: 0, importe: 0 }, entregado: { cantidad: 0, importe: 0 } };
+    const resumen = Object.fromEntries(['todos', 'en_mano', ...Object.keys(ESTADOS_CHEQUE)].map((clave) => [clave, { cantidad: 0, importe: 0 }]));
+    const agenda = [
+      { clave: 'ya', etiqueta: 'Hoy o antes', hasta: 0 }, { clave: 'd7', etiqueta: 'En 7 días', hasta: 7 }, { clave: 'd15', etiqueta: '8 a 15 días', hasta: 15 },
+      { clave: 'd30', etiqueta: '16 a 30 días', hasta: 30 }, { clave: 'd60', etiqueta: '31 a 60 días', hasta: 60 }, { clave: 'mas', etiqueta: 'Más de 60', hasta: Infinity }
+    ].map((tramo) => ({ ...tramo, importe: 0, cantidad: 0 }));
+    let proximoVencimiento = null;
     obtenerRegistrosRastreoCheques.forEach((registro) => {
-      const clase = claseEstadoRastreoCheque(registro);
-      const monto = Math.max(0, Number(registro?.monto || 0));
-      resumen.total += 1; resumen.importe += monto;
-      resumen[clase].cantidad += 1; resumen[clase].importe += monto;
+      const enMano = ['cartera', 'depositar'].includes(registro.estado);
+      ['todos', registro.estado, enMano && 'en_mano'].filter(Boolean).forEach((clave) => { resumen[clave].cantidad += 1; resumen[clave].importe += registro.monto; });
+      if (enMano && registro.diasHastaCobro !== null) {
+        const tramo = agenda.find((t) => registro.diasHastaCobro <= t.hasta);
+        tramo.importe += registro.monto; tramo.cantidad += 1;
+      }
+      if (registro.estado === 'depositar' && (proximoVencimiento === null || registro.diasHastaVencimiento < proximoVencimiento)) proximoVencimiento = registro.diasHastaVencimiento;
     });
-    return resumen;
+    return { ...resumen, agenda, proximoVencimiento };
   }, [obtenerRegistrosRastreoCheques]);
 
   const informeChequesEntregados = useMemo(() => {
@@ -9276,10 +9349,9 @@ function AppInterna() {
 
   const chequesDisponiblesParaPagoProveedor = useMemo(() => (
     obtenerRegistrosRastreoCheques.filter((registro) => {
-      const fechaCobro = registro.fechaCobro ? new Date(`${registro.fechaCobro}T23:59:59`) : null;
-      const vigente = !fechaCobro || Number.isNaN(fechaCobro.getTime()) || fechaCobro.getTime() >= Date.now();
+      // Hasta 30 días después de la fecha de cobro el cheque todavía se puede entregar.
       const seleccionadoActual = (formPagoProveedor?.chequesRecibidosIds || []).includes(registro.id);
-      return vigente && registro.monto > 0 && (!registro.entregadoAProveedor || seleccionadoActual);
+      return registro.monto > 0 && (seleccionadoActual || ['cartera', 'depositar'].includes(registro.estado));
     })
   ), [obtenerRegistrosRastreoCheques, formPagoProveedor?.chequesRecibidosIds]);
 
@@ -9291,19 +9363,94 @@ function AppInterna() {
     ], query));
   }, [chequesDisponiblesParaPagoProveedor, busquedaChequesPagoProveedor]);
 
-  const cambiarEstadoChequeManual = async (registro = null, cobrado = true) => {
-    if (!registro?.movimiento?.id) return;
-    const detalles = { ...(registro.movimiento.detallesPago || {}) };
-    if (cobrado) {
-      detalles.estadoChequeManual = 'cobrado';
-      detalles.fechaCobroManual = new Date().toISOString();
-    } else {
-      delete detalles.estadoChequeManual;
-      delete detalles.fechaCobroManual;
-    }
-    await updateDoc(doc(db, 'movimientos', registro.movimiento.id), { detallesPago: limpiarDatoFirestore(detalles) });
+  const accionesPosiblesCheque = (registro) => [
+    ['cartera', 'depositar', 'sin_confirmar'].includes(registro?.estado) && 'depositado',
+    !['cobrado', 'rechazado'].includes(registro?.estado) && 'cobrado',
+    !['rechazado'].includes(registro?.estado) && 'rechazado',
+    registro?.estadoManual && 'deshacer'
+  ].filter(Boolean);
+  const abrirAccionCheque = (tipo, registros = []) => {
     setMenuContextualCheque(null);
-    await notificarSistema(cobrado ? 'El cheque fue marcado como cobrado manualmente.' : 'Se deshizo el estado cobrado del cheque.', { tipo: 'success', titulo: 'Estado actualizado' });
+    setAccionCheque({ tipo, registros, fecha: obtenerFechaInputLocal(), detalle: '', guardando: false });
+  };
+  // «deshacer» vuelve al estado anterior; el resto agrega un paso al historial.
+  const guardarAccionCheque = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    if (!accionCheque || accionCheque.guardando) return;
+    const { tipo, registros, fecha, detalle } = accionCheque;
+    if (tipo !== 'deshacer' && (!esFechaInputValida(fecha) || fecha > obtenerFechaInputLocal())) {
+      await notificarSistema('La fecha no puede ser posterior a hoy.', { tipo: 'warning', titulo: 'Revisá la fecha' });
+      return;
+    }
+    setAccionCheque((prev) => ({ ...prev, guardando: true }));
+    try {
+      await Promise.all(registros.map((registro) => {
+        const detalles = { ...(registro.movimiento.detallesPago || {}) };
+        const historial = tipo === 'deshacer'
+          ? registro.historial.slice(0, -1)
+          : [...registro.historial, { estado: tipo, fecha, detalle: textoSeguroTrim(detalle, ''), usuario: usuarioActual?.nombre || usuarioActual?.username || '' }];
+        const actual = historial[historial.length - 1] || null;
+        detalles.historialCheque = historial;
+        if (actual) detalles.estadoChequeManual = actual.estado; else delete detalles.estadoChequeManual;
+        if (actual?.estado === 'cobrado') detalles.fechaCobroManual = actual.fecha; else delete detalles.fechaCobroManual;
+        return updateDoc(doc(db, 'movimientos', registro.id), { detallesPago: limpiarDatoFirestore(detalles) });
+      }));
+      setAccionCheque(null);
+      setChequesMarcados([]);
+    } catch (error) {
+      console.error('No se pudo cambiar el estado del cheque', error);
+      setAccionCheque((prev) => (prev ? { ...prev, guardando: false } : prev));
+      await notificarSistema('No se pudo guardar el cambio. Revisá la conexión e intentá de nuevo.', { tipo: 'error', titulo: 'Cheque sin cambios' });
+    }
+  };
+
+  const guardarDatosCheque = async (e) => {
+    e.preventDefault();
+    if (!edicionCheque || edicionCheque.guardando) return;
+    const { registro, numeroCheque, banco, emisor, cuitEmisor, fechaEmision, fechaCobro } = edicionCheque;
+    if (fechaEmision && fechaCobro && fechaCobro < fechaEmision) {
+      await notificarSistema('La fecha de cobro no puede ser anterior a la de emisión.', { tipo: 'warning', titulo: 'Revisá las fechas' });
+      return;
+    }
+    setEdicionCheque((prev) => ({ ...prev, guardando: true }));
+    try {
+      await updateDoc(doc(db, 'movimientos', registro.id), { detallesPago: limpiarDatoFirestore({ ...(registro.movimiento.detallesPago || {}), numeroCheque: numeroCheque.trim(), banco: banco.trim(), emisor: emisor.trim(), cuitEmisor: cuitEmisor.trim(), fechaEmision, fechaCobro }) });
+      setEdicionCheque(null);
+    } catch (error) {
+      console.error('No se pudieron guardar los datos del cheque', error);
+      setEdicionCheque((prev) => (prev ? { ...prev, guardando: false } : prev));
+      await notificarSistema('No se pudieron guardar los datos del cheque.', { tipo: 'error', titulo: 'No se guardó' });
+    }
+  };
+
+  const tituloListadoCheques = () => (textoSeguroTrim(busquedaRastreoCheques, '') ? `Búsqueda: ${busquedaRastreoCheques.trim()}` : ({ todos: 'Todos los cheques', en_mano: 'Cheques en cartera', depositar: 'Cheques para depositar' })[filtroEstadoRastreoCheques] || `Cheques: ${ESTADOS_CHEQUE[filtroEstadoRastreoCheques].toLowerCase()}`);
+  const filasListadoCheques = () => registrosRastreoChequesFiltrados.map((registro) => [
+    registro.fechaCobro ? formatearFechaInputLocal(registro.fechaCobro) : '', registro.tipo === 'echeq' ? 'E-Cheq' : 'Cheque', registro.numeroCheque, registro.banco, registro.titular, registro.cuit,
+    registro.clienteNombre, formatearFecha(registro.fecha), registro.estadoCheque, registro.proveedorEntrega
+  ]);
+  const exportarExcelListadoCheques = () => descargarCsvSimple(`cheques_${obtenerFechaInputLocal()}.csv`, [
+    ['Fecha de cobro', 'Tipo', 'N° cheque', 'Banco', 'Emisor', 'CUIT', 'Cliente', 'Recibido', 'Estado', 'Entregado a', 'Importe'],
+    ...filasListadoCheques().map((fila, i) => [...fila, numeroParaPlanilla(registrosRastreoChequesFiltrados[i].monto)])
+  ]);
+  const generarPdfListadoCheques = async () => {
+    const docPdf = crearPdfA4('landscape', { titulo: 'Cheques' });
+    const total = registrosRastreoChequesFiltrados.reduce((acc, registro) => acc + registro.monto, 0);
+    dibujarEncabezadoDocumentoApp(docPdf, { tipo: tituloListadoCheques(), numero: '', lineasDoc: [`Emitido: ${formatearFecha(new Date())} ${formatearHora(new Date())}`, `${registrosRastreoChequesFiltrados.length} cheque(s) por ${formatearDinero(total)}`.replace(/\u00a0/g, ' ')] });
+    autoTable(docPdf, {
+      startY: 44,
+      head: [['Cobro', 'Tipo', 'N° cheque', 'Banco', 'Emisor', 'CUIT', 'Cliente', 'Recibido', 'Estado', 'Entregado a', { content: 'Importe', styles: { halign: 'right' } }]],
+      body: filasListadoCheques().map((fila, i) => [...fila.map((valor) => valor || '-'), formatearDinero(registrosRastreoChequesFiltrados[i].monto).replace(/\u00a0/g, ' ')]),
+      foot: [['Total', '', '', '', '', '', '', '', '', '', { content: formatearDinero(total).replace(/\u00a0/g, ' '), styles: { halign: 'right' } }]], showFoot: 'lastPage',
+      footStyles: { fillColor: [244, 246, 247], textColor: [17, 24, 39], fontStyle: 'bold' },
+      styles: { fontSize: 8, cellPadding: 1.8, overflow: 'linebreak' }, columnStyles: { 10: { halign: 'right', overflow: 'visible' } }, rowPageBreak: 'avoid',
+      margin: { left: 10, right: 10, bottom: 14 }
+    });
+    const paginas = docPdf.getNumberOfPages();
+    for (let pagina = 1; pagina <= paginas; pagina += 1) {
+      docPdf.setPage(pagina); docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(8); docPdf.setTextColor(90, 100, 112);
+      docPdf.text(`Página ${pagina} de ${paginas}`, 287, 204, { align: 'right' });
+    }
+    guardarPdfConPreview(docPdf, `cheques_${obtenerFechaInputLocal()}.pdf`);
   };
 
   const generarPdfRastreoCheque = async (registro = null) => {
@@ -9327,6 +9474,10 @@ function AppInterna() {
         ['Fecha emisión', registro.fechaEmision ? formatearFecha(`${registro.fechaEmision}T12:00:00`) : '-'],
         ['Fecha cobro', registro.fechaCobro ? formatearFecha(`${registro.fechaCobro}T12:00:00`) : '-'],
         ['Importe recibido', formatearDinero(registro.monto)],
+        ['CUIT', registro.cuit || '-'],
+        ['Estado', registro.estadoCheque],
+        ...registro.historial.map((paso) => [`${ESTADOS_CHEQUE[paso.estado] || paso.estado}`, [formatearFechaInputLocal(paso.fecha), paso.detalle, paso.usuario].filter(Boolean).join(' · ')]),
+        ...(registro.entregadoAProveedor ? [['Entregado a', [registro.proveedorEntrega, registro.fechaEntrega && formatearFecha(registro.fechaEntrega), registro.remitosEntregaTexto].filter(Boolean).join(' · ')]] : []),
         ['Movimiento', registro.descripcion || '-'],
         ['Aplicación', registro.remitosTexto || '-']
       ],
@@ -11842,7 +11993,8 @@ function AppInterna() {
     const alertas = [];
     const hoy = obtenerFechaInputLocal();
     obtenerRegistrosRastreoCheques.forEach((cheque) => {
-      if (['Depositado', 'Cobrado'].includes(cheque.estadoCheque)) return;
+      // Solo los que siguen en la mano: antes también avisaba por los entregados a proveedores.
+      if (!['cartera', 'depositar'].includes(cheque.estado)) return;
       if (cheque.fechaCobro === hoy) alertas.push({ id: `cheque-cobro-${cheque.id}`, prioridad: 'urgente', vista: 'rastreo', titulo: 'Cheque para cobrar hoy', detalle: `${cheque.clienteNombre} · ${formatearDinero(cheque.monto)}` });
       if (cheque.diasHastaVencimiento !== null && cheque.diasHastaVencimiento >= 0 && cheque.diasHastaVencimiento <= 10) alertas.push({ id: `cheque-vencimiento-${cheque.id}`, prioridad: cheque.diasHastaVencimiento <= 3 ? 'urgente' : 'atencion', vista: 'rastreo', titulo: `Cheque vence en ${cheque.diasHastaVencimiento} día(s)`, detalle: `${cheque.numeroCheque ? `N° ${cheque.numeroCheque} · ` : ''}${cheque.clienteNombre}` });
     });
@@ -14551,7 +14703,10 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
           cuitEmisor: textoSeguroTrim(formPuntoVenta.cheque.cuit, ''),
           fechaEmision: esFechaInputValida(formPuntoVenta.cheque.fechaEmision) ? formPuntoVenta.cheque.fechaEmision : '',
           fechaCobro: textoSeguroTrim(formPuntoVenta.cheque.fechaCobro, ''),
-          adjuntos: (Array.isArray(formPuntoVenta.cheque.adjuntos) ? formPuntoVenta.cheque.adjuntos : []).slice(0, 2)
+          adjuntos: (Array.isArray(formPuntoVenta.cheque.adjuntos) ? formPuntoVenta.cheque.adjuntos : []).slice(0, 2),
+          // Corregir la venta no puede borrar qué pasó después con el cheque.
+          ...Object.fromEntries(['estadoChequeManual', 'fechaCobroManual', 'historialCheque', 'entregadoAProveedor', 'proveedorEntrega', 'proveedorEntregaId', 'pagoProveedorId', 'pedidoCompraNumero', 'pedidoCompraIds', 'fechaEntregaProveedor']
+            .filter((clave) => movimientoOriginal?.detallesPago?.[clave] !== undefined).map((clave) => [clave, movimientoOriginal.detallesPago[clave]]))
         } : {}),
         ...(usaTarjetaManualVenta ? {
           tarjetaManual: true,
@@ -32816,7 +32971,7 @@ function obtenerCategoriaProducto(producto) {
     if (!menuContextualCheque) return null;
     const margen = 12;
     const ancho = 220;
-    const alto = 92;
+    const alto = 170;
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
     return { left: Math.max(margen, Math.min(menuContextualCheque.x, vw - ancho - margen)), top: Math.max(margen, Math.min(menuContextualCheque.y, vh - alto - margen)) };
@@ -38622,7 +38777,7 @@ function obtenerCategoriaProducto(producto) {
                                   <td>{registro.clienteNombre}</td>
                                   <td className="sf-nowrap">{registro.fechaCobro ? formatearFecha(`${registro.fechaCobro}T12:00:00`) : <span className="sf-muted">Sin fecha</span>}</td>
                                   <td>{registro.remitosEntregaTexto || <span className="sf-muted">Pago general</span>}</td>
-                                  <td><span className={`sf-trk-state is-${registro.estadoCheque === 'Cobrado' ? 'depositado' : 'entregado'}`}>{registro.estadoCheque}</span></td>
+                                  <td><span className={`sf-trk-state is-${registro.estado}`}>{registro.estadoCheque}</span></td>
                                   <td className="sf-r sf-trk-amount">{formatearDinero(registro.monto)}</td>
                                 </tr>
                               ))}
@@ -38636,105 +38791,200 @@ function obtenerCategoriaProducto(producto) {
               </>
             ) : (
               <>
-            <div className="sf-trk-kpis shrink-0">
+            <div className="sf-ch-resumen shrink-0">
               {[
-                { clave: 'todos', etiqueta: 'Todos los cheques', cantidad: resumenRastreoCheques.total, importe: resumenRastreoCheques.importe },
-                { clave: 'vigente', etiqueta: 'En cartera', cantidad: resumenRastreoCheques.vigente.cantidad, importe: resumenRastreoCheques.vigente.importe },
-                { clave: 'entregado', etiqueta: 'Entregados a proveedor', cantidad: resumenRastreoCheques.entregado.cantidad, importe: resumenRastreoCheques.entregado.importe },
-                { clave: 'depositado', etiqueta: 'Depositados / cobrados', cantidad: resumenRastreoCheques.depositado.cantidad, importe: resumenRastreoCheques.depositado.importe }
-              ].map((tarjeta) => (
-                <button key={`trk-kpi-${tarjeta.clave}`} type="button" aria-pressed={filtroEstadoRastreoCheques === tarjeta.clave} onClick={() => setFiltroEstadoRastreoCheques(tarjeta.clave)} className={`sf-trk-kpi ${filtroEstadoRastreoCheques === tarjeta.clave ? 'is-active' : ''}`}>
-                  <span>{tarjeta.etiqueta}</span>
-                  <strong>{formatearDinero(tarjeta.importe)}</strong>
-                  <em>{tarjeta.cantidad} cheque(s)</em>
+                ['en_mano', 'En cartera', 'Todavía en tu mano'],
+                ['depositar', 'Para depositar', resumenRastreoCheques.proximoVencimiento === null ? 'Con la fecha cumplida' : (resumenRastreoCheques.proximoVencimiento === 0 ? 'Uno vence hoy' : `El primero vence en ${formatearTextoDias(resumenRastreoCheques.proximoVencimiento)}`)],
+                ['depositado', 'Depositados', 'Falta confirmar que entró la plata'],
+                ['rechazado', 'Rechazados', 'Para reclamar al cliente'],
+                ['sin_confirmar', 'Sin confirmar', 'Vencidos y sin marcar']
+              ].map(([clave, etiqueta, detalle]) => (
+                <button key={clave} type="button" aria-pressed={filtroEstadoRastreoCheques === clave && !busquedaRastreoCheques.trim()} onClick={() => { setFiltroEstadoRastreoCheques(clave); setBusquedaRastreoCheques(''); }} className={`sf-ch-kpi is-${clave} ${filtroEstadoRastreoCheques === clave && !busquedaRastreoCheques.trim() ? 'is-active' : ''} ${resumenRastreoCheques[clave].cantidad ? '' : 'is-cero'}`}>
+                  <span>{etiqueta} <b>{resumenRastreoCheques[clave].cantidad}</b></span>
+                  <strong>{formatearDinero(resumenRastreoCheques[clave].importe)}</strong>
+                  <em>{detalle}</em>
                 </button>
               ))}
+              <div className="sf-ch-agenda">
+                <span>Cuándo se cobra lo que tenés en cartera</span>
+                <div>
+                  {(() => {
+                    const maximo = Math.max(1, ...resumenRastreoCheques.agenda.map((tramo) => tramo.importe));
+                    return resumenRastreoCheques.agenda.map((tramo) => (
+                      <div key={tramo.clave} title={`${tramo.cantidad} cheque(s) · ${formatearDinero(tramo.importe)}`}>
+                        <b>{tramo.importe > 0 ? formatearDinero(tramo.importe).replace(/,\d{2}$/, '') : '—'}</b>
+                        <i style={{ height: `${tramo.importe > 0 ? Math.max(3, (tramo.importe / maximo) * 34) : 1}px` }} />
+                        <small>{tramo.etiqueta}</small>
+                      </div>
+                    ));
+                  })()}
+                </div>
+              </div>
             </div>
 
-            <div className="sf-trk-panel flex flex-1 min-h-0 flex-col overflow-hidden">
-              <div className="sf-trk-panel-head shrink-0">
-                <h3>Listado de cheques</h3>
-                <span>{registrosRastreoChequesFiltrados.length}</span>
-              </div>
-              {registrosRastreoChequesFiltrados.length === 0 ? (
-                <div className="sf-trk-empty"><Search size={26} /><p>No se encontraron cheques con ese criterio.</p></div>
-              ) : (
-                <div className="sf-tracking-list sf-trk-scroll flex-1 min-h-0 overflow-auto">
-                  <table className="sf-trk-table">
-                    <thead>
-                      <tr>
-                        <th></th><th>Tipo</th><th>Recibido</th><th>Cliente</th><th>N° cheque</th><th>Titular / banco</th><th>Cobro</th><th>Estado</th><th className="sf-r">Importe</th><th className="sf-r"></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {registrosRastreoChequesFiltrados.map((registro) => {
-                        const abierto = Boolean(rastreoChequesAbiertos[registro.id]);
-                        const claseEstado = claseEstadoRastreoCheque(registro);
-                        const textoEstado = claseEstado === 'depositado'
-                          ? registro.estadoCheque
-                          : (registro.diasHastaCobro > 0 ? `Cobro en ${registro.diasHastaCobro} día(s)` : registro.diasHastaVencimiento !== null ? `Vence en ${Math.max(0, registro.diasHastaVencimiento)} día(s)` : 'Sin fecha de cobro');
-                        const urgente = claseEstado === 'vigente' && !(registro.diasHastaCobro > 0) && registro.diasHastaVencimiento !== null && registro.diasHastaVencimiento <= 10;
-                        return (
-                          <React.Fragment key={`rastreo-cheque-${registro.id}`}>
-                            <tr className={`sf-trk-row ${abierto ? 'is-open' : ''}`} onClick={() => setRastreoChequesAbiertos((prev) => ({ ...prev, [registro.id]: !prev[registro.id] }))} onContextMenu={(e) => { e.preventDefault(); setMenuContextualCheque({ x: e.clientX, y: e.clientY, registro }); }}>
-                              <td className="sf-trk-toggle"><span aria-hidden="true">{abierto ? <Minus size={13} /> : <Plus size={13} />}</span></td>
-                              <td><span className="sf-trk-type">{registro.tipo === 'echeq' ? 'E-Cheq' : 'Cheque'}</span></td>
-                              <td className="sf-nowrap">{formatearFecha(registro.fecha)} <span className="sf-muted">{formatearHora(registro.fecha)}</span>{registro.adjuntos.length > 0 && <span className="sf-trk-photo" title={`${registro.adjuntos.length} foto(s) adjunta(s)`}>{registro.adjuntos.length} foto(s)</span>}</td>
-                              <td className="sf-trk-main"><span title={registro.clienteNombre}>{registro.clienteNombre}</span></td>
-                              <td className="sf-nowrap">{registro.numeroCheque || <span className="sf-muted">Sin número</span>}</td>
-                              <td className="sf-trk-sub"><span title={`${registro.titular || 'Sin titular'} · ${registro.banco || 'Sin banco'}`}>{registro.titular || 'Sin titular'}</span><em>{registro.banco || 'Sin banco'}</em></td>
-                              <td className="sf-nowrap">{registro.fechaCobro ? formatearFecha(`${registro.fechaCobro}T12:00:00`) : <span className="sf-muted">Sin fecha</span>}</td>
-                              <td><span className={`sf-trk-state is-${claseEstado}${urgente ? ' is-urgent' : ''}`}>{claseEstado === 'entregado' ? 'Entregado a proveedor' : textoEstado}</span>{claseEstado === 'vigente' && registro.estadoCheque === 'Entregado a proveedor' && null}</td>
-                              <td className="sf-r sf-trk-amount">{formatearDinero(registro.monto)}</td>
-                              <td className="sf-r" onClick={(e) => e.stopPropagation()}>
-                                <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => generarPdfRastreoCheque(registro))} className="sf-trk-pdf" title="Descargar PDF del cheque"><FileText size={14} /> PDF</button>
-                              </td>
-                            </tr>
-                            {abierto && (
-                              <tr className="sf-trk-detail-row">
-                                <td colSpan="10">
-                                  <div className="sf-trk-detail">
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
-                                    <p className="font-bold text-gray-600"><span className="font-black text-gray-900">Titular:</span> {registro.titular || '-'}</p>
-                                    <p className="font-bold text-gray-600"><span className="font-black text-gray-900">Banco:</span> {registro.banco || '-'}</p>
-                                    <p className="font-bold text-gray-600"><span className="font-black text-gray-900">Emisión:</span> {registro.fechaEmision ? formatearFecha(`${registro.fechaEmision}T12:00:00`) : '-'}</p>
-                                    <p className="font-bold text-gray-600"><span className="font-black text-gray-900">Cobro:</span> {registro.fechaCobro ? formatearFecha(`${registro.fechaCobro}T12:00:00`) : '-'}</p>
-                                    <p className="font-bold text-gray-600"><span className="font-black text-gray-900">Vencimiento:</span> {registro.fechaVencimiento ? formatearFecha(registro.fechaVencimiento) : '-'}</p>
-                                    {registro.proveedorEntrega && <p className="font-bold text-gray-600"><span className="font-black text-gray-900">Entregado a:</span> {registro.proveedorEntrega}</p>}
-                                    {registro.proveedorEntrega && <p className="font-bold text-gray-600"><span className="font-black text-gray-900">Remito / pedido:</span> {registro.remitosTexto || '-'}</p>}
-                                  </div>
-                                  <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3">
-                                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Aplicación / origen</p>
-                                    <p className="text-xs font-bold text-slate-700 mt-1">{registro.remitosTexto || registro.descripcion}</p>
-                                    {registro.itemsAplicados.length > 0 && (
-                                      <div className="mt-2 flex flex-wrap gap-1.5">
-                                        {registro.itemsAplicados.map((item, index) => (
-                                          <span key={`rastreo-aplicado-${registro.id}-${index}`} className="px-2 py-1 rounded-md bg-slate-50 border border-slate-200 text-[10px] font-black text-slate-700">
-                                            Remito {item.numeroRemito || '-'} · {formatearDinero(Number(item.aplicado || 0))}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    )}
-                                  </div>
-                                  {registro.adjuntos.length > 0 && (
-                                    <div className="mt-3 flex flex-wrap gap-2">
-                                      {registro.adjuntos.filter((adj) => textoSeguroTrim(adj?.tipo, '').startsWith('image/')).slice(0, 4).map((adj, index) => (
-                                        <img key={`rastreo-img-${registro.id}-${index}`} src={adj.dataUrl} alt={adj.nombre || 'Cheque'} className="w-32 h-20 object-cover rounded-lg border border-gray-200 bg-white" />
-                                      ))}
-                                    </div>
-                                  )}
+            {(() => {
+              const activo = registrosRastreoChequesFiltrados.find((registro) => registro.id === chequeActivoId) || registrosRastreoChequesFiltrados[0] || null;
+              const marcados = registrosRastreoChequesFiltrados.filter((registro) => chequesMarcados.includes(registro.id));
+              const marcables = marcados.filter((registro) => ['cartera', 'depositar', 'sin_confirmar', 'depositado'].includes(registro.estado));
+              const total = registrosRastreoChequesFiltrados.reduce((acc, registro) => acc + registro.monto, 0);
+              const cabecera = (campo, etiqueta, clase = '') => (
+                <th className={clase} aria-sort={ordenRastreoCheques.campo === campo ? (ordenRastreoCheques.asc ? 'ascending' : 'descending') : undefined}>
+                  <button type="button" className="sf-ch-orden" onClick={() => setOrdenRastreoCheques((prev) => ({ campo, asc: prev.campo === campo ? !prev.asc : campo !== 'monto' && campo !== 'fecha' }))}>{etiqueta}{ordenRastreoCheques.campo === campo && (ordenRastreoCheques.asc ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}</button>
+                </th>
+              );
+              return (
+                <div className="sf-ch-cuerpo flex-1 min-h-0">
+                  <div className="sf-trk-panel sf-ch-lista">
+                    <div className="sf-trk-panel-head shrink-0">
+                      {marcados.length > 0 ? (
+                        <>
+                          <h3>{marcados.length} marcado(s) · {formatearDinero(marcados.reduce((acc, registro) => acc + registro.monto, 0))}</h3>
+                          <div className="sf-trk-filters">
+                            <button type="button" className="sf-bud-btn" disabled={!marcables.length} onClick={() => abrirAccionCheque('depositado', marcables.filter((registro) => registro.estado !== 'depositado'))}>Depositar</button>
+                            <button type="button" className="sf-bud-btn" disabled={!marcables.length} onClick={() => abrirAccionCheque('cobrado', marcables)}>Marcar cobrados</button>
+                            <button type="button" className="sf-bud-btn" onClick={() => setChequesMarcados([])}>Quitar marcas</button>
                           </div>
-                                </td>
-                              </tr>
-                            )}
-                          </React.Fragment>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                        </>
+                      ) : (
+                        <>
+                          <SelectSF className="sf-ch-filtro" value={filtroEstadoRastreoCheques} onChange={(e) => { setFiltroEstadoRastreoCheques(e.target.value); setBusquedaRastreoCheques(''); }} aria-label="Estado">
+                            <option value="en_mano">En cartera y para depositar</option>
+                            <option value="todos">Todos los estados</option>
+                            {Object.entries(ESTADOS_CHEQUE).filter(([clave]) => clave !== 'cartera').map(([clave, nombre]) => <option key={clave} value={clave}>{nombre}</option>)}
+                          </SelectSF>
+                          <SelectSF className="sf-ch-filtro" value={tipoRastreoCheques} onChange={(e) => setTipoRastreoCheques(e.target.value)} aria-label="Tipo">
+                            <option value="">Papel y E-Cheq</option>
+                            <option value="cheque">Solo papel</option>
+                            <option value="echeq">Solo E-Cheq</option>
+                          </SelectSF>
+                          <p className="sf-ch-total">{busquedaRastreoCheques.trim() ? 'En todos los estados: ' : ''}{registrosRastreoChequesFiltrados.length} cheque(s) · <b>{formatearDinero(total)}</b></p>
+                          <div className="sf-trk-filters">
+                            <button type="button" className="sf-bud-btn" disabled={!registrosRastreoChequesFiltrados.length} onClick={exportarExcelListadoCheques}><FileDown size={15} /> Excel</button>
+                            <button type="button" className="sf-bud-btn" disabled={!registrosRastreoChequesFiltrados.length} onClick={() => ejecutarConCarga('Generando PDF…', generarPdfListadoCheques)}><FileText size={15} /> PDF</button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    {registrosRastreoChequesFiltrados.length === 0 ? (
+                      <div className="sf-trk-empty"><Banknote size={26} /><p>{busquedaRastreoCheques.trim() ? 'Ningún cheque coincide con la búsqueda.' : (obtenerRegistrosRastreoCheques.length ? 'No hay cheques en este estado.' : 'Todavía no recibiste cheques. Aparecen solos al cobrar una venta o una cuenta con cheque o E-Cheq.')}</p></div>
+                    ) : (
+                      <div className="sf-tracking-list sf-trk-scroll flex-1 min-h-0 overflow-auto">
+                        <table className="sf-trk-table sf-ch-tabla">
+                          <thead>
+                            <tr>
+                              <th className="sf-ch-marca"><input type="checkbox" aria-label="Marcar todos" checked={marcados.length === registrosRastreoChequesFiltrados.length} onChange={(e) => setChequesMarcados(e.target.checked ? registrosRastreoChequesFiltrados.map((registro) => registro.id) : [])} /></th>
+                              {cabecera('fechaCobro', 'Fecha de cobro')}<th>Cheque</th>{cabecera('cliente', 'Cliente')}<th>Emisor</th>{cabecera('fecha', 'Recibido')}<th>Estado</th>{cabecera('monto', 'Importe', 'sf-r')}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {registrosRastreoChequesFiltrados.map((registro) => {
+                              const urgente = registro.estado === 'depositar' && registro.diasHastaVencimiento <= 5;
+                              return (
+                                <tr key={registro.id} className={`sf-trk-row ${activo?.id === registro.id ? 'is-open' : ''}`} aria-selected={activo?.id === registro.id} onClick={() => setChequeActivoId(registro.id)} onContextMenu={(e) => { e.preventDefault(); setChequeActivoId(registro.id); setMenuContextualCheque({ x: e.clientX, y: e.clientY, registro }); }}>
+                                  <td className="sf-ch-marca" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Marcar cheque ${registro.numeroCheque || ''}`} checked={chequesMarcados.includes(registro.id)} onChange={(e) => setChequesMarcados((prev) => (e.target.checked ? [...prev, registro.id] : prev.filter((id) => id !== registro.id)))} /></td>
+                                  <td className="sf-nowrap sf-ch-doble"><span>{registro.fechaCobro ? formatearFechaInputLocal(registro.fechaCobro) : 'Sin fecha'}</span>{plazoCheque(registro) && registro.fechaCobro && <em className={urgente || registro.estado === 'sin_confirmar' ? 'is-alerta' : ''}>{plazoCheque(registro)}</em>}</td>
+                                  <td className="sf-ch-doble"><span>{registro.numeroCheque ? `N.º ${registro.numeroCheque}` : 'Sin número'}{registro.adjuntos.length > 0 && <Paperclip size={12} aria-label="Con foto" />}{chequesRepetidos.has(registro.id) && <b className="sf-ch-repetido">Repetido</b>}</span><em>{[registro.tipo === 'echeq' ? 'E-Cheq' : '', registro.banco || 'Sin banco'].filter(Boolean).join(' · ')}</em></td>
+                                  <td className="sf-ch-doble"><span title={registro.clienteNombre}>{registro.clienteNombre}</span></td>
+                                  <td className="sf-ch-doble"><span title={registro.titular}>{registro.titular || <i className="sf-muted">Sin cargar</i>}</span></td>
+                                  <td className="sf-nowrap">{formatearFecha(registro.fecha)}</td>
+                                  <td><span className={`sf-trk-state is-${registro.estado}${urgente ? ' is-urgent' : ''}`}>{registro.estadoCheque}</span></td>
+                                  <td className="sf-r sf-trk-amount">{formatearDinero(registro.monto)}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  {activo && (() => {
+                    const acciones = accionesPosiblesCheque(activo);
+                    const principal = ['cartera', 'depositar'].includes(activo.estado) ? 'depositado' : (['depositado', 'sin_confirmar'].includes(activo.estado) ? 'cobrado' : '');
+                    const pasos = [
+                      { titulo: `Recibido de ${activo.clienteNombre}`, fecha: formatearFecha(activo.fecha), detalle: activo.itemsAplicados.length ? '' : activo.descripcion },
+                      ...(activo.entregadoAProveedor ? [{ titulo: `Entregado a ${activo.proveedorEntrega || 'proveedor'}`, fecha: activo.fechaEntrega ? formatearFecha(activo.fechaEntrega) : '', detalle: activo.remitosEntregaTexto ? `Pagó ${activo.remitosEntregaTexto}` : 'Pago general' }] : []),
+                      ...activo.historial.map((paso) => ({ clave: paso.estado, titulo: ESTADOS_CHEQUE[paso.estado], fecha: paso.fecha ? formatearFechaInputLocal(paso.fecha) : '', detalle: [paso.detalle, paso.usuario && `Lo marcó ${paso.usuario}`].filter(Boolean).join(' · ') })),
+                      ...(['cartera', 'depositar'].includes(activo.estado) ? [{ clave: 'futuro', titulo: activo.estado === 'cartera' ? 'Se puede depositar' : 'Último día para depositar', fecha: activo.fechaCobro ? formatearFechaInputLocal(activo.estado === 'cartera' ? activo.fechaCobro : activo.fechaVencimiento) : 'Sin fecha de cobro', detalle: activo.estado === 'cartera' && activo.fechaCobro ? `Hasta el ${formatearFechaInputLocal(activo.fechaVencimiento)}` : '' }] : [])
+                    ];
+                    const fotos = activo.adjuntos.filter((adj) => textoSeguroTrim(adj?.tipo, '').startsWith('image/') || textoSeguroTrim(adj?.dataUrl, '').startsWith('data:image/'));
+                    return (
+                      <aside className="sf-trk-panel sf-ch-ficha" aria-label="Detalle del cheque">
+                        <div className="sf-ch-ficha-scroll">
+                          <div className="sf-ch-ficha-cab">
+                            <div><span>{activo.tipo === 'echeq' ? 'E-Cheq' : 'Cheque'} {activo.numeroCheque ? `N.º ${activo.numeroCheque}` : 'sin número'}</span><strong>{formatearDinero(activo.monto)}</strong></div>
+                            <span className={`sf-trk-state is-${activo.estado}`}>{activo.estadoCheque}</span>
+                          </div>
+                          {plazoCheque(activo) && <p className={`sf-ch-plazo ${activo.estado === 'sin_confirmar' || (activo.estado === 'depositar' && activo.diasHastaVencimiento <= 5) ? 'is-alerta' : ''}`}>{plazoCheque(activo)}{activo.estado === 'sin_confirmar' ? '. Marcá si se cobró o si fue rechazado.' : ''}</p>}
+                          {chequesRepetidos.has(activo.id) && <p className="sf-ch-plazo is-alerta">Hay otro cheque cargado con el mismo número y banco. Revisá que no esté dos veces.</p>}
+                          {principal && <button type="button" className="sf-bud-new sf-ch-principal" onClick={() => abrirAccionCheque(principal, [activo])}>{ACCIONES_CHEQUE[principal].boton}</button>}
+                          <div className="sf-ch-acciones">
+                            {acciones.filter((tipo) => tipo !== principal).map((tipo) => <button key={tipo} type="button" className={`sf-bud-btn ${tipo === 'rechazado' ? 'is-rechazo' : ''}`} onClick={() => abrirAccionCheque(tipo, [activo])}>{ACCIONES_CHEQUE[tipo].boton}</button>)}
+                          </div>
+
+                          <h4>Datos del cheque <button type="button" className="sf-ch-enlace" onClick={() => setEdicionCheque({ registro: activo, numeroCheque: activo.numeroCheque || '', banco: activo.banco || '', emisor: activo.titular || '', cuitEmisor: activo.cuit || '', fechaEmision: activo.fechaEmision || '', fechaCobro: activo.fechaCobro || '' })}><Pencil size={13} /> Editar</button></h4>
+                          <dl>
+                            {[['Banco', activo.banco], ['Emisor', activo.titular], ['CUIT', activo.cuit], ['Emisión', formatearFechaInputLocal(activo.fechaEmision)], ['Cobro', formatearFechaInputLocal(activo.fechaCobro)], ['Vence', formatearFechaInputLocal(activo.fechaVencimiento)]].map(([nombre, dato]) => (
+                              <div key={nombre}><dt>{nombre}</dt><dd className={dato ? '' : 'is-vacio'}>{dato || 'Sin cargar'}</dd></div>
+                            ))}
+                          </dl>
+
+                          <h4>Recorrido</h4>
+                          <ol className="sf-ch-pasos">
+                            {pasos.map((paso, i) => <li key={`${activo.id}-${i}`} className={paso.clave ? `is-${paso.clave}` : ''}><div><strong>{paso.titulo}</strong><span>{paso.fecha}</span></div>{paso.detalle && <small>{paso.detalle}</small>}</li>)}
+                          </ol>
+
+                          {activo.itemsAplicados.length > 0 && (
+                            <>
+                              <h4>Qué pagó el cliente</h4>
+                              <ul className="sf-ch-aplicado">{activo.itemsAplicados.map((item, i) => <li key={i}><span>Remito {item.numeroRemito || '-'}</span><b>{formatearDinero(Number(item.aplicado || 0))}</b></li>)}</ul>
+                            </>
+                          )}
+                          {fotos.length > 0 && (
+                            <>
+                              <h4>Fotos</h4>
+                              <div className="sf-ch-fotos">{fotos.map((adj, i) => <button key={i} type="button" title="Ver más grande" onClick={() => setFotoCheque(adj)}><img src={adj.dataUrl} alt={adj.nombre || 'Foto del cheque'} /></button>)}</div>
+                            </>
+                          )}
+                        </div>
+                        <div className="sf-ch-ficha-pie"><button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => generarPdfRastreoCheque(activo))}><FileText size={15} /> PDF del cheque</button></div>
+                      </aside>
+                    );
+                  })()}
                 </div>
-              )}
-            </div>
+              );
+            })()}
+
+            {accionCheque && (() => {
+              const accion = ACCIONES_CHEQUE[accionCheque.tipo];
+              return (
+                <Modal titulo={accion.titulo} onClose={() => setAccionCheque(null)}>
+                  <form onSubmit={guardarAccionCheque} className="sf-ch-form">
+                    <p>{accionCheque.registros.length === 1 ? `${accionCheque.registros[0].numeroCheque ? `Cheque N.º ${accionCheque.registros[0].numeroCheque}` : 'Cheque'} de ${accionCheque.registros[0].clienteNombre}` : `${accionCheque.registros.length} cheques`} por <b>{formatearDinero(accionCheque.registros.reduce((acc, registro) => acc + registro.monto, 0))}</b>. {accion.ayuda}</p>
+                    {accionCheque.tipo !== 'deshacer' && (
+                      <div className="sf-ch-campos">
+                        <label><span>Fecha</span><input type="date" required max={obtenerFechaInputLocal()} value={accionCheque.fecha} onChange={(e) => setAccionCheque((prev) => ({ ...prev, fecha: e.target.value }))} /></label>
+                        <label><span>{accion.etiqueta}{accionCheque.tipo === 'rechazado' ? '' : ' (opcional)'}</span><input type="text" required={accionCheque.tipo === 'rechazado'} value={accionCheque.detalle} onChange={(e) => setAccionCheque((prev) => ({ ...prev, detalle: e.target.value }))} placeholder={accionCheque.tipo === 'rechazado' ? 'Sin fondos, firma, orden de no pagar…' : ''} /></label>
+                      </div>
+                    )}
+                    <PieVentanaSF onCancelar={() => setAccionCheque(null)}><button type="submit" className="sf-bud-new" disabled={accionCheque.guardando || !accionCheque.registros.length}>{accionCheque.guardando ? 'Guardando…' : accion.boton}</button></PieVentanaSF>
+                  </form>
+                </Modal>
+              );
+            })()}
+            {edicionCheque && (
+              <Modal titulo="Editar datos del cheque" onClose={() => setEdicionCheque(null)}>
+                <form onSubmit={guardarDatosCheque} className="sf-ch-form">
+                  <div className="sf-ch-campos">
+                    {[['numeroCheque', 'Número'], ['banco', 'Banco'], ['emisor', 'Emisor'], ['cuitEmisor', 'CUIT'], ['fechaEmision', 'Fecha de emisión', 'date'], ['fechaCobro', 'Fecha de cobro', 'date']].map(([campo, nombre, tipo = 'text']) => (
+                      <label key={campo}><span>{nombre}</span><input type={tipo} value={edicionCheque[campo]} onChange={(e) => setEdicionCheque((prev) => ({ ...prev, [campo]: e.target.value }))} /></label>
+                    ))}
+                  </div>
+                  <PieVentanaSF onCancelar={() => setEdicionCheque(null)}><button type="submit" className="sf-bud-new" disabled={edicionCheque.guardando}>{edicionCheque.guardando ? 'Guardando…' : 'Guardar'}</button></PieVentanaSF>
+                </form>
+              </Modal>
+            )}
+            {fotoCheque && <Modal titulo="Foto del cheque" onClose={() => setFotoCheque(null)} customWidth="max-w-5xl"><img className="sf-ch-foto-grande" src={fotoCheque.dataUrl} alt={fotoCheque.nombre || 'Foto del cheque'} /></Modal>}
               </>
             )}
           </div>
@@ -40118,8 +40368,9 @@ function obtenerCategoriaProducto(producto) {
 
       {menuContextualCheque && posicionMenuContextualCheque && (
         <div className="fixed z-[130] w-[220px] rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl" style={{ left: `${posicionMenuContextualCheque.left}px`, top: `${posicionMenuContextualCheque.top}px` }} onClick={(e) => e.stopPropagation()}>
-          <button type="button" className="w-full rounded-lg px-3 py-2 text-left text-sm font-bold text-emerald-700 hover:bg-emerald-50" onClick={() => cambiarEstadoChequeManual(menuContextualCheque.registro, true)} disabled={menuContextualCheque.registro?.cobradoManualmente}>Marcar como cobrado</button>
-          <button type="button" className="w-full rounded-lg px-3 py-2 text-left text-sm font-bold text-slate-700 hover:bg-slate-100" onClick={() => cambiarEstadoChequeManual(menuContextualCheque.registro, false)} disabled={!menuContextualCheque.registro?.cobradoManualmente}>Deshacer cobrado</button>
+          {accionesPosiblesCheque(menuContextualCheque.registro).map((tipo) => (
+            <button key={tipo} type="button" className={`w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-100 ${tipo === 'rechazado' ? 'text-red-600' : 'text-slate-700'}`} onClick={() => abrirAccionCheque(tipo, [menuContextualCheque.registro])}>{ACCIONES_CHEQUE[tipo].titulo}</button>
+          ))}
         </div>
       )}
 
