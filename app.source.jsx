@@ -1598,6 +1598,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-294',
+    fecha: '2026-12-25',
+    titulo: 'App para el celular: clonar productos',
+    cambios: ['En la ficha de un producto, «Clonar» abre uno nuevo con todos los datos copiados, menos los códigos y el stock.']
+  },
+  {
     version: '2026.12.22-293',
     fecha: '2026-12-25',
     titulo: 'App para el celular: presupuestos y productos nuevos',
@@ -7763,7 +7769,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
     },
     productos: () => (
       <>
-        {cab('Productos', puede.crearProductos && <button type="button" className="sf-m-texto" onClick={() => { acciones.productoIniciar(); ir('productoNuevo'); }}>Nuevo</button>)}
+        {cab('Productos', puede.crearProductos && <button type="button" className="sf-m-texto" onClick={() => { acciones.productoIniciar(); ir('productoNuevo'); }}><Plus size={20} />Nuevo</button>)}
         <div className="sf-m-cont">
           <BuscadorMovil valor={textoProductos} onCambio={setTextoProductos} texto="Buscar producto o código" onEscanear={() => ir('escanear')} />
           {pantalla.noEsta && textoProductos === pantalla.noEsta && <p className="sf-m-nota">El código {pantalla.noEsta} no está cargado en ningún producto.</p>}
@@ -7775,6 +7781,8 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
     ),
     productoNuevo: () => {
       const f = productoNuevo.form;
+      // Con costo de proveedor o en dólares el precio sale de ahí: se cambia en la computadora.
+      const costoFijo = (f.monedaCosto && f.monedaCosto !== 'ARS') || (f.proveedoresCostos || []).some((c) => textoSeguroTrim(c.proveedor, '') && (parseNumeroBasico(c.costo) || 0) > 0);
       const cambiar = acciones.productoCambiar;
       const guardar = async () => {
         if (trabajando) return;
@@ -7787,13 +7795,14 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
       };
       return (
         <>
-          {cab('Producto nuevo')}
+          {cab(productoNuevo.clonado ? 'Clonar producto' : 'Producto nuevo')}
           <div className="sf-m-cont">
+            {productoNuevo.clonado && <p className="sf-m-pie">Se copió todo menos los códigos y el stock. Cambiá la descripción y lo que haga falta.</p>}
             <label className="sf-m-subir">{f.imagen ? <img src={f.imagen} alt="Foto del producto" /> : <Camera size={26} />}<span>{f.imagen ? 'Cambiar la foto' : 'Agregar foto'}</span><input type="file" accept="image/*" onChange={(e) => { acciones.productoFoto(e); e.target.value = ''; }} /></label>
             <label className="sf-m-campo-txt">Descripción<input type="text" autoComplete="off" value={f.descripcion} onChange={(e) => cambiar({ descripcion: e.target.value })} /></label>
             <div className="sf-m-campo-txt"><label htmlFor="sf-m-barras">Código de barras (opcional)</label><div className="sf-m-cuit"><input id="sf-m-barras" type="text" inputMode="numeric" autoComplete="off" value={f.codigoBarras} onChange={(e) => cambiar({ codigoBarras: e.target.value })} /><button type="button" className="sf-m-lente" aria-label="Escanear código" onClick={() => ir('escanear', { para: 'productoNuevo' })}><ScanBarcode size={24} /></button></div></div>
             <div className="sf-m-dos">
-              <label className="sf-m-campo-txt">Costo sin IVA<NumeroMovil placeholder="Opcional" valor={f.costo} onCambio={(v) => cambiar({ costo: v, costoOriginal: v }, 'costo')} /></label>
+              <label className="sf-m-campo-txt">{costoFijo ? 'Costo del proveedor' : 'Costo sin IVA'}<NumeroMovil placeholder="Opcional" disabled={Boolean(costoFijo)} valor={f.costo} onCambio={(v) => cambiar({ costo: v, costoOriginal: v }, 'costo')} /></label>
               <label className="sf-m-campo-txt">Ganancia %<NumeroMovil placeholder="0" valor={f.ganancia} onCambio={(v) => cambiar({ ganancia: v }, 'ganancia')} /></label>
             </div>
             <div className="sf-m-dos">
@@ -7820,6 +7829,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
       if (!p) return <>{cab('Producto')}<div className="sf-m-cont"><p className="sf-m-vacio">Este producto ya no existe.</p></div></>;
       const minimo = obtenerStockMinimoProducto(p);
       const ganancia = textoSeguroTrim(p.ganancia, '');
+      const clonable = puede.crearProductos && !p.esProductoCompuesto;
       const costo = puede.costos ? acciones.costo(p) : 0;
       return (
         <>
@@ -7835,7 +7845,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             </div>
             {puede.costos && costo > 0 && datosPares([['Costo sin IVA', formatearDinero(costo)], p.proveedor && ['Proveedor', p.proveedor]])}
           </div>
-          {puede.vender && <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn" onClick={() => { acciones.ventaAgregar(p); ir('vender'); }}><Plus size={20} /> Agregar a la venta</button></div>}
+          {(puede.vender || clonable) && <div className="sf-m-pie-fijo sf-m-pie-par">{clonable && <button type="button" className="sf-m-btn is-suave" onClick={() => { acciones.productoClonar(p); ir('productoNuevo'); }}><Copy size={18} /> Clonar</button>}{puede.vender && <button type="button" className="sf-m-btn" onClick={() => { acciones.ventaAgregar(p); ir('vender'); }}><Plus size={20} /> Agregar a la venta</button>}</div>}
         </>
       );
     },
@@ -7940,7 +7950,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
     },
     presupuestos: () => {
       const lista = filtrar(presupuestos, textoPresupuestos);
-      return <>{cab('Presupuestos', <button type="button" className="sf-m-texto" onClick={() => ir('presupuestoNuevo')}>{itemsPresupuesto.length ? 'Seguir' : 'Nuevo'}</button>)}<div className="sf-m-cont"><BuscadorMovil valor={textoPresupuestos} onCambio={setTextoPresupuestos} texto="Buscar cliente o número" /><ListaMovil key={textoPresupuestos} items={lista} vacio={textoPresupuestos ? 'No hay presupuestos que coincidan.' : 'Todavía no hay presupuestos.'}>{({ p }) => <FilaMovil key={p.id} titulo={textoSeguroTrim(p.clienteNombre, 'Sin cliente')} detalle={`${acciones.numeroPresupuesto(p)} · ${formatearFecha(p.fecha)}`} importe={formatearDinero(p.total)} nota={etiquetaEstadoPresupuesto(p.estado)} onClick={() => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`)} />}</ListaMovil></div></>;
+      return <>{cab('Presupuestos', <button type="button" className="sf-m-texto" onClick={() => ir('presupuestoNuevo')}>{itemsPresupuesto.length ? 'Seguir' : <><Plus size={20} />Nuevo</>}</button>)}<div className="sf-m-cont"><BuscadorMovil valor={textoPresupuestos} onCambio={setTextoPresupuestos} texto="Buscar cliente o número" /><ListaMovil key={textoPresupuestos} items={lista} vacio={textoPresupuestos ? 'No hay presupuestos que coincidan.' : 'Todavía no hay presupuestos.'}>{({ p }) => <FilaMovil key={p.id} titulo={textoSeguroTrim(p.clienteNombre, 'Sin cliente')} detalle={`${acciones.numeroPresupuesto(p)} · ${formatearFecha(p.fecha)}`} importe={formatearDinero(p.total)} nota={etiquetaEstadoPresupuesto(p.estado)} onClick={() => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`)} />}</ListaMovil></div></>;
     },
     caja: () => (
       <>
@@ -35217,7 +35227,7 @@ function obtenerCategoriaProducto(producto) {
             return { remitos, recargos: conceptosFacturables.filter((c) => c.grupo === 'recargos').reduce((acc, c) => acc + c.monto, 0), total: redondearDosDecimales(Object.keys(seleccion).reduce((acc, id) => acc + sumar(id), 0)) };
           })() }}
           presupuesto={{ form: formPresupuesto, resumen: calcularResumenPresupuesto(formPresupuesto.items || [], formPresupuesto.descuentoGeneral) }}
-          productoNuevo={{ form: formProducto, marcas: marcasInventario, categorias: categoriasInventario }}
+          productoNuevo={{ form: formProducto, clonado: modoFormularioProducto === 'duplicado', marcas: marcasInventario, categorias: categoriasInventario }}
           puede={{ crearProductos: puedeVerInventario, vender: puedeVerVentas, productos: puedeVerInventario || puedeVerVentas, costos: puedeVerInventario, stockBajo: puedeVerStockBajo, clientes: verCuentas, comprobantes: puedeVerVentas, presupuestos: puedeVerPresupuestos, caja: puedeVerCaja, resumenes: usuarioPuedeVerResumenes(), avisos: puedeVerNotificaciones }}
           acciones={{
             // La venta usa el mismo formulario y el mismo guardado que la computadora. El
@@ -35255,13 +35265,19 @@ function obtenerCategoriaProducto(producto) {
             presupuestoVaciar: () => setFormPresupuesto(crearFormularioPresupuestoVacio()),
             presupuestoGuardar: () => guardarPresupuesto({ preventDefault: () => {} }),
             // Si se salió sin guardar, al volver a «Nuevo» lo cargado sigue ahí.
-            productoIniciar: (inicial = null) => { if (!inicial && !productoAEditar && textoSeguroTrim(formProducto.descripcion, '')) return; setProductoAEditar(null); setModoFormularioProducto('nuevo'); setFormProducto(crearFormularioProducto(inicial || {})); },
+            productoIniciar: (inicial = null) => { if (!inicial && !productoAEditar && modoFormularioProducto !== 'duplicado' && textoSeguroTrim(formProducto.descripcion, '')) return; setProductoAEditar(null); setModoFormularioProducto('nuevo'); setFormProducto(crearFormularioProducto(inicial || {})); },
             productoCambiar: (cambios, campo = '') => setFormProducto((prev) => {
               const siguiente = { ...prev, ...cambios };
               if (!campo) return siguiente;
               if (campo === 'precio' || campo === 'ganancia') return recalcularFormularioProducto(siguiente, campo, { conservarGananciaVacia: true });
               return recalcularFormularioProducto(siguiente, String(siguiente.ganancia ?? '').trim() ? 'ganancia' : 'precio');
             }),
+            productoClonar: (producto) => {
+              clonarProducto(producto);
+              setModalActivo(null);
+              // Sin proveedor, el costo cargado en su lugar pisaría al que se escriba.
+              setFormProducto((prev) => ({ ...prev, proveedoresCostos: (prev.proveedoresCostos || []).map((c) => (textoSeguroTrim(c.proveedor, '') || (prev.monedaCosto && prev.monedaCosto !== 'ARS') ? c : { ...c, costo: '' })) }));
+            },
             productoFoto: (e) => procesarImagenProducto(e, { reemplazarPrincipal: true }),
             productoGuardar: () => guardarProducto({ preventDefault: () => {} }),
             // Guarda lo que informa ARCA en la ficha del cliente; si no existe, lo crea.

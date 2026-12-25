@@ -6204,3 +6204,9 @@ html body .sf-app-shell.sf-m-fuera:not(#_a) .recibo-a4-sheet table .text-right {
 .sf-m .sf-m-subir input { position: absolute; inset: 0; opacity: 0; font-size: 0; }
 .sf-m-subir:focus-within { border-color: var(--m-azul); }
 .sf-m .sf-m-cuit .sf-m-lente { width: 52px; height: 52px; flex: none; border-radius: 12px; background: var(--m-marino); color: #fff; display: flex; align-items: center; justify-content: center; }
+/* v294: clonar producto */
+.sf-m-pie-par { display: flex; gap: 10px; }
+.sf-m .sf-m-pie-par .sf-m-btn { flex: 1 1 auto; width: auto; padding: 0 14px; font-size: 16px; white-space: nowrap; }
+.sf-m .sf-m-pie-par .sf-m-btn.is-suave { flex: 0 1 auto; }
+.sf-m-cab .sf-m-texto { display: inline-flex; align-items: center; gap: 4px; }
+.sf-m .sf-m-campo-txt input:disabled { background: #eef1f5; color: var(--m-gris); opacity: 1; }
