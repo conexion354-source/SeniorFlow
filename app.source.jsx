@@ -1598,6 +1598,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-289',
+    fecha: '2026-12-25',
+    titulo: 'App para el celular: ingreso nuevo',
+    cambios: [
+      'La pantalla de ingreso queda centrada y fija, con el logo arriba del nombre, SeniorFlow al pie, y sin moverse al tocarla.',
+      'Cuentas corrientes: los remitos sin pagar se abren al tocarlos, con su PDF para enviar.',
+      'El aviso para tenerla como app se va solo al instalarla, y tiene una cruz para sacarlo.'
+    ]
+  },
+  {
     version: '2026.12.22-288',
     fecha: '2026-12-25',
     titulo: 'App para el celular: ícono corregido',
@@ -6866,6 +6876,7 @@ const construirDatosMapaOpenStreetMap = (rutaParadasCoordenadas = [], rutaCoorde
 // Diseño propio, con el mismo ingreso, permisos, cálculos y PDF del sistema. Se
 // abre con ?app=movil (el QR de Ajustes) y queda recordada en ese celular.
 const CLAVE_APP_MOVIL = 'seniorflow-app-movil';
+const CLAVE_APP_INSTALADA = 'seniorflow-app-instalada';
 const CLAVE_SESION_MOVIL = 'seniorflow-app-sesion';
 const leerLocal = (clave) => { try { return window.localStorage.getItem(clave); } catch { return null; } };
 const guardarLocal = (clave, valor) => { try { if (valor === null) window.localStorage.removeItem(clave); else window.localStorage.setItem(clave, valor); } catch { /* sin almacenamiento */ } };
@@ -7026,24 +7037,32 @@ const DialogoMovil = ({ dialogo, onResolver }) => {
   );
 };
 
+// Ingreso y carga comparten el marco: el logo queda en el mismo lugar al pasar de uno a otro.
+const MarcoIngresoMovil = ({ children }) => {
+  useEffect(() => {
+    const color = document.querySelector('meta[name="theme-color"]');
+    color?.setAttribute('content', '#f3f5f8');
+    return () => color?.setAttribute('content', '#0b2a4a');
+  }, []);
+  return <div className="sf-m sf-m-ingreso"><div><img src="./assets/sf-mark.png" alt="" />{children}<footer>SeniorFlow</footer></div></div>;
+};
 const PantallaIngresoMovil = ({ empresa, form, setForm, recordar, setRecordar, onIngresar }) => {
   const [ver, setVer] = useState(false);
   return (
-    <div className="sf-m sf-m-ingreso">
-      <img src="./assets/seniorflow-white.png" alt="SeniorFlow" />
+    <MarcoIngresoMovil>
       <form onSubmit={onIngresar}>
-        <h1>{empresa || 'Iniciar sesión'}</h1>
-        {form.error && <p role="alert" className="sf-m-error">{form.error}</p>}
-        <label>Usuario<input name="sf-login-usuario" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" required value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value, error: '' })} /></label>
-        <label>Contraseña<span className="sf-m-clave"><input name="sf-login-clave" type={ver ? 'text' : 'password'} autoComplete="current-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value, error: '' })} /><button type="button" aria-label={ver ? 'Ocultar contraseña' : 'Ver contraseña'} onClick={() => setVer(!ver)}>{ver ? <EyeOff size={22} /> : <Eye size={22} />}</button></span></label>
-        <label className="sf-m-tilde"><input type="checkbox" checked={recordar} onChange={(e) => setRecordar(e.target.checked)} />Mantener la sesión en este celular</label>
+        <h1>{empresa || 'SeniorFlow'}</h1>
+        <p role={form.error ? 'alert' : undefined} className={form.error ? 'is-error' : ''}>{form.error || 'Ingresá con tu usuario'}</p>
+        <label className="sf-m-campo"><User size={20} /><input name="sf-login-usuario" type="text" aria-label="Usuario" placeholder="Usuario" autoComplete="username" autoCapitalize="none" autoCorrect="off" enterKeyHint="next" required value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value, error: '' })} /></label>
+        <label className="sf-m-campo"><Lock size={20} /><input name="sf-login-clave" type={ver ? 'text' : 'password'} aria-label="Contraseña" placeholder="Contraseña" autoComplete="current-password" enterKeyHint="go" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value, error: '' })} /><button type="button" aria-label={ver ? 'Ocultar contraseña' : 'Ver contraseña'} onClick={() => setVer(!ver)}>{ver ? <EyeOff size={20} /> : <Eye size={20} />}</button></label>
+        <label className="sf-m-tilde"><input type="checkbox" checked={recordar} onChange={(e) => setRecordar(e.target.checked)} />Mantener la sesión abierta</label>
         <button type="submit" className="sf-m-btn">Ingresar</button>
       </form>
-    </div>
+    </MarcoIngresoMovil>
   );
 };
 const PantallaEsperaMovil = ({ titulo, detalle = '', children = null }) => (
-  <div className="sf-m sf-m-espera"><img src="./assets/seniorflow-white.png" alt="SeniorFlow" /><Loader2 size={34} className="animate-spin" /><p>{titulo}</p>{detalle && <small>{detalle}</small>}{children}</div>
+  <MarcoIngresoMovil><section>{!children && <Loader2 size={30} className="animate-spin" />}<p>{titulo}</p>{detalle && <small>{detalle}</small>}{children}</section></MarcoIngresoMovil>
 );
 
 const TANDA_MOVIL = 40;
@@ -7057,14 +7076,14 @@ const ListaMovil = ({ items, vacio, children }) => {
     </>
   );
 };
-const FilaMovil = ({ titulo, detalle, importe, nota, tono = '', onClick, foto = null, quieta = false }) => {
+const FilaMovil = ({ titulo, detalle, importe, nota, tono = '', onClick, foto = null, quieta = false, conFlecha = false }) => {
   const Etiqueta = onClick ? 'button' : 'div';
   return (
     <Etiqueta type={onClick ? 'button' : undefined} className="sf-m-fila" onClick={onClick}>
       {foto}
       <span className="sf-m-fila-txt"><span>{titulo}</span>{detalle && <small>{detalle}</small>}</span>
       {(importe || nota) && <span className="sf-m-fila-num">{importe && <b>{importe}</b>}{nota && <small className={tono ? `is-${tono}` : ''}>{nota}</small>}</span>}
-      {onClick && !importe && !nota && !quieta && <ChevronRight size={20} className="sf-m-flecha" />}
+      {onClick && (conFlecha || (!importe && !nota && !quieta)) && <ChevronRight size={20} className="sf-m-flecha" />}
     </Etiqueta>
   );
 };
@@ -7184,8 +7203,17 @@ const AppMovil = ({ datos, puede, acciones, dialogo, onResolverDialogo, sinInter
     setFiltroProductos('todos'); setTextoProductos(codigo);
     reemplazar('productos', { noEsta: codigo });
   };
+  // Un ícono ya creado no se puede consultar desde el navegador en iPhone: por eso
+  // además del aviso automático de Android queda la cruz para sacarlo.
+  const [sinInstalar, setSinInstalar] = useState(() => !estaInstalada() && leerLocal(CLAVE_APP_INSTALADA) !== '1');
+  const marcarInstalada = () => { guardarLocal(CLAVE_APP_INSTALADA, '1'); setSinInstalar(false); };
+  useEffect(() => {
+    if (estaInstalada()) guardarLocal(CLAVE_APP_INSTALADA, '1');
+    window.addEventListener('appinstalled', marcarInstalada);
+    return () => window.removeEventListener('appinstalled', marcarInstalada);
+  }, []);
   const instalar = async () => {
-    if (eventoInstalar) { eventoInstalar.prompt(); return; }
+    if (eventoInstalar) { eventoInstalar.prompt(); if ((await eventoInstalar.userChoice)?.outcome === 'accepted') marcarInstalada(); return; }
     acciones.notificar(esAppleMovil() ? 'En Safari tocá el botón Compartir y elegí «Agregar a inicio».' : 'Abrí el menú del navegador (los tres puntitos) y elegí «Instalar app» o «Agregar a pantalla principal».', { tipo: 'info', titulo: 'Tenerla como una app' });
   };
 
@@ -7220,7 +7248,7 @@ const AppMovil = ({ datos, puede, acciones, dialogo, onResolverDialogo, sinInter
           <div className="sf-m-cont">
             <div className="sf-m-accesos">{accesos.map(([texto, Icono, accion], i) => <button key={texto} type="button" className={i === 0 ? 'is-principal' : ''} onClick={accion}><Icono size={26} strokeWidth={1.8} />{texto}</button>)}</div>
             {pendientes.length > 0 && <section><h2>Para resolver</h2><div className="sf-m-tarjeta">{pendientes.map(([k, t, d, a]) => <FilaMovil key={k} titulo={t} detalle={d} onClick={a} />)}</div></section>}
-            {!estaInstalada() && <button type="button" className="sf-m-instalar" onClick={instalar}><Download size={20} /><span>Tenela como una app<small>Queda en la pantalla de inicio del celular</small></span></button>}
+            {sinInstalar && <div className="sf-m-instalar"><button type="button" onClick={instalar}><Download size={20} /><span>Tenela como una app<small>Queda en la pantalla de inicio del celular</small></span></button><button type="button" aria-label="Ya la tengo, no mostrar más" onClick={marcarInstalada}><X size={20} /></button></div>}
           </div>
         </>
       );
@@ -7286,6 +7314,10 @@ const AppMovil = ({ datos, puede, acciones, dialogo, onResolverDialogo, sinInter
       const movimientos = (estado.movimientosDesc || []).slice(0, 60);
       const nombreMov = (m) => (m.tipo === 'cobro' ? 'Pago' : esRecargoMoraMovimiento(m) ? 'Recargo por mora' : m?.detallesPago?.tipoComprobante ? etiquetaVenta(m) : textoSeguroTrim(m.descripcion, 'Movimiento'));
       const hoy = obtenerFechaInputLocal();
+      // Igual que en la computadora: se ve todo lo que tenga comprobante, no solo lo del punto de venta.
+      const documentoDe = (m) => (m.tipo === 'cobro' ? 'recibo' : m.tipo === 'venta' && (m?.detallesPago?.tipoComprobante || ['punto_venta', 'remito_r'].includes(m?.detallesPago?.origen) || (m?.detallesPago?.items || []).length) ? 'venta' : '');
+      // La deuda viene recortada a lo pendiente: el comprobante se arma con el movimiento entero.
+      const verDocumento = (m) => { const tipo = documentoDe(m); return tipo ? () => abrirDocumento(tipo, acciones.movimiento(m.id) || m, tipo === 'recibo' ? 'Recibo de pago' : nombreMov(m)) : undefined; };
       return (
         <>
           {cab(c.nombre || 'Cliente')}
@@ -7295,10 +7327,10 @@ const AppMovil = ({ datos, puede, acciones, dialogo, onResolverDialogo, sinInter
               {wa ? <a className="sf-m-btn" href={wa} target="_blank" rel="noreferrer"><MessageSquare size={20} /> WhatsApp</a> : <button type="button" className="sf-m-btn" disabled>Sin WhatsApp</button>}
               <button type="button" className="sf-m-btn is-suave" onClick={() => abrirDocumento('cuenta', c, 'Resumen de cuenta')}><FileText size={20} /> Resumen</button>
             </div>
-            {pendientes.length > 0 && <section><h2>Sin pagar</h2><div className="sf-m-tarjeta">{pendientes.map((t) => <FilaMovil key={t.id} titulo={nombreMov(t)} detalle={formatearFecha(t.fecha)} importe={formatearDinero(t.pendiente)} nota={esFechaInputValida(t.fechaVencimiento) ? (t.fechaVencimiento < hoy ? 'Vencido' : `Vence el ${formatearFechaInputLocal(t.fechaVencimiento)}`) : ''} tono={esFechaInputValida(t.fechaVencimiento) && t.fechaVencimiento < hoy ? 'mal' : ''} />)}</div></section>}
+            {pendientes.length > 0 && <section><h2>Sin pagar</h2><div className="sf-m-tarjeta">{pendientes.map((t) => <FilaMovil key={t.id} titulo={nombreMov(t)} detalle={formatearFecha(t.fecha)} importe={formatearDinero(t.pendiente)} nota={esFechaInputValida(t.fechaVencimiento) ? (t.fechaVencimiento < hoy ? 'Vencido' : `Vence el ${formatearFechaInputLocal(t.fechaVencimiento)}`) : ''} tono={esFechaInputValida(t.fechaVencimiento) && t.fechaVencimiento < hoy ? 'mal' : ''} conFlecha onClick={verDocumento(t)} />)}</div></section>}
             {movimientos.length > 0 && <section><h2>Movimientos</h2><div className="sf-m-tarjeta">{movimientos.map((m) => {
-              const abre = m.tipo === 'cobro' ? 'recibo' : ['punto_venta', 'remito_r'].includes(m?.detallesPago?.origen) ? 'venta' : '';
-              return <FilaMovil key={m.id} quieta titulo={nombreMov(m)} detalle={formatearFecha(m.fecha)} importe={`${m.tipo === 'cobro' ? '− ' : ''}${formatearDinero(Number(m.monto || 0))}`} nota={abre ? (abre === 'recibo' ? 'Ver recibo' : 'Ver comprobante') : ''} tono={abre ? 'link' : ''} onClick={abre ? () => abrirDocumento(abre, m, abre === 'recibo' ? 'Recibo de pago' : nombreMov(m)) : undefined} />;
+              const abre = documentoDe(m);
+              return <FilaMovil key={m.id} quieta titulo={nombreMov(m)} detalle={formatearFecha(m.fecha)} importe={`${m.tipo === 'cobro' ? '− ' : ''}${formatearDinero(Number(m.monto || 0))}`} nota={abre ? (abre === 'recibo' ? 'Ver recibo' : 'Ver comprobante') : ''} tono={abre ? 'link' : ''} onClick={verDocumento(m)} />;
             })}</div></section>}
           </div>
         </>
@@ -34555,7 +34587,7 @@ function obtenerCategoriaProducto(producto) {
           datos={{ usuario: usuarioActualSeguro.nombre, empresa: textoSeguroTrim(configuracion?.nombre, ''), productos, stockBajo: puedeVerStockBajo ? productosStockBajo : [], clientes: verCuentas ? clientesVisiblesSegunAcceso : [], estados: estadoCuentaClientes, ventas: puedeVerVentas ? movimientosPuntoVenta : [], facturas: puedeVerVentas ? (facturasEmitidas || []) : [], presupuestos, avisos: puedeVerNotificaciones ? notificacionesSistema : [],
             caja: { abierta: cajaSegura.estado === 'abierta', efectivo: saldoActual, inicial: cajaSegura.efectivoInicial, desde: cajaSegura.fechaApertura, ventas: totales.ventas, gastos: totales.gastos, pagosProveedores: totales.pagosProveedores, otrosIngresos: totales.otrosIngresos } }}
           puede={{ productos: puedeVerInventario || puedeVerVentas, costos: puedeVerInventario, stockBajo: puedeVerStockBajo, clientes: verCuentas, comprobantes: puedeVerVentas, presupuestos: puedeVerPresupuestos, caja: puedeVerCaja, resumenes: usuarioPuedeVerResumenes(), avisos: puedeVerNotificaciones }}
-          acciones={{ documento: documentoMovil, notificar: notificarSistema, salir: cerrarSesion, precio: obtenerPrecioVentaProductoActualizado, costo: (producto) => { const costo = obtenerMejorProveedorProducto(producto); return costo ? costoComparableProveedor(costo, producto) : 0; }, cuenta: calcularEstadoCuentaCliente, whatsapp: (numero) => construirUrlWhatsApp(numero), numeroPresupuesto: obtenerNumeroPresupuestoTexto }}
+          acciones={{ documento: documentoMovil, notificar: notificarSistema, salir: cerrarSesion, precio: obtenerPrecioVentaProductoActualizado, costo: (producto) => { const costo = obtenerMejorProveedorProducto(producto); return costo ? costoComparableProveedor(costo, producto) : 0; }, cuenta: calcularEstadoCuentaCliente, movimiento: (id) => movimientos.find((m) => m.id === id), whatsapp: (numero) => construirUrlWhatsApp(numero), numeroPresupuesto: obtenerNumeroPresupuestoTexto }}
           dialogo={dialogoSistema}
           onResolverDialogo={resolverDialogoSistema}
           sinInternet={estadoConexion === 'sin_internet'}

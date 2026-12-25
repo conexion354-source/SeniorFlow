@@ -5937,6 +5937,8 @@ html body .sf-app-shell:not(#_a) .sf-cp-tabla td input::placeholder { color: #a6
 
 /* v287: app para celular (no usa las reglas de .sf-app-shell) */
 html.sf-m-activa, html.sf-m-activa body { height: 100%; overflow: hidden; background: #f3f5f8 !important; overscroll-behavior: none; }
+/* Sin esto el iPhone deja arrastrar y rebotar la pantalla entera. */
+html.sf-m-activa body { position: fixed; inset: 0; width: 100%; }
 .sf-m { --m-tinta: #10151d; --m-gris: #556070; --m-azul: #0067c0; --m-marino: #0b2a4a; --m-linea: #e9edf2; position: fixed; inset: 0; max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; background: #f3f5f8; color: var(--m-tinta); font-family: Inter, "Segoe UI Variable Text", system-ui, -apple-system, Roboto, sans-serif; font-size: 16px; line-height: 22px; -webkit-tap-highlight-color: transparent; }
 .sf-m *, .sf-m *::before { box-sizing: border-box; }
 .sf-m :is(h1, h2, p, dl, dd, small) { margin: 0; }
@@ -5980,7 +5982,9 @@ html.sf-m-activa, html.sf-m-activa body { height: 100%; overflow: hidden; backgr
 .sf-m-accesos svg { color: var(--m-azul); }
 .sf-m .sf-m-accesos .is-principal { background: var(--m-azul); color: #fff; }
 .sf-m-accesos .is-principal svg { color: #fff; }
-.sf-m .sf-m-instalar { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid #c9d2dd; border-radius: 16px; text-align: left; color: var(--m-azul); font-weight: 600; }
+.sf-m-instalar { display: flex; border: 1px solid #c9d2dd; border-radius: 16px; color: var(--m-azul); }
+.sf-m .sf-m-instalar > button:first-child { flex: 1; display: flex; align-items: center; gap: 14px; padding: 14px 0 14px 16px; text-align: left; font-weight: 600; }
+.sf-m .sf-m-instalar > button:last-child { width: 52px; display: flex; align-items: center; justify-content: center; color: var(--m-gris); }
 .sf-m-instalar small { display: block; font-weight: 400; }
 .sf-m-tarjeta { border-radius: 16px; background: #fff; overflow: hidden; flex: none; }
 .sf-m .sf-m-fila { width: 100%; min-height: 64px; padding: 10px 16px; display: flex; align-items: center; gap: 12px; text-align: left; border-top: 1px solid var(--m-linea); }
@@ -6057,31 +6061,35 @@ html.sf-m-activa, html.sf-m-activa body { height: 100%; overflow: hidden; backgr
 .sf-m-lector > p { flex: none; padding: 20px 24px calc(32px + env(safe-area-inset-bottom)); text-align: center; font-size: 17px; line-height: 24px; }
 .sf-m-velo { position: absolute; inset: 0; z-index: 50; padding: 24px; display: flex; align-items: center; justify-content: center; background: rgba(16, 21, 29, .5); }
 .sf-m-trabajo { padding: 24px 28px; border-radius: 16px; background: #fff; display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.sf-m-trabajo svg, .sf-m-espera svg { color: var(--m-azul); }
+.sf-m-trabajo svg { color: var(--m-azul); }
 .sf-m-dialogo { width: 100%; max-width: 400px; max-height: 100%; overflow: auto; padding: 22px 20px 20px; border-radius: 20px; background: #fff; display: flex; flex-direction: column; gap: 10px; }
 .sf-m-dialogo h2 { font-size: 20px; line-height: 28px; }
 .sf-m-dialogo p { color: var(--m-gris); line-height: 24px; white-space: pre-line; overflow-wrap: anywhere; }
 .sf-m-dialogo > div { margin-top: 8px; display: flex; gap: 10px; }
-.sf-m :is(.sf-m-dialogo input, .sf-m-ingreso input:not([type="checkbox"])) { width: 100%; height: 52px; padding: 0 14px; border: 1px solid #c9d2dd; border-radius: 12px; background: #fff; color: var(--m-tinta); font-size: 16px; }
-.sf-m :is(.sf-m-dialogo, .sf-m-ingreso) input:focus { outline: 2px solid var(--m-azul); outline-offset: -1px; }
-.sf-m-ingreso, .sf-m-espera { background: var(--m-marino); }
-.sf-m-ingreso { overflow-y: auto; }
-.sf-m-ingreso > img { width: 190px; margin: auto; padding: calc(40px + env(safe-area-inset-top)) 0 32px; }
-.sf-m-ingreso form { padding: 28px 20px calc(28px + env(safe-area-inset-bottom)); border-radius: 24px 24px 0 0; background: #f3f5f8; display: flex; flex-direction: column; gap: 16px; }
-.sf-m-ingreso h1 { font-size: 24px; line-height: 32px; font-weight: 600; }
-.sf-m-ingreso label { display: flex; flex-direction: column; gap: 6px; }
-.sf-m-ingreso label.sf-m-tilde { flex-direction: row; align-items: center; gap: 12px; min-height: 44px; }
-.sf-m-tilde input { width: 22px; height: 22px; accent-color: var(--m-azul); }
-.sf-m-clave { position: relative; display: block; }
-.sf-m .sf-m-clave button { position: absolute; right: 2px; top: 2px; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; color: var(--m-gris); }
-.sf-m-error { padding: 12px 14px; border-radius: 12px; background: #fdeceb; color: #b42318; font-size: 15px; }
-.sf-m-espera { align-items: center; justify-content: center; gap: 18px; padding: 32px; text-align: center; color: #fff; }
-.sf-m-espera img { width: 190px; margin-bottom: 20px; }
-.sf-m-espera svg, .sf-m-espera small { color: #b9cbe0; }
+.sf-m .sf-m-dialogo input { width: 100%; height: 52px; padding: 0 14px; border: 1px solid #c9d2dd; border-radius: 12px; background: #fff; color: var(--m-tinta); font-size: 16px; }
+.sf-m .sf-m-dialogo input:focus { outline: 2px solid var(--m-azul); outline-offset: -1px; }
+.sf-m-ingreso { overflow: hidden auto; overscroll-behavior: none; touch-action: manipulation; }
+.sf-m-ingreso > div { flex: none; width: 100%; max-width: 360px; min-height: 100%; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+/* El dibujo no está al medio de su archivo: se corre para centrarlo a la vista. */
+.sf-m-ingreso > div > img { width: 104px; height: auto; margin-bottom: 20px; transform: translateX(-7.9%); }
+.sf-m-ingreso :is(form, section) { width: 100%; min-height: 350px; display: flex; flex-direction: column; text-align: center; }
+.sf-m-ingreso section { align-items: center; gap: 14px; padding-top: 16px; }
+.sf-m-ingreso section svg { color: var(--m-azul); }
+.sf-m-ingreso h1 { font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -.01em; }
+.sf-m-ingreso form > p { min-height: 22px; margin: 4px 0 24px; color: var(--m-gris); }
+.sf-m-ingreso form > p.is-error { color: #b42318; }
+.sf-m-campo { height: 54px; margin-bottom: 12px; padding: 0 4px 0 16px; border: 1px solid #d5dce5; border-radius: 14px; background: #fff; display: flex; align-items: center; gap: 12px; color: var(--m-gris); }
+.sf-m-campo:focus-within { border-color: var(--m-azul); box-shadow: 0 0 0 1px var(--m-azul); }
+.sf-m-campo svg { flex: none; }
+.sf-m .sf-m-campo input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0; outline: 0; background: transparent; color: var(--m-tinta); font-size: 16px; }
+.sf-m .sf-m-campo input:-webkit-autofill { -webkit-box-shadow: 0 0 0 40px #fff inset; }
+.sf-m .sf-m-campo button { width: 46px; height: 46px; flex: none; display: flex; align-items: center; justify-content: center; }
+.sf-m-tilde { min-height: 44px; margin: 0 0 14px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px; }
+.sf-m-tilde input { width: 20px; height: 20px; margin: 0; accent-color: var(--m-azul); }
 .sf-m-fuera { position: fixed; left: -12000px; top: 0; width: 1100px; height: 1700px; overflow: hidden; pointer-events: none; transform: translateZ(0); }
 @media (prefers-reduced-motion: reduce) { .sf-m main { animation: none; } }
 @media print {
-  html.sf-m-activa, html.sf-m-activa body { height: auto; overflow: visible; background: #fff !important; }
+  html.sf-m-activa, html.sf-m-activa body { position: static; height: auto; overflow: visible; background: #fff !important; }
   .sf-m, .sf-m main, .sf-m-visor, .sf-m-visor-cuerpo { position: static; display: block; height: auto; max-width: none; overflow: visible !important; padding: 0; background: #fff; animation: none; }
   .sf-m-visor > :is(header, footer, .sf-m-seg), .sf-m > nav, .sf-m-sinred, .sf-m-velo, .sf-m-fuera { display: none !important; }
   .sf-m-hojas { display: block; }
@@ -6107,3 +6115,6 @@ html body .sf-app-shell.sf-m-fuera:not(#_a) .recibo-a4-sheet table .whitespace-n
 html body .sf-app-shell.sf-m-fuera:not(#_a) .recibo-a4-sheet table .text-right { text-align: right !important; }
 .sf-m .sf-m-dialogo > div .sf-m-btn { flex: 1 1 0; min-width: 0; padding: 8px 10px; font-size: 16px; line-height: 20px; }
 .sf-m-tarjeta:empty { display: none; }
+.sf-m-ingreso > div { position: relative; }
+.sf-m-ingreso footer { position: absolute; left: 0; right: 0; bottom: calc(22px + env(safe-area-inset-bottom)); text-align: center; font-size: 14px; line-height: 20px; color: var(--m-gris); }
+@media (max-height: 560px) { .sf-m-ingreso footer { display: none; } }
