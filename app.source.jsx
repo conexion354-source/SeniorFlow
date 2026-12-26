@@ -18,7 +18,7 @@ import * as XLSX from 'xlsx';
 import { obtenerCostoUnitarioConfirmadoCompra } from './compra-precios.js';
 import CompraExcelModal from './CompraExcelModal.jsx';
 import SelectSF from './select-sf.jsx';
-import { leerArchivoCompraExcel } from './compra-importacion.js';
+import { leerArchivoCompraExcel, interpretarFactura, unirLecturas, completarCabecera, inclinacionCabecera, limpiarFoto, leerQrArca, acordarNumero } from './compra-importacion.js';
 import { precioUnitarioNetoVenta, precioFinalDesdeNetoVenta, tasaIvaVenta } from './venta-precios.mjs';
 import { COMPANY_RUNTIME_CONFIG } from './company-runtime-config.js';
 
@@ -1597,6 +1597,18 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-312',
+    fecha: '2026-12-26',
+    titulo: 'Cargar compras desde el PDF o la foto de la factura',
+    cambios: [
+      'Cargar compra → Subir factura: lee el PDF o la foto y completa proveedor, tipo, número, fechas, productos, cantidades, precios, IVA y percepciones.',
+      'Se ve la factura al lado de lo leído, y avisa si el total no coincide con el impreso. No se guarda nada hasta que registres la compra.',
+      'Busca cada producto por su código. Lo que no está en el inventario se crea como nuevo, y se puede cambiar a mano.',
+      'La lectura se hace en tu computadora: no tiene costo y la factura no se manda a ningún lado.',
+      'Avisa si ya cargaste la misma mercadería con otro comprobante.'
+    ]
+  },
   {
     version: '2026.12.22-311',
     fecha: '2026-12-26',
@@ -7380,6 +7392,230 @@ const cargarPdfJs = async () => {
   return window.pdfjsLib;
 };
 
+// --- LEER LA FACTURA DE UN PROVEEDOR (PDF o foto) ---
+// Se lee en esta computadora: el archivo no se envía a ningún servicio.
+const lienzoNuevo = (ancho, alto) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(ancho)); c.height = Math.max(1, Math.round(alto)); return c; };
+const girarLienzo = (origen, grados, blanco = true) => {
+  const recto = Math.abs(grados) % 180 === 90;
+  const c = lienzoNuevo(recto ? origen.height : origen.width, recto ? origen.width : origen.height);
+  const x = c.getContext('2d');
+  if (blanco) { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); }
+  x.translate(c.width / 2, c.height / 2); x.rotate(grados * Math.PI / 180); x.drawImage(origen, -origen.width / 2, -origen.height / 2);
+  return c;
+};
+const aclararLienzo = (origen) => {
+  const x = origen.getContext('2d', { willReadFrequently: true });
+  const datos = x.getImageData(0, 0, origen.width, origen.height);
+  const gris = new Float32Array(origen.width * origen.height);
+  for (let i = 0; i < gris.length; i += 1) gris[i] = 0.299 * datos.data[i * 4] + 0.587 * datos.data[i * 4 + 1] + 0.114 * datos.data[i * 4 + 2];
+  const claro = limpiarFoto(gris, origen.width, origen.height);
+  for (let i = 0; i < gris.length; i += 1) { datos.data[i * 4] = claro[i]; datos.data[i * 4 + 1] = claro[i]; datos.data[i * 4 + 2] = claro[i]; datos.data[i * 4 + 3] = 255; }
+  const salida = lienzoNuevo(origen.width, origen.height);
+  salida.getContext('2d').putImageData(datos, 0, 0);
+  return salida;
+};
+const abrirFoto = async (archivo) => {
+  let mapa;
+  try { mapa = await createImageBitmap(archivo, { imageOrientation: 'from-image' }); } catch { throw new Error(`No se pudo abrir «${archivo.name}». Si es una foto de iPhone (.heic), guardala como JPG.`); }
+  const escala = Math.max(0.2, Math.min(3, 2400 / Math.min(mapa.width, mapa.height * 1.2)));
+  const c = lienzoNuevo(mapa.width * escala, mapa.height * escala);
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(mapa, 0, 0, c.width, c.height);
+  mapa.close?.();
+  return c;
+};
+const leerArchivosFactura = async (archivos, { cuitPropio = '', alAvanzar = () => {} } = {}) => {
+  let lector = null;
+  const reconocer = async (lienzo, modo) => {
+    if (!lector) {
+      alAvanzar('Preparando el lector (la primera vez tarda un poco más)…');
+      await cargarScriptUnaVez('sf-tesseract', 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js', () => Boolean(window.Tesseract));
+      lector = await window.Tesseract.createWorker('spa');
+    }
+    await lector.setParameters({ tessedit_pageseg_mode: modo, user_defined_dpi: '300' });
+    const { data } = await lector.recognize(lienzo);
+    return (data.words || []).filter((p) => p.confidence > 12).map((p) => ({ t: p.text, c: p.confidence, x0: p.bbox.x0, x1: p.bbox.x1, y0: p.bbox.y0, y1: p.bbox.y1 }));
+  };
+  const vistas = []; const pasadas = [[], []]; const cabeceras = [];
+  let qr = null; let porFoto = false; let voto = null;
+  const leerImagen = async (original, nombre) => {
+    porFoto = true;
+    try { if ('BarcodeDetector' in window && !qr) { const hallados = await new window.BarcodeDetector({ formats: ['qr_code'] }).detect(original); qr = hallados.map((h) => leerQrArca(h.rawValue)).find(Boolean) || null; } } catch { /* sin lector de QR */ }
+    alAvanzar(`Leyendo ${nombre}…`);
+    let color = original; let limpia = aclararLienzo(original);
+    let primera = await reconocer(limpia, '11');
+    // Foto de costado: se prueba girada hasta que aparezcan renglones.
+    if (interpretarFactura([{ ancho: limpia.width, palabras: primera }], { cuitPropio }).items.length === 0) {
+      for (const grados of [90, 270, 180]) {
+        const girada = girarLienzo(limpia, grados);
+        const otra = await reconocer(girada, '11');
+        if (interpretarFactura([{ ancho: girada.width, palabras: otra }], { cuitPropio }).items.length) { limpia = girada; color = girarLienzo(original, grados); primera = otra; break; }
+      }
+    }
+    alAvanzar(`Repasando ${nombre}…`);
+    const segunda = await reconocer(limpia, '4');
+    pasadas[0].push({ ancho: limpia.width, palabras: primera }); pasadas[1].push({ ancho: limpia.width, palabras: segunda });
+    if (!cabeceras.length) {
+      const recorte = lienzoNuevo(limpia.width * 0.55 + 80, limpia.height * 0.22 + 160);
+      const x = recorte.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, recorte.width, recorte.height);
+      x.drawImage(limpia, limpia.width * 0.45, 0, limpia.width * 0.55, limpia.height * 0.22, 40, 80, limpia.width * 0.55, limpia.height * 0.22);
+      // Número y CUIT van en letra chica: se prueba enderezado, derecho y a otro tamaño hasta tenerlos.
+      const angulo = -inclinacionCabecera(primera, limpia.width, limpia.height);
+      for (const [giro, escala] of [[angulo, 1], [0, 1], [angulo, 0.75], [angulo, 1.4], [angulo / 2, 1], [angulo, 1.2]]) {
+        const base = lienzoNuevo(recorte.width * escala, recorte.height * escala);
+        const b = base.getContext('2d'); b.imageSmoothingQuality = 'high'; b.drawImage(recorte, 0, 0, base.width, base.height);
+        cabeceras.push(await reconocer(girarLienzo(base, giro), '6'));
+        const armada = cabeceras.reduce((doc, palabras) => completarCabecera(doc, palabras, cuitPropio), unirLecturas(interpretarFactura([pasadas[0].at(-1)], { cuitPropio }), interpretarFactura([pasadas[1].at(-1)], { cuitPropio }), qr));
+        voto = acordarNumero(cabeceras.map((palabras) => completarCabecera({}, palabras, cuitPropio).texto));
+        if (qr || (voto.seguro && armada.cuit)) break;
+      }
+    }
+    const chica = lienzoNuevo(1200, 1200 * color.height / color.width); chica.getContext('2d').drawImage(color, 0, 0, chica.width, chica.height);
+    vistas.push(chica.toDataURL('image/jpeg', 0.8));
+  };
+  try {
+    for (const archivo of archivos) {
+      if (/\.pdf$/i.test(archivo.name) || archivo.type === 'application/pdf') {
+        alAvanzar(`Abriendo ${archivo.name}…`);
+        const pdfjs = await cargarPdfJs();
+        const documento = await pdfjs.getDocument({ data: await archivo.arrayBuffer() }).promise;
+        for (let n = 1; n <= Math.min(documento.numPages, 12); n += 1) {
+          const pagina = await documento.getPage(n);
+          const base = pagina.getViewport({ scale: 1 });
+          const contenido = await pagina.getTextContent();
+          const palabras = contenido.items.filter((i) => i.str.trim()).map((i) => { const m = pdfjs.Util.transform(base.transform, i.transform); return { t: i.str.trim(), x0: m[4], x1: m[4] + i.width, y0: m[5] - i.height, y1: m[5] }; });
+          const conTexto = palabras.length >= 15;
+          const vista = pagina.getViewport({ scale: (conTexto ? 1200 : 2400) / base.width });
+          const lienzo = lienzoNuevo(vista.width, vista.height);
+          await pagina.render({ canvasContext: lienzo.getContext('2d'), viewport: vista }).promise;
+          if (!conTexto) { await leerImagen(lienzo, `${archivo.name}, hoja ${n}`); continue; }
+          pasadas.forEach((lista) => lista.push({ ancho: base.width, palabras }));
+          vistas.push(lienzo.toDataURL('image/jpeg', 0.85));
+        }
+        documento.destroy?.();
+      } else await leerImagen(await abrirFoto(archivo), archivo.name);
+    }
+    let factura = interpretarFactura(pasadas[0], { cuitPropio, qr });
+    if (porFoto) factura = unirLecturas(factura, interpretarFactura(pasadas[1], { cuitPropio, qr }), qr);
+    cabeceras.forEach((palabras) => { factura = completarCabecera(factura, palabras, cuitPropio); });
+    if (voto && !qr && voto.numero) factura.numero = voto.numero;
+    return { ...factura, vistas, porFoto, numeroDudoso: Boolean(porFoto && !qr && factura.numero && !voto?.seguro) };
+  } finally { try { await lector?.terminate(); } catch { /* ya cerrado */ } }
+};
+const tipoComprobanteFactura = (f) => { const t = f.tipo === 'Remito' ? 'Remito X' : f.tipo && f.letra ? `${f.tipo} ${f.letra}` : ''; return ['Factura A', 'Factura B', 'Factura C', 'Nota de crédito A', 'Nota de crédito B', 'Remito X'].includes(t) ? t : ''; };
+
+// Lo que se leyó, al lado de la factura, para revisarlo antes de pasarlo a la compra.
+const VentanaFactura = ({ archivos, proveedores, nombres, productos, cuitPropio, proveedorActual, reconocer, onCargar, onCerrar }) => {
+  const [paso, setPaso] = useState('Abriendo la factura…');
+  const [error, setError] = useState('');
+  const [f, setF] = useState(null);
+  const [cab, setCab] = useState({ proveedor: '', nuevo: '', tipo: '', numero: '', fecha: '', vencimiento: '' });
+  const [filas, setFilas] = useState([]);
+  const [buscando, setBuscando] = useState(null);
+  const [texto, setTexto] = useState('');
+  const [hoja, setHoja] = useState(0);
+  const [grande, setGrande] = useState(false);
+  const [cargando, setCargando] = useState(false);
+  useEffect(() => {
+    let vigente = true;
+    leerArchivosFactura(archivos, { cuitPropio, alAvanzar: (t) => vigente && setPaso(t) }).then((leida) => {
+      if (!vigente) return;
+      const cuit = (v) => String(v || '').replace(/\D/g, '');
+      const contenido = normalizarTextoBusqueda(leida.texto || '');
+      const porCuit = leida.cuit && proveedores.find((p) => cuit(p?.cuit) === leida.cuit)?.nombre;
+      const porNombre = [...nombres].sort((a, b) => b.length - a.length).find((n) => normalizarTextoBusqueda(n).length >= 4 && contenido.includes(normalizarTextoBusqueda(n)));
+      const sugerido = /^\s*([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9 .&-]{2,40}?\s(?:S\.?\s?R\.?\s?L\.?|S\.?\s?A\.?\s?S\.?|S\.?\s?A\.?))(?:\s|$)/m.exec(leida.texto || '')?.[1] || '';
+      const proveedor = porCuit || porNombre || proveedorActual || (leida.cuit ? '__nuevo' : '');
+      setF({ ...leida, sinCuit: Boolean(leida.cuit && proveedor && proveedor !== '__nuevo' && !porCuit) });
+      setCab({ proveedor, nuevo: sugerido.trim(), tipo: tipoComprobanteFactura(leida), numero: leida.numero, fecha: leida.fecha, vencimiento: leida.vencimiento });
+      setFilas(leida.items.map((it, i) => ({ ...it, id: i, si: true, cantidad: String(it.cantidad), precio: String(it.precio), elegido: undefined })));
+    }).catch((e) => { console.error('No se pudo leer la factura', e); if (vigente) setError(/conexi|cargó|network|fetch/i.test(String(e?.message)) ? 'No se pudo abrir el lector. Revisá la conexión a internet e intentá de nuevo.' : (e?.message || 'No se pudo leer el archivo.')); });
+    return () => { vigente = false; };
+  }, []);
+  const nombreProveedor = cab.proveedor === '__nuevo' ? cab.nuevo.trim() : cab.proveedor;
+  const poner = (id, cambios) => setFilas((prev) => prev.map((x) => (x.id === id ? { ...x, ...cambios } : x)));
+  const hallados = useMemo(() => new Map(filas.map((x) => [x.id, x.elegido === null ? { producto: null, motivo: '' } : x.elegido ? { producto: productos.find((p) => p.id === x.elegido) || null, motivo: 'elegido a mano' } : reconocer({ codigoProveedor: x.codigo, codigo: x.codigo, descripcion: x.descripcion, proveedor: nombreProveedor, porCodigo: true })])), [filas, nombreProveedor, productos]);
+  const activas = filas.filter((x) => x.si);
+  const importe = (x) => (parseNumeroBasico(x.cantidad) || 0) * (parseNumeroBasico(x.precio) || 0) * (1 - (x.descuento || 0) / 100);
+  const suma = activas.reduce((acc, x) => acc + importe(x), 0);
+  const iva = f?.modoIva === 'mas_iva' ? activas.reduce((acc, x) => acc + importe(x) * (Number(x.iva) || 0) / 100, 0) : 0;
+  const otros = f ? sumarImpuestosCompra(f.totales) : 0;
+  const total = Math.round((suma + iva + otros) * 100) / 100;
+  const impreso = f?.totales?.total || 0;
+  const diferencia = impreso ? total - impreso : null;
+  const cierra = diferencia !== null && Math.abs(diferencia) <= Math.max(1, activas.length * 0.05);
+  const nuevos = activas.filter((x) => !hallados.get(x.id)?.producto).length;
+  const incompletas = activas.some((x) => !x.descripcion.trim() || !(parseNumeroBasico(x.cantidad) > 0) || !(parseNumeroBasico(x.precio) > 0));
+  const listo = activas.length > 0 && !incompletas && nombreProveedor && !cargando;
+  const opciones = useMemo(() => { if (buscando === null) return []; const tokens = tokenizarBusquedaCompuesta(texto); return tokens.length ? productos.filter((p) => coincidePreparado(prepararCamposBusqueda([p.descripcion, p.codigo, p.codigoInterno, p.codigoBarras, p.marca]), tokens)).slice(0, 8) : []; }, [buscando, texto, productos]);
+  const cargar = async () => {
+    if (!listo) return;
+    setCargando(true);
+    try {
+      await onCargar({
+        proveedor: nombreProveedor, crear: cab.proveedor === '__nuevo', cuit: f.cuit, tipo: cab.tipo, numero: cab.numero.trim(), fecha: cab.fecha, vencimiento: cab.vencimiento, modoIva: f.modoIva, impuestos: leerImpuestosCompra(f.totales),
+        items: activas.map((x) => ({ codigo: x.codigo.trim(), descripcion: x.descripcion.trim(), cantidad: parseNumeroBasico(x.cantidad), precio: parseNumeroBasico(x.precio), descuento: x.descuento || 0, iva: x.iva, productoId: hallados.get(x.id)?.producto?.id || '' }))
+      });
+    } finally { setCargando(false); }
+  };
+  if (error || !f) return <div className="sf-fa-espera">{error ? <><p>{error}</p><button type="button" className="sf-bud-btn" onClick={onCerrar}>Cerrar</button></> : <><Loader2 size={26} className="animate-spin" /><p>{paso}</p></>}</div>;
+  return (
+    <div className="sf-fa">
+      <div className="sf-fa-hoja">
+        <div className={grande ? 'is-grande' : ''} onClick={() => setGrande(!grande)} title={grande ? 'Tocá para verla entera' : 'Tocá para agrandar'}><img src={f.vistas[hoja]} alt={`Factura, hoja ${hoja + 1}`} /></div>
+        {f.vistas.length > 1 && <p>{f.vistas.map((_, i) => <button key={i} type="button" aria-pressed={hoja === i} onClick={() => setHoja(i)}>Hoja {i + 1}</button>)}</p>}
+      </div>
+      <div className="sf-fa-datos">
+        <div className="sf-fa-cab">
+          <label className="is-prov"><span>Proveedor{f.cuit ? ` · CUIT ${f.cuit.replace(/^(\d{2})(\d{8})(\d)$/, '$1-$2-$3')}` : ''}</span><select value={cab.proveedor} onChange={(e) => setCab({ ...cab, proveedor: e.target.value })}><option value="">Elegí el proveedor</option><option value="__nuevo">+ Crear proveedor nuevo</option>{nombres.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+          {cab.proveedor === '__nuevo' && <label className="is-prov"><span>Nombre del proveedor nuevo</span><input type="text" value={cab.nuevo} onChange={(e) => setCab({ ...cab, nuevo: e.target.value })} /></label>}
+          <label><span>Comprobante</span><select value={cab.tipo} onChange={(e) => setCab({ ...cab, tipo: e.target.value })}><option value="">Sin comprobante</option>{['Factura A', 'Factura B', 'Factura C', 'Nota de crédito A', 'Nota de crédito B', 'Remito X'].map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+          <label><span>Número{f.numeroDudoso && <em> · revisalo con la hoja</em>}</span><input type="text" value={cab.numero} placeholder="No se leyó" onChange={(e) => setCab({ ...cab, numero: e.target.value })} /></label>
+          <label><span>Fecha</span><input type="date" value={cab.fecha} onChange={(e) => setCab({ ...cab, fecha: e.target.value })} /></label>
+          <label><span>Vencimiento</span><input type="date" value={cab.vencimiento} onChange={(e) => setCab({ ...cab, vencimiento: e.target.value })} /></label>
+        </div>
+        <div className="sf-fa-lista">
+          {!filas.length ? <p className="sf-fa-vacio">No se reconoció ningún renglón. {f.porFoto ? 'Probá con una foto más derecha, con buena luz y la hoja entera.' : 'Este PDF tiene un formato distinto: pasámelo para agregarlo.'}</p> : (
+            <table>
+              <thead><tr><th aria-label="Cargar" /><th>Código</th><th>Descripción</th><th className="is-num">Cant.</th><th className="is-num">Precio</th><th>IVA</th><th className="is-num">Importe</th></tr></thead>
+              <tbody>{filas.map((x) => {
+                const h = hallados.get(x.id) || {};
+                return (
+                  <React.Fragment key={x.id}>
+                    <tr className={x.si ? '' : 'is-no'}>
+                      <td><input type="checkbox" checked={x.si} aria-label={`Cargar ${x.descripcion}`} onChange={(e) => poner(x.id, { si: e.target.checked })} /></td>
+                      <td><input type="text" value={x.codigo} aria-label="Código" placeholder="Sin código" onChange={(e) => poner(x.id, { codigo: e.target.value })} /></td>
+                      <td><input type="text" value={x.descripcion} aria-label="Descripción" onChange={(e) => poner(x.id, { descripcion: e.target.value })} /></td>
+                      <td><NumeroPuntoVenta className="is-num" valor={x.cantidad} unidad="kg" aria-label="Cantidad" onCambio={(v) => poner(x.id, { cantidad: v, confirmado: true })} /></td>
+                      <td><NumeroPuntoVenta className="is-num" valor={x.precio} aria-label="Precio" onCambio={(v) => poner(x.id, { precio: v, confirmado: true })} /></td>
+                      <td><select value={x.iva} aria-label="IVA" onChange={(e) => poner(x.id, { iva: e.target.value, ivaDudoso: false })}><option value="">No</option><option value="21">21%</option><option value="10.5">10,5%</option><option value="exento">Exento</option></select></td>
+                      <td className="is-num"><b>{formatearDinero(importe(x))}</b></td>
+                    </tr>
+                    <tr className={`sf-fa-estado ${x.si ? '' : 'is-no'}`}><td /><td colSpan={6}>
+                      {h.producto ? <span className={h.dudoso ? 'is-ambar' : 'is-verde'}>{h.dudoso ? <AlertCircle size={13} /> : <Check size={13} />} {h.dudoso ? 'Mismo código, otra descripción: ' : 'En tu inventario: '}<b>{h.producto.descripcion}</b></span> : <span className="is-azul"><Plus size={13} /> Se crea como producto nuevo</span>}
+                      <button type="button" onClick={() => { setBuscando(buscando === x.id ? null : x.id); setTexto(''); }}>{h.producto ? 'Cambiar' : 'Buscar en el inventario'}</button>
+                      {h.producto && <button type="button" onClick={() => poner(x.id, { elegido: null })}>Es nuevo</button>}
+                      {!x.codigo.trim() && filas.some((y) => y.codigo.trim()) && <span className="is-ambar"><AlertCircle size={13} /> No se leyó el código: copialo de la hoja</span>}
+                      {(!x.confirmado || x.ivaDudoso) && <span className="is-ambar"><AlertCircle size={13} /> Revisá {!x.confirmado ? 'cantidad y precio' : 'el IVA'}</span>}
+                      {buscando === x.id && <div className="sf-fa-buscar"><input type="text" autoFocus placeholder="Nombre o código del producto" value={texto} onChange={(e) => setTexto(e.target.value)} />{opciones.map((p) => <button key={p.id} type="button" onClick={() => { poner(x.id, { elegido: p.id }); setBuscando(null); }}><b>{p.descripcion}</b> {p.codigo}</button>)}{texto.trim() && !opciones.length && <p>Ningún producto coincide.</p>}</div>}
+                    </td></tr>
+                  </React.Fragment>
+                );
+              })}</tbody>
+            </table>
+          )}
+        </div>
+        <div className="sf-fa-pie">
+          <div><p>{activas.length} {activas.length === 1 ? 'renglón' : 'renglones'}: {activas.length - nuevos} en tu inventario, {nuevos} {nuevos === 1 ? 'nuevo' : 'nuevos'}</p>
+            <p className={diferencia === null ? '' : cierra ? 'is-verde' : 'is-rojo'}>{diferencia === null ? 'No se leyó el total de la factura: compará con el importe impreso.' : cierra ? `Coincide con el total de la factura (${formatearDinero(impreso)}).` : `La factura dice ${formatearDinero(impreso)}: hay ${formatearDinero(Math.abs(diferencia))} de diferencia. Revisá los renglones.`}</p></div>
+          <strong>{formatearDinero(total)}</strong>
+          <button type="button" className="sf-bud-btn" onClick={onCerrar}>Cancelar</button>
+          <button type="button" className="sf-bud-new" disabled={!listo} onClick={cargar}>{cargando ? 'Cargando…' : 'Pasar a la compra'}</button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // Dibuja el PDF hoja por hoja: Android no muestra un PDF dentro de una página.
 const HojasPdf = ({ archivo }) => {
   const caja = useRef(null);
@@ -11900,6 +12136,8 @@ function AppInterna() {
   const [libroImportacionCompra, setLibroImportacionCompra] = useState(null);
   const [leyendoExcelCompra, setLeyendoExcelCompra] = useState(false);
   const archivoExcelCompraRef = useRef(null);
+  const modoIvaFacturaRef = useRef(false);
+  const [facturaParaLeer, setFacturaParaLeer] = useState(null);
   // Guarda de reentrancia para eliminarPedidoCompraGuardado: evita que un
   // doble click (dos diálogos de confirmación encimados) descuente el stock
   // dos veces para la misma compra.
@@ -33273,15 +33511,46 @@ function obtenerCategoriaProducto(producto) {
     }
     const porBarras = claves.find((c) => c.length >= 8) && lista.find((p) => claves.includes(claveCodigo(p?.codigoBarras)));
     if (porBarras) return { producto: porBarras, motivo: 'código de barras' };
+    // Muchos productos se cargaron con el código del proveedor como código propio.
+    // Los que numera el sistema (000123) no cuentan: coinciden por casualidad.
+    const palabras = (texto) => new Set(normalizarTextoBusqueda(texto).split(/[^a-z0-9]+/).filter((x) => x.length > 2));
+    const mias = palabras(fila.descripcion || '');
+    const mismoCodigo = claves.length && lista.filter((p) => [p?.codigo, p?.codigoInterno].some((c) => claves.includes(claveCodigo(c)))).map((p) => ({ p, comunes: [...palabras(p?.descripcion || '')].filter((x) => mias.has(x)).length })).sort((a, b) => b.comunes - a.comunes)[0];
+    if (mismoCodigo && (mismoCodigo.comunes >= Math.min(2, mias.size || 2) || !claves.some((c) => /^0\d{5}$/.test(c)))) return { producto: mismoCodigo.p, motivo: 'código', dudoso: mismoCodigo.comunes === 0 };
     const descripcion = normalizarTextoBusqueda(fila.descripcion || '');
     const porNombre = descripcion && lista.find((p) => normalizarTextoBusqueda(p?.descripcion || '') === descripcion);
     if (porNombre) return { producto: porNombre, motivo: 'descripción igual' };
-    // Un código interno puede coincidir por casualidad con el del proveedor:
-    // vale solo si las descripciones también se parecen.
-    const palabras = (texto) => new Set(normalizarTextoBusqueda(texto).split(/[^a-z0-9]+/).filter((x) => x.length > 2));
-    const mias = palabras(fila.descripcion || '');
-    const porInterno = claves.length && lista.find((p) => [p?.codigo, p?.codigoInterno].some((c) => claves.includes(claveCodigo(c))) && [...palabras(p?.descripcion || '')].filter((x) => mias.has(x)).length >= Math.min(2, mias.size || 2));
-    return porInterno ? { producto: porInterno, motivo: 'código interno' } : { producto: null, motivo: '' };
+    return { producto: null, motivo: '' };
+  };
+
+  const abrirArchivosCompra = async (lista) => {
+    const archivos = Array.from(lista || []);
+    if (archivoExcelCompraRef.current) archivoExcelCompraRef.current.value = '';
+    if (!archivos.length) return;
+    if (archivos.some((a) => /\.(xlsx|xls|xlsm|csv)$/i.test(a.name))) { await abrirExcelCompra(archivos.find((a) => /\.(xlsx|xls|xlsm|csv)$/i.test(a.name))); return; }
+    if (archivos.some((a) => a.size > 30 * 1024 * 1024)) { await notificarSistema('El archivo supera los 30 MB.', { tipo: 'warning', titulo: 'Archivo muy grande' }); return; }
+    setFacturaParaLeer(archivos);
+  };
+  const cargarFacturaLeida = async (d) => {
+    try {
+      const maestro = (proveedores || []).find((p) => normalizarTextoBusqueda(p?.nombre || '') === normalizarTextoBusqueda(d.proveedor));
+      if (!maestro) {
+        proveedoresCreadosSesionRef.current.add(normalizarTextoBusqueda(d.proveedor)); proveedoresCreadosSesionRef.current.add(normalizarClaveProveedorFlexible(d.proveedor));
+        await addDoc(collection(db, 'proveedores'), { nombre: d.proveedor, cuit: d.cuit || '', direccion: '', telefono: '', email: '', factura: 'si', descuentoBase: 0, aceptaCheques: false, plazoChequesDias: '', notas: '', fechaActualizacion: new Date().toISOString() });
+      } else if (d.cuit && !String(maestro.cuit || '').replace(/\D/g, '')) await updateDoc(doc(db, 'proveedores', maestro.id), { cuit: d.cuit });
+    } catch (error) { console.warn('No se pudo guardar el proveedor de la factura.', error); }
+    // La forma de IVA la dice esta factura, no la última usada con el proveedor.
+    modoIvaFacturaRef.current = true; window.setTimeout(() => { modoIvaFacturaRef.current = false; }, 800);
+    setProveedorCompraSeleccionado(d.proveedor);
+    if (d.tipo) setCompraDirectaTipoComprobante(d.tipo);
+    if (d.numero) setCompraDirectaNumeroComprobante(d.numero);
+    if (d.fecha) setPedidoCompraFechaPedido(d.fecha);
+    if (d.vencimiento) { vencimientoCompraManualRef.current = true; setPedidoCompraVencimiento(d.vencimiento); }
+    setModoIvaCompra(d.modoIva);
+    setPedidoCompraIva21(''); setPedidoCompraIva105('');
+    setImpuestosCompra((prev) => ({ ...prev, ...Object.fromEntries(Object.entries(d.impuestos).filter(([, n]) => n > 0).map(([campo, n]) => [campo, String(n)])) }));
+    agregarFilasExcelCompra(d.items.map((x) => ({ codigo: x.codigo, codigoProveedor: x.codigo, descripcion: x.descripcion, cantidad: x.cantidad, unidad: 'unid', costoGeneral: x.precio, costoSinIva: null, costoConIva: null, descuento: x.descuento ? String(x.descuento) : '', iva: x.iva, ivaExacta: x.iva, proveedor: d.proveedor, productoIdElegido: x.productoId, esNuevo: !x.productoId })));
+    setFacturaParaLeer(null);
   };
 
   const agregarFilasExcelCompra = (filas) => {
@@ -33313,7 +33582,7 @@ function obtenerCategoriaProducto(producto) {
     let columnasSinIva = 0;
     let columnasConIva = 0;
     const agregados = filas.map((fila, indice) => {
-      const relacionado = reconocerProductoImportado(fila, fila.esNuevo || null).producto;
+      const relacionado = fila.productoIdElegido ? (productos || []).find((p) => p.id === fila.productoIdElegido) || null : reconocerProductoImportado(fila, fila.esNuevo || null).producto;
       // Un producto nuevo no puede quedarse con el código de otro que ya existe.
       const codigoLibre = fila.codigo && !codigosUsados.has(normalizarCodigoParaComparar(fila.codigo)) ? fila.codigo : '';
       const codigo = relacionado?.codigo || relacionado?.codigoInterno || codigoLibre || codigoNuevo();
@@ -33324,7 +33593,7 @@ function obtenerCategoriaProducto(producto) {
       const importado = costoSegunColumnaImportada(fila, tasaIva);
       const { valor: valorCosto, columna } = importado;
       // Sin IVA en el Excel manda el del producto: exento o sin IVA no pasan a 21%.
-      const ivaItem = (fila.iva === '' || fila.iva === undefined) && relacionado ? alicuotaItemNuevoCompra(relacionado) : importado.ivaItem;
+      const ivaItem = fila.ivaExacta !== undefined ? fila.ivaExacta : (fila.iva === '' || fila.iva === undefined) && relacionado ? alicuotaItemNuevoCompra(relacionado) : importado.ivaItem;
       if (columna === 'sin_iva') columnasSinIva += 1;
       if (columna === 'con_iva') columnasConIva += 1;
       const costoFinal = valorCosto === null || valorCosto === undefined ? '' : String(Math.round(Number(valorCosto) * 10000) / 10000);
@@ -33334,6 +33603,7 @@ function obtenerCategoriaProducto(producto) {
       return normalizarItemPedidoCompra({
         ...fila, id: `excel-${Date.now()}-${indice}-${Math.random().toString(36).slice(2, 7)}`,
         productoId: relacionado?.id || '', codigo, codigoProveedor, iva: ivaItemFinal,
+        unidad: (!fila.unidad || fila.unidad === 'unid') && relacionado?.unidad ? relacionado.unidad : fila.unidad || 'unid',
         ...(relacionado ? { descripcion: relacionado.descripcion || fila.descripcion, imagen: relacionado.imagen || '' } : {}),
         proveedor: fila.proveedor || proveedorCompraSeleccionado || '',
         costoPesos: costoFinal, costo: costoFinal, costoBaseCompraPesos: costoFinal,
@@ -33373,6 +33643,8 @@ function obtenerCategoriaProducto(producto) {
 
   const obtenerProductoParaPedidoCompra = (item = {}) => {
     if (!item) return null;
+    // Renglón importado que se revisó como nuevo: no se engancha a otro por el código.
+    if (item.origenExcel && item.manual && !item.productoId) return null;
     if (item.productoId) {
       const porId = (productos || []).find((p) => p.id === item.productoId);
       if (porId) return porId;
@@ -33404,6 +33676,7 @@ function obtenerCategoriaProducto(producto) {
   };
 
   const obtenerProductoRelacionadoRecepcionCompra = (item = {}) => {
+    if (item?.origenExcel && item?.manual && !item?.productoId) return null;
     const productoBase = obtenerProductoParaPedidoCompra(item);
     if (productoBase) return productoBase;
     const codigoProveedor = normalizarTextoBusqueda(item?.codigoProveedor || '');
@@ -34352,7 +34625,7 @@ function obtenerCategoriaProducto(producto) {
   // Al elegir (o cargar) el proveedor de la compra se usa la última forma de
   // IVA que se usó con él.
   useEffect(() => {
-    if (modalActivo !== 'pedido_compra' || !compraDirectaActiva || !proveedorCompraSeleccionado) return;
+    if (modalActivo !== 'pedido_compra' || !compraDirectaActiva || !proveedorCompraSeleccionado || modoIvaFacturaRef.current) return;
     const convertidos = (itemsPedidoCompra || []).some((item) => item?.costoNetoConfirmado
       && String(item?.costoFacturaBruto ?? '') !== '' && Math.abs(parseNumeroBasico(item.costoFacturaBruto) - parseNumeroBasico(item.costoPesos)) > 0.0001);
     if (convertidos) return;
@@ -34443,6 +34716,10 @@ function obtenerCategoriaProducto(producto) {
       });
       if (repetida && !(await confirmarSistema(`${[fiscal.tipo, fiscal.numero].filter(Boolean).join(' ')} de ${proveedorPrincipalCompra} ya está cargada en la compra PC-${textoSeguroTrim(repetida.numero, '')} del ${formatearFecha(repetida.fechaPedido || repetida.fechaCreacion)}. Si la cargás otra vez, se duplican la deuda y el stock.`, { tipo: 'warning', titulo: 'Comprobante repetido', textoAceptar: 'Cargar igual' }))) return;
 // (la nota de crédito pregunta más abajo)
+      const huella = (items) => (items || []).filter((x) => !x?.temporal).map((x) => `${normalizarTextoBusqueda(x.codigo || x.descripcion || '')}·${parseNumeroBasico(x.cantidad) || 0}`).sort().join('|');
+      const igual = !repetida && !pedidoCompraEditandoId && fiscal.signo > 0 && huella(filas) && (pedidosCompra || []).find((p) => textoSeguroTrim(p.estado, '') === 'recibido' && !esNotaCreditoCompra(p) && normalizarTextoBusqueda(leerCompraFiscal(p).proveedor) === normalizarTextoBusqueda(proveedorPrincipalCompra)
+        && Math.abs(new Date(`${String(p.fechaPedido || '').slice(0, 10)}T12:00:00`) - new Date(`${pedidoCompraFechaPedido}T12:00:00`)) <= 3 * 86400000 && huella(p.items) === huella(filas));
+      if (igual && !(await confirmarSistema(`La compra PC-${textoSeguroTrim(igual.numero, '')} de ${proveedorPrincipalCompra} (${[leerCompraFiscal(igual).tipo, leerCompraFiscal(igual).numero].filter(Boolean).join(' ') || 'sin comprobante'}) tiene los mismos productos y cantidades. Si es la misma mercadería con otro comprobante, se duplican la deuda y el stock.`, { tipo: 'warning', titulo: 'Parece la misma mercadería', textoAceptar: 'Es otra compra' }))) return;
       if (fiscal.daCredito && !numero && !(await confirmarSistema('Es una factura A y no tiene número. Sin el número, el IVA y las percepciones no entran en el reporte de impuestos.', { tipo: 'warning', titulo: 'Falta el número', textoAceptar: 'Registrar sin número', textoCancelar: 'Completar' }))) return;
     }
     // Corrección de una compra ya recibida: primero se resuelven las dudas y
@@ -46550,7 +46827,7 @@ function obtenerCategoriaProducto(producto) {
             </div>
 
             <div className="sf-purchase-main flex flex-col gap-3 min-h-0 flex-1">
-              <div className="sf-purchase-items-panel bg-white border border-slate-200 rounded-2xl overflow-hidden min-h-0 flex-1 flex flex-col">
+              <div {...(compraDirectaActiva ? { onDragOver: (e) => e.preventDefault(), onDrop: (e) => { if (!e.dataTransfer?.files?.length) return; e.preventDefault(); abrirArchivosCompra(e.dataTransfer.files); } } : {})} className="sf-purchase-items-panel bg-white border border-slate-200 rounded-2xl overflow-hidden min-h-0 flex-1 flex flex-col">
                 <div className="sf-purchase-item-header px-3 py-1.5 border-b border-slate-100 bg-slate-50">
                   <p className="sf-purchase-item-title text-[11px] font-black text-slate-700 uppercase tracking-wider" style={{ minWidth: 0, margin: 0 }}>{compraDirectaActiva ? 'Items de la compra' : 'Items del pedido'} ({itemsPedidoCompra.length})</p>
                   <div className="sf-purchase-actions-grid">
@@ -46573,8 +46850,8 @@ function obtenerCategoriaProducto(producto) {
                         ))}
                       </div>
                     )}
-                    <input ref={archivoExcelCompraRef} type="file" accept=".xlsx,.xls,.xlsm,.csv" className="hidden" onChange={(e) => abrirExcelCompra(e.target.files?.[0])} aria-label="Seleccionar Excel de compra" />
-                    <button type="button" onClick={() => archivoExcelCompraRef.current?.click()} disabled={leyendoExcelCompra} className="sf-purchase-action sf-purchase-action-excel" title="Importar un remito o factura desde Excel / CSV"><FileSpreadsheet size={13} /><span>{leyendoExcelCompra ? 'Leyendo…' : 'Desde Excel'}</span></button>
+                    <input ref={archivoExcelCompraRef} type="file" multiple={compraDirectaActiva} accept={compraDirectaActiva ? '.pdf,image/*,.xlsx,.xls,.xlsm,.csv' : '.xlsx,.xls,.xlsm,.csv'} className="hidden" onChange={(e) => abrirArchivosCompra(e.target.files)} aria-label="Seleccionar factura del proveedor" />
+                    <button type="button" onClick={() => archivoExcelCompraRef.current?.click()} disabled={leyendoExcelCompra} className="sf-purchase-action sf-purchase-action-excel" title={compraDirectaActiva ? 'Subí la factura o el remito en PDF, foto o Excel. También podés arrastrarlo a esta ventana.' : 'Importar desde Excel / CSV'}><FileSpreadsheet size={13} /><span>{leyendoExcelCompra ? 'Leyendo…' : compraDirectaActiva ? 'Subir factura' : 'Desde Excel'}</span></button>
                     <button type="button" onClick={() => { setBusquedaSelectorInventarioPedidoCompra(''); setSelectorInventarioPedidoCompraAbierto(true); }} className="sf-purchase-action sf-purchase-action-add" aria-label="Agregar producto del inventario">
                       <Search size={13} /><span>Agregar</span>
                     </button>
@@ -46590,7 +46867,7 @@ function obtenerCategoriaProducto(producto) {
                   </div>
                 </div>
                 {itemsPedidoCompra.length === 0 ? (
-                  <p className="sf-purchase-empty p-6 text-sm font-bold text-slate-400 text-center">{compraDirectaActiva ? 'Agregá productos para registrar la compra.' : 'Agregá productos para crear el pedido.'}</p>
+                  <p className="sf-purchase-empty p-6 text-sm font-bold text-slate-400 text-center">{compraDirectaActiva ? 'Subí la factura (PDF, foto o Excel) o agregá los productos a mano.' : 'Agregá productos para crear el pedido.'}</p>
                 ) : (() => {
                   // Nota: el ancho real de estas columnas lo fija la regla CSS
                   // ".sf-purchase-modal .hidden.lg\\:grid, .sf-purchase-modal .divide-y > div > .grid"
@@ -46776,6 +47053,12 @@ function obtenerCategoriaProducto(producto) {
               })()}
             </div>
           </div>
+        </Modal>
+      )}
+
+      {modalActivo === 'pedido_compra' && facturaParaLeer && (
+        <Modal titulo="Leer factura" onClose={() => setFacturaParaLeer(null)} customWidth="max-w-[1480px]" extraClases="z-[70]" modalVariant="sf-sin-aviso">
+          <VentanaFactura archivos={facturaParaLeer} proveedores={proveedores || []} nombres={proveedoresInventario} productos={productos || []} cuitPropio={String(normalizarConfigArca(configuracion).cuit || '').replace(/\D/g, '')} proveedorActual={proveedorCompraSeleccionado} reconocer={reconocerProductoImportado} onCargar={cargarFacturaLeida} onCerrar={() => setFacturaParaLeer(null)} />
         </Modal>
       )}
 

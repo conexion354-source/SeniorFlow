@@ -6515,3 +6515,53 @@ html body .sf-app-shell .sf-pc-total > p { flex: none; align-items: center; padd
 html body .sf-app-shell .sf-pc-total .sf-bud-new { flex: none; width: 200px !important; height: 32px !important; }
 @media (max-width: 1100px) { html body .sf-app-shell .sf-pc-campos { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; } }
 @media (max-width: 767px) { html body .sf-app-shell:not(#x) .sf-pu-card.is-direct .sf-pu-field { grid-column: 1 / -1 !important; } html body .sf-app-shell .sf-pc-campos { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } html body .sf-app-shell .sf-pc-total { flex-direction: column; align-items: stretch; } }
+
+/* Leer factura del proveedor */
+html body .sf-app-shell .sf-fa-espera { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 320px; color: var(--sfw-text-2); font-size: 14px; text-align: center; }
+html body .sf-app-shell .sf-fa-espera p { margin: 0; max-width: 460px; }
+html body .sf-app-shell .sf-fa { display: grid; grid-template-columns: minmax(0, 0.62fr) minmax(0, 1fr); gap: 14px; height: calc(100 * var(--sf-1vh, 1vh) - 130px); min-height: 420px; color: var(--sfw-text); font-size: 14px; }
+html body .sf-app-shell .sf-fa :is(span, b, strong, p, th, td, button) { letter-spacing: 0 !important; text-transform: none !important; }
+html body .sf-app-shell .sf-fa-hoja { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--sfw-border); border-radius: 8px; background: #e9e9e9; overflow: hidden; }
+html body .sf-app-shell .sf-fa-hoja > div { flex: 1; min-height: 0; overflow: auto; cursor: zoom-in; }
+html body .sf-app-shell .sf-fa-hoja > div.is-grande { cursor: zoom-out; }
+html body .sf-app-shell .sf-fa-hoja img { display: block; width: 100%; max-width: none; height: auto; }
+html body .sf-app-shell .sf-fa-hoja > div.is-grande img { width: 200%; }
+html body .sf-app-shell .sf-fa-hoja > p { flex: none; display: flex; gap: 6px; margin: 0; padding: 6px 8px; border-top: 1px solid var(--sfw-border); background: #fff; }
+html body .sf-app-shell .sf-fa-hoja > p button { height: 26px !important; padding: 0 10px !important; border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background: #fff !important; font-size: 12px !important; }
+html body .sf-app-shell .sf-fa-hoja > p button[aria-pressed="true"] { border-color: var(--sfw-accent) !important; background: var(--sfw-accent-soft) !important; }
+html body .sf-app-shell .sf-fa-datos { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+html body .sf-app-shell .sf-fa-cab { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 10px; }
+html body .sf-app-shell .sf-fa-cab label { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin: 0; }
+html body .sf-app-shell .sf-fa-cab label.is-prov { grid-column: 1 / -1; }
+html body .sf-app-shell .sf-fa-cab span { font-size: 12px; line-height: 16px; font-weight: 400; color: var(--sfw-text-2); }
+html body .sf-app-shell:not(#x) .sf-fa-cab :is(input, select) { width: 100% !important; height: 30px !important; min-height: 0 !important; padding: 0 8px !important; border: 1px solid var(--sfw-border-strong) !important; border-bottom-color: #8a8a8a !important; border-radius: 4px !important; background: #fff !important; font-size: 14px !important; font-weight: 400 !important; }
+html body .sf-app-shell .sf-fa-lista { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--sfw-border); border-radius: 8px; background: #fff; }
+html body .sf-app-shell .sf-fa-vacio { margin: 0; padding: 40px 24px; color: var(--sfw-text-2); text-align: center; }
+html body .sf-app-shell .sf-fa-lista table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+html body .sf-app-shell .sf-fa-lista th { position: sticky; top: 0; z-index: 1; height: 28px; padding: 0 6px !important; border-bottom: 1px solid var(--sfw-border); background: #fafafa !important; color: var(--sfw-text-2) !important; font-size: 12px !important; font-weight: 400 !important; text-align: left; }
+html body .sf-app-shell .sf-fa-lista :is(th, td).is-num { text-align: right !important; }
+html body .sf-app-shell .sf-fa-lista th:nth-child(1) { width: 30px; } html body .sf-app-shell .sf-fa-lista th:nth-child(2) { width: 118px; } html body .sf-app-shell .sf-fa-lista th:nth-child(4) { width: 68px; } html body .sf-app-shell .sf-fa-lista th:nth-child(5) { width: 104px; } html body .sf-app-shell .sf-fa-lista th:nth-child(6) { width: 88px; } html body .sf-app-shell .sf-fa-lista th:nth-child(7) { width: 122px; }
+html body .sf-app-shell .sf-fa-lista td { padding: 5px 4px 0 !important; vertical-align: middle; }
+html body .sf-app-shell .sf-fa-lista td.is-num { padding-right: 10px !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+html body .sf-app-shell .sf-fa-lista td:first-child { padding-left: 8px !important; }
+html body .sf-app-shell:not(#x) .sf-fa-lista td > :is(input:not([type="checkbox"]), select) { width: 100% !important; height: 28px !important; min-height: 0 !important; padding: 0 6px !important; border: 1px solid var(--sfw-border) !important; border-radius: 4px !important; background: #fff !important; font-size: 13px !important; font-weight: 400 !important; }
+html body .sf-app-shell .sf-fa-lista td > input.is-num { text-align: right; font-variant-numeric: tabular-nums; }
+html body .sf-app-shell .sf-fa-lista input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--sfw-accent); }
+html body .sf-app-shell .sf-fa-lista tr.is-no { opacity: .45; }
+html body .sf-app-shell .sf-fa-estado > td { padding: 2px 6px 7px !important; border-bottom: 1px solid #ededed; font-size: 12px; line-height: 18px; }
+html body .sf-app-shell .sf-fa-estado > td > span { display: inline-flex; align-items: center; gap: 4px; margin-right: 12px; }
+html body .sf-app-shell .sf-fa-estado b { font-weight: 600; }
+html body .sf-app-shell .sf-fa-estado > td > button { width: auto !important; height: 18px !important; min-height: 0 !important; margin-right: 12px; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; color: var(--sfw-accent) !important; font-size: 12px !important; font-weight: 400 !important; text-decoration: underline; }
+html body .sf-app-shell .sf-fa .is-verde { color: #0e700e; } html body .sf-app-shell .sf-fa .is-ambar { color: #8a5a00; } html body .sf-app-shell .sf-fa .is-azul { color: #004578; } html body .sf-app-shell .sf-fa .is-rojo { color: #a4262c; }
+html body .sf-app-shell .sf-fa-buscar { margin: 6px 0 2px; padding: 8px; border: 1px solid var(--sfw-border-strong); border-radius: 6px; background: #fafafa; }
+html body .sf-app-shell:not(#x) .sf-fa-buscar input { width: 100% !important; height: 28px !important; min-height: 0 !important; padding: 0 8px !important; border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background: #fff !important; font-size: 13px !important; }
+html body .sf-app-shell .sf-fa-buscar > button { display: block !important; width: 100% !important; height: auto !important; padding: 5px 6px !important; border: 0 !important; border-radius: 4px !important; background: transparent !important; box-shadow: none !important; color: var(--sfw-text) !important; font-size: 13px !important; font-weight: 400 !important; text-align: left; }
+html body .sf-app-shell .sf-fa-buscar > button:hover { background: var(--sfw-accent-soft) !important; }
+html body .sf-app-shell .sf-fa-buscar > p { margin: 6px 0 0; }
+html body .sf-app-shell .sf-fa-pie { flex: none; display: flex; align-items: center; gap: 10px; }
+html body .sf-app-shell .sf-fa-pie > div { flex: 1; min-width: 0; }
+html body .sf-app-shell .sf-fa-pie p { margin: 0; font-size: 13px; line-height: 18px; }
+html body .sf-app-shell .sf-fa-pie strong { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 6px; }
+html body .sf-app-shell .sf-fa-pie .sf-bud-new:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 1000px) { html body .sf-app-shell .sf-fa { grid-template-columns: 1fr; height: auto; } html body .sf-app-shell .sf-fa-hoja { height: 40vh; } }
+html body .sf-app-shell .sf-fa-cab em { color: #8a5a00; font-style: normal; }
