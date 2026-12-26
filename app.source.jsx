@@ -1598,6 +1598,17 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-311',
+    fecha: '2026-12-26',
+    titulo: 'Cargar compra: más ítems a la vista e importación de Excel corregida',
+    cambios: [
+      'La ventana de compras es más compacta y más ancha: entran más del doble de ítems sin desplazar.',
+      'Desde Excel: reconoce cada renglón por el código que ese producto tiene con el proveedor. Antes podía crear un producto repetido.',
+      'Si el código de la factura coincide por casualidad con el de otro producto tuyo, ya no lo confunde.',
+      'La vista previa del Excel muestra qué renglones ya están en el inventario y cuáles se van a crear, y se puede cambiar.'
+    ]
+  },
+  {
     version: '2026.12.22-310',
     fecha: '2026-12-26',
     titulo: 'Notas de crédito de proveedores',
@@ -4445,7 +4456,7 @@ const esCompraConIvaEnTotal = (pedido = null) => (
 );
 // Impuestos de la factura del proveedor que se escriben a mano y suman al total.
 const IMPUESTOS_COMPRA = [
-  ['percepcionIva', 'Percepción IVA'], ['percepcionIibb', 'Percepción Ing. Brutos'], ['ingresosBrutos', 'Ingresos Brutos'], ['impuestosInternos', 'Impuestos internos'], ['impuestosMunicipales', 'Impuestos municipales']
+  ['percepcionIva', 'Percepción IVA', 'Percep. IVA'], ['percepcionIibb', 'Percepción Ing. Brutos', 'Percep. IIBB'], ['ingresosBrutos', 'Ingresos Brutos', 'Ing. Brutos'], ['impuestosInternos', 'Impuestos internos', 'Imp. internos'], ['impuestosMunicipales', 'Impuestos municipales', 'Imp. municipales']
 ];
 const leerImpuestosCompra = (origen = null) => Object.fromEntries(IMPUESTOS_COMPRA.map(([campo]) => [campo, Math.max(0, parseNumeroConSigno(origen?.[campo]))]));
 const sumarImpuestosCompra = (origen = null) => Object.values(leerImpuestosCompra(origen)).reduce((acc, n) => acc + n, 0);
@@ -33230,6 +33241,11 @@ function obtenerCategoriaProducto(producto) {
 
   const abrirExcelCompra = async (archivo) => {
     if (!archivo) return;
+    if (compraDirectaActiva && !textoSeguroTrim(proveedorCompraSeleccionado, '')) {
+      if (archivoExcelCompraRef.current) archivoExcelCompraRef.current.value = '';
+      await notificarSistema('Elegí primero el proveedor: con él se reconocen los códigos de su factura.', { tipo: 'warning', titulo: 'Falta el proveedor' });
+      return;
+    }
     setLeyendoExcelCompra(true);
     try {
       setLibroImportacionCompra(await leerArchivoCompraExcel(archivo));
@@ -33241,10 +33257,36 @@ function obtenerCategoriaProducto(producto) {
     }
   };
 
+  // Reconoce un renglón de la factura en el inventario. El código impreso es del
+  // proveedor: primero se busca entre los códigos que tiene cada producto con él.
+  const reconocerProductoImportado = (fila = {}, descartados = null) => {
+    if (descartados) return { producto: null, motivo: '' };
+    // «PX 77», «px-77» y «PX.77» son el mismo código.
+    const claveCodigo = (valor) => normalizarTextoBusqueda(valor || '').replace(/[^a-z0-9]/g, '');
+    const claves = [fila.codigoProveedor, fila.codigo].map(claveCodigo).filter(Boolean);
+    const proveedor = normalizarTextoBusqueda(fila.proveedor || proveedorCompraSeleccionado || '');
+    const lista = productos || [];
+    if (claves.length && proveedor) {
+      const porProveedor = lista.find((p) => (obtenerCostosProveedorProducto(p) || []).some((c) => normalizarTextoBusqueda(c?.proveedor || '') === proveedor && claves.includes(claveCodigo(c?.codigoProveedor)))
+        || (normalizarTextoBusqueda(p?.proveedor || '') === proveedor && claves.includes(claveCodigo(p?.codigoProveedor))));
+      if (porProveedor) return { producto: porProveedor, motivo: 'código del proveedor' };
+    }
+    const porBarras = claves.find((c) => c.length >= 8) && lista.find((p) => claves.includes(claveCodigo(p?.codigoBarras)));
+    if (porBarras) return { producto: porBarras, motivo: 'código de barras' };
+    const descripcion = normalizarTextoBusqueda(fila.descripcion || '');
+    const porNombre = descripcion && lista.find((p) => normalizarTextoBusqueda(p?.descripcion || '') === descripcion);
+    if (porNombre) return { producto: porNombre, motivo: 'descripción igual' };
+    // Un código interno puede coincidir por casualidad con el del proveedor:
+    // vale solo si las descripciones también se parecen.
+    const palabras = (texto) => new Set(normalizarTextoBusqueda(texto).split(/[^a-z0-9]+/).filter((x) => x.length > 2));
+    const mias = palabras(fila.descripcion || '');
+    const porInterno = claves.length && lista.find((p) => [p?.codigo, p?.codigoInterno].some((c) => claves.includes(claveCodigo(c))) && [...palabras(p?.descripcion || '')].filter((x) => mias.has(x)).length >= Math.min(2, mias.size || 2));
+    return porInterno ? { producto: porInterno, motivo: 'código interno' } : { producto: null, motivo: '' };
+  };
+
   const agregarFilasExcelCompra = (filas) => {
     const codigosUsados = obtenerCodigosInventarioUsados();
     (itemsPedidoCompra || []).forEach((item) => { if (item?.codigo) codigosUsados.add(normalizarCodigoParaComparar(item.codigo)); });
-    filas.forEach((fila) => { if (fila?.codigo) codigosUsados.add(normalizarCodigoParaComparar(fila.codigo)); });
     let siguienteCodigo = 1;
     const codigoNuevo = () => {
       while (siguienteCodigo <= 999999 && codigosUsados.has(normalizarCodigoParaComparar(String(siguienteCodigo).padStart(6, '0')))) siguienteCodigo += 1;
@@ -33271,8 +33313,12 @@ function obtenerCategoriaProducto(producto) {
     let columnasSinIva = 0;
     let columnasConIva = 0;
     const agregados = filas.map((fila, indice) => {
-      const relacionado = obtenerProductoParaPedidoCompra(fila);
-      const codigo = relacionado?.codigo || relacionado?.codigoInterno || fila.codigo || codigoNuevo();
+      const relacionado = reconocerProductoImportado(fila, fila.esNuevo || null).producto;
+      // Un producto nuevo no puede quedarse con el código de otro que ya existe.
+      const codigoLibre = fila.codigo && !codigosUsados.has(normalizarCodigoParaComparar(fila.codigo)) ? fila.codigo : '';
+      const codigo = relacionado?.codigo || relacionado?.codigoInterno || codigoLibre || codigoNuevo();
+      // El código de la factura queda guardado: la próxima vez se reconoce solo.
+      const codigoProveedor = fila.codigoProveedor || fila.codigo || '';
       codigosUsados.add(normalizarCodigoParaComparar(codigo));
       const tasaIva = fila.iva !== '' && fila.iva !== undefined ? Number(fila.iva) : (Number(relacionado?.iva) || 21);
       const importado = costoSegunColumnaImportada(fila, tasaIva);
@@ -33287,7 +33333,8 @@ function obtenerCategoriaProducto(producto) {
       const ivaItemFinal = (compraDirectaActiva && compraDirectaSinIva) ? '' : ivaItem;
       return normalizarItemPedidoCompra({
         ...fila, id: `excel-${Date.now()}-${indice}-${Math.random().toString(36).slice(2, 7)}`,
-        productoId: relacionado?.id || '', codigo, iva: ivaItemFinal,
+        productoId: relacionado?.id || '', codigo, codigoProveedor, iva: ivaItemFinal,
+        ...(relacionado ? { descripcion: relacionado.descripcion || fila.descripcion, imagen: relacionado.imagen || '' } : {}),
         proveedor: fila.proveedor || proveedorCompraSeleccionado || '',
         costoPesos: costoFinal, costo: costoFinal, costoBaseCompraPesos: costoFinal,
         costoExcelPendiente: costoFinal === '',
@@ -46703,7 +46750,7 @@ function obtenerCategoriaProducto(producto) {
                 const flete = Math.max(0, parseNumeroConSigno(pedidoCompraFlete));
                 const ajuste = parseNumeroConSigno(pedidoCompraAjusteMonto);
                 const campoIva = (nombre, tasa, manual, poner) => (
-                  <label className="sf-pc-campo"><span>{nombre}{manual !== '' && <button type="button" title="Volver al cálculo según los productos" onClick={(e) => { e.preventDefault(); poner(''); }}>Recalcular</button>}</span><NumeroPuntoVenta valor={manual === '' ? Number(calcularIvaAutomaticoPedidoCompra(itemsPedidoCompra, tasa)).toFixed(2) : manual} onCambio={poner} /></label>
+                  <label className="sf-pc-campo"><span>{nombre}{manual !== '' && <button type="button" title="Volver al cálculo según los productos" onClick={(e) => { e.preventDefault(); poner(''); }}>Auto</button>}</span><NumeroPuntoVenta valor={manual === '' ? Number(calcularIvaAutomaticoPedidoCompra(itemsPedidoCompra, tasa)).toFixed(2) : manual} onCambio={poner} /></label>
                 );
                 return (
                   <div className="sf-pc-pie">
@@ -46711,7 +46758,7 @@ function obtenerCategoriaProducto(producto) {
                       {campoIva('IVA 21%', '21', pedidoCompraIva21, setPedidoCompraIva21)}
                       {campoIva('IVA 10,5%', '10.5', pedidoCompraIva105, setPedidoCompraIva105)}
                       <label className="sf-pc-campo" title="Suma de los productos marcados como exentos. Ya está dentro del subtotal."><span>Importe exento</span><input type="text" readOnly tabIndex={-1} value={textoNumeroVenta(exento, 2)} /></label>
-                      {IMPUESTOS_COMPRA.map(([campo, nombre]) => <label key={campo} className="sf-pc-campo"><span>{nombre}</span><NumeroPuntoVenta placeholder="0,00" valor={impuestosCompra[campo] ?? ''} onCambio={(v) => ponerImpuestoCompra(campo, v)} /></label>)}
+                      {IMPUESTOS_COMPRA.map(([campo, nombre, corto]) => <label key={campo} className="sf-pc-campo" title={nombre}><span>{corto}</span><NumeroPuntoVenta placeholder="0,00" valor={impuestosCompra[campo] ?? ''} onCambio={(v) => ponerImpuestoCompra(campo, v)} /></label>)}
                       <label className="sf-pc-campo"><span>Flete</span><NumeroPuntoVenta placeholder="0,00" valor={pedidoCompraFlete} onCambio={setPedidoCompraFlete} /></label>
                     </div>
                     <div className="sf-pc-total">
@@ -46733,7 +46780,7 @@ function obtenerCategoriaProducto(producto) {
       )}
 
       {modalActivo === 'pedido_compra' && libroImportacionCompra && (
-        <CompraExcelModal libro={libroImportacionCompra} onClose={() => setLibroImportacionCompra(null)} onImportar={agregarFilasExcelCompra} />
+        <CompraExcelModal libro={libroImportacionCompra} onClose={() => setLibroImportacionCompra(null)} reconocer={reconocerProductoImportado} onImportar={agregarFilasExcelCompra} />
       )}
 
       {modalActivo === 'pedido_compra' && selectorInventarioPedidoCompraAbierto && (

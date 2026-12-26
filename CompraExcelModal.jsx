@@ -6,7 +6,9 @@ import {
   filasCompraImportada, obtenerValorCompraImportada, numeroCompraImportada, esFilaTotalCompra
 } from './compra-importacion.js';
 
-export default function CompraExcelModal({ libro, onClose, onImportar }) {
+export default function CompraExcelModal({ libro, onClose, onImportar, reconocer = null }) {
+  // Renglones que la persona marcó como producto nuevo aunque se hayan reconocido.
+  const [nuevos, setNuevos] = useState(() => new Set());
   const [indiceHoja, setIndiceHoja] = useState(0);
   const hoja = libro.hojas[indiceHoja];
   const [encabezado, setEncabezado] = useState(hoja.encabezado);
@@ -33,6 +35,9 @@ export default function CompraExcelModal({ libro, onClose, onImportar }) {
     }
     return '';
   };
+  const datosFila = (valores) => ({ codigo: campo(valores, 'codigo'), codigoProveedor: campo(valores, 'codigoProveedor'), descripcion: campo(valores, 'descripcion'), proveedor: campo(valores, 'proveedor') });
+  const reconocidos = useMemo(() => new Map(reconocer ? filas.map(({ indice, valores }) => [indice, reconocer(datosFila(valores))]) : []), [filas, mapeo, reconocer]);
+  const enInventario = seleccionadas.filter(({ indice }) => reconocidos.get(indice)?.producto && !nuevos.has(indice)).length;
   const errores = seleccionadas.filter(({ valores }) => revisar(valores));
   const textoPrecio = (valores) => campo(valores, 'costo') || campo(valores, 'costoSinIva') || campo(valores, 'costoConIva');
   const sinPrecio = seleccionadas.filter(({ valores }) => !textoPrecio(valores)).length;
@@ -61,6 +66,7 @@ export default function CompraExcelModal({ libro, onClose, onImportar }) {
       const costoConIva = numero('costoConIva');
       return {
         filaExcel: indice + 1,
+        esNuevo: nuevos.has(indice),
         costoGeneral, costoSinIva, costoConIva,
         codigo: campo(valores, 'codigo'),
         codigoProveedor: campo(valores, 'codigoProveedor'),
@@ -115,10 +121,12 @@ export default function CompraExcelModal({ libro, onClose, onImportar }) {
             {columnasRepetidas && <p className="mt-2 text-xs font-bold text-red-700">Una misma columna está asignada a más de un dato; corregí el mapeo.</p>}
           </div>
           <div>
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="font-black text-slate-800">Vista previa · {seleccionadas.length} de {filas.length} renglones</h3><label className="text-xs font-bold"><input type="checkbox" checked={filas.length > 0 && seleccionadas.length === filas.length} onChange={(e) => setSeleccion(e.target.checked ? new Set(filas.map(({ indice }) => indice)) : new Set())} /> Seleccionar todos</label></div>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="font-black text-slate-800">Vista previa · {seleccionadas.length} de {filas.length} renglones{reconocer ? ` · ${enInventario} en el inventario, ${seleccionadas.length - enInventario} nuevos` : ''}</h3><label className="text-xs font-bold"><input type="checkbox" checked={filas.length > 0 && seleccionadas.length === filas.length} onChange={(e) => setSeleccion(e.target.checked ? new Set(filas.map(({ indice }) => indice)) : new Set())} /> Seleccionar todos</label></div>
             <div className="max-h-[38dvh] overflow-auto rounded-lg border border-slate-200">
-              <table className="w-full min-w-[720px] border-collapse text-left text-xs"><thead className="sticky top-0 z-10 bg-slate-900 text-white"><tr><th className="p-2">✓</th><th className="p-2">Fila</th><th className="p-2">Código</th><th className="p-2">Descripción</th><th className="p-2">Cantidad</th><th className="p-2">Precio</th><th className="p-2">Revisión</th></tr></thead><tbody>
-                {filasVisibles.map(({ indice, valores }) => <tr key={indice} className="border-t border-slate-100 even:bg-slate-50"><td className="p-2"><input type="checkbox" checked={seleccion.has(indice)} onChange={(e) => setSeleccion((actual) => { const siguiente = new Set(actual); e.target.checked ? siguiente.add(indice) : siguiente.delete(indice); return siguiente; })} /></td><td className="p-2">{indice + 1}</td><td className="p-2">{campo(valores, 'codigo') || campo(valores, 'codigoProveedor')}</td><td className="p-2">{campo(valores, 'descripcion')}</td><td className="p-2">{campo(valores, 'cantidad') || '1 (predet.)'}</td><td className="p-2">{textoPrecio(valores) || 'Pendiente'}</td><td className="p-2 font-bold text-amber-700">{revisar(valores) || (!textoPrecio(valores) ? 'Completar precio' : '')}</td></tr>)}
+              <table className="w-full min-w-[720px] border-collapse text-left text-xs"><thead className="sticky top-0 z-10 bg-slate-900 text-white"><tr><th className="p-2">✓</th><th className="p-2">Fila</th><th className="p-2">Código</th><th className="p-2">Descripción</th><th className="p-2">Cantidad</th><th className="p-2">Precio</th><th className="p-2">Inventario</th><th className="p-2">Revisión</th></tr></thead><tbody>
+                {filasVisibles.map(({ indice, valores }) => <tr key={indice} className="border-t border-slate-100 even:bg-slate-50"><td className="p-2"><input type="checkbox" checked={seleccion.has(indice)} onChange={(e) => setSeleccion((actual) => { const siguiente = new Set(actual); e.target.checked ? siguiente.add(indice) : siguiente.delete(indice); return siguiente; })} /></td><td className="p-2">{indice + 1}</td><td className="p-2">{campo(valores, 'codigo') || campo(valores, 'codigoProveedor')}</td><td className="p-2">{campo(valores, 'descripcion')}</td><td className="p-2">{campo(valores, 'cantidad') || '1 (predet.)'}</td><td className="p-2">{textoPrecio(valores) || 'Pendiente'}</td><td className="p-2">{reconocidos.get(indice)?.producto && !nuevos.has(indice)
+                  ? <span className="text-emerald-800"><b>{reconocidos.get(indice).producto.descripcion}</b><br />Por {reconocidos.get(indice).motivo} · <button type="button" className="underline" onClick={() => setNuevos((actual) => new Set(actual).add(indice))}>No es este</button></span>
+                  : <span className="font-bold text-blue-800">Se crea nuevo{nuevos.has(indice) && <> · <button type="button" className="underline" onClick={() => setNuevos((actual) => { const siguiente = new Set(actual); siguiente.delete(indice); return siguiente; })}>Deshacer</button></>}</span>}</td><td className="p-2 font-bold text-amber-700">{revisar(valores) || (!textoPrecio(valores) ? 'Completar precio' : '')}</td></tr>)}
               </tbody></table>
               {!filas.length && <p className="p-4 text-center text-slate-500">No hay renglones debajo del encabezado.</p>}
             </div>

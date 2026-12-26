@@ -6481,3 +6481,37 @@ html body .sf-app-shell .sf-sv-panel > h3 > b { padding-right: 38px; font-weight
 html body .sf-app-shell .sf-sv-pie > button { width: 100% !important; }
 html body .sf-app-shell:not(#x) .sf-sv-pie > .sf-w-btn { border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background: #fff !important; }
 html body .sf-app-shell:not(#x) .sf-sv-pie > .sf-w-btn:hover { background: #f5f5f5 !important; }
+
+/* Cargar compra compacta: el alto es para los ítems */
+html body .sf-app-shell:not(#x) .sf-modal-panel:has(.sf-pc-pie) { width: min(1480px, calc(100 * var(--sf-1vw, 1vw) - 32px)) !important; max-width: 1480px !important; height: calc(100 * var(--sf-1vh, 1vh) - 32px) !important; max-height: calc(100 * var(--sf-1vh, 1vh) - 32px) !important; }
+html body .sf-app-shell:not(#x) .sf-modal-panel:has(.sf-pc-pie) > .sf-modal-header { flex: none; min-height: 46px !important; height: 46px !important; padding: 0 12px 0 18px !important; }
+html body .sf-app-shell:not(#x) .sf-modal-panel:has(.sf-pc-pie) > .sf-modal-body { display: flex !important; flex-direction: column; padding: 10px 12px !important; }
+html body .sf-app-shell:not(#x) .sf-purchase-workspace:has(.sf-pc-pie) { flex: 1 1 auto !important; min-height: 0 !important; height: auto !important; gap: 8px !important; }
+html body .sf-app-shell:not(#x) .sf-purchase-workspace:has(.sf-pc-pie) > * { margin: 0 !important; }
+html body .sf-app-shell:not(#x) .sf-purchase-main:has(.sf-pc-pie) { flex: 1 1 0 !important; min-height: 0 !important; gap: 8px !important; }
+html body .sf-app-shell:not(#x) .sf-purchase-main:has(.sf-pc-pie) .sf-purchase-items-panel { flex: 1 1 0 !important; min-height: 160px !important; }
+html body .sf-app-shell:not(#x) .sf-purchase-main:has(.sf-pc-pie) .sf-purchase-items-scroll { flex: 1 1 0 !important; height: auto !important; max-height: none !important; }
+html body .sf-app-shell:not(#x) .sf-purchase-main:has(.sf-pc-pie) .sf-purchase-empty { flex: 1 1 0 !important; min-height: 0 !important; margin: 8px !important; }
+html body .sf-app-shell:not(#x) .sf-purchase-main:has(.sf-pc-pie) .sf-purchase-item-header { min-height: 0 !important; padding: 5px 12px !important; }
+html body .sf-app-shell:not(#x) .sf-purchase-main:has(.sf-pc-pie) .sf-pu-thead { height: 26px !important; padding: 0 12px !important; }
+html body .sf-app-shell:not(#x) .sf-purchase-main:has(.sf-pc-pie) .sf-purchase-items-scroll > div.divide-y > div { padding: 2px 12px !important; }
+html body .sf-app-shell:not(#x) .sf-purchase-main:has(.sf-pc-pie) .sf-pu-row :is(input, select) { height: 26px !important; min-height: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; }
+html body .sf-app-shell:not(#x) .sf-purchase-main:has(.sf-pc-pie) .sf-pu-row > :is(button, div[class*="border-emerald-100"]) { height: 26px !important; min-height: 0 !important; }
+html body .sf-app-shell:not(#x) .sf-pu-card.is-direct { grid-template-columns: repeat(24, minmax(0, 1fr)) !important; gap: 6px 10px !important; padding: 8px 12px 10px !important; }
+html body .sf-app-shell:not(#x) .sf-pu-card.is-direct > .sf-pu-doc { display: contents !important; }
+html body .sf-app-shell:not(#x) .sf-pu-card.is-direct .sf-pu-field { grid-column: span 4; gap: 2px; }
+html body .sf-app-shell:not(#x) .sf-pu-card.is-direct .sf-pu-f-num { grid-column: span 3; }
+html body .sf-app-shell:not(#x) .sf-pu-card.is-direct .sf-pu-f-prov { grid-column: span 6; }
+html body .sf-app-shell:not(#x) .sf-pu-card.is-direct .sf-pu-f-fecha { grid-column: span 3; }
+html body .sf-app-shell:not(#x) .sf-pu-card.is-direct .sf-pu-f-transp { grid-column: span 4; }
+html body .sf-app-shell:not(#x) .sf-pu-card.is-direct :is(.sf-pu-field input:not([type="checkbox"]), .sf-pu-field select, .sf-pu-number), html body .sf-app-shell:not(#x) .sf-pc-campo > input { height: 28px !important; min-height: 28px !important; }
+html body .sf-app-shell .sf-pc-pie { grid-template-columns: minmax(0, 1fr) !important; gap: 8px !important; padding: 8px 12px 10px !important; }
+html body .sf-app-shell .sf-pc-campos { grid-template-columns: repeat(9, minmax(0, 1fr)) !important; gap: 8px 10px !important; }
+html body .sf-app-shell .sf-pc-campo { gap: 2px; }
+html body .sf-app-shell .sf-pc-total { flex-direction: row; align-items: center; gap: 18px; padding-top: 8px; border-top: 1px solid var(--sfw-border); }
+html body .sf-app-shell .sf-pc-total dl { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 26px; }
+html body .sf-app-shell .sf-pc-total dl > div { gap: 8px; }
+html body .sf-app-shell .sf-pc-total > p { flex: none; align-items: center; padding: 0; border: 0; }
+html body .sf-app-shell .sf-pc-total .sf-bud-new { flex: none; width: 200px !important; height: 32px !important; }
+@media (max-width: 1100px) { html body .sf-app-shell .sf-pc-campos { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; } }
+@media (max-width: 767px) { html body .sf-app-shell:not(#x) .sf-pu-card.is-direct .sf-pu-field { grid-column: 1 / -1 !important; } html body .sf-app-shell .sf-pc-campos { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } html body .sf-app-shell .sf-pc-total { flex-direction: column; align-items: stretch; } }
