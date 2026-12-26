@@ -1598,6 +1598,15 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-302',
+    fecha: '2026-12-26',
+    titulo: 'App: editar productos',
+    cambios: [
+      'App: los productos se pueden editar desde su ficha o manteniendo apretado en la lista: foto, descripción, códigos, proveedor, costo, ganancia, precio, stock, marca y categoría.',
+      'Al editar un producto sin tocar el stock, ya no se pisa lo que se haya vendido mientras tanto.'
+    ]
+  },
+  {
     version: '2026.12.22-301',
     fecha: '2026-12-26',
     titulo: 'App: actualizar precios de remitos y eliminar manteniendo apretado',
@@ -9671,7 +9680,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
           {pantalla.noEsta && textoProductos === pantalla.noEsta && <p className="sf-m-nota">El código {pantalla.noEsta} no está cargado en ningún producto.</p>}
           {pantalla.noEsta && textoProductos === pantalla.noEsta && puede.crearProductos && <button type="button" className="sf-m-btn" onClick={() => { acciones.productoIniciar({ codigoBarras: String(pantalla.noEsta) }); ir('productoNuevo'); }}><Plus size={20} /> Crear producto con este código</button>}
           {puede.stockBajo && chips([['todos', 'Todos'], ['bajos', `Stock bajo ${bajos.length}`]], filtroProductos, setFiltroProductos)}
-          <ListaMovil key={`${filtroProductos}-${textoProductos}`} items={productosVista} vacio="No hay productos que coincidan.">{(p) => <FilaMovil key={p.id} foto={<FotoMovil producto={p} />} titulo={p.descripcion} detalle={[p.codigo, p.marca].filter(Boolean).join(' · ')} importe={formatearDinero(acciones.precio(p))} nota={obtenerStockActualProducto(p) <= 0 ? 'Sin stock' : `Quedan ${formatearCantidad(obtenerStockActualProducto(p))}`} tono={nivelStock(p)} onClick={() => ir('producto', { id: p.id })} alMantener={alMantener(() => ({ titulo: p.descripcion, detalle: [p.codigo, formatearDinero(acciones.precio(p))].filter(Boolean).join(' · '), opciones: [puede.crearProductos && !p.esProductoCompuesto && { texto: 'Clonar', icono: <Copy size={20} />, hacer: () => { acciones.productoClonar(p); ir('productoNuevo'); } }, puede.crearProductos && opcionEliminar('Eliminar producto', () => acciones.eliminarProducto(p.id))] }))} />}</ListaMovil>
+          <ListaMovil key={`${filtroProductos}-${textoProductos}`} items={productosVista} vacio="No hay productos que coincidan.">{(p) => <FilaMovil key={p.id} foto={<FotoMovil producto={p} />} titulo={p.descripcion} detalle={[p.codigo, p.marca].filter(Boolean).join(' · ')} importe={formatearDinero(acciones.precio(p))} nota={obtenerStockActualProducto(p) <= 0 ? 'Sin stock' : `Quedan ${formatearCantidad(obtenerStockActualProducto(p))}`} tono={nivelStock(p)} onClick={() => ir('producto', { id: p.id })} alMantener={alMantener(() => ({ titulo: p.descripcion, detalle: [p.codigo, formatearDinero(acciones.precio(p))].filter(Boolean).join(' · '), nota: puede.crearProductos && p.esProductoCompuesto ? 'Los productos compuestos se editan desde la computadora.' : '', opciones: [puede.crearProductos && !p.esProductoCompuesto && { texto: 'Editar', icono: <Pencil size={20} />, hacer: () => { acciones.productoEditar(p); ir('productoNuevo'); } }, puede.crearProductos && !p.esProductoCompuesto && { texto: 'Clonar', icono: <Copy size={20} />, hacer: () => { acciones.productoClonar(p); ir('productoNuevo'); } }, puede.crearProductos && opcionEliminar('Eliminar producto', () => acciones.eliminarProducto(p.id))] }))} />}</ListaMovil>
         </div>
       </>
     ),
@@ -9735,22 +9744,25 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
       const proveedoresPuestos = (f.proveedoresCostos || []).map((c, index) => ({ c, index })).filter(({ c }) => textoSeguroTrim(c.proveedor, ''));
       const costoFijo = (f.monedaCosto && f.monedaCosto !== 'ARS') || (f.proveedoresCostos || []).some((c) => textoSeguroTrim(c.proveedor, '') && (parseNumeroBasico(c.costo) || 0) > 0);
       const cambiar = acciones.productoCambiar;
+      const editando = Boolean(productoNuevo.editando);
       const guardar = async () => {
         if (trabajando) return;
         setTrabajando('Guardando el producto…');
         try {
           if (!(await haySenal(sinInternet))) { acciones.notificar('Sin señal no se puede guardar. Los datos quedan cargados: probá cuando vuelva.', { tipo: 'warning', titulo: 'Sin señal' }); return; }
           const id = await acciones.productoGuardar();
-          if (id) { setTextoProductos(''); reemplazar('producto', { id }); }
+          if (id && editando && pila[pila.length - 2]?.p === 'producto') volver();
+          else if (id) { if (!editando) setTextoProductos(''); reemplazar('producto', { id }); }
         } finally { setTrabajando(''); }
       };
       return (
         <>
-          {cab(productoNuevo.clonado ? 'Clonar producto' : 'Producto nuevo')}
+          {cab(editando ? 'Editar producto' : productoNuevo.clonado ? 'Clonar producto' : 'Producto nuevo')}
           <div className="sf-m-cont">
             {productoNuevo.clonado && <p className="sf-m-pie">Se copió todo menos los códigos y el stock. Cambiá la descripción y lo que haga falta.</p>}
             <label className="sf-m-subir">{f.imagen ? <img src={f.imagen} alt="Foto del producto" /> : <Camera size={26} />}<span>{f.imagen ? 'Cambiar la foto' : 'Agregar foto'}</span><input type="file" accept="image/*" onChange={(e) => { acciones.productoFoto(e); e.target.value = ''; }} /></label>
             <label className="sf-m-campo-txt">Descripción<input type="text" autoComplete="off" value={f.descripcion} onChange={(e) => cambiar({ descripcion: e.target.value })} /></label>
+            {editando && <label className="sf-m-campo-txt">Código interno<input type="text" autoComplete="off" autoCapitalize="none" value={f.codigoInterno || ''} onChange={(e) => cambiar({ codigoInterno: e.target.value })} /></label>}
             <div className="sf-m-campo-txt"><label htmlFor="sf-m-barras">Código de barras (opcional)</label><div className="sf-m-cuit"><input id="sf-m-barras" type="text" inputMode="numeric" autoComplete="off" value={f.codigoBarras} onChange={(e) => cambiar({ codigoBarras: e.target.value })} /><button type="button" className="sf-m-lente" aria-label="Escanear código" onClick={() => ir('escanear', { para: 'productoNuevo' })}><ScanBarcode size={24} /></button></div></div>
             <section><h2>Proveedor</h2><div className="sf-m-tarjeta">
               {proveedoresPuestos.map(({ c, index }) => <FilaMovil key={c.id || index} titulo={c.proveedor} detalle={[c.costoConfirmadoCompra && !c.costoEsLista ? 'Compra confirmada' : c.condicionCompra, c.codigoProveedor && `Cód. ${c.codigoProveedor}`, productoNuevo.vigente === c.id && proveedoresPuestos.length > 1 && 'Define el precio'].filter(Boolean).join(' · ')} importe={productoNuevo.netos[index] > 0 ? formatearDinero(productoNuevo.netos[index]) : 'Sin costo'} nota="Editar" tono="link" onClick={() => { acciones.proveedorEditar(index); ir('productoProveedor'); }} />)}
@@ -9762,7 +9774,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             </div>
             <div className="sf-m-dos">
               <label className="sf-m-campo-txt">IVA<select value={f.iva} onChange={(e) => cambiar({ iva: e.target.value }, 'costo')}><option value="21">21%</option><option value="10.5">10,5%</option><option value="sin_iva">Sin IVA</option></select></label>
-              <label className="sf-m-campo-txt">Se vende por<select value={f.unidad} onChange={(e) => cambiar({ unidad: e.target.value })}><option value="unid">Unidad</option><option value="mts">Metro</option><option value="lts">Litro</option><option value="kg">Kilo</option><option value="cm">Centímetro</option></select></label>
+              <label className="sf-m-campo-txt">Se vende por<select value={f.unidad} onChange={(e) => cambiar({ unidad: e.target.value })}><option value="unid">Unidad</option><option value="mts">Metro</option><option value="lts">Litro</option><option value="kg">Kilo</option><option value="cm">Centímetro</option>{f.unidad && !['unid', 'mts', 'lts', 'kg', 'cm'].includes(f.unidad) && <option value={f.unidad}>{f.unidad}</option>}</select></label>
             </div>
             <label className="sf-m-campo-txt">Precio de venta<NumeroMovil className="is-grande" placeholder="$ 0,00" valor={f.precio} onCambio={(v) => cambiar({ precio: v }, 'precio')} /></label>
             <div className="sf-m-dos">
@@ -9772,9 +9784,9 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             <div className="sf-m-tarjeta">
               {[['marca', 'Marca'], ['categoria', 'Categoría']].map(([campo, texto]) => <button key={campo} type="button" className="sf-m-fila" onClick={() => { setTextoLista(''); ir('elegirDato', { campo }); }}><span className="sf-m-fila-txt"><span>{texto}</span></span><span className={`sf-m-elegida ${f[campo] ? '' : 'is-vacia'}`}>{f[campo] || 'Elegir'}</span><ChevronRight size={20} className="sf-m-flecha" /></button>)}
             </div>
-            <p className="sf-m-pie">El código interno se asigna solo.</p>
+            {!editando && <p className="sf-m-pie">El código interno se asigna solo.</p>}
           </div>
-          <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn" disabled={!textoSeguroTrim(f.descripcion, '') || !((parseNumeroBasico(f.precio) || 0) > 0)} onClick={guardar}>Guardar producto</button></div>
+          <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn" disabled={!textoSeguroTrim(f.descripcion, '') || !((parseNumeroBasico(f.precio) || 0) > 0)} onClick={guardar}>{editando ? 'Guardar cambios' : 'Guardar producto'}</button></div>
         </>
       );
     },
@@ -9787,7 +9799,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
       const costo = puede.costos ? acciones.costo(p) : 0;
       return (
         <>
-          {cab('Producto', <button type="button" className="sf-m-lente" aria-label="Escanear otro" onClick={() => ir('escanear')}><ScanBarcode size={24} /></button>)}
+          {cab('Producto', <>{clonable && <button type="button" className="sf-m-texto" onClick={() => { acciones.productoEditar(p); ir('productoNuevo'); }}><Pencil size={18} /> Editar</button>}<button type="button" className="sf-m-lente" aria-label="Escanear otro" onClick={() => ir('escanear')}><ScanBarcode size={24} /></button></>)}
           <div className="sf-m-cont">
             {p.imagen && <FotoMovil producto={p} grande />}
             <div className="sf-m-titulo"><h2>{p.descripcion}</h2><small>{[p.codigo && `Código ${p.codigo}`, p.marca, p.categoria].filter(Boolean).join(' · ')}</small></div>
@@ -28811,6 +28823,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         } : {})
       };
 
+      // Si el stock no se tocó no se manda: mientras se editaba pudo haber una venta.
+      if (productoAEditar && !stockFueControlado && !esProductoCompuesto) delete data.cantidad;
       const payloadProducto = limpiarDatoFirestore(data);
       let productoGuardadoId = productoAEditar?.id || '';
       if (productoAEditar) {
@@ -37658,7 +37672,7 @@ function obtenerCategoriaProducto(producto) {
             return { hechos: remitosYaFacturados.filter((x) => !remitos.some((r) => r.id === x.id)), remitos, recargos: conceptosFacturables.filter((c) => c.grupo === 'recargos').reduce((acc, c) => acc + c.monto, 0), total: redondearDosDecimales(Object.keys(seleccion).reduce((acc, id) => acc + sumar(id), 0)) };
           })() }}
           presupuesto={{ form: formPresupuesto, resumen: calcularResumenPresupuesto(formPresupuesto.items || [], formPresupuesto.descuentoGeneral) }}
-          productoNuevo={{ form: formProducto, clonado: modoFormularioProducto === 'duplicado', proveedores: proveedoresInventario,
+          productoNuevo={{ form: formProducto, clonado: modoFormularioProducto === 'duplicado', editando: productoAEditar?.id || '', proveedores: proveedoresInventario,
             netos: (formProducto.proveedoresCostos || []).map((c) => convertirCostoProveedorAPesos(c, formProducto)),
             vigente: elegirProveedorVigente(formProducto.proveedoresCostos || [])?.id || '',
             edicion: (() => {
@@ -37749,6 +37763,10 @@ function obtenerCategoriaProducto(producto) {
               if (campo === 'precio' || campo === 'ganancia') return recalcularFormularioProducto(siguiente, campo, { conservarGananciaVacia: true });
               return recalcularFormularioProducto(siguiente, String(siguiente.ganancia ?? '').trim() ? 'ganancia' : 'precio');
             }),
+            productoEditar: (producto) => {
+              setCampoPrecioProductoPreferido('precio'); setBusquedaComponenteCompuesto(''); setModoFormularioProducto('edicion'); setProductoAEditar(producto);
+              setFormProducto(crearFormularioProducto({ ...producto, generarCodigoAutomatico: false })); limpiarEdicionTaxonomias();
+            },
             productoClonar: (producto) => {
               clonarProducto(producto);
               setModalActivo(null);
