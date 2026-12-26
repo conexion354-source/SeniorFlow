@@ -561,10 +561,60 @@ const redondearDosDecimales = (valor) => Math.round((Number(valor) || 0) * 100 +
 const redondearCantidadFactura = (valor) => Math.round((Number(valor) || 0) * 1000) / 1000;
 const CLAVE_IMPORTE_REMITO = '__importe';
 
+// Renglones ({ item }) de un producto: por id, si no por código y si no por nombre.
+const buscarRenglonesProducto = (filas = [], ref = {}) => {
+  const texto = (v) => String(v ?? '').trim();
+  const id = texto(ref?.productoId);
+  const codigo = texto(ref?.codigo).toLowerCase();
+  const descripcion = texto(ref?.descripcion).toLowerCase();
+  let propias = id ? filas.filter((f) => texto(f.item?.productoId) === id) : [];
+  if (!propias.length && codigo) propias = filas.filter((f) => texto(f.item?.codigo).toLowerCase() === codigo);
+  if (!propias.length && descripcion) propias = filas.filter((f) => texto(f.item?.descripcion).toLowerCase() === descripcion);
+  return propias;
+};
+// Precio al que se acredita cada renglón que vuelve: el original más la parte del
+// aumento que se cargó en la cuenta por cada unidad. Un aumento solo alcanza a las
+// unidades que todavía no se habían devuelto cuando se aplicó.
+const calcularPreciosDevolucion = (items = [], ajustes = [], devoluciones = []) => {
+  const numero = (v) => Math.max(0, parseNumeroBasico(v) || 0);
+  const filas = (items || []).map((item) => ({ item, aumento: 0, precioNuevo: 0 }));
+  (ajustes || []).forEach((ajuste) => {
+    const cuando = new Date(ajuste?.fecha || 0).getTime() || 0;
+    (Array.isArray(ajuste?.detallesPago?.items) ? ajuste.detallesPago.items : []).forEach((it) => {
+      const diferencia = numero(it?.diferencia);
+      const propias = buscarRenglonesProducto(filas, it);
+      if (diferencia <= 0 || !propias.length) return;
+      const vendidas = propias.reduce((acc, f) => acc + numero(f.item?.cantidad), 0);
+      const devueltasAntes = (devoluciones || []).filter((d) => (new Date(d?.fecha || 0).getTime() || 0) < cuando)
+        .flatMap((d) => (Array.isArray(d?.detallesPago?.items) ? d.detallesPago.items : []))
+        .filter((x) => buscarRenglonesProducto(filas, x).includes(propias[0]))
+        .reduce((acc, x) => acc + numero(x?.cantidad), 0);
+      const alcanzadas = vendidas - devueltasAntes;
+      if (alcanzadas <= 0.0001) return;
+      // Con descuentos distintos en el mismo producto, cada renglón lleva su parte.
+      const neto = (f) => 1 - Math.min(100, numero(f.item?.descuento)) / 100;
+      const pesos = propias.reduce((acc, f) => acc + numero(f.item?.cantidad) * neto(f), 0);
+      propias.forEach((f) => {
+        f.aumento += (diferencia / alcanzadas) * (pesos > 0 ? neto(f) * vendidas / pesos : 1);
+        f.precioNuevo = Math.max(f.precioNuevo, numero(it?.precioNuevo));
+      });
+    });
+  });
+  return filas.map(({ item, aumento, precioNuevo }) => {
+    const original = numero(item?.precio);
+    const neto = 1 - Math.min(100, numero(item?.descuento)) / 100;
+    if (aumento <= 0 || neto <= 0) return { precio: original, aumentoUnitario: 0 };
+    let precio = Math.round((original + aumento / neto) * 10000) / 10000;
+    // Diferencias de centavos por redondeo: vale el precio de lista nuevo.
+    if (Math.abs(precio - precioNuevo) * numero(item?.cantidad) <= 0.011) precio = precioNuevo;
+    return { precio, aumentoUnitario: Math.max(0, (precio - original) * neto) };
+  });
+};
+
 // Renglones de un remito con los aumentos aplicados desde la cuenta corriente.
 // Si el precio nuevo por la cantidad da justo lo que se cargó en la cuenta, el
 // renglón sale con el precio nuevo. Si el aumento fue solo sobre lo que faltaba
-// pagar (o el renglón tiene descuento), se agrega abajo por el importe cargado:
+// pagar, se agrega abajo por el importe cargado:
 // así el total del comprobante coincide siempre con la cuenta.
 const aplicarAumentosAItems = (items = [], ajustes = []) => {
   const texto = (v) => String(v ?? '').trim();
@@ -579,12 +629,7 @@ const aplicarAumentosAItems = (items = [], ajustes = []) => {
     detalle.forEach((it) => {
       const diferencia = numero(it?.diferencia);
       if (diferencia <= 0) return;
-      const id = texto(it?.productoId);
-      const codigo = texto(it?.codigo).toLowerCase();
-      const descripcion = texto(it?.descripcion).toLowerCase();
-      let propias = id ? filas.filter((f) => texto(f.item?.productoId) === id) : [];
-      if (!propias.length && codigo) propias = filas.filter((f) => texto(f.item?.codigo).toLowerCase() === codigo);
-      if (!propias.length && descripcion) propias = filas.filter((f) => texto(f.item?.descripcion).toLowerCase() === descripcion);
+      const propias = buscarRenglonesProducto(filas, it);
       asignado += diferencia;
       if (!propias.length) { sueltos.push({ descripcion: texto(it?.descripcion), monto: diferencia }); return; }
       const grupo = grupos.get(propias[0]) || { propias, diferencia: 0, precioNuevo: 0 };
@@ -705,7 +750,7 @@ const construirLineasFacturables = ({ mov = null, items = [], facturas = [], aju
   // Lo devuelto ya no se factura.
   (devoluciones || []).forEach((d) => {
     (Array.isArray(d?.detallesPago?.items) ? d.detallesPago.items : []).forEach((it) => {
-      descontar({ productoId: it?.productoId, codigo: it?.codigo, descripcion: it?.descripcion }, Math.max(0, parseNumeroBasico(it?.cantidad)), (l, toma) => { l.monto -= toma * l.unitarioOriginal; });
+      descontar({ productoId: it?.productoId, codigo: it?.codigo, descripcion: it?.descripcion }, Math.max(0, parseNumeroBasico(it?.cantidad)), (l, toma) => { l.monto -= toma * (l.unitarioOriginal + Math.max(0, Number(it?.aumentoUnitario) || 0)); });
     });
   });
 
@@ -1648,6 +1693,17 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-318',
+    fecha: '2026-12-26',
+    titulo: 'Devoluciones y descuentos con aumento de precio',
+    cambios: [
+      'Al devolver un producto de un remito con aumento aplicado, se acredita lo que se cargó en la cuenta por ese producto, con el aumento incluido.',
+      'Al aplicar un aumento a un producto vendido con descuento, el aumento lleva el mismo descuento.',
+      'No se puede deshacer un aumento que ya se acreditó en una devolución: primero hay que eliminar esa devolución.',
+      'Las devoluciones y los aumentos cargados antes no cambian.'
+    ]
+  },
   {
     version: '2026.12.22-317',
     fecha: '2026-12-26',
@@ -8168,14 +8224,15 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
 
   const todas = useMemo(() => {
     const notas = new Map();
-    ventas.forEach((m) => { const d = m.detallesPago || {}; if (d.tipoComprobante === 'nota_credito' && d.devolucionOrigenId) notas.set(d.devolucionOrigenId, (notas.get(d.devolucionOrigenId) || 0) + Math.abs(Number(m.monto || 0))); });
+    ventas.forEach((m) => { const d = m.detallesPago || {}; if (d.tipoComprobante === 'nota_credito' && d.devolucionOrigenId) { const previo = notas.get(d.devolucionOrigenId) || { monto: 0, base: 0 }; const monto = Math.abs(Number(m.monto || 0)); notas.set(d.devolucionOrigenId, { monto: previo.monto + monto, base: previo.base + monto - Math.max(0, Number(d.devolucionAumento || 0)) }); } });
     const filas = ventas.map((mov) => {
       const d = mov.detallesPago || {};
       const fecha = new Date(mov.fecha);
       if (Number.isNaN(fecha.getTime())) return null;
       const esR = d.origen === 'remito_r' || d.tipoComprobante === 'remito_r';
       const monto = Math.max(0, Number(mov.monto || 0)) * obtenerSignoPuntoVenta(mov);
-      const devuelto = notas.get(mov.id) || 0;
+      // Para saber si volvió entera se compara sin los aumentos: la venta tampoco los incluye.
+      const { monto: devuelto, base: devueltoBase } = notas.get(mov.id) || { monto: 0, base: 0 };
       const factura = facturaDeRemito(mov);
       return {
         id: mov.id, mov, fecha: fecha.getTime(), hora: fecha, dia: dia(fecha), suma: !esR, esR, monto, metodo: esR ? '' : claveMetodoVentaResumen(mov.metodoPago),
@@ -8184,7 +8241,7 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
         marcas: [
           d.arca?.cae && ['is-verde', 'ARCA', `Autorizada por ARCA · CAE ${d.arca.cae}`],
           factura && ['', 'Facturado', `Está en la factura N° ${factura.numeroFactura || '-'}`],
-          devuelto > 0.009 && (devuelto >= Math.abs(monto) - 0.01 ? ['is-rojo', 'Anulada', 'Se devolvió completa con nota de crédito'] : ['is-ambar', 'Con devolución', `Devuelto ${formatearDinero(devuelto)}`])
+          devuelto > 0.009 && (devueltoBase >= Math.abs(monto) - 0.01 ? ['is-rojo', 'Anulada', 'Se devolvió completa con nota de crédito'] : ['is-ambar', 'Con devolución', `Devuelto ${formatearDinero(devuelto)}`])
         ].filter(Boolean)
       };
     }).filter(Boolean);
@@ -15405,7 +15462,7 @@ function AppInterna() {
   const ventaPorPresupuesto = useMemo(() => {
     const devuelto = new Map();
     const ventas = new Map();
-    (movimientos || []).forEach((mov) => { const d = mov?.detallesPago || {}; if (d.tipoComprobante === 'nota_credito' && d.devolucionOrigenId) devuelto.set(d.devolucionOrigenId, (devuelto.get(d.devolucionOrigenId) || 0) + Math.abs(Number(mov.monto || 0))); });
+    (movimientos || []).forEach((mov) => { const d = mov?.detallesPago || {}; if (d.tipoComprobante === 'nota_credito' && d.devolucionOrigenId) devuelto.set(d.devolucionOrigenId, (devuelto.get(d.devolucionOrigenId) || 0) + Math.abs(Number(mov.monto || 0)) - Math.max(0, Number(d.devolucionAumento || 0))); });
     (movimientos || []).forEach((mov) => {
       const d = mov?.detallesPago || {};
       if (mov?.tipo !== 'venta' || d.origen !== 'punto_venta' || !d.presupuestoId || ['nota_credito', 'nota_debito', 'remito_r'].includes(d.tipoComprobante)) return;
@@ -19219,6 +19276,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
           precio: origen.precio,
           descuento: origen.descuento,
           imagen: origen.imagen || item.imagen || '',
+          ...(origen.aumentoUnitario > 0 ? { aumentoUnitario: origen.aumentoUnitario } : {}),
           claveDevolucion: origen.claveDevolucion
         } : item;
       });
@@ -19245,6 +19303,12 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       ? redondearImporteVentaHaciaArriba(totalBase)
       : totalBase;
     const ajusteRedondeo = totalContado - totalBase;
+    // Parte de la devolución que corresponde a aumentos aplicados al remito.
+    const aumentoItemsDevueltos = devolucionOrigenId ? itemsNormalizados.reduce((acc, item) => acc + item.cantidad * Math.max(0, Number(item.aumentoUnitario) || 0), 0) : 0;
+    const totalSinAumento = totalBase - aumentoItemsDevueltos;
+    const aumentoDevuelto = aumentoItemsDevueltos > 0.009
+      ? redondearDosDecimales(Math.max(0, totalContado - (redondeoHaciaArribaAplicado ? redondearImporteVentaHaciaArriba(totalSinAumento) : totalSinAumento)))
+      : 0;
     const metodoFormulario = normalizarMetodoPago(formPuntoVenta.metodoPago);
     const esMetodoTarjetaVenta = ['tarjeta', 'tarjeta_credito', 'tarjeta_debito'].includes(metodoFormulario);
     const tipoTarjetaVenta = metodoFormulario === 'tarjeta_debito' ? 'debito' : 'credito';
@@ -19644,6 +19708,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
           notaDebitoOrigenId: textoSeguroTrim(formPuntoVenta.notaDebitoOrigenId, ''),
           notaDebitoOrigenNumero: textoSeguroTrim(formPuntoVenta.notaDebitoOrigenNumero, '')
         } : {}),
+        ...(aumentoDevuelto > 0.009 ? { devolucionAumento: aumentoDevuelto } : {}),
         ...(devolucionOrigenId ? {
           devolucionMotivo: textoSeguroTrim(formPuntoVenta.devolucionMotivo, ''),
           devolucionDestino: formPuntoVenta.devolucionDestino === 'cuenta' ? 'cuenta' : 'reintegro',
@@ -20072,10 +20137,13 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
             codigo: textoSeguroTrim(producto.codigo || item.codigo, ''),
             descripcion: textoSeguroTrim(item.descripcion || producto.descripcion, 'Producto'),
             cantidad: 0,
+            cantidadNeta: 0,
             precioAnterior,
             precioNuevo
           };
           cambio.cantidad += cantidad;
+          // El aumento lleva el mismo descuento que tuvo el renglón al venderse.
+          cambio.cantidadNeta += cantidad * (1 - Math.min(100, Math.max(0, parseNumeroBasico(item?.descuento) || 0)) / 100);
           cambio.precioAnterior = Math.min(cambio.precioAnterior, precioAnterior);
           cambio.precioNuevo = Math.max(cambio.precioNuevo, precioNuevo);
           cambiosPorProducto.set(producto.id, cambio);
@@ -20093,7 +20161,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
             return {
               ...item,
               precioAnterior: precioBaseActualizado,
-              diferencia: Math.round(((item.precioNuevo - precioBaseActualizado) * item.cantidad * proporcionPendiente) * 100) / 100
+              diferencia: Math.round(((item.precioNuevo - precioBaseActualizado) * item.cantidadNeta * proporcionPendiente) * 100) / 100
             };
           })
           .filter((item) => item.diferencia > 0.009);
@@ -20140,6 +20208,13 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
   const deshacerActualizacionPrecioCuentaCliente = async (actualizacion = null, cliente = clienteSeleccionado) => {
     if (!usuarioTieneRolAdministrador(usuarioActual) || !actualizacion?.id || actualizacion?.tipo !== 'actualizacion_precio_cc') return;
     const monto = Math.max(0, Number(actualizacion?.monto || 0));
+    const cargoOrigenId = String(actualizacion?.detallesPago?.cargoOrigenId || '');
+    const notaConAumento = cargoOrigenId && (movimientos || []).find((m) => String(m?.detallesPago?.devolucionOrigenId || '') === cargoOrigenId
+      && Number(m?.detallesPago?.devolucionAumento || 0) > 0.009 && new Date(m?.fecha || 0) >= new Date(actualizacion?.fecha || 0));
+    if (notaConAumento) {
+      await notificarSistema(`La devolución N° ${notaConAumento.detallesPago?.numeroComprobante || '-'} ya le acreditó este aumento al cliente. Si lo deshacés, se le descontaría dos veces. Primero eliminá esa devolución.`, { tipo: 'warning', titulo: 'Hay una devolución con este aumento' });
+      return;
+    }
     const confirmar = await confirmarSistema(
       `¿Deshacer este ajuste de precios por ${formatearDinero(monto)}?\n\nSe quitará el aumento de la cuenta. Si hubo cobros posteriores, el saldo se recalculará automáticamente y podría quedar dinero a favor del cliente.`,
       { tipo: 'warning', titulo: 'Deshacer actualización de precios', textoAceptar: 'Deshacer actualización' }
@@ -20211,12 +20286,15 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         devueltoPorClave.set(clave, (devueltoPorClave.get(clave) || 0) + Math.max(0, parseNumeroBasico(item?.cantidad) || 0));
       });
     });
+    const aumentos = obtenerAumentosRemito(comprobante);
+    const precios = aumentos.length ? calcularPreciosDevolucion(itemsOrigen, aumentos, (movimientos || []).filter((m) => m?.id !== comprobante.id && m?.detallesPago?.tipoComprobante === 'nota_credito' && m?.detallesPago?.devolucionOrigenId === comprobante.id)) : [];
     return itemsOrigen.map((item, index) => {
       const claveDevolucion = obtenerClaveDevolucionItem(item, index);
       const cantidadVendida = Math.max(0, parseNumeroBasico(item?.cantidad) || 0);
       const cantidadDevuelta = Math.min(cantidadVendida, devueltoPorClave.get(claveDevolucion) || 0);
       return {
         ...item,
+        ...(precios[index] || { aumentoUnitario: 0 }),
         claveDevolucion,
         cantidadVendida,
         cantidadDevuelta,
