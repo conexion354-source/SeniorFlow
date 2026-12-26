@@ -1598,6 +1598,17 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-310',
+    fecha: '2026-12-26',
+    titulo: 'Notas de crédito de proveedores',
+    cambios: [
+      'Cargar compra → Nota de crédito A o B: ahora resta de la cuenta del proveedor. Si ya no le debés, queda a tu favor.',
+      'Antes de guardar pregunta si devolviste la mercadería, para descontarla del stock, y muestra cómo queda la deuda.',
+      'No cambia costos ni precios. Al eliminarla, la deuda y el stock vuelven a como estaban.',
+      'Punto de venta → Servicio: los campos de abajo quedan fijos aunque el importe sea grande.'
+    ]
+  },
+  {
     version: '2026.12.22-309',
     fecha: '2026-12-26',
     titulo: 'PDF del combo con diseño nuevo',
@@ -4439,6 +4450,10 @@ const IMPUESTOS_COMPRA = [
 const leerImpuestosCompra = (origen = null) => Object.fromEntries(IMPUESTOS_COMPRA.map(([campo]) => [campo, Math.max(0, parseNumeroConSigno(origen?.[campo]))]));
 const sumarImpuestosCompra = (origen = null) => Object.values(leerImpuestosCompra(origen)).reduce((acc, n) => acc + n, 0);
 const esIvaExento = (iva) => /^exento$/i.test(String(iva ?? '').trim());
+// Nota de crédito de un proveedor: baja la deuda y, si se devolvió mercadería, el stock.
+// Las cargadas antes de la 310 sumaban como una compra y se dejan como estaban.
+const esNotaCreditoCompra = (pedido = null) => pedido?.notaCreditoResta === true;
+const totalConSignoCompra = (pedido = null) => (esNotaCreditoCompra(pedido) ? -1 : 1) * (parseNumeroBasico(pedido?.totalEstimado || 0) || 0);
 // Cómo entra una compra en el reporte de impuestos. Solo la factura A da crédito de IVA.
 const leerCompraFiscal = (p = {}) => {
   const tipo = textoSeguroTrim(p.tipoComprobanteProveedor, '');
@@ -4832,7 +4847,7 @@ const VentanaServicioVenta = ({ productos, precioDe, inicial = null, onGuardar, 
           </div>
         </section>
         <section className="sf-sv-panel">
-          <h3>Este trabajo incluye</h3>
+          <h3><span>Este trabajo incluye</span>{lineas.length > 0 && <b>{formatearDinero(enProductos)}</b>}</h3>
           <div className="sf-sv-lineas">
             {!lineas.length ? <p>Tocá los productos de la izquierda para sumarlos. También podés cobrar solo la mano de obra.</p> : lineas.map((l) => { const falta = (parseNumeroBasico(l.cantidad) || 0) - stockDe(l.productoId); return (
               <div key={l.productoId}>
@@ -4848,7 +4863,7 @@ const VentanaServicioVenta = ({ productos, precioDe, inicial = null, onGuardar, 
       <div className="sf-sv-pie">
         <label className="sf-pvw-f"><span>Detalle en el comprobante</span><input type="text" autoComplete="off" placeholder={automatico(lineas)} value={detalle} onChange={(e) => setDetalle(e.target.value)} /></label>
         <label className="sf-pvw-f is-mano"><span>Mano de obra</span><NumeroPuntoVenta placeholder="0,00" valor={manoObra} onCambio={setManoObra} /></label>
-        <div className="sf-sv-total"><span>Productos {formatearDinero(enProductos)} + mano de obra {formatearDinero(enTrabajo)}</span><strong>{formatearDinero(total)}</strong></div>
+        <div className="sf-sv-total"><span>Precio final</span><strong>{formatearDinero(total)}</strong></div>
         <button type="button" className="sf-w-btn" onClick={onCerrar}>Cancelar</button>
         <button type="submit" className="sf-bud-new" disabled={!listo}>{inicial ? 'Guardar' : 'Agregar'}</button>
       </div>
@@ -5089,6 +5104,7 @@ const obtenerEtiquetaMetodoPago = (metodo = '') => {
   if (key === 'cheque') return 'Cheque';
   if (key === 'echeq') return 'E-Cheq';
   if (key === 'cuenta_corriente') return 'Cuenta corriente';
+  if (key === 'nota_credito') return 'Nota de crédito';
   return textoSeguroTrim(metodo, 'No especificado');
 };
 const fechaISOLocal = (fecha = new Date()) => {
@@ -10660,7 +10676,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             {puede.compras && <button type="button" className="sf-m-btn is-suave" onClick={() => abrirDocumento('cuentaProveedor', x.prov, 'Resumen de cuenta')}><FileText size={20} /> Resumen de cuenta</button>}
             {x.pendientes.length > 0 && <section><h2>Sin pagar</h2><div className="sf-m-tarjeta">{x.pendientes.map((cargo) => <FilaMovil key={cargo.pedidoId} titulo={nombreComprobanteCompra(cargo)} detalle={formatearFecha(cargo.fecha)} importe={formatearDinero(cargo.pendiente)} nota={cargo.vencimientoPago ? textoVencimiento(cargo.vencimientoPago) : ''} tono={cargo.dias !== null && cargo.dias < 0 ? 'mal' : ''} conFlecha onClick={() => ir('compraVer', { id: cargo.pedidoId })} alMantener={alMantener(() => menuCompra(cargo))} />)}</div></section>}
             {movimientos.length > 0 && <section><h2>Movimientos</h2><div className="sf-m-tarjeta">{movimientos.map((m) => (m.tipoMovimiento === 'pago'
-              ? <FilaMovil key={`p-${m.id}`} quieta titulo={m.pagoAnticipado ? 'Anticipo' : `Pago en ${obtenerEtiquetaMetodoPago(m.metodoPago).toLowerCase()}`} detalle={formatearFecha(m.fecha)} importe={`− ${formatearDinero(m.monto)}`} nota="Ver recibo" tono="link" onClick={() => abrirDocumento('pagoProveedor', acciones.pagoOriginal(m.id) || m, 'Recibo de pago')} alMantener={alMantener(() => ({ titulo: m.pagoAnticipado ? 'Anticipo' : 'Pago a proveedor', detalle: `${x.prov.nombre} · ${formatearDinero(m.monto)}`, opciones: [{ texto: 'Ver recibo', icono: <Eye size={20} />, hacer: () => abrirDocumento('pagoProveedor', acciones.pagoOriginal(m.id) || m, 'Recibo de pago') }, acciones.pagoOriginal(m.id) && opcionEliminar('Eliminar pago', () => acciones.eliminarPago(m.id))] }))} />
+              ? m.esNotaCredito ? <FilaMovil key={`p-${m.id}`} quieta titulo={`Nota de crédito ${m.numeroComprobante}`} detalle={`${formatearFecha(m.fecha)}${m.descontoStock ? ' · con devolución' : ''}`} importe={`− ${formatearDinero(m.monto)}`} alMantener={alMantener(() => ({ titulo: `Nota de crédito ${m.numeroComprobante}`, detalle: `${x.prov.nombre} · ${formatearDinero(m.monto)}`, opciones: [puede.compras && opcionEliminar('Eliminar nota de crédito', () => acciones.eliminarCompra(m.pedidoId))] }))} /> : <FilaMovil key={`p-${m.id}`} quieta titulo={m.pagoAnticipado ? 'Anticipo' : `Pago en ${obtenerEtiquetaMetodoPago(m.metodoPago).toLowerCase()}`} detalle={formatearFecha(m.fecha)} importe={`− ${formatearDinero(m.monto)}`} nota="Ver recibo" tono="link" onClick={() => abrirDocumento('pagoProveedor', acciones.pagoOriginal(m.id) || m, 'Recibo de pago')} alMantener={alMantener(() => ({ titulo: m.pagoAnticipado ? 'Anticipo' : 'Pago a proveedor', detalle: `${x.prov.nombre} · ${formatearDinero(m.monto)}`, opciones: [{ texto: 'Ver recibo', icono: <Eye size={20} />, hacer: () => abrirDocumento('pagoProveedor', acciones.pagoOriginal(m.id) || m, 'Recibo de pago') }, acciones.pagoOriginal(m.id) && opcionEliminar('Eliminar pago', () => acciones.eliminarPago(m.id))] }))} />
               : <FilaMovil key={m.id} quieta titulo={nombreComprobanteCompra(m)} detalle={`${formatearFecha(m.fecha)}${m.imputableSaldo ? '' : ' · Pedido sin recibir'}`} importe={formatearDinero(m.monto)} nota="Ver detalle" tono="link" onClick={() => ir('compraVer', { id: m.pedidoId })} alMantener={alMantener(() => menuCompra(m))} />))}</div></section>}
           </div>
         </>
@@ -11765,6 +11781,7 @@ function AppInterna() {
   const [pedidoCompraIva21, setPedidoCompraIva21] = useState('');
   const [pedidoCompraIva105, setPedidoCompraIva105] = useState('');
   const [impuestosCompra, setImpuestosCompra] = useState({});
+  const compraEsNotaCredito = Boolean(compraDirectaActiva) && /nota de cr/i.test(compraDirectaTipoComprobante || '');
   const ponerImpuestoCompra = (campo, valor) => setImpuestosCompra((prev) => ({ ...prev, [campo]: valor }));
   const [pedidoCompraFlete, setPedidoCompraFlete] = useState('');
   // Stock, costo del proveedor y precio general son decisiones independientes.
@@ -15283,7 +15300,7 @@ function AppInterna() {
       }
       if (grupoActual) {
         grupoActual.cantidad += 1;
-        grupoActual.total += parseNumeroBasico(pedido?.totalEstimado || 0) || 0;
+        grupoActual.total += totalConSignoCompra(pedido);
       }
       filas.push({ tipo: 'pedido', clave: pedido.id, pedido });
     });
@@ -16081,6 +16098,7 @@ function AppInterna() {
     const key = normalizarTextoBusqueda(proveedorNombre);
     if (!key) return [];
     return (pedidosCompra || [])
+      .filter((pedido) => !esNotaCreditoCompra(pedido))
       .flatMap((pedido) => {
         const filasProveedor = (pedido?.items || [])
           .map((item) => {
@@ -16171,7 +16189,12 @@ function AppInterna() {
     const cargos = obtenerCargosProveedorDesdePedidos(proveedorNombre)
       .sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
     const cargosProcesados = cargos.map((cargo) => ({ ...cargo, pendiente: cargo.imputableSaldo ? Number(cargo.monto || 0) : 0 }));
-    const todosLosPagos = obtenerPagosProveedor(proveedorNombre);
+    // La nota de crédito descuenta deuda igual que un pago, pero no es plata que salió.
+    const claveProveedor = normalizarTextoBusqueda(proveedorNombre);
+    const notasCredito = (pedidosCompra || [])
+      .filter((p) => esNotaCreditoCompra(p) && textoSeguroTrim(p.estado, '') === 'recibido' && normalizarTextoBusqueda((p.proveedores || [])[0] || (p.items || [])[0]?.proveedor || '') === claveProveedor)
+      .map((p) => ({ id: `nc-${p.id}`, pedidoId: p.id, esNotaCredito: true, proveedor: proveedorNombre, fecha: p.fechaRecepcion || p.fechaPedido || p.fechaCreacion, monto: Math.max(0, parseNumeroBasico(p.totalEstimado)), metodoPago: 'nota_credito', numeroComprobante: textoSeguroTrim(p.numeroComprobanteProveedor, `PC-${p.numero || ''}`), notas: textoSeguroTrim(p.notas, ''), descontoStock: Boolean(p.stockActualizado), itemsNota: p.items || [] }));
+    const todosLosPagos = [...obtenerPagosProveedor(proveedorNombre), ...notasCredito];
     const anticiposSinVincular = todosLosPagos.filter((pago) => pago?.pagoAnticipado && !pago?.anticipoVinculado);
     const pagos = todosLosPagos
       .filter((pago) => !(pago?.pagoAnticipado && !pago?.anticipoVinculado))
@@ -16264,7 +16287,8 @@ function AppInterna() {
     });
 
     const totalCompras = cargosProcesados.reduce((acc, cargo) => acc + (cargo.imputableSaldo ? Number(cargo.monto || 0) : 0), 0);
-    const totalPagos = pagos.reduce((acc, pago) => acc + Number(pago.monto || 0), 0);
+    const totalPagos = pagos.reduce((acc, pago) => acc + (pago.esNotaCredito ? 0 : Number(pago.monto || 0)), 0);
+    const totalNotasCredito = pagos.reduce((acc, pago) => acc + (pago.esNotaCredito ? Number(pago.monto || 0) : 0), 0);
     const totalBonificaciones = pagos.reduce((acc, pago) => acc + Number(pago.descuentoProveedor || 0), 0);
     const saldoPendiente = Math.max(0, cargosProcesados.reduce((acc, cargo) => acc + Number(cargo.pendiente || 0), 0));
     const saldoFavor = pagos.reduce((acc, pago) => acc + Math.max(0, Number(pago.saldoFavorGenerado || 0)), 0);
@@ -16282,6 +16306,7 @@ function AppInterna() {
       movimientosDesc,
       totalCompras,
       totalPagos,
+      totalNotasCredito,
       totalBonificaciones,
       saldoPendiente,
       saldoFavor
@@ -16601,7 +16626,7 @@ function AppInterna() {
   const resumenPedidosCompra = useMemo(() => {
     let total = 0; let sinRecibir = 0; let totalSinRecibir = 0; let faltaPagar = 0;
     pedidosCompraVisualizados.forEach((pedido) => {
-      const monto = parseNumeroBasico(pedido?.totalEstimado || 0) || 0;
+      const monto = totalConSignoCompra(pedido);
       total += monto;
       if (textoSeguroTrim(pedido?.estado, 'guardado') === 'recibido') {
         faltaPagar += Math.max(0, Number(estadoPagoPorPedidoCompra[pedido.id]?.pendiente || 0));
@@ -27800,6 +27825,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     docPdf.setFontSize(10);
     docPdf.text(`Compras recibidas: ${formatearDinero(estado.totalCompras)}`, 14, 64);
     docPdf.text(`Pagos registrados: ${formatearDinero(estado.totalPagos)}`, 78, 64);
+    if (Number(estado.totalNotasCredito || 0) > 0.009) docPdf.text(`Notas de crédito: ${formatearDinero(estado.totalNotasCredito)}`, 78, 69);
     docPdf.setTextColor(153, 27, 27);
     docPdf.text(`Saldo pendiente: ${formatearDinero(estado.saldoPendiente)}`, pageWidth - 14, 64, { align: 'right' });
     if (Number(estado.saldoFavor || 0) > 0.009) {
@@ -34311,6 +34337,18 @@ function obtenerCategoriaProducto(producto) {
   };
 
   const guardarPedidoCompraInterno = async (opciones = {}) => {
+    // Nota de crédito: no carga mercadería ni costos; baja la deuda y, si se devolvió, el stock.
+    const compraGuardada = pedidoCompraEditandoId ? (pedidosCompra || []).find((p) => p.id === pedidoCompraEditandoId) || null : null;
+    const tipoEsNota = compraDirectaActiva && leerCompraFiscal({ tipoComprobanteProveedor: compraDirectaTipoComprobante }).signo < 0;
+    const eraNotaVieja = Boolean(compraGuardada) && !esNotaCreditoCompra(compraGuardada) && textoSeguroTrim(compraGuardada.estado, '') === 'recibido' && leerCompraFiscal(compraGuardada).signo < 0;
+    const esNota = tipoEsNota && !eraNotaVieja;
+    if (compraGuardada && esNota !== esNotaCreditoCompra(compraGuardada)) {
+      await notificarSistema(esNota ? 'Una compra ya cargada no se puede convertir en nota de crédito. Cargala aparte con «Cargar compra».' : 'Una nota de crédito no se puede convertir en compra. Eliminala y cargá la compra.', { tipo: 'warning', titulo: 'Tipo de comprobante' });
+      return;
+    }
+    const impactaStock = !esNota && compraImpactaInventario;
+    const actualizaCostos = !esNota && compraActualizaCostoProveedor;
+    let notaDescuentaStock = false;
     const gananciaNuevosMapaConfirmado = opciones?.gananciaMapa || gananciaNuevosMapaConfirmadoEstado;
     const preciosPendientes = (itemsPedidoCompra || []).filter((item) => item?.costoExcelPendiente);
     if (preciosPendientes.length) {
@@ -34357,7 +34395,7 @@ function obtenerCategoriaProducto(producto) {
         return normalizarTextoBusqueda(otra.proveedor) === normalizarTextoBusqueda(proveedorPrincipalCompra) && normalizarTextoBusqueda(otra.tipo) === normalizarTextoBusqueda(fiscal.tipo) && soloDigitos(otra.numero) === numero;
       });
       if (repetida && !(await confirmarSistema(`${[fiscal.tipo, fiscal.numero].filter(Boolean).join(' ')} de ${proveedorPrincipalCompra} ya está cargada en la compra PC-${textoSeguroTrim(repetida.numero, '')} del ${formatearFecha(repetida.fechaPedido || repetida.fechaCreacion)}. Si la cargás otra vez, se duplican la deuda y el stock.`, { tipo: 'warning', titulo: 'Comprobante repetido', textoAceptar: 'Cargar igual' }))) return;
-      if (fiscal.signo < 0 && !(await confirmarSistema('Desde esta ventana, una nota de crédito suma mercadería y deuda igual que una factura. En el reporte de impuestos sí resta. ¿La cargás así?', { tipo: 'warning', titulo: 'Nota de crédito', textoAceptar: 'Cargar así' }))) return;
+// (la nota de crédito pregunta más abajo)
       if (fiscal.daCredito && !numero && !(await confirmarSistema('Es una factura A y no tiene número. Sin el número, el IVA y las percepciones no entran en el reporte de impuestos.', { tipo: 'warning', titulo: 'Falta el número', textoAceptar: 'Registrar sin número', textoCancelar: 'Completar' }))) return;
     }
     // Corrección de una compra ya recibida: primero se resuelven las dudas y
@@ -34365,7 +34403,7 @@ function obtenerCategoriaProducto(producto) {
     const compraAnterior = pedidoCompraEditandoId ? (pedidosCompra || []).find((p) => p.id === pedidoCompraEditandoId) || null : null;
     const esCorreccionCompra = Boolean(compraAnterior) && (textoSeguroTrim(compraAnterior?.estado, '') === 'recibido' || Boolean(compraAnterior?.stockActualizado));
     if (!opciones?.confirmarPrecios && !opciones?.gananciaMapa) decisionesCorreccionRef.current = null;
-    if (esCorreccionCompra && !decisionesCorreccionRef.current) decisionesCorreccionRef.current = await consultarCorreccionCompra(filas, compraAnterior);
+    if (esCorreccionCompra && !decisionesCorreccionRef.current) decisionesCorreccionRef.current = esNota ? { productoPorItem: {}, ajustarStock: false, idsCosto: [], masNuevos: [] } : await consultarCorreccionCompra(filas, compraAnterior);
     const correccion = esCorreccionCompra ? decisionesCorreccionRef.current : null;
     if (correccion) filas = aplicarProductosCorreccion(filas, correccion.productoPorItem);
     const actualizaCostoItem = (item) => !correccion?.idsCosto || correccion.idsCosto.includes(item.id);
@@ -34377,7 +34415,7 @@ function obtenerCategoriaProducto(producto) {
     const ajusteMonto = (compraDirectaActiva || pedidoCompraEditandoId) ? parseNumeroConSigno(pedidoCompraAjusteMonto) : 0;
     const nuevosSinInventario = filas.filter((item) => item?.manual && !item?.productoId && textoSeguroTrim(item?.descripcion, ''));
     const faltaGananciaNuevos = nuevosSinInventario.some((item) => !gananciaNuevosMapaConfirmado || !Object.prototype.hasOwnProperty.call(gananciaNuevosMapaConfirmado, item.id));
-    if (compraDirectaActiva && compraImpactaInventario && nuevosSinInventario.length && faltaGananciaNuevos) {
+    if (compraDirectaActiva && impactaStock && nuevosSinInventario.length && faltaGananciaNuevos) {
       setVistaPreviaGananciaNuevos(nuevosSinInventario.map((item) => ({
         id: item.id,
         codigo: item.codigo || '',
@@ -34388,7 +34426,7 @@ function obtenerCategoriaProducto(producto) {
       })));
       return;
     }
-    if (compraDirectaActiva && compraActualizaCostoProveedor && modoActualizacionPrecioCompra !== 'no_modificar' && !opciones?.confirmarPrecios) {
+    if (compraDirectaActiva && actualizaCostos && modoActualizacionPrecioCompra !== 'no_modificar' && !opciones?.confirmarPrecios) {
       const filasParaPrevia = aplicarAjustesAFilasPedidoCompra(filas, descuentoPorcentaje, ajusteMonto).filter(actualizaCostoItem);
       const cambios = filasParaPrevia.map((item) => {
         const producto = obtenerProductoRelacionadoRecepcionCompra(item);
@@ -34456,6 +34494,18 @@ function obtenerCategoriaProducto(producto) {
     // corresponde), así que el IVA siempre se suma aparte para el total.
     const ivaSeSumaAlTotal = compraDirectaActiva;
     const totalEstimado = Math.round(Math.max(0, subtotalBase + (ivaSeSumaAlTotal ? iva21 + iva105 : 0) + sumarImpuestosCompra(impuestosFactura) + flete + ajusteMonto) * 100) / 100;
+    if (esNota) {
+      const afectados = calcularDiferenciasStockCompra(compraGuardada?.stockActualizado ? compraGuardada.items : [], filas);
+      if (!compraGuardada && afectados.length) {
+        const detalle = afectados.slice(0, 6).map(({ producto, diferencia }) => { const hay = parseNumeroBasico(producto?.cantidad ?? producto?.stock ?? 0) || 0; return `- ${producto.descripcion || producto.codigo}: ${formatearCantidad(hay)} → ${formatearCantidad(hay - diferencia)}`; }).join('\n');
+        notaDescuentaStock = await confirmarSistema(`¿Le devolviste esta mercadería a ${proveedorPrincipalCompra}?\n\n${detalle}${afectados.length > 6 ? `\n- y ${afectados.length - 6} más` : ''}\n\nSi la nota es solo por precio o bonificación, el stock queda igual.`, { tipo: 'warning', titulo: 'Stock de la nota de crédito', textoAceptar: 'Sí, descontar del stock', textoCancelar: 'No, solo la deuda' });
+      }
+      const cuenta = calcularEstadoCuentaProveedor(proveedorPrincipalCompra);
+      const debe = Number(cuenta.saldoPendiente || 0) - Number(cuenta.saldoFavor || 0) + (compraGuardada ? parseNumeroBasico(compraGuardada.totalEstimado) || 0 : 0);
+      const queda = Math.round((debe - totalEstimado) * 100) / 100;
+      const tocaStock = compraGuardada ? Boolean(compraGuardada.stockActualizado) && afectados.length > 0 : notaDescuentaStock;
+      if (!(await confirmarSistema(`Nota de crédito de ${proveedorPrincipalCompra} por ${formatearDinero(totalEstimado)}.\n\n- Deuda: ${debe >= 0 ? formatearDinero(debe) : `${formatearDinero(-debe)} a tu favor`} → ${queda >= 0 ? formatearDinero(queda) : `${formatearDinero(-queda)} a tu favor`}\n- Stock: ${tocaStock ? (compraGuardada ? 'se ajusta por la diferencia de cantidades' : 'se descuenta la mercadería devuelta') : 'no cambia'}\n- Costos y precios: no cambian`, { tipo: 'warning', titulo: compraGuardada ? '¿Guardar los cambios?' : '¿Registrar la nota de crédito?', textoAceptar: compraGuardada ? 'Guardar' : 'Registrar' }))) return;
+    }
     // Los productos nuevos (ítems "+ Manual") se crean ya con la cantidad
     // comprada como stock: después no se los puede encontrar en el listado
     // local de productos (todavía no llegó la actualización de Firestore), así
@@ -34465,7 +34515,7 @@ function obtenerCategoriaProducto(producto) {
       : null;
     const anteriorYaRecibido = textoSeguroTrim(pedidoAnteriorParaStock?.estado, '') === 'recibido' || Boolean(pedidoAnteriorParaStock?.stockActualizado);
     const nuevosCarganStock = !anteriorYaRecibido || Boolean(pedidoAnteriorParaStock?.stockActualizado);
-    const itemsConProducto = compraDirectaActiva && compraImpactaInventario
+    const itemsConProducto = compraDirectaActiva && impactaStock
       ? await crearProductosManualesDesdeCompra(filas, gananciaNuevosMapaConfirmado || {}, nuevosCarganStock)
       : filas;
     const itemsAjustados = aplicarAjustesAFilasPedidoCompra(itemsConProducto, descuentoPorcentaje, ajusteMonto);
@@ -34473,7 +34523,7 @@ function obtenerCategoriaProducto(producto) {
       ? (pedidosCompra || []).find((p) => p.id === pedidoCompraEditandoId)
       : null;
     const estadoPedido = compraDirectaActiva ? 'recibido' : (textoSeguroTrim(pedidoCompraEstado, 'guardado') || 'guardado');
-    const metodoPagoDirecto = textoSeguroTrim(compraDirectaMetodoPago, 'cuenta_corriente') || 'cuenta_corriente';
+    const metodoPagoDirecto = esNota ? 'cuenta_corriente' : textoSeguroTrim(compraDirectaMetodoPago, 'cuenta_corriente') || 'cuenta_corriente';
     const montoPagadoDirecto = compraDirectaActiva
       ? totalEstimado
       : Math.max(0, parseNumeroBasico(compraDirectaMontoPagado) || 0);
@@ -34507,32 +34557,33 @@ function obtenerCategoriaProducto(producto) {
         accionPagoEdicion = 'actualizar';
       }
     }
-    const impactaInventario = compraDirectaActiva ? compraImpactaInventario : false;
+    const impactaInventario = compraDirectaActiva ? impactaStock : false;
     // Doble resguardo: si el registro ya existía como "recibido" (se mire por
     // el estado guardado o por el flag stockActualizado), esto es una edición
     // y el stock no se vuelve a cargar, aunque se tilde "Actualizar stock".
     const yaEstabaRecibido = textoSeguroTrim(pedidoAnterior?.estado, '') === 'recibido' || Boolean(pedidoAnterior?.stockActualizado);
     const debeActualizarStock = impactaInventario && estadoPedido === 'recibido' && !yaEstabaRecibido;
+    const stockDescontadoPorNota = notaDescuentaStock ? await revertirStockDesdePedidoCompra(itemsAjustados) : false;
     const stockCargadoEnNuevos = (itemsAjustados || []).some((item) => item?.stockCargadoAlCrear);
     const stockSumadoAhora = debeActualizarStock
       ? await actualizarStockDesdePedidoCompra(itemsAjustados)
       : false;
-    const stockActualizadoAhora = Boolean(stockSumadoAhora || stockCargadoEnNuevos);
+    const stockActualizadoAhora = Boolean(stockSumadoAhora || stockCargadoEnNuevos || stockDescontadoPorNota);
     // Edición de una compra que ya había sumado stock: se aplica solo la
     // diferencia entre lo cargado antes y lo de ahora (cantidades cambiadas,
     // ítems agregados o quitados). Antes no se tocaba el stock al editar, así
     // que corregir una cantidad dejaba el inventario desfasado.
     const stockAnteriorCompra = pedidoAnterior?.itemsStock || pedidoAnterior?.items || [];
     const ajustaStockEdicion = yaEstabaRecibido && Boolean(pedidoAnterior?.stockActualizado)
-      && ((impactaInventario && estadoPedido === 'recibido') || Boolean(correccion?.ajustarStock));
-    const stockAjustados = ajustaStockEdicion ? await ajustarStockPorEdicionPedidoCompra(stockAnteriorCompra, itemsAjustados) : 0;
+      && (esNota || (impactaInventario && estadoPedido === 'recibido') || Boolean(correccion?.ajustarStock));
+    const stockAjustados = ajustaStockEdicion ? await (esNota ? ajustarStockPorEdicionPedidoCompra(itemsAjustados, stockAnteriorCompra) : ajustarStockPorEdicionPedidoCompra(stockAnteriorCompra, itemsAjustados)) : 0;
     // Si se decidió no tocar el stock, se guarda lo que la compra tiene sumado de
     // verdad: así una corrección o eliminación posterior descuenta lo correcto.
     const itemsStock = yaEstabaRecibido && Boolean(pedidoAnterior?.stockActualizado) && !ajustaStockEdicion
       && calcularDiferenciasStockCompra(stockAnteriorCompra, itemsAjustados).length
       ? stockAnteriorCompra.map((item) => ({ id: item.id || '', productoId: obtenerProductoRelacionadoRecepcionCompra(item)?.id || item.productoId || '', codigo: item.codigo || '', cantidad: item.cantidad || 0, factorCompra: resolverFactorCompraItem(item), temporal: Boolean(item.temporal) }))
       : null;
-    const resultadoCostoActualizado = compraDirectaActiva && compraActualizaCostoProveedor && estadoPedido === 'recibido'
+    const resultadoCostoActualizado = compraDirectaActiva && actualizaCostos && estadoPedido === 'recibido'
       ? await actualizarCostosProveedorDesdeRecepcion(itemsAjustados.filter(actualizaCostoItem).map((item) => ({
         ...item,
         origenActualizacionCosto: 'compra_directa',
@@ -34565,6 +34616,7 @@ function obtenerCategoriaProducto(producto) {
         ? textoSeguroTrim((pedidosCompra || []).find((p) => p.id === pedidoCompraEditandoId)?.numero, generarNumeroPedidoCompra())
         : generarNumeroPedidoCompra(),
       estado: estadoPedido,
+      ...(esNota ? { notaCreditoResta: true } : {}),
       fechaComprobante: textoSeguroTrim(pedidoCompraFechaPedido, obtenerFechaInputLocal()),
       fechaPedido: textoSeguroTrim(pedidoCompraFechaPedido, obtenerFechaInputLocal()),
       transporte: textoSeguroTrim(pedidoCompraTransporte, ''),
@@ -34640,7 +34692,7 @@ function obtenerCategoriaProducto(producto) {
         : (pedidoAnterior?.fechaRecepcion || (compraDirectaActiva ? combinarFechaInputConHoraReferenciaISO(pedidoCompraFechaPedido || obtenerFechaInputLocal(), new Date()) : '')),
       actualizarStock: Boolean(impactaInventario || correccion?.ajustarStock),
       ...(esCorreccionCompra ? { itemsStock } : {}),
-      actualizarCostos: Boolean(compraDirectaActiva && compraActualizaCostoProveedor),
+      actualizarCostos: Boolean(compraDirectaActiva && actualizaCostos),
       stockActualizado: Boolean(pedidoAnterior?.stockActualizado || stockActualizadoAhora),
       stockActualizadoEn: stockActualizadoAhora ? new Date().toISOString() : (pedidoAnterior?.stockActualizadoEn || ''),
       costoProveedorActualizado: Boolean(pedidoAnterior?.costoProveedorActualizado || costoActualizadoAhora),
@@ -34698,7 +34750,7 @@ function obtenerCategoriaProducto(producto) {
       }
     }
 
-    if (compraDirectaActiva && !pedidoCompraEditandoId && metodoPagoDirecto === 'cuenta_corriente' && anticiposVincularCompra.length && pedidoGuardadoId) {
+    if (compraDirectaActiva && !pedidoCompraEditandoId && !esNota && metodoPagoDirecto === 'cuenta_corriente' && anticiposVincularCompra.length && pedidoGuardadoId) {
       await vincularAnticiposACompra({
         pedidoId: pedidoGuardadoId,
         numero: textoSeguroTrim(payload.numero, ''),
@@ -34747,17 +34799,17 @@ function obtenerCategoriaProducto(producto) {
       costoActualizadoAhora ? `Costo actualizado en ${contar(itemsAjustados.filter((item) => !item.temporal && actualizaCostoItem(item)).length, 'producto', 'productos')}.` : 'Los costos no cambiaron.',
       preciosDevueltos ? `${contar(preciosDevueltos, 'producto que salió de la compra volvió', 'productos que salieron de la compra volvieron')} a su precio anterior.` : ''
     ].filter(Boolean).join('\n');
-    if (!MODO_MOVIL) await notificarSistema(esCorreccionCompra && !pedidoOrigenRecepcion
+    if (!MODO_MOVIL) await notificarSistema(esNota ? `Nota de crédito guardada. La deuda con ${proveedorPrincipalCompra} bajó ${formatearDinero(totalEstimado)}${stockDescontadoPorNota ? ' y la mercadería se descontó del stock' : ''}.` : esCorreccionCompra && !pedidoOrigenRecepcion
       ? `Los cambios de la compra quedaron guardados.\n\n${resumenCorreccion}`
       : pedidoOrigenRecepcion
       ? 'Pedido recibido: stock y costos actualizados según lo cargado.'
       : (compraDirectaActiva
-        ? (compraImpactaInventario
+        ? (impactaStock
           ? 'Compra directa registrada: stock, costos y cuenta del proveedor actualizados.'
           : 'Compra histórica registrada: se guardó como antecedente sin modificar stock ni costos.')
         : 'Pedido guardado correctamente.'), {
       tipo: 'success',
-      titulo: pedidoOrigenRecepcion ? 'Pedido recibido' : esCorreccionCompra ? 'Compra corregida' : (compraDirectaActiva ? 'Compra registrada' : 'Compra guardada')
+      titulo: esNota ? 'Nota de crédito registrada' : pedidoOrigenRecepcion ? 'Pedido recibido' : esCorreccionCompra ? 'Compra corregida' : (compraDirectaActiva ? 'Compra registrada' : 'Compra guardada')
     });
     setPedidoOrigenRecepcion(null);
     setModalActivo(null);
@@ -34769,6 +34821,7 @@ function obtenerCategoriaProducto(producto) {
     const estadoNormalizado = textoSeguroTrim(estado, 'guardado') || 'guardado';
     const estadoActual = textoSeguroTrim(pedido?.estado, 'guardado');
     if (estadoNormalizado === estadoActual) return;
+    if (esNotaCreditoCompra(pedido)) { await notificarSistema('Una nota de crédito no cambia de estado. Si está mal, corregila o eliminala.', { tipo: 'warning', titulo: 'Nota de crédito' }); return; }
     if (estadoNormalizado === 'recibido') {
       abrirCargaCompraDesdePedido(pedido);
       return;
@@ -34846,6 +34899,7 @@ function obtenerCategoriaProducto(producto) {
         ? { texto: 'pagada por adelantado', clase: 'is-ok' }
         : { texto: 'estimado', clase: 'is-muted' };
     }
+    if (esNotaCreditoCompra(pedido)) return { texto: pedido.stockActualizado ? 'resta deuda y stock' : 'resta deuda', clase: 'is-ok' };
     const datos = estadoPagoPorPedidoCompra[pedido.id];
     if (!datos || !datos.imputable) return { texto: 'sin cuenta corriente', clase: 'is-muted' };
     const pendiente = Math.max(0, Number(datos.pendiente || 0));
@@ -34920,22 +34974,24 @@ function obtenerCategoriaProducto(producto) {
       avisos.push(eliminarPagos ? `- También se elimina el pago de ${totalPagos} y su movimiento de caja.` : `- El pago de ${totalPagos} queda a favor con el proveedor.`);
     }
     if (pagosDeCompra.length > pagosExclusivos.length) avisos.push('- Hay pagos que cubren esta y otras compras: no se tocan, y lo que cubría esta queda a favor.');
-    if (hizoStock) avisos.push('- Se va a descontar del inventario el stock que había sumado esta compra (puede dejar algún producto en stock negativo si ya se vendió).');
+    const esNota = esNotaCreditoCompra(pedido);
+    if (esNota) avisos.push('- La deuda con el proveedor vuelve a sumar ese importe.');
+    if (hizoStock) avisos.push(esNota ? '- La mercadería devuelta vuelve a sumarse al stock.' : '- Se va a descontar del inventario el stock que había sumado esta compra (puede dejar algún producto en stock negativo si ya se vendió).');
     if (hizoPrecio) avisos.push('- El costo, el precio y la fecha de actualización de los productos vuelven a como estaban antes de esta compra. Los que cambiaron de precio después no se tocan.');
     else if (Boolean(pedido?.costoProveedorActualizado)) avisos.push('- Esta compra es de antes de que se pudiera revertir el precio al eliminar, así que el costo/precio actualizado por ella NO se va a revertir (solo el stock).');
     const mensaje = avisos.length
-      ? `¿Eliminar la compra ${pedido?.numero || ''}?\n\n${avisos.join('\n')}`
+      ? `¿Eliminar ${esNota ? 'la nota de crédito' : 'la compra'} ${pedido?.numero || ''}?\n\n${avisos.join('\n')}`
       : `¿Eliminar pedido ${pedido?.numero || ''}?`;
     const confirmar = await confirmarSistema(mensaje, {
       tipo: 'danger',
-      titulo: textoSeguroTrim(pedido?.estado, '') === 'recibido' ? 'Eliminar compra' : 'Eliminar pedido',
+      titulo: esNota ? 'Eliminar nota de crédito' : textoSeguroTrim(pedido?.estado, '') === 'recibido' ? 'Eliminar compra' : 'Eliminar pedido',
       textoAceptar: 'Eliminar'
     });
     if (!confirmar) return;
     let stockRevertido = false;
     let errorStock = false;
     if (hizoStock) {
-      try { stockRevertido = await revertirStockDesdePedidoCompra(pedido.itemsStock || pedido.items || []); }
+      try { stockRevertido = await (esNota ? actualizarStockDesdePedidoCompra : revertirStockDesdePedidoCompra)(pedido.itemsStock || pedido.items || []); }
       catch (error) { errorStock = true; console.error('No se pudo revertir el stock de la compra eliminada.', error); }
     }
     if (errorStock) {
@@ -34981,11 +35037,11 @@ function obtenerCategoriaProducto(producto) {
     if (hizoStock || hizoPrecio || pagosExclusivos.length) {
       const partes = [];
       if (pagosExclusivos.length) partes.push(pagosConError ? 'no se pudo eliminar el pago (revisalo en la cuenta corriente)' : eliminarPagos ? 'el pago se eliminó' : 'el pago quedó a favor');
-      if (hizoStock) partes.push(stockRevertido ? 'el stock se descontó' : 'no se pudo descontar el stock');
+      if (hizoStock) partes.push(stockRevertido ? (esNota ? 'el stock se volvió a sumar' : 'el stock se descontó') : 'no se pudo descontar el stock');
       if (hizoPrecio) partes.push(!precioRevertido ? 'no se pudo restaurar el precio' : preciosPosteriores ? `el precio se restauró, salvo en ${preciosPosteriores} producto(s) que cambiaron después de esta compra` : 'el precio se restauró');
-      await notificarSistema(`Compra eliminada: ${partes.length > 2 ? `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}` : partes.join(' y ')}.`, {
+      await notificarSistema(`${esNota ? 'Nota de crédito' : 'Compra'} eliminada: ${partes.length > 2 ? `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}` : partes.join(' y ')}.`, {
         tipo: !pagosConError && (stockRevertido || !hizoStock) && (precioRevertido || !hizoPrecio) ? 'success' : 'warning',
-        titulo: 'Compra eliminada'
+        titulo: esNota ? 'Nota de crédito eliminada' : 'Compra eliminada'
       });
     }
   };
@@ -40804,7 +40860,7 @@ function obtenerCategoriaProducto(producto) {
                         const estadoPagoPedido = obtenerEstadoPagoPedidoCompra(pedido);
                         const detalle = [
                           `${itemsPedido} ${itemsPedido === 1 ? 'ítem' : 'ítems'}`,
-                          esCompraConIvaEnTotal(pedido) ? 'compra directa' : '',
+                          esNotaCreditoCompra(pedido) ? `nota de crédito ${textoSeguroTrim(pedido?.numeroComprobanteProveedor, '')}`.trim() : esCompraConIvaEnTotal(pedido) ? 'compra directa' : '',
                           textoSeguroTrim(pedido?.usuario, '')
                         ].filter(Boolean).join(' · ');
                         return (
@@ -40848,7 +40904,7 @@ function obtenerCategoriaProducto(producto) {
                               </span>
                             </td>
                             <td className="sf-ord-total">
-                              <span className="sf-ord-monto">{formatearDinero(parseNumeroBasico(pedido?.totalEstimado || 0))}</span>
+                              <span className="sf-ord-monto">{esNotaCreditoCompra(pedido) ? '− ' : ''}{formatearDinero(parseNumeroBasico(pedido?.totalEstimado || 0))}</span>
                               <span className={`sf-ord-sub ${estadoPagoPedido.clase}`}>{estadoPagoPedido.texto}</span>
                             </td>
                             <td className="sf-ord-acts">
@@ -41090,7 +41146,7 @@ function obtenerCategoriaProducto(producto) {
                       ['Le debés', estado.saldoPendiente, impagas.length ? `${impagas.length} compra(s) sin pagar` : 'Estás al día', 'is-deuda'],
                       ['Vencido', fila?.vencido || 0, fila?.proximo ? `Lo más próximo ${textoVencimiento(fila.proximo.vencimientoPago)}` : (impagas.length ? 'Ninguna compra tiene vencimiento' : 'Nada pendiente'), 'is-vencido'],
                       ['A favor tuyo', estado.saldoFavor || 0, 'Se descuenta de las próximas compras', ''],
-                      ['Compras', estado.totalCompras, 'Total recibido', ''],
+                      ['Compras', estado.totalCompras, Number(estado.totalNotasCredito || 0) > 0.009 ? `Menos ${formatearDinero(estado.totalNotasCredito)} en notas de crédito` : 'Total recibido', ''],
                       ['Pagos', estado.totalPagos, Number(estado.totalBonificaciones || 0) > 0.009 ? `Más ${formatearDinero(estado.totalBonificaciones)} de bonificaciones` : 'Total pagado', '']
                     ].map(([nombre, importe, detalle, clase]) => <div key={nombre} className={`${clase} ${Number(importe || 0) > 0.009 ? '' : 'is-cero'}`}><span>{nombre}</span><strong>{formatearDinero(importe || 0)}</strong><em>{detalle}</em></div>)}
                   </div>
@@ -41125,7 +41181,7 @@ function obtenerCategoriaProducto(producto) {
                                 <React.Fragment key={clave}>
                                   <tr className={`sf-trk-row ${abierto ? 'is-open' : ''}`} onClick={() => setMovProveedorAbierto(abierto ? '' : clave)}>
                                     <td className="sf-nowrap">{formatearFecha(mov.fecha || mov.fechaCreacion)}</td>
-                                    <td className="sf-ch-doble"><span>{esPago ? `Pago ${mov.numeroComprobante || ''}`.trim() : nombreComprobanteCompra(mov)}{(mov.adjuntos || []).length > 0 && <Paperclip size={12} />}</span><em>{esPago ? obtenerEtiquetaMetodoPago(mov.metodoPago) : [!nombreComprobanteCompra(mov).includes('PC-') && `PC-${mov.numero}`, `${(mov.items || []).length} ítem(s)`].filter(Boolean).join(' · ')}</em></td>
+                                    <td className="sf-ch-doble"><span>{esPago ? `${mov.esNotaCredito ? 'Nota de crédito' : 'Pago'} ${mov.numeroComprobante || ''}`.trim() : nombreComprobanteCompra(mov)}{(mov.adjuntos || []).length > 0 && <Paperclip size={12} />}</span><em>{esPago ? (mov.esNotaCredito ? (mov.descontoStock ? 'Con devolución de mercadería' : 'Solo importe') : obtenerEtiquetaMetodoPago(mov.metodoPago)) : [!nombreComprobanteCompra(mov).includes('PC-') && `PC-${mov.numero}`, `${(mov.items || []).length} ítem(s)`].filter(Boolean).join(' · ')}</em></td>
                                     <td className="sf-ch-doble" onClick={esPago ? undefined : (e) => { if (e.target.closest('button')) e.stopPropagation(); }}>
                                       {esPago ? (Number(mov.saldoFavorGenerado || 0) > 0.009 ? <><span>Quedó a favor</span><em>{formatearDinero(mov.saldoFavorGenerado)}</em></> : <span>Aplicado</span>)
                                         : !mov.imputableSaldo ? <><span>{obtenerEtiquetaEstadoCompraProveedor(pedido)}</span><em>No suma hasta recibirla</em></>
@@ -41137,7 +41193,12 @@ function obtenerCategoriaProducto(producto) {
                                     <td className="sf-r sf-nowrap sf-trk-amount">{mov.saldoAcumulado < -0.009 ? `A favor ${formatearDinero(-mov.saldoAcumulado)}` : formatearDinero(Math.max(0, mov.saldoAcumulado))}</td>
                                     <td className="sf-r" onClick={(e) => e.stopPropagation()}>
                                       <div className="sf-row-actions">
-                                        {esPago ? (
+                                        {mov.esNotaCredito ? (
+                                          <>
+                                            <button type="button" onClick={() => abrirPedidoCompraGuardado(obtenerPedidoCompraPorId(mov.pedidoId))} title="Editar nota de crédito"><Edit2 size={14} /></button>
+                                            <button type="button" onClick={() => eliminarPedidoCompraGuardado(obtenerPedidoCompraPorId(mov.pedidoId))} title="Eliminar nota de crédito"><Trash2 size={14} /></button>
+                                          </>
+                                        ) : esPago ? (
                                           <>
                                             <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => previsualizarPdfPagoProveedor(mov))} title="Ver recibo"><Eye size={14} /></button>
                                             <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => construirPdfPagoProveedor(mov))} title="Descargar recibo"><Download size={14} /></button>
@@ -41159,7 +41220,7 @@ function obtenerCategoriaProducto(producto) {
                                     <tr className="sf-pr-detalle"><td colSpan="7">
                                       {esPago ? (
                                         <div>
-                                          {(mov.aplicacionesComprobantes || []).length > 0 ? <ul>{mov.aplicacionesComprobantes.map((apl, i) => <li key={i}><span>Pagó PC-{apl.pedidoCompraNumero || apl.pedidoCompraId || '-'}</span><b>{formatearDinero(apl.montoAplicado || 0)}</b></li>)}</ul> : <p>{mov.pedidoCompraNumero ? `Pagó PC-${mov.pedidoCompraNumero}.` : 'Pago general: se aplicó a las compras más viejas.'}</p>}
+                                          {(mov.aplicacionesComprobantes || []).length > 0 ? <ul>{mov.aplicacionesComprobantes.map((apl, i) => <li key={i}><span>Pagó PC-{apl.pedidoCompraNumero || apl.pedidoCompraId || '-'}</span><b>{formatearDinero(apl.montoAplicado || 0)}</b></li>)}</ul> : mov.esNotaCredito ? <><ul>{mov.itemsNota.map((item, k) => <li key={k}><span>{formatearCantidad(item.cantidad)} {textoSeguroTrim(item.unidad, 'unid')} · {textoSeguroTrim(item.descripcion, 'Ítem')}</span><b>{formatearDinero(item.subtotal || 0)}</b></li>)}</ul><p>Se descontó de las compras más viejas.</p></> : <p>{mov.pedidoCompraNumero ? `Pagó PC-${mov.pedidoCompraNumero}.` : 'Pago general: se aplicó a las compras más viejas.'}</p>}
                                           {Number(mov.descuentoProveedor || 0) > 0.009 && <p>Incluye {formatearDinero(mov.descuentoProveedor)} de bonificación.</p>}
                                           {Number(mov.saldoFavorConsumido || 0) > 0.009 && <p>Saldo a favor ya usado: {formatearDinero(mov.saldoFavorConsumido)}.</p>}
                                           {mov.notas && <p>{mov.notas}</p>}
@@ -46291,7 +46352,8 @@ function obtenerCategoriaProducto(producto) {
                     {compraDirectaActiva && <div className="sf-pu-field">
                       <label>Forma de pago</label>
                       <SelectSF
-                        value={compraDirectaMetodoPago}
+                        disabled={compraEsNotaCredito}
+                        value={compraEsNotaCredito ? 'cuenta_corriente' : compraDirectaMetodoPago}
                         onChange={(e) => setCompraDirectaMetodoPago(e.target.value)}
                         className="w-full px-2 py-1.5 rounded-lg border border-emerald-200 bg-white text-[11px] font-bold text-slate-700 outline-none focus:ring-2 focus:ring-emerald-500"
                       >
@@ -46356,7 +46418,7 @@ function obtenerCategoriaProducto(producto) {
                     {compraDirectaActiva && (
                       <div className="sf-pu-field">
                         <label>Precio producto</label>
-                        <SelectSF value={modoActualizacionPrecioCompra} onChange={(e) => setModoActualizacionPrecioCompra(e.target.value)} className="w-full px-2 py-1.5 rounded-lg border border-emerald-200 bg-white text-[11px] font-black text-emerald-800">
+                        <SelectSF disabled={compraEsNotaCredito} value={compraEsNotaCredito ? 'no_modificar' : modoActualizacionPrecioCompra} onChange={(e) => setModoActualizacionPrecioCompra(e.target.value)} className="w-full px-2 py-1.5 rounded-lg border border-emerald-200 bg-white text-[11px] font-black text-emerald-800">
                           <option value="siempre">Actualizar siempre</option>
                           <option value="solo_si_mayor">Actualizar si el costo es mayor</option>
                           <option value="no_modificar">No modificar precios</option>
@@ -46367,8 +46429,8 @@ function obtenerCategoriaProducto(producto) {
                       <div className="sf-pu-field justify-end">
                         <label className="invisible lg:block hidden">Stock</label>
                         <label title="Al marcarlo, las cantidades recibidas se suman al inventario." className="flex items-center gap-2 h-8 px-2 border border-emerald-200 rounded-lg bg-white text-[11px] font-bold text-slate-700 cursor-pointer">
-                          <input type="checkbox" className="w-4 h-4" checked={Boolean(compraImpactaInventario)} onChange={(e) => setCompraImpactaInventario(e.target.checked)} />
-                          Actualizar stock
+                          <input type="checkbox" className="w-4 h-4" disabled={compraEsNotaCredito} checked={!compraEsNotaCredito && Boolean(compraImpactaInventario)} onChange={(e) => setCompraImpactaInventario(e.target.checked)} />
+                          {compraEsNotaCredito ? 'El stock se pregunta al guardar' : 'Actualizar stock'}
                         </label>
                       </div>
                     )}
@@ -46393,7 +46455,7 @@ function obtenerCategoriaProducto(producto) {
                     })()}
                   </div>
                 )}
-                {compraDirectaActiva && !pedidoCompraEditandoId && compraDirectaMetodoPago === 'cuenta_corriente' && (() => {
+                {compraDirectaActiva && !compraEsNotaCredito && !pedidoCompraEditandoId && compraDirectaMetodoPago === 'cuenta_corriente' && (() => {
                   const anticiposDisponibles = obtenerAnticiposDisponiblesCompra(proveedorCompraSeleccionado);
                   if (!anticiposDisponibles.length) return null;
                   const totalVinculado = anticiposDisponibles.filter((pago) => anticiposVincularCompra.includes(pago.id)).reduce((acc, pago) => acc + Math.max(0, parseNumeroBasico(pago?.monto)), 0);
@@ -46660,7 +46722,7 @@ function obtenerCategoriaProducto(producto) {
                         {Math.abs(ajuste) > 0.009 && <div><dt>Ajuste</dt><dd>{formatearDinero(ajuste)}</dd></div>}
                       </dl>
                       <p><span>Total</span><strong>{formatearDinero(Math.max(0, neto + iva + impuestos + flete + ajuste))}</strong></p>
-                      <button type="button" className="sf-bud-new" onClick={() => guardarPedidoCompra()} disabled={!itemsPedidoCompra.length || guardandoPedidoCompra}>{guardandoPedidoCompra ? 'Guardando…' : (pedidoCompraEditandoId && !pedidoOrigenRecepcion ? 'Guardar cambios' : 'Registrar compra')}</button>
+                      <button type="button" className="sf-bud-new" onClick={() => guardarPedidoCompra()} disabled={!itemsPedidoCompra.length || guardandoPedidoCompra}>{guardandoPedidoCompra ? 'Guardando…' : (pedidoCompraEditandoId && !pedidoOrigenRecepcion ? 'Guardar cambios' : compraEsNotaCredito ? 'Registrar nota de crédito' : 'Registrar compra')}</button>
                     </div>
                   </div>
                 );

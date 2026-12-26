@@ -6463,16 +6463,21 @@ html body .sf-app-shell .sf-sv-cant { display: grid; grid-template-columns: 30px
 html body .sf-app-shell:not(#x) .sf-sv-cant > button { width: 30px !important; height: 30px !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: #f6f6f6 !important; box-shadow: none !important; color: var(--sfw-text) !important; font-size: 16px !important; line-height: 28px !important; }
 html body .sf-app-shell:not(#x) .sf-sv-cant > button:disabled { opacity: .4; }
 html body .sf-app-shell:not(#x) .sf-sv-cant > input { width: 100% !important; height: 30px !important; min-height: 0 !important; padding: 0 4px !important; border: 0 !important; border-radius: 0 !important; background: #fff !important; box-shadow: none !important; text-align: center; font-size: 14px !important; font-weight: 400 !important; font-variant-numeric: tabular-nums; }
-html body .sf-app-shell .sf-sv-pie { display: grid; grid-template-columns: minmax(0, 1fr) 150px auto auto auto; align-items: end; gap: 12px; }
+html body .sf-app-shell .sf-sv-pie { display: grid; grid-template-columns: minmax(0, 1fr) 180px 230px 96px 110px; align-items: end; gap: 12px; }
 html body .sf-app-shell .sf-sv .sf-pvw-f { padding-top: 0; }
 html body .sf-app-shell .sf-sv .sf-pvw-f > span { font-size: 12px; line-height: 16px; color: var(--sfw-text-2); }
 html body .sf-app-shell .sf-sv .sf-pvw-f > input { width: 100% !important; padding: 0 10px !important; border: 1px solid var(--sfw-border-strong) !important; border-bottom-color: #8a8a8a !important; border-radius: 4px !important; background: #fff !important; font-size: 14px !important; font-weight: 400 !important; }
 html body .sf-app-shell .sf-sv .sf-pvw-f > input:focus { border-bottom: 2px solid var(--sfw-accent) !important; outline: 0 !important; }
 html body .sf-app-shell .sf-sv .is-mano > input { text-align: right; }
-html body .sf-app-shell .sf-sv-total { min-width: 250px; padding: 0 6px; text-align: right; }
+html body .sf-app-shell .sf-sv-total { min-width: 0; padding: 0 6px; text-align: right; }
 html body .sf-app-shell .sf-sv-total span { display: block; color: var(--sfw-text-2); font-size: 12px; line-height: 16px; white-space: nowrap; }
 html body .sf-app-shell .sf-sv-total strong { display: block; font-size: 24px; line-height: 32px; font-weight: 600; font-variant-numeric: tabular-nums; }
 html body .sf-app-shell:not(#x) .sf-sv-pie > button { height: 32px !important; min-height: 32px !important; min-width: 92px; justify-content: center; }
 html body .sf-app-shell .sf-sv-pie > button:disabled { opacity: .45; cursor: not-allowed; }
 html body .sf-app-shell .sf-sv-nota { margin: -4px 0 0; color: var(--sfw-text-2); font-size: 12px; line-height: 16px; }
 @media (max-width: 900px) { html body .sf-app-shell .sf-sv-cuerpo { grid-template-columns: 1fr; height: auto; } html body .sf-app-shell .sf-sv-panel { max-height: 300px; } html body .sf-app-shell .sf-sv-pie { grid-template-columns: 1fr 1fr; } }
+html body .sf-app-shell .sf-sv-panel > h3 { display: flex; justify-content: space-between; gap: 12px; }
+html body .sf-app-shell .sf-sv-panel > h3 > b { padding-right: 38px; font-weight: 600; font-variant-numeric: tabular-nums; }
+html body .sf-app-shell .sf-sv-pie > button { width: 100% !important; }
+html body .sf-app-shell:not(#x) .sf-sv-pie > .sf-w-btn { border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background: #fff !important; }
+html body .sf-app-shell:not(#x) .sf-sv-pie > .sf-w-btn:hover { background: #f5f5f5 !important; }
