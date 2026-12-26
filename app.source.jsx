@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useDeferredValue, startTransition } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue, startTransition } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { 
@@ -8,7 +8,7 @@ import {
   LogOut, User, UserCog, UserPlus, ShieldCheck, Settings, Image as ImageIcon,
   Search, Loader2, ClipboardList, Send, FilePlus2, Check, CheckCircle, XCircle, Package, Truck,
   Eye, EyeOff, Copy, Monitor, Smartphone, ShoppingCart, Layers, BookOpen,
-  Camera, Pencil, FileDown, Receipt, Banknote, ChevronsUpDown, ScanBarcode, ArrowDownCircle, Mail, MapPin, Globe, History, Download, Upload, Paperclip, ChevronDown, ChevronRight, Bell, Landmark, Undo2, RefreshCw,
+  Camera, Pencil, FileDown, Receipt, Banknote, ChevronsUpDown, ScanBarcode, ArrowDownCircle, Mail, MapPin, Globe, History, Download, Upload, Paperclip, ChevronDown, ChevronUp, ChevronRight, Bell, Landmark, Undo2, RefreshCw,
   Percent, Boxes, PiggyBank, CalendarClock, ArrowUp, ArrowDown, ArrowUpDown, MessageSquare,
   MoreVertical, Menu as IconoMenuLateral, Palette, Building2, ScanSearch
 } from 'lucide-react';
@@ -1597,6 +1597,18 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-303',
+    fecha: '2026-12-26',
+    titulo: 'Ventas: panel rediseñado y controles al eliminar',
+    cambios: [
+      'Ventas: buscador por cliente, número o importe, filtros por comprobante, forma de pago y vendedor, y orden por columna.',
+      'Ventas: arriba están total vendido, cobrado, cuenta corriente, devoluciones y ticket promedio, con la comparación contra el período anterior.',
+      'Ventas: cada comprobante muestra si está autorizado por ARCA, facturado, anulado o con devolución. También se listan las facturas hechas desde cuenta corriente, sin sumarlas dos veces.',
+      'Ventas: el listado se descarga en PDF o Excel. Las acciones están en el menú de tres puntos y el cliente se lee completo.',
+      'Una venta autorizada por ARCA, ya facturada o con una devolución no se puede eliminar, tampoco desde Caja. Eliminar ventas es solo para administradores.'
+    ]
+  },
   {
     version: '2026.12.22-302',
     fecha: '2026-12-26',
@@ -7470,6 +7482,209 @@ const desglosarVentasPorMetodo = (movimientos = []) => {
   });
   return [...ORDEN_METODOS_VENTA, 'otros'].map((clave) => acumulado[clave]).filter(Boolean);
 };
+// Panel de Ventas: período, resumen y listado de comprobantes.
+const TIPOS_FILTRO_VENTAS = [['', 'Todos los comprobantes'], ['remito_x', 'Remito X'], ['factura', 'Facturas'], ['nota_credito', 'Notas de crédito'], ['nota_debito', 'Notas de débito'], ['remito_r', 'Remito R'], ['cuenta', 'Facturas de cuenta corriente']];
+const FILTROS_VENTAS_VACIOS = { texto: '', tipo: '', metodo: '', vendedor: '' };
+const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, onPeriodo, paginacion, onPaginacion, foco, puedeVendedores, puedeEliminar, acciones }) => {
+  const [filtros, setFiltros] = useState(FILTROS_VENTAS_VACIOS);
+  const [orden, setOrden] = useState({ campo: 'fecha', asc: false });
+  const [libre, setLibre] = useState(false);
+  const dia = (d) => fechaISOLocal(d);
+  const hoy = new Date();
+  const hoyISO = dia(hoy);
+  const restar = (n, base = hoy) => { const d = new Date(base.getFullYear(), base.getMonth(), base.getDate()); d.setDate(d.getDate() - n); return d; };
+  const rangos = [
+    { id: 'hoy', texto: 'Hoy', desde: hoyISO, hasta: hoyISO, antes: [dia(restar(1)), dia(restar(1))], nombre: 'ayer' },
+    { id: '7dias', texto: '7 días', desde: dia(restar(6)), hasta: hoyISO, antes: [dia(restar(13)), dia(restar(7))], nombre: '7 días anteriores' },
+    { id: 'mes', texto: 'Este mes', desde: dia(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), hasta: hoyISO, antes: [dia(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)), dia(new Date(hoy.getFullYear(), hoy.getMonth() - 1, Math.min(hoy.getDate(), new Date(hoy.getFullYear(), hoy.getMonth(), 0).getDate())))], nombre: 'mes pasado, mismos días' },
+    { id: 'todo', texto: 'Todo', desde: '', hasta: '' }
+  ];
+  const rango = libre ? null : rangos.find((x) => x.desde === desde && x.hasta === hasta);
+  // Con las fechas al revés se toma igual el período: no hay otra lectura posible.
+  const [ini, fin] = desde && hasta && desde > hasta ? [hasta, desde] : [desde, hasta];
+  const entre = (lista, a, b) => lista.filter((x) => (!a || x.dia >= a) && (!b || x.dia <= b));
+
+  const todas = useMemo(() => {
+    const notas = new Map();
+    ventas.forEach((m) => { const d = m.detallesPago || {}; if (d.tipoComprobante === 'nota_credito' && d.devolucionOrigenId) notas.set(d.devolucionOrigenId, (notas.get(d.devolucionOrigenId) || 0) + Math.abs(Number(m.monto || 0))); });
+    const filas = ventas.map((mov) => {
+      const d = mov.detallesPago || {};
+      const fecha = new Date(mov.fecha);
+      if (Number.isNaN(fecha.getTime())) return null;
+      const esR = d.origen === 'remito_r' || d.tipoComprobante === 'remito_r';
+      const monto = Math.max(0, Number(mov.monto || 0)) * obtenerSignoPuntoVenta(mov);
+      const devuelto = notas.get(mov.id) || 0;
+      const factura = facturaDeRemito(mov);
+      return {
+        id: mov.id, mov, fecha: fecha.getTime(), hora: fecha, dia: dia(fecha), suma: !esR, esR, monto, metodo: esR ? '' : claveMetodoVentaResumen(mov.metodoPago),
+        tipo: esR ? 'remito_r' : d.tipoComprobante, nombre: OPCIONES_COMPROBANTE_VENTA.find((op) => op.value === (esR ? 'remito_r' : d.tipoComprobante))?.label || 'Comprobante',
+        numero: textoSeguroTrim(d.numeroComprobante, 'Sin número'), cliente: textoSeguroTrim(d.cliente, 'Consumidor final'), vendedor: textoSeguroTrim(d.vendedorId, ''), vendedorNombre: textoSeguroTrim(d.vendedorNombre, 'Vendedor'),
+        marcas: [
+          d.arca?.cae && ['is-verde', 'ARCA', `Autorizada por ARCA · CAE ${d.arca.cae}`],
+          factura && ['', 'Facturado', `Está en la factura N° ${factura.numeroFactura || '-'}`],
+          devuelto > 0.009 && (devuelto >= Math.abs(monto) - 0.01 ? ['is-rojo', 'Anulada', 'Se devolvió completa con nota de crédito'] : ['is-ambar', 'Con devolución', `Devuelto ${formatearDinero(devuelto)}`])
+        ].filter(Boolean)
+      };
+    }).filter(Boolean);
+    facturasCuenta.forEach((x) => {
+      const fecha = new Date(x.fecha);
+      if (Number.isNaN(fecha.getTime())) return;
+      const f = x.factura;
+      const nota = x.esNotaCreditoInformativa;
+      filas.push({
+        id: x.id, factura: f, fecha: fecha.getTime(), hora: fecha, dia: dia(fecha), suma: false, monto: (nota ? -1 : 1) * Math.abs(x.monto), metodo: 'cuenta_corriente', tipo: 'cuenta',
+        nombre: obtenerEtiquetaFactura(textoSeguroTrim(f.tipoComprobante, 'factura_b')), numero: textoSeguroTrim(f.numeroFactura, 'Sin número'), cliente: x.cliente || 'Cliente', vendedor: '', esNota: nota,
+        marcas: [['', 'De cuenta corriente', 'No suma al total: los remitos que incluye ya están contados'], f.arca?.cae && ['is-verde', 'ARCA', `Autorizada por ARCA · CAE ${f.arca.cae}`], f.anulada && ['is-rojo', 'Anulada', 'Anulada con nota de crédito']].filter(Boolean)
+      });
+    });
+    return filas;
+  }, [ventas, facturasCuenta, facturaDeRemito]);
+
+  const delPeriodo = useMemo(() => entre(todas, ini, fin), [todas, ini, fin]);
+  const totales = (lista) => {
+    const quecuentan = lista.filter((x) => x.suma);
+    const total = quecuentan.reduce((acc, x) => acc + x.monto, 0);
+    const devoluciones = quecuentan.filter((x) => x.monto < 0);
+    const vendidas = quecuentan.filter((x) => x.monto > 0);
+    const cuenta = quecuentan.filter((x) => x.metodo === 'cuenta_corriente').reduce((acc, x) => acc + x.monto, 0);
+    const cheques = quecuentan.filter((x) => ['cheque', 'echeq'].includes(x.metodo)).reduce((acc, x) => acc + x.monto, 0);
+    return { total, cuenta, cobrado: total - cuenta, cheques, cantidad: quecuentan.length, devuelto: devoluciones.reduce((acc, x) => acc - x.monto, 0), devoluciones: devoluciones.length, promedio: vendidas.length ? vendidas.reduce((acc, x) => acc + x.monto, 0) / vendidas.length : 0, vendidas: vendidas.length };
+  };
+  const t = useMemo(() => totales(delPeriodo), [delPeriodo]);
+  const metodos = useMemo(() => desglosarVentasPorMetodo(delPeriodo.filter((x) => x.suma).map((x) => x.mov)), [delPeriodo]);
+  // Período anterior: para el elegido a mano, los mismos días justo antes.
+  const anterior = useMemo(() => {
+    let antes = rango?.antes; let nombre = rango?.nombre;
+    if (!rango && ini && fin) {
+      const a = new Date(`${ini}T12:00:00`); const dias = Math.round((new Date(`${fin}T12:00:00`) - a) / 86400000) + 1;
+      antes = [dia(restar(dias, a)), dia(restar(1, a))]; nombre = dias === 1 ? 'el día anterior' : `${dias} días anteriores`;
+    }
+    if (!antes) return '';
+    const previo = totales(entre(todas, antes[0], antes[1])).total;
+    // Contra un día completo el porcentaje de hoy engaña hasta el cierre.
+    const cambio = rango?.id !== 'hoy' && previo > 0.009 ? Math.round(((t.total - previo) / previo) * 100) : null;
+    return `${cambio === null || Math.abs(cambio) > 999 ? '' : `${cambio > 0 ? '+' : ''}${cambio}% · `}${nombre[0].toUpperCase()}${nombre.slice(1)}: ${formatearDinero(previo)}`;
+  }, [todas, t.total, rango?.id, ini, fin]);
+
+  const vendedores = useMemo(() => [...new Map(delPeriodo.filter((x) => x.vendedor).map((x) => [x.vendedor, x.vendedorNombre]))].sort((a, b) => a[1].localeCompare(b[1], 'es')), [delPeriodo]);
+  const conVendedor = puedeVendedores && vendedores.length > 0;
+  const lista = useMemo(() => {
+    const tokens = tokenizarBusquedaCompuesta(filtros.texto);
+    const importe = filtros.texto.replace(/[^\d,.]/g, '');
+    const filas = delPeriodo.filter((x) => (!filtros.tipo || (filtros.tipo === 'factura' ? /^factura_/.test(x.tipo || '') : x.tipo === filtros.tipo))
+      && (!filtros.metodo || (x.suma && x.metodo === filtros.metodo)) && (!filtros.vendedor || x.vendedor === filtros.vendedor)
+      && (!tokens.length || coincidePreparado(prepararCamposBusqueda([x.nombre, x.numero, x.cliente, x.vendedor && x.vendedorNombre, x.mov?.descripcion]), tokens)
+        || (importe.length >= 3 && (formatearDinero(Math.abs(x.monto)).includes(importe) || String(Math.abs(x.monto).toFixed(2)).replace('.', ',').startsWith(importe.replace(/\.(?=\d{3})/g, ''))))));
+    const valor = { fecha: (x) => x.fecha, comprobante: (x) => `${x.nombre} ${x.numero}`, cliente: (x) => x.cliente, total: (x) => x.monto }[orden.campo];
+    return filas.sort((a, b) => { const va = valor(a); const vb = valor(b); const c = typeof va === 'number' ? va - vb : va.localeCompare(vb, 'es', { numeric: true, sensitivity: 'base' }); return (orden.asc ? c : -c) || b.fecha - a.fecha; });
+  }, [delPeriodo, filtros, orden]);
+  const pagina = obtenerPaginaLista(lista, paginacion.pagina, paginacion.porPagina);
+  const hayFiltros = Object.values(filtros).some(Boolean);
+  const sumaLista = lista.reduce((acc, x) => acc + (x.suma ? x.monto : 0), 0);
+  const noSuman = lista.filter((x) => !x.suma).length;
+  const filtrar = (cambios) => { setFiltros((prev) => ({ ...prev, ...cambios })); onPaginacion({ pagina: 1 }); };
+
+  // Se llegó desde otra pantalla buscando un comprobante: se muestra en su página.
+  const focoHecho = useRef(null);
+  useEffect(() => {
+    if (!foco || focoHecho.current === foco) return;
+    if (hayFiltros || orden.campo !== 'fecha' || orden.asc) { setFiltros(FILTROS_VENTAS_VACIOS); setOrden({ campo: 'fecha', asc: false }); return; }
+    const i = lista.findIndex((x) => x.id === foco.id);
+    if (i < 0) return;
+    focoHecho.current = foco;
+    onPaginacion({ pagina: Math.floor(i / paginacion.porPagina) + 1 });
+    window.setTimeout(() => { const fila = document.getElementById(`venta-${foco.id}`); fila?.scrollIntoView({ block: 'center' }); fila?.setAttribute('data-sf-activa', ''); }, 200);
+  }, [foco, lista]);
+
+  const textoPeriodo = !ini && !fin ? 'Todo el historial' : ini === fin ? formatearFechaInputLocal(ini) : `${ini ? `Desde ${formatearFechaInputLocal(ini)} ` : ''}${fin ? `hasta ${formatearFechaInputLocal(fin)}` : ''}`.trim();
+  const pago = (x) => (x.metodo ? ETIQUETAS_METODOS_VENTA[x.metodo] || 'Otros' : '');
+  const exportar = (tipo) => acciones.exportar(tipo, { periodo: textoPeriodo, totales: t, filtrado: hayFiltros, sumaLista, filas: lista.map((x) => ({ fecha: x.hora, comprobante: x.nombre, numero: x.numero, cliente: x.cliente, vendedor: x.vendedor ? x.vendedorNombre : '', pago: pago(x), estado: x.marcas.map((m) => m[1]).join(', '), suma: x.suma, total: x.monto })) });
+  const titulo = (campo, texto, clase = '') => <th className={clase} aria-sort={orden.campo === campo ? (orden.asc ? 'ascending' : 'descending') : 'none'}><button type="button" className="sf-v-orden" onClick={() => { setOrden((prev) => ({ campo, asc: prev.campo === campo ? !prev.asc : !['fecha', 'total'].includes(campo) })); onPaginacion({ pagina: 1 }); }}>{texto}{orden.campo === campo && (orden.asc ? <ChevronUp size={14} /> : <ChevronDown size={14} />)}</button></th>;
+
+  return (
+    <div className="sf-w sf-v print:hidden">
+      <header className="sf-v-cab">
+        <div className="sf-sales-range" role="group" aria-label="Período">
+          {rangos.map((x) => <button key={x.id} type="button" aria-pressed={rango?.id === x.id} className={`sf-sales-range-btn ${rango?.id === x.id ? 'sf-sales-range-btn-active' : ''}`} onClick={() => { setLibre(false); onPeriodo(x.desde, x.hasta); }}>{x.texto}</button>)}
+          <button type="button" aria-pressed={!rango} className={`sf-sales-range-btn ${!rango ? 'sf-sales-range-btn-active' : ''}`} onClick={() => { setLibre(true); if (!desde || !hasta) onPeriodo(rangos[2].desde, hoyISO); }}>Personalizado</button>
+        </div>
+        {!rango && <div className="sf-sales-dates">
+          <label className="sf-sales-date-field"><span>Desde</span><input type="date" className="sf-sales-date-input" value={desde} onChange={(e) => { setLibre(true); onPeriodo(e.target.value, hasta); }} /></label>
+          <label className="sf-sales-date-field"><span>Hasta</span><input type="date" className="sf-sales-date-input" value={hasta} onChange={(e) => { setLibre(true); onPeriodo(desde, e.target.value); }} /></label>
+        </div>}
+        <div className="sf-w-head-acciones">
+          <MenuFilaSF texto="Descargar" icono={Download}>
+            <button type="button" role="menuitem" disabled={!lista.length} onClick={() => exportar('pdf')}><FileDown size={16} /> PDF</button>
+            <button type="button" role="menuitem" disabled={!lista.length} onClick={() => exportar('excel')}><FileText size={16} /> Excel</button>
+          </MenuFilaSF>
+          <button type="button" className="sf-w-btn" onClick={acciones.devoluciones}><Undo2 size={16} /> Devoluciones</button>
+          <button type="button" className="sf-w-btn" onClick={acciones.remitoR}><FileText size={16} /> Remito R</button>
+          <button type="button" className="sf-w-btn is-primary" onClick={acciones.nueva}><Plus size={16} /> Nueva venta</button>
+        </div>
+      </header>
+      <TotalesSF items={[
+        { etiqueta: 'Total vendido', valor: formatearDinero(t.total), nota: anterior },
+        { etiqueta: 'Cobrado', valor: formatearDinero(t.cobrado), nota: Math.abs(t.cheques) > 0.009 ? `Incluye ${formatearDinero(t.cheques)} en cheques` : '' },
+        { etiqueta: 'A cuenta corriente', valor: formatearDinero(t.cuenta) },
+        { etiqueta: 'Devoluciones', valor: formatearDinero(t.devuelto), tono: t.devuelto > 0.009 ? 'rojo' : '', nota: t.devoluciones ? `${t.devoluciones} ${t.devoluciones === 1 ? 'nota' : 'notas'} de crédito` : '' },
+        { etiqueta: 'Ticket promedio', valor: formatearDinero(t.promedio), nota: t.vendidas ? `${t.vendidas} ${t.vendidas === 1 ? 'venta' : 'ventas'}` : '' }
+      ]} />
+      <section className="sf-w-panel is-lista">
+        <div className="sf-w-barra">
+          <label className="sf-w-buscar"><Search size={16} /><input type="text" placeholder="Buscar por cliente, número o importe" aria-label="Buscar comprobante" value={filtros.texto} onChange={(e) => filtrar({ texto: e.target.value })} />{filtros.texto && <button type="button" className="sf-v-limpiar" aria-label="Borrar la búsqueda" onClick={() => filtrar({ texto: '' })}><X size={14} /></button>}</label>
+          <select aria-label="Tipo de comprobante" value={filtros.tipo} onChange={(e) => filtrar({ tipo: e.target.value })}>{TIPOS_FILTRO_VENTAS.map(([valor, texto]) => <option key={valor} value={valor}>{texto}</option>)}</select>
+          {conVendedor && <select aria-label="Vendedor" value={filtros.vendedor} onChange={(e) => filtrar({ vendedor: e.target.value })}><option value="">Todos los vendedores</option>{vendedores.map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}</select>}
+          {hayFiltros && <button type="button" className="sf-w-enlace" onClick={() => filtrar(FILTROS_VENTAS_VACIOS)}>Quitar filtros</button>}
+          <span className="sf-w-nota sf-v-cuenta" title={noSuman ? 'Los remitos R y las facturas de cuenta corriente se listan, pero no suman al total.' : undefined}>{lista.length} {lista.length === 1 ? 'comprobante' : 'comprobantes'}{noSuman ? ` (${noSuman} sin sumar)` : ''}{hayFiltros ? ` · ${formatearDinero(sumaLista)}` : ''}</span>
+        </div>
+        {metodos.length > 0 && <div className="sf-v-metodos" role="group" aria-label="Forma de pago">
+          {metodos.map((x) => <button key={x.clave} type="button" className={`sf-pay--${x.clave}`} aria-pressed={filtros.metodo === x.clave} title={`${x.cantidad} ${x.cantidad === 1 ? 'comprobante' : 'comprobantes'}. Tocá para ver solo estos.`} onClick={() => filtrar({ metodo: filtros.metodo === x.clave ? '' : x.clave })}><i className="sf-pay-dot" aria-hidden="true" /><span>{x.etiqueta}</span><b>{formatearDinero(x.total)}</b></button>)}
+        </div>}
+        <div className="sf-w-scroll">
+          {!lista.length ? <p className="sf-w-vacio">{hayFiltros ? 'Ningún comprobante del período coincide con lo que buscás.' : 'No hay ventas en este período.'}</p> : (
+            <table className="sf-w-tabla">
+              <thead><tr>{titulo('fecha', 'Fecha')}{titulo('comprobante', 'Comprobante')}{titulo('cliente', 'Cliente', 'sf-v-cliente')}{conVendedor && <th>Vendedor</th>}<th>Pago</th>{titulo('total', 'Total', 'is-num')}<th aria-label="Acciones" /></tr></thead>
+              <tbody>{pagina.items.map((x) => {
+                const { mov, factura } = x;
+                const d = mov?.detallesPago || {};
+                const ver = () => (mov ? acciones.ver(mov) : acciones.verFactura(factura));
+                const esNc = mov && d.tipoComprobante === 'nota_credito';
+                return (
+                  <tr key={x.id} id={`venta-${x.id}`} onDoubleClick={(e) => { if (e.target.closest('button')) return; e.preventDefault(); ver(); }}>
+                    <td className="is-corta">{formatearFecha(x.hora)} <span className="sf-w-nota">{x.hora.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}</span></td>
+                    <td className="is-corta">{x.nombre} {x.numero}{x.marcas.length > 0 && <span className="sf-v-marcas">{x.marcas.map(([tono, texto, ayuda]) => <span key={texto} className={`sf-w-tag ${tono}`} title={ayuda}>{texto}</span>)}</span>}</td>
+                    <td className="sf-v-cliente"><span title={x.cliente}>{x.cliente}</span></td>
+                    {conVendedor && <td className="is-corta">{x.vendedor ? <span title={`Comisión ${formatearDinero(Number(d.comisionMonto || 0))}`}>{x.vendedorNombre}<small>{formatearCantidad(d.comisionPorcentaje)}%</small></span> : '—'}</td>}
+                    <td className="is-corta">{x.metodo ? <span className={`sf-pay-chip sf-pay--${x.metodo}`}><i className="sf-pay-dot" aria-hidden="true" />{x.metodo === 'cuenta_corriente' ? 'Cta. cte.' : pago(x)}</span> : '—'}</td>
+                    <td className={`is-num ${x.monto < 0 ? 'is-resta' : ''} ${x.suma ? '' : 'is-aparte'}`}>{x.esR ? '—' : <b>{x.monto < 0 ? '− ' : ''}{formatearDinero(Math.abs(x.monto))}</b>}</td>
+                    <td className="is-acc">
+                      <button type="button" data-en-menu="" className="sf-w-btn is-fila" onClick={ver}>Ver</button>
+                      {mov ? <MenuFilaSF>
+                        <button type="button" role="menuitem" onClick={ver}><Eye size={16} /> Ver comprobante</button>
+                        <button type="button" role="menuitem" onClick={() => acciones.descargar(mov)}><FileDown size={16} /> Descargar PDF</button>
+                        {!x.esR && <button type="button" role="menuitem" onClick={() => acciones.generarRemitoR(mov)}><FileText size={16} /> Generar Remito R</button>}
+                        {!x.esR && !esNc && (d.arca?.cae && TIPOS_FACTURA.includes(d.tipoComprobante)
+                          ? <button type="button" role="menuitem" onClick={() => acciones.nota(mov)}><Undo2 size={16} /> Nota de crédito o débito</button>
+                          : <button type="button" role="menuitem" onClick={() => acciones.devolver(mov)}><Undo2 size={16} /> Registrar devolución</button>)}
+                        {puedeVendedores && !esNc && <button type="button" role="menuitem" onClick={() => acciones.vendedor(mov)}><UserCog size={16} /> {d.vendedorId ? 'Editar vendedor y comisión' : 'Asignar vendedor'}</button>}
+                        <button type="button" role="menuitem" onClick={() => acciones.editar(mov)}><Pencil size={16} /> Editar</button>
+                        {puedeEliminar && <button type="button" role="menuitem" className="is-peligro" onClick={() => acciones.eliminar(mov)}><Trash2 size={16} /> Eliminar</button>}
+                      </MenuFilaSF> : <MenuFilaSF>
+                        <button type="button" role="menuitem" onClick={ver}><Eye size={16} /> Ver factura</button>
+                        {!factura.anulada && !x.esNota && <button type="button" role="menuitem" onClick={() => acciones.anularFactura(factura)}><Undo2 size={16} /> Anular con nota de crédito</button>}
+                      </MenuFilaSF>}
+                    </td>
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+          )}
+        </div>
+        {lista.length > 0 && <SFPagination pagina={pagina.pagina} porPagina={paginacion.porPagina} total={pagina.total} entidad="comprobantes" onPaginaChange={(n) => onPaginacion({ pagina: n })} onPorPaginaChange={(porPagina) => onPaginacion({ pagina: 1, porPagina })} />}
+      </section>
+    </div>
+  );
+};
 // Un importe grande entra siempre en un renglón: cuanto más largo, más chica la letra.
 const MontoMovil = ({ children, maximo = 40, margen = 40 }) => {
   const largo = String(children).length;
@@ -10894,6 +11109,7 @@ function AppInterna() {
   const [fechaDesde, setFechaDesde] = useState(() => obtenerFechaInputLocal());
   const [fechaHasta, setFechaHasta] = useState(() => obtenerFechaInputLocal());
   const [fechaDesdeVentas, setFechaDesdeVentas] = useState(() => obtenerFechaInputLocal());
+  const [ventaEnFoco, setVentaEnFoco] = useState(null);
   const [fechaHastaVentas, setFechaHastaVentas] = useState(() => obtenerFechaInputLocal());
   const [reporteTipo, setReporteTipo] = useState('general');
   const [reporteSoloDeuda, setReporteSoloDeuda] = useState(false);
@@ -16211,13 +16427,8 @@ function AppInterna() {
     setVista('ventas');
     setFechaDesdeVentas('');
     setFechaHastaVentas('');
-    const indice = movimientosPuntoVenta.findIndex((mov) => mov.id === movimiento.id);
-    if (indice >= 0) {
-      window.setTimeout(() => {
-        setPaginacionListados((prev) => ({ ...prev, ventas: { ...prev.ventas, pagina: Math.floor(indice / prev.ventas.porPagina) + 1 } }));
-        window.setTimeout(() => document.getElementById(`venta-${movimiento.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 180);
-      }, 0);
-    } else {
+    if (movimientosPuntoVenta.some((mov) => mov.id === movimiento.id)) setVentaEnFoco({ id: movimiento.id });
+    else {
       abrirPreviewVentaDocumento(movimiento);
     }
   };
@@ -16227,47 +16438,9 @@ function AppInterna() {
     [movimientos]
   );
 
-  const movimientosPuntoVentaPeriodo = useMemo(
-    () => movimientosPuntoVenta.filter((mov) => {
-      const fechaMov = new Date(mov?.fecha);
-      if (Number.isNaN(fechaMov.getTime())) return false;
-      if (fechaDesdeVentas) {
-        const desde = new Date(`${fechaDesdeVentas}T00:00:00`);
-        if (fechaMov < desde) return false;
-      }
-      if (fechaHastaVentas) {
-        const hasta = new Date(`${fechaHastaVentas}T23:59:59.999`);
-        if (fechaMov > hasta) return false;
-      }
-      return true;
-    }),
-    [movimientosPuntoVenta, fechaDesdeVentas, fechaHastaVentas]
-  );
-
-  const ventasPaginadas = useMemo(
-    () => obtenerPaginaLista(movimientosPuntoVentaPeriodo, paginacionListados.ventas.pagina, paginacionListados.ventas.porPagina),
-    [movimientosPuntoVentaPeriodo, paginacionListados.ventas]
-  );
-
   useEffect(() => {
     setPaginacionListados((prev) => ({ ...prev, ventas: { ...prev.ventas, pagina: 1 } }));
   }, [fechaDesdeVentas, fechaHastaVentas]);
-
-  const totalPuntoVentaPeriodo = useMemo(
-    () => movimientosPuntoVentaPeriodo
-      .filter((mov) => mov?.detallesPago?.origen !== 'remito_r')
-      .reduce((acc, mov) => acc + (obtenerSignoPuntoVenta(mov) * Math.max(0, Number(mov?.monto || 0))), 0),
-    [movimientosPuntoVentaPeriodo]
-  );
-
-  const totalPuntoVentaCuentaCorriente = useMemo(
-    () => movimientosPuntoVentaPeriodo
-      .filter((mov) => mov?.detallesPago?.origen !== 'remito_r' && normalizarMetodoPago(mov?.metodoPago) === 'cuenta_corriente')
-      .reduce((acc, mov) => acc + (obtenerSignoPuntoVenta(mov) * Math.max(0, Number(mov?.monto || 0))), 0),
-    [movimientosPuntoVentaPeriodo]
-  );
-
-  const desglosePuntoVentaPorMetodo = useMemo(() => desglosarVentasPorMetodo(movimientosPuntoVentaPeriodo), [movimientosPuntoVentaPeriodo]);
 
   const construirClaveEntregaItem = (item = {}) => {
     const codigo = normalizarTextoBusqueda(item?.codigo || '');
@@ -16340,11 +16513,6 @@ function AppInterna() {
       })
       .sort((a, b) => new Date(b?.presupuesto?.fecha || 0) - new Date(a?.presupuesto?.fecha || 0));
   }, [clienteSeleccionado, presupuestosPendientesEntrega]);
-
-  const totalPuntoVentaPagado = useMemo(
-    () => Math.max(0, totalPuntoVentaPeriodo - totalPuntoVentaCuentaCorriente),
-    [totalPuntoVentaPeriodo, totalPuntoVentaCuentaCorriente]
-  );
 
   const redondeoVentasHaciaArribaActivo = Boolean(configuracion?.redondearVentasHaciaArriba);
   const totalFormularioPuntoVentaBase = useMemo(
@@ -20236,8 +20404,33 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     setModalActivo(null);
   };
 
+  // Factura vigente que incluye a un remito de cuenta corriente.
+  const facturasPorRemito = useMemo(() => {
+    const mapa = new Map();
+    (facturasEmitidas || []).forEach((f) => { if (f && !f.anulada && !f.esNotaCredito && f.tipoComprobante !== 'nota_credito') { mapa.set(`f:${f.id}`, f); (Array.isArray(f.remitoIds) ? f.remitoIds : []).forEach((id) => mapa.set(id, f)); } });
+    return mapa;
+  }, [facturasEmitidas]);
+  const facturaDeRemito = useCallback((mov) => facturasPorRemito.get(mov?.id) || (mov?.detalleFacturaId && facturasPorRemito.get(`f:${mov.detalleFacturaId}`)) || null, [facturasPorRemito]);
+  // Lo que ya pasó por una factura no se borra: se corrige con una nota de crédito.
+  const motivoNoEliminarMovimiento = (mov) => {
+    if (mov?.detallesPago?.arca?.cae) return 'Está autorizado por ARCA: no se elimina. Para anularlo hacé una nota de crédito.';
+    const factura = facturaDeRemito(mov);
+    if (factura) return `Está en la factura N° ${factura.numeroFactura || '-'}: para eliminarlo, primero anulala con una nota de crédito.`;
+    if (mov?.facturaEnCurso?.token) return 'Se está facturando o quedó una factura sin confirmar. Revisala antes de eliminarlo.';
+    if ((movimientos || []).some((m) => m?.detallesPago?.tipoComprobante === 'nota_credito' && m.detallesPago.devolucionOrigenId === mov?.id)) return 'Tiene una nota de crédito por devolución. Si lo eliminás, esa devolución queda sin su venta: eliminá primero la nota.';
+    return '';
+  };
   const eliminarComprobantePuntoVenta = async (mov = null) => {
     if (!mov?.id) return;
+    if (!usuarioTieneRolAdministrador(usuarioActual)) {
+      await notificarSistema('Solo un administrador puede eliminar ventas.', { tipo: 'warning', titulo: 'Sin permiso' });
+      return;
+    }
+    const motivoNoEliminar = motivoNoEliminarMovimiento(mov);
+    if (motivoNoEliminar) {
+      await notificarSistema(motivoNoEliminar, { tipo: 'warning', titulo: 'No se puede eliminar' });
+      return;
+    }
     const tieneRetirosVendedor = retirosVendedores.some((retiro) => (retiro?.aplicacionesVentas || []).some((aplicacion) => aplicacion?.ventaId === mov.id));
     if (tieneRetirosVendedor) {
       await notificarSistema('Esta venta tiene retiros de comisión aplicados. Eliminá primero esos retiros desde la cuenta del vendedor.', { tipo: 'warning', titulo: 'Venta vinculada a un vendedor' });
@@ -21942,6 +22135,11 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
   };
 
   const confirmarEliminacion = (id) => {
+    // Una venta se elimina siempre por el mismo camino: controla facturas, permisos y stock.
+    const venta = movimientos.find((m) => m.id === id);
+    if (venta?.tipo === 'venta' && ['punto_venta', 'remito_r'].includes(venta.detallesPago?.origen)) { eliminarComprobantePuntoVenta(venta); return; }
+    const motivo = motivoNoEliminarMovimiento(venta);
+    if (motivo) { notificarSistema(motivo, { tipo: 'warning', titulo: 'No se puede eliminar' }); return; }
     setMovimientoAEliminar(movimientos.find(m => m.id === id));
     setModalActivo('confirmar_eliminacion');
   };
@@ -22780,6 +22978,47 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     const blob = doc.output('blob');
     return new File([blob], fileName, { type: 'application/pdf' });
   };
+
+  const exportarVentas = (tipo, { periodo, totales, filas, filtrado, sumaLista }) => ejecutarConCarga(tipo === 'pdf' ? 'Generando PDF…' : 'Generando Excel…', async () => {
+    try {
+      const nombre = `Ventas ${obtenerFechaInputLocal()}`;
+      const conVendedor = filas.some((x) => x.vendedor);
+      const redondear = (n) => Math.round(Number(n || 0) * 100) / 100;
+      const resumen = filtrado
+        ? [['Total de lo filtrado', sumaLista]]
+        : [['Total vendido', totales.total], ['Cobrado', totales.cobrado], ['A cuenta corriente', totales.cuenta], ['Devoluciones', totales.devuelto], ['Ticket promedio', totales.promedio]];
+      if (tipo === 'excel') {
+        const libro = XLSX.utils.book_new();
+        const hoja = XLSX.utils.aoa_to_sheet([['Fecha', 'Hora', 'Comprobante', 'Número', 'Cliente', 'Vendedor', 'Forma de pago', 'Estado', 'Total', 'Suma al total'], ...filas.map((x) => [formatearFecha(x.fecha), x.fecha.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false }), x.comprobante, x.numero, x.cliente, x.vendedor, x.pago, x.estado, redondear(x.total), x.suma ? 'Sí' : 'No'])]);
+        hoja['!cols'] = [12, 8, 18, 18, 40, 20, 20, 26, 16, 14].map((wch) => ({ wch }));
+        XLSX.utils.book_append_sheet(libro, hoja, 'Comprobantes');
+        const hojaResumen = XLSX.utils.aoa_to_sheet([['Período', periodo], ...resumen.map(([k, v]) => [k, redondear(v)])]);
+        hojaResumen['!cols'] = [{ wch: 24 }, { wch: 28 }];
+        XLSX.utils.book_append_sheet(libro, hojaResumen, 'Resumen');
+        descargarArchivoTemporal(new File([XLSX.write(libro, { bookType: 'xlsx', type: 'array' })], `${nombre}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        return;
+      }
+      const docPdf = crearPdfA4('landscape', { titulo: 'Ventas' });
+      const ahora = new Date();
+      dibujarEncabezadoDocumentoApp(docPdf, { tipo: 'Ventas', numero: periodo, lineasDoc: [`Emitido: ${formatearFecha(ahora)} ${formatearHora(ahora)}`] });
+      docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(9); docPdf.setTextColor(71, 85, 105);
+      docPdf.text(resumen.map(([k, v]) => `${k}: ${formatearDinero(v)}`).join('   |   '), 14, 44);
+      autoTable(docPdf, {
+        startY: 49,
+        head: [['Fecha', 'Comprobante', 'Cliente', ...(conVendedor ? ['Vendedor'] : []), 'Pago', 'Estado', 'Total']],
+        body: filas.map((x) => [formatearFecha(x.fecha), `${x.comprobante} ${x.numero}`, x.cliente, ...(conVendedor ? [x.vendedor || '-'] : []), x.pago.replace('Cuenta corriente', 'Cta. cte.') || '-', x.estado || '-', `${x.total < 0 ? '- ' : ''}${formatearDinero(Math.abs(x.total))}`]),
+        margin: { left: 14, right: 14 },
+        rowPageBreak: 'avoid',
+        styles: { fontSize: 8.5, cellPadding: 1.6 },
+        columnStyles: { [conVendedor ? 6 : 5]: { halign: 'right' } },
+        didParseCell: (celda) => { if (celda.section === 'head' && celda.column.index === (conVendedor ? 6 : 5)) celda.cell.styles.halign = 'right'; }
+      });
+      guardarPdfConPreview(docPdf, `${nombre}.pdf`);
+    } catch (error) {
+      console.error('No se pudo exportar el listado de ventas', error);
+      await notificarSistema('No se pudo generar el archivo.', { tipo: 'error', titulo: 'Ventas' });
+    }
+  });
 
   const descargarPdfPendientesClientes = async () => {
     try {
@@ -37889,11 +38128,8 @@ function obtenerCategoriaProducto(producto) {
             preciosActualizar: aplicarActualizacionPreciosCuentaCliente,
             // Lo que ya pasó por una factura no se borra: se corrige con una nota de crédito.
             motivoNoEliminar: (mov) => {
-              const d = mov?.detallesPago || {};
-              if (d.arca?.cae) return 'Está autorizado por ARCA: no se elimina. Para anularlo hacé una nota de crédito.';
-              const factura = (facturasEmitidas || []).find((f) => f && !f.anulada && !f.esNotaCredito && (f.id === mov?.detalleFacturaId || (Array.isArray(f.remitoIds) && f.remitoIds.includes(mov?.id))));
-              if (factura) return `Está en la factura N° ${factura.numeroFactura || '-'}: para eliminarlo, primero anulala con una nota de crédito.`;
-              if (mov?.facturaEnCurso?.token) return 'Se está facturando o quedó una factura sin confirmar. Revisala antes de eliminarlo.';
+              const motivo = motivoNoEliminarMovimiento(mov);
+              if (motivo) return motivo;
               if (esMovimientoDescuentoCuentaCorriente(mov)) return 'Las notas de crédito se corrigen desde la computadora.';
               return '';
             },
@@ -38384,233 +38620,26 @@ function obtenerCategoriaProducto(producto) {
 
         {/* --- VISTA: PUNTO DE VENTA --- */}
         {puedeVerVentas && vista === 'ventas' && (
-          <div className="sf-module-page sf-module-sales h-full min-h-0 flex flex-col gap-3 overflow-hidden animate-in fade-in duration-300 print:hidden">
-            <div className="sf-sales-workspace flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-3 overflow-hidden">
-              <div className="sf-sales-column flex min-h-0 flex-col gap-3 min-w-0">
-            {(() => {
-              const hoySistema = new Date();
-              const hoyISO = fechaISOLocal(hoySistema);
-              const haceUnaSemana = new Date(hoySistema);
-              haceUnaSemana.setDate(hoySistema.getDate() - 6);
-              const rangosRapidosVentas = [
-                { id: 'hoy', etiqueta: 'Hoy', desde: hoyISO, hasta: hoyISO },
-                { id: '7dias', etiqueta: '7 días', desde: fechaISOLocal(haceUnaSemana), hasta: hoyISO },
-                { id: 'mes', etiqueta: 'Este mes', desde: fechaISOLocal(new Date(hoySistema.getFullYear(), hoySistema.getMonth(), 1)), hasta: hoyISO },
-                { id: 'todo', etiqueta: 'Todo', desde: '', hasta: '' }
-              ];
-              return (
-                <div className="sf-sales-filter shrink-0 flex flex-col lg:flex-row lg:items-center gap-3">
-                  <div className="sf-sales-range" role="group" aria-label="Período">
-                    {rangosRapidosVentas.map((rango) => {
-                      const activo = fechaDesdeVentas === rango.desde && fechaHastaVentas === rango.hasta;
-                      return (
-                        <button
-                          key={rango.id}
-                          type="button"
-                          aria-pressed={activo}
-                          onClick={() => { setFechaDesdeVentas(rango.desde); setFechaHastaVentas(rango.hasta); }}
-                          className={`sf-sales-range-btn ${activo ? 'sf-sales-range-btn-active' : ''}`}
-                        >
-                          {rango.etiqueta}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="sf-sales-dates">
-                    <label className="sf-sales-date-field">
-                      <span>Desde</span>
-                      <input type="date" value={fechaDesdeVentas} onChange={(e) => setFechaDesdeVentas(e.target.value)} className="sf-sales-date-input" />
-                    </label>
-                    <label className="sf-sales-date-field">
-                      <span>Hasta</span>
-                      <input type="date" value={fechaHastaVentas} onChange={(e) => setFechaHastaVentas(e.target.value)} className="sf-sales-date-input" />
-                    </label>
-                  </div>
-                  <div className="sf-sales-filter-actions">
-                    <button type="button" onClick={() => setModalActivo('devoluciones')} className="btn btn-secondary inline-flex items-center gap-2"><Undo2 size={15} /> Devoluciones</button>
-                    <button type="button" onClick={abrirRemitoRManual} className="btn btn-secondary inline-flex items-center gap-2"><FileText size={15} /> Remito R</button>
-                    <button type="button" onClick={() => abrirPuntoVenta()} className="btn btn-primary inline-flex items-center gap-2"><Plus size={16} /> Nueva venta</button>
-                  </div>
-                </div>
-              );
-            })()}
-
-            <div className="sf-sales-table flex flex-1 min-h-0 flex-col bg-white overflow-hidden">
-              <div className="sf-sales-table-head flex items-center justify-between gap-3">
-                <h3>Comprobantes del período</h3>
-                <span className="badge badge-info">{movimientosPuntoVentaPeriodo.length} {movimientosPuntoVentaPeriodo.length === 1 ? 'registro' : 'registros'}</span>
-              </div>
-              {movimientosPuntoVentaPeriodo.length === 0 ? (
-                <div className="p-12 text-center text-gray-400 flex flex-col items-center bg-gray-50/30">
-                  <ClipboardList size={36} className="mb-3 opacity-30 text-gray-500" />
-                  <p className="font-bold text-base text-gray-500">No hay comprobantes en el período seleccionado.</p>
-                </div>
-              ) : (
-                <div className="sf-sales-list overflow-y-auto">
-                  <table className="sf-sales-data-table w-full text-left text-sm text-gray-700">
-                    <thead className="sticky top-0 z-10 text-xs text-gray-500 bg-gray-50 border-b border-gray-200">
-                      <tr>
-                        <th className="px-3 py-2">Fecha</th>
-                        <th className="px-3 py-2">Comprobante</th>
-                        <th className="px-3 py-2 sf-sales-col-flex">Cliente</th>
-                        {puedeVerVendedores && <th className="px-3 py-2">Vendedor</th>}
-                        <th className="px-3 py-2">Pago</th>
-                        <th className="px-3 py-2 text-right">Total</th>
-                        <th className="px-3 py-2 text-right">Acciones</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {ventasPaginadas.items.map((mov) => {
-                        const detalles = mov?.detallesPago || {};
-                        const tipoComp = OPCIONES_COMPROBANTE_VENTA.find((op) => op.value === detalles?.tipoComprobante)?.label || 'Comprobante';
-                        const esNotaCredito = detalles?.tipoComprobante === 'nota_credito';
-                        const esRemitoR = detalles?.origen === 'remito_r' || detalles?.tipoComprobante === 'remito_r';
-                        const claveMetodo = claveMetodoVentaResumen(mov.metodoPago);
-                        return (
-                          <tr id={`venta-${mov.id}`} key={`pv-mov-${mov.id}`} className="sf-sales-row">
-                            <td className="px-3 py-2 whitespace-nowrap">{formatearFecha(mov.fecha)} <span className="sf-sales-muted" title={formatearHora(mov.fecha)}>{new Date(mov.fecha).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}</span></td>
-                            <td className="px-3 py-2 whitespace-nowrap"><span className="font-semibold text-gray-900">{tipoComp}</span> <span className="sf-sales-muted">{textoSeguroTrim(detalles?.numeroComprobante, 'Sin número')}</span></td>
-                            <td className="px-3 py-2 sf-sales-col-flex"><span className="sf-sales-truncate" title={textoSeguroTrim(detalles?.cliente, '-')}>{textoSeguroTrim(detalles?.cliente, '-')}</span></td>
-                            {puedeVerVendedores && <td className="px-3 py-2 whitespace-nowrap">
-                              {detalles?.vendedorId
-                                ? <span title={`Comisión ${formatearCantidad(detalles?.comisionPorcentaje)}% · ${formatearDinero(Number(detalles?.comisionMonto || 0))}`}>{textoSeguroTrim(detalles?.vendedorNombre, 'Vendedor')} <span className="sf-sales-muted">{formatearCantidad(detalles?.comisionPorcentaje)}%</span></span>
-                                : <span className="sf-sales-muted" title="Sin vendedor asignado">—</span>}
-                            </td>}
-                            <td className="px-3 py-2 whitespace-nowrap">
-                              <span className={`sf-pay-chip sf-pay--${claveMetodo}`} title={obtenerEtiquetaMetodoPago(mov.metodoPago)}>
-                                <i className="sf-pay-dot" aria-hidden="true" />
-                                {obtenerEtiquetaMetodoPago(mov.metodoPago).replace(/^cuenta corriente$/i, 'Cta. cte.')}
-                              </span>
-                            </td>
-                            <td className={`sf-dato px-3 py-2 text-right font-semibold whitespace-nowrap ${esNotaCredito ? 'text-red-600' : 'text-gray-900'}`}>{esNotaCredito ? '-' : ''}{formatearDinero(Number(mov.monto || 0))}</td>
-                            <td className="px-3 py-2 text-right whitespace-nowrap">
-                              <div className="sf-sales-actions">
-                                <button
-                                  type="button"
-                                  onClick={() => abrirPreviewVentaDocumento(mov)}
-                                  className="sf-icon-btn"
-                                  title="Previsualizar comprobante"
-                                  aria-label="Previsualizar comprobante"
-                                >
-                                  <Printer size={15} />
-                                </button>
-                                {!esRemitoR && (
-                                  <button
-                                    type="button"
-                                    onClick={() => abrirRemitoRDesdeComprobanteVenta(mov)}
-                                    className="sf-icon-btn"
-                                    title="Generar Remito R con fotos"
-                                    aria-label="Generar Remito R con fotos"
-                                  >
-                                    <FileText size={15} />
-                                  </button>
-                                )}
-                                {!esRemitoR && !esNotaCredito && (
-                                  detalles?.arca?.cae && ['factura_a', 'factura_b', 'factura_c'].includes(detalles?.tipoComprobante) ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => setNotaArcaOrigen(mov)}
-                                      className="sf-icon-btn"
-                                      title="Nota de crédito / débito"
-                                      aria-label="Nota de crédito o débito"
-                                    >
-                                      <Undo2 size={15} />
-                                    </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => abrirDevolucionDesdeComprobanteVenta(mov)}
-                                      className="sf-icon-btn"
-                                      title="Registrar devolución"
-                                      aria-label="Registrar devolución"
-                                    >
-                                      <Undo2 size={15} />
-                                    </button>
-                                  )
-                                )}
-                                {puedeVerVendedores && !esNotaCredito && (
-                                  <button
-                                    type="button"
-                                    onClick={() => abrirAsignacionVendedorVenta(mov)}
-                                    className={`sf-icon-btn ${detalles?.vendedorId ? 'sf-icon-btn-on' : ''}`}
-                                    title={detalles?.vendedorId ? 'Editar vendedor y comisión' : 'Asignar vendedor y comisión'}
-                                    aria-label={detalles?.vendedorId ? 'Editar vendedor y comisión' : 'Asignar vendedor y comisión'}
-                                  >
-                                    <UserPlus size={15} />
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => editarComprobantePuntoVenta(mov)}
-                                  className="sf-icon-btn"
-                                  title="Editar comprobante"
-                                  aria-label="Editar comprobante"
-                                >
-                                  <Edit2 size={15} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => eliminarComprobantePuntoVenta(mov)}
-                                  className="sf-icon-btn sf-icon-btn-danger"
-                                  title="Eliminar comprobante"
-                                  aria-label="Eliminar comprobante"
-                                >
-                                  <Trash2 size={15} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {movimientosPuntoVentaPeriodo.length > 0 && <SFPagination
-                pagina={ventasPaginadas.pagina}
-                porPagina={paginacionListados.ventas.porPagina}
-                total={ventasPaginadas.total}
-                entidad="comprobantes"
-                onPaginaChange={(pagina) => setPaginacionListados((prev) => ({ ...prev, ventas: { ...prev.ventas, pagina } }))}
-                onPorPaginaChange={(porPagina) => setPaginacionListados((prev) => ({ ...prev, ventas: { pagina: 1, porPagina } }))}
-              />}
-            </div>
-              </div>
-              <aside className="sf-sales-side space-y-3">
-                <div className="sf-sales-summary">
-                  <h3>Resumen del período</h3>
-                  <div className="sf-sales-summary-total">
-                    <span>Total vendido</span>
-                    <strong>{formatearDinero(totalPuntoVentaPeriodo)}</strong>
-                  </div>
-                  <p className="sf-sales-summary-label">Por forma de pago</p>
-                  {desglosePuntoVentaPorMetodo.length === 0 ? (
-                    <p className="sf-sales-summary-empty">Sin ventas en el período.</p>
-                  ) : (
-                    <ul className="sf-sales-methods">
-                      {desglosePuntoVentaPorMetodo.map((fila) => {
-                        const proporcion = totalPuntoVentaPeriodo > 0 ? Math.min(100, Math.max(0, (fila.total / totalPuntoVentaPeriodo) * 100)) : 0;
-                        return (
-                          <li key={`pago-${fila.clave}`} className={`sf-pay--${fila.clave}`}>
-                            <div className="sf-sales-method-line">
-                              <i className="sf-pay-dot" aria-hidden="true" />
-                              <span className="sf-sales-method-name">{fila.etiqueta}<small>{fila.cantidad} {fila.cantidad === 1 ? 'comprobante' : 'comprobantes'}</small></span>
-                              <strong>{formatearDinero(fila.total)}</strong>
-                            </div>
-                            <div className="sf-sales-method-bar" aria-hidden="true"><span style={{ width: `${proporcion}%` }} /></div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                  <div className="sf-sales-summary-foot">
-                    <div><span>Cobrado</span><strong>{formatearDinero(totalPuntoVentaPagado)}</strong></div>
-                    <div><span>A cuenta corriente</span><strong>{formatearDinero(totalPuntoVentaCuentaCorriente)}</strong></div>
-                  </div>
-                </div>
-              </aside>
-            </div>
-          </div>
+          <PanelVentas
+            ventas={movimientosPuntoVenta}
+            facturasCuenta={renglonesFacturasCaja}
+            facturaDeRemito={facturaDeRemito}
+            desde={fechaDesdeVentas}
+            hasta={fechaHastaVentas}
+            onPeriodo={(desde, hasta) => { setFechaDesdeVentas(desde); setFechaHastaVentas(hasta); }}
+            paginacion={paginacionListados.ventas}
+            onPaginacion={(cambios) => setPaginacionListados((prev) => ({ ...prev, ventas: { ...prev.ventas, ...cambios } }))}
+            foco={ventaEnFoco}
+            puedeVendedores={puedeVerVendedores}
+            puedeEliminar={usuarioTieneRolAdministrador(usuarioActual)}
+            acciones={{
+              nueva: () => abrirPuntoVenta(), devoluciones: () => setModalActivo('devoluciones'), remitoR: abrirRemitoRManual, exportar: exportarVentas,
+              ver: (mov) => abrirPreviewVentaDocumento(mov), verFactura: (factura) => abrirPreviewVentaDocumento(construirMovimientoDesdeFacturaEmitida(factura)),
+              descargar: (mov) => ejecutarConCarga('Generando PDF…', () => descargarPdfVentaDocumentoDesdePreview(mov)), generarRemitoR: abrirRemitoRDesdeComprobanteVenta,
+              nota: setNotaArcaOrigen, devolver: (mov) => abrirDevolucionDesdeComprobanteVenta(mov), vendedor: abrirAsignacionVendedorVenta,
+              editar: (mov) => editarComprobantePuntoVenta(mov), eliminar: eliminarComprobantePuntoVenta, anularFactura: emitirNotaCreditoFactura
+            }}
+          />
         )}
 
         {puedeVerVendedores && vista === 'vendedores' && (

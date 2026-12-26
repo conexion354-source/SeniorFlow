@@ -6273,3 +6273,32 @@ html.sf-m-teclado .sf-m-ingreso footer { display: none; }
 .sf-m .sf-m-menu li button { width: 100%; min-height: 56px; padding: 8px 20px; display: flex; align-items: center; gap: 14px; text-align: left; font-size: 17px; }
 .sf-m .sf-m-menu li button:active { background: #eef3f9; }
 .sf-m .sf-m-btn.is-peligro { background: #b42318; }
+
+/* Panel de Ventas */
+html body .sf-app-shell .sf-v-cab { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+html body .sf-app-shell .sf-v-cab .sf-w-head-acciones { margin-left: auto; }
+html body .sf-app-shell .sf-v .sf-w-totales { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+html body .sf-app-shell .sf-v .sf-w-totales > div { padding: 10px 14px; }
+html body .sf-app-shell .sf-v .sf-w-totales strong { margin-top: 2px; overflow-wrap: normal; white-space: nowrap; }
+html body .sf-app-shell .sf-v .sf-w-barra { padding: 10px 16px; }
+html body .sf-app-shell .sf-v .sf-w-barra select { width: auto !important; max-width: 220px; }
+html body .sf-app-shell .sf-v .sf-w-barra .sf-w-enlace { margin-left: 0; }
+html body .sf-app-shell .sf-v .sf-w-barra > .sf-v-cuenta { margin: 0 0 0 auto; }
+html body .sf-app-shell .sf-v button.sf-v-limpiar { flex: none; display: inline-flex !important; width: 22px !important; height: 22px !important; min-height: 0 !important; align-items: center; justify-content: center; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; color: var(--sfw-text-2) !important; }
+html body .sf-app-shell .sf-v-metodos { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--sfw-border); }
+html body .sf-app-shell .sf-v .sf-v-metodos > button { display: inline-flex !important; align-items: center; gap: 6px; width: auto !important; height: auto !important; min-height: 28px !important; padding: 3px 10px !important; border: 1px solid var(--sfw-border) !important; border-radius: 14px !important; background: transparent !important; box-shadow: none !important; color: var(--sfw-text) !important; font-size: 12px !important; line-height: 16px !important; font-weight: 400 !important; }
+html body .sf-app-shell .sf-v .sf-v-metodos > button b { font-weight: 600; font-variant-numeric: tabular-nums; }
+html body .sf-app-shell .sf-v .sf-v-metodos > button:hover { border-color: var(--pay) !important; }
+html body .sf-app-shell .sf-v .sf-v-metodos > button[aria-pressed="true"] { border-color: var(--pay) !important; background: var(--pay-bg) !important; color: var(--pay-fg) !important; }
+html body .sf-app-shell .sf-v .sf-w-tabla tbody tr { cursor: default; }
+html body .sf-app-shell .sf-v .sf-w-tabla :is(th, td) { padding-left: 12px !important; padding-right: 12px !important; }
+html body .sf-app-shell .sf-v .sf-w-tabla :is(th, td).sf-v-cliente { width: 100%; min-width: 160px; }
+html body .sf-app-shell .sf-v .sf-w-tabla td.sf-v-cliente { max-width: 0; }
+html body .sf-app-shell .sf-v .sf-w-tabla td.sf-v-cliente > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+html body .sf-app-shell .sf-v-marcas { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+html body .sf-app-shell .sf-v-marcas .sf-w-tag { padding: 0 6px; }
+html body .sf-app-shell .sf-v .sf-w-tabla td.is-resta b { color: #a4262c; }
+html body .sf-app-shell .sf-v .sf-w-tabla td.is-aparte, html body .sf-app-shell .sf-v .sf-w-tabla td.is-aparte b { color: var(--sfw-text-2); font-weight: 400; }
+html body .sf-app-shell .sf-v button.sf-v-orden { display: inline-flex !important; align-items: center; gap: 4px; width: auto !important; height: auto !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; color: inherit !important; font: inherit !important; }
+html body .sf-app-shell .sf-v button.sf-v-orden:hover { color: var(--sfw-text) !important; }
+@media (max-width: 767px) { html body .sf-app-shell .sf-v .sf-w-tabla td.sf-v-cliente { max-width: none; } html body .sf-app-shell .sf-v-cab .sf-w-head-acciones { margin-left: 0; } }
