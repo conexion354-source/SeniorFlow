@@ -1598,6 +1598,21 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-308',
+    fecha: '2026-12-26',
+    titulo: 'Compras con todos los impuestos y reporte impositivo corregido',
+    cambios: [
+      'Cargar compra: se agregan Percepción de IVA, Percepción de Ingresos Brutos, Impuestos internos, Impuestos municipales e Importe exento. Suman al total, a la cuenta del proveedor y al reporte.',
+      'IVA «Exento» como opción en productos, ventas, compras y en la app.',
+      'Reporte de impuestos corregido: ahora cuenta el IVA de las compras con factura A (antes no sumaba ninguna) y el de las facturas hechas sobre remitos de cuenta corriente.',
+      'Nuevo Libro de compras del período, con todos los impuestos por factura y descarga a Excel.',
+      'Los costos escritos con punto de miles (15.000) se cargan bien.',
+      'Avisa si la factura del proveedor ya estaba cargada o si a una factura A le falta el número.',
+      'Punto de venta → Servicio: ventana nueva. El precio cambia con las cantidades, se puede poner el detalle que ve el cliente, cobrar solo mano de obra y editar un servicio ya agregado.',
+      'Un servicio con cantidad 2 descuenta el doble de cada producto del stock (antes descontaba uno).'
+    ]
+  },
+  {
     version: '2026.12.22-307',
     fecha: '2026-12-26',
     titulo: 'Presupuestos y combos en un solo lugar',
@@ -4406,6 +4421,32 @@ const textoSeguroTrim = (valor, fallback = '') => {
 const esCompraConIvaEnTotal = (pedido = null) => (
   textoSeguroTrim(pedido?.tipoRegistro, '') === 'compra_directa' || pedido?.ivaIncluidoEnTotal === true
 );
+// Impuestos de la factura del proveedor que se escriben a mano y suman al total.
+const IMPUESTOS_COMPRA = [
+  ['percepcionIva', 'Percepción IVA'], ['percepcionIibb', 'Percepción Ing. Brutos'], ['ingresosBrutos', 'Ingresos Brutos'], ['impuestosInternos', 'Impuestos internos'], ['impuestosMunicipales', 'Impuestos municipales']
+];
+const leerImpuestosCompra = (origen = null) => Object.fromEntries(IMPUESTOS_COMPRA.map(([campo]) => [campo, Math.max(0, parseNumeroConSigno(origen?.[campo]))]));
+const sumarImpuestosCompra = (origen = null) => Object.values(leerImpuestosCompra(origen)).reduce((acc, n) => acc + n, 0);
+const esIvaExento = (iva) => /^exento$/i.test(String(iva ?? '').trim());
+// Cómo entra una compra en el reporte de impuestos. Solo la factura A da crédito de IVA.
+const leerCompraFiscal = (p = {}) => {
+  const tipo = textoSeguroTrim(p.tipoComprobanteProveedor, '');
+  const base = normalizarTextoBusqueda(tipo);
+  const letra = (/^[abcm]$/.test(base) ? base : (/(?:factura|nota de (?:credito|debito))\s*([abcm])$/.exec(base) || [])[1] || '').toUpperCase();
+  const signo = base.includes('credito') ? -1 : 1;
+  const resumen = obtenerResumenImpuestosCompraGuardada(p) || { iva21: Math.max(0, Number(p.iva21) || 0), iva105: Math.max(0, Number(p.iva105) || 0) };
+  const items = Array.isArray(p.items) ? p.items : [];
+  const suma = (cumple) => items.reduce((acc, item) => (cumple(item) ? acc + Math.max(0, Number(item?.subtotal) || 0) : acc), 0);
+  const exento = suma((item) => esIvaExento(item?.iva));
+  const noGravado = suma((item) => !esIvaExento(item?.iva) && !(parseNumeroBasico(item?.iva) > 0));
+  const daCredito = ['A', 'M'].includes(letra);
+  return {
+    letra, tipo: base.length === 1 ? `Factura ${letra}` : tipo, signo, daCredito, numero: textoSeguroTrim(p.numeroComprobanteProveedor, textoSeguroTrim(p.numeroComprobante, '')),
+    proveedor: textoSeguroTrim(p.proveedor, textoSeguroTrim((p.proveedores || [])[0], textoSeguroTrim(items[0]?.proveedor, 'Proveedor'))),
+    iva: resumen.iva21 + resumen.iva105, iva21: resumen.iva21, iva105: resumen.iva105, exento, noGravado,
+    neto: Math.max(0, suma(() => true) - exento - noGravado), impuestos: leerImpuestosCompra(p), flete: Math.max(0, Number(p.flete) || 0), total: Math.max(0, Number(p.totalEstimado) || 0)
+  };
+};
 // Resumen de impuestos de una compra guardada, para el PDF.
 const obtenerResumenImpuestosCompraGuardada = (pedido = null) => {
   if (!esCompraConIvaEnTotal(pedido)) return null;
@@ -4423,7 +4464,7 @@ const obtenerResumenImpuestosCompraGuardada = (pedido = null) => {
     return {
       iva21: ivaDeItems(21),
       iva105: ivaDeItems(10.5),
-      ingresosBrutos: Math.max(0, numero(pedido?.ingresosBrutos)),
+      ...leerImpuestosCompra(pedido),
       flete: Math.max(0, numero(pedido?.flete)),
       ajuste: numero(pedido?.ajusteMonto),
       total: 0
@@ -4432,7 +4473,7 @@ const obtenerResumenImpuestosCompraGuardada = (pedido = null) => {
   return {
     iva21: Math.max(0, numero(pedido?.iva21)),
     iva105: Math.max(0, numero(pedido?.iva105)),
-    ingresosBrutos: Math.max(0, numero(pedido?.ingresosBrutos)),
+    ...leerImpuestosCompra(pedido),
     flete: Math.max(0, numero(pedido?.flete)),
     ajuste: numero(pedido?.ajusteMonto),
     total: Math.max(0, numero(pedido?.totalEstimado))
@@ -4736,6 +4777,73 @@ const calcularFinanciacionTarjeta = (importeContado = 0, plan = null) => {
     costoFinancieroCliente: costoFinancieroCliente * 100,
     comisionComercio: comisionComercio * 100
   };
+};
+// Trabajo o instalación: productos y mano de obra que salen en un solo renglón del comprobante.
+const VentanaServicioVenta = ({ productos, precioDe, inicial = null, onGuardar, onCerrar }) => {
+  const [texto, setTexto] = useState('');
+  const [lineas, setLineas] = useState(() => (inicial?.componentesServicio || []).map((c) => ({ productoId: c.productoId, codigo: c.codigo || '', descripcion: c.descripcion, cantidad: String(c.cantidad ?? 1), precio: Math.max(0, parseNumeroBasico(c.precio) || 0), unidad: c.unidad || 'unid' })));
+  const sumaDe = (lista) => lista.reduce((acc, l) => acc + l.precio * Math.max(0, parseNumeroBasico(l.cantidad) || 0), 0);
+  // Si el precio se cambió a mano en el renglón, la diferencia es mano de obra.
+  const [manoObra, setManoObra] = useState(() => { const n = inicial ? Math.round((parseNumeroBasico(inicial.precio) - sumaDe(lineas)) * 100) / 100 : 0; return n > 0 ? String(n) : ''; });
+  const automatico = (lista) => (lista.length ? lista.map((l) => l.descripcion).join(' + ') : 'Mano de obra');
+  const [detalle, setDetalle] = useState(() => (inicial && inicial.descripcion !== automatico(lineas) ? inicial.descripcion : ''));
+  const buscar = useRef(null);
+  const elegidos = new Map(lineas.map((l) => [l.productoId, l]));
+  const lista = useMemo(() => {
+    const tokens = tokenizarBusquedaCompuesta(texto);
+    return productos.filter((p) => !tokens.length || coincidePreparado(prepararCamposBusqueda([p.descripcion, p.codigo, p.codigoInterno, p.codigoBarras, p.marca]), tokens)).slice(0, 100);
+  }, [productos, texto]);
+  const stockDe = (id) => { const p = productos.find((x) => x.id === id); return p ? parseNumeroBasico(p.cantidad ?? p.stock) || 0 : 0; };
+  const cambiar = (id, cantidad) => setLineas((prev) => prev.map((l) => (l.productoId === id ? { ...l, cantidad } : l)));
+  const sumar = (p) => setLineas((prev) => (prev.some((l) => l.productoId === p.id)
+    ? prev.map((l) => (l.productoId === p.id ? { ...l, cantidad: String((parseNumeroBasico(l.cantidad) || 0) + 1) } : l))
+    : [...prev, { productoId: p.id, codigo: p.codigo || p.codigoInterno || '', descripcion: textoSeguroTrim(p.descripcion, 'Producto'), cantidad: '1', precio: Math.max(0, precioDe(p) || 0), unidad: textoSeguroTrim(p.unidad, 'unid') }]));
+  const enProductos = sumaDe(lineas);
+  const enTrabajo = Math.max(0, parseNumeroBasico(manoObra) || 0);
+  const total = enProductos + enTrabajo;
+  const sinCantidad = lineas.some((l) => !(parseNumeroBasico(l.cantidad) > 0));
+  const listo = total > 0.009 && !sinCantidad;
+  const guardar = () => { if (listo) onGuardar({ lineas: lineas.map((l) => ({ ...l, cantidad: parseNumeroBasico(l.cantidad) })), manoObra: enTrabajo, enProductos, total: Math.round(total * 100) / 100, descripcion: detalle.trim() || automatico(lineas) }); };
+  return (
+    <form className="sf-sv" onSubmit={(e) => { e.preventDefault(); guardar(); }}>
+      <div className="sf-sv-cuerpo">
+        <section className="sf-sv-panel">
+          <label className="sf-w-buscar sf-sv-buscar"><Search size={16} /><input ref={buscar} type="text" autoFocus autoComplete="off" placeholder="Buscar producto, código o marca" value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => { if (e.key !== 'Enter') return; e.preventDefault(); if (texto.trim() && lista[0]) { sumar(lista[0]); setTexto(''); } }} /></label>
+          <div className="sf-sv-lista">
+            {lista.map((p) => { const stock = parseNumeroBasico(p.cantidad ?? p.stock) || 0; const puesto = elegidos.get(p.id); return (
+              <button key={p.id} type="button" className={puesto ? 'is-on' : ''} onClick={() => sumar(p)}>
+                <span><b>{p.descripcion || 'Producto sin descripción'}</b><small>{p.codigo || p.codigoInterno || 'Sin código'} · <i className={stock > 0 ? '' : 'is-falta'}>{stock > 0 ? `Stock ${formatearCantidad(stock)}` : 'Sin stock'}</i></small></span>
+                <strong>{formatearDinero(precioDe(p) || 0)}</strong>
+                <em aria-hidden="true">{puesto ? `${formatearCantidad(parseNumeroBasico(puesto.cantidad) || 0)}` : <Plus size={16} />}</em>
+              </button>
+            ); })}
+            {!lista.length && <p>Ningún producto coincide.</p>}
+          </div>
+        </section>
+        <section className="sf-sv-panel">
+          <h3>Este trabajo incluye</h3>
+          <div className="sf-sv-lineas">
+            {!lineas.length ? <p>Tocá los productos de la izquierda para sumarlos. También podés cobrar solo la mano de obra.</p> : lineas.map((l) => { const falta = (parseNumeroBasico(l.cantidad) || 0) - stockDe(l.productoId); return (
+              <div key={l.productoId}>
+                <span title={l.descripcion}><b>{l.descripcion}</b><small className={falta > 0 ? 'is-falta' : ''}>{falta > 0 ? `Stock ${formatearCantidad(stockDe(l.productoId))}, faltan ${formatearCantidad(falta)}` : `${formatearDinero(l.precio)} c/u`}</small></span>
+                <div className="sf-sv-cant"><button type="button" aria-label="Uno menos" disabled={!((parseNumeroBasico(l.cantidad) || 0) > 1)} onClick={() => cambiar(l.productoId, String((parseNumeroBasico(l.cantidad) || 0) - 1))}>−</button><NumeroPuntoVenta valor={l.cantidad} unidad={l.unidad} aria-label={`Cantidad de ${l.descripcion}`} onCambio={(v) => cambiar(l.productoId, v)} /><button type="button" aria-label="Uno más" onClick={() => cambiar(l.productoId, String((parseNumeroBasico(l.cantidad) || 0) + 1))}>+</button></div>
+                <strong>{formatearDinero(l.precio * (parseNumeroBasico(l.cantidad) || 0))}</strong>
+                <button type="button" className="sf-w-icono" title="Quitar" aria-label={`Quitar ${l.descripcion}`} onClick={() => setLineas((prev) => prev.filter((x) => x.productoId !== l.productoId))}><Trash2 size={15} /></button>
+              </div>
+            ); })}
+          </div>
+        </section>
+      </div>
+      <div className="sf-sv-pie">
+        <label className="sf-pvw-f"><span>Detalle en el comprobante</span><input type="text" autoComplete="off" placeholder={automatico(lineas)} value={detalle} onChange={(e) => setDetalle(e.target.value)} /></label>
+        <label className="sf-pvw-f is-mano"><span>Mano de obra</span><NumeroPuntoVenta placeholder="0,00" valor={manoObra} onCambio={setManoObra} /></label>
+        <div className="sf-sv-total"><span>Productos {formatearDinero(enProductos)} + mano de obra {formatearDinero(enTrabajo)}</span><strong>{formatearDinero(total)}</strong></div>
+        <button type="button" className="sf-w-btn" onClick={onCerrar}>Cancelar</button>
+        <button type="submit" className="sf-bud-new" disabled={!listo}>{inicial ? 'Guardar' : 'Agregar'}</button>
+      </div>
+      <p className="sf-sv-nota">El cliente ve un solo renglón con el precio final. Del stock se descuenta cada producto.</p>
+    </form>
+  );
 };
 // Elegir tarjeta y plan en el punto de venta. Cada plan muestra lo que paga el cliente.
 const VentanaTarjetaVenta = ({ tipo, contado, planes, elegido, form, onCambiar, onTipo, onCerrar }) => {
@@ -8097,7 +8205,7 @@ const EditorCompraMovil = ({ item = null, onGuardar, onQuitar, onCerrar }) => {
           <label className="sf-m-campo-txt">Cantidad{item?.unidad ? ` (${item.unidad})` : ''}<NumeroMovil valor={v.cantidad} onCambio={poner('cantidad')} /></label>
           <label className="sf-m-campo-txt">Costo c/u<NumeroMovil placeholder="0,00" valor={v.costo} onCambio={poner('costo')} /></label>
           <label className="sf-m-campo-txt">Descuento %<NumeroMovil placeholder="0" valor={v.descuento} onCambio={poner('descuento')} /></label>
-          <label className="sf-m-campo-txt">IVA<select value={v.iva} onChange={(e) => poner('iva')(e.target.value)}><option value="">No</option><option value="21">21%</option><option value="10.5">10,5%</option></select></label>
+          <label className="sf-m-campo-txt">IVA<select value={v.iva} onChange={(e) => poner('iva')(e.target.value)}><option value="">No</option><option value="21">21%</option><option value="10.5">10,5%</option><option value="exento">Exento</option></select></label>
         </div>
         <div><button type="button" className="sf-m-btn is-suave is-mal" onClick={onQuitar}>{item ? <><Trash2 size={18} /> Quitar</> : 'Cancelar'}</button><button type="submit" className="sf-m-btn" disabled={!valido}>Listo</button></div>
       </form>
@@ -10388,7 +10496,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               <label className="sf-m-campo-txt">Ganancia %<NumeroMovil placeholder="0" valor={f.ganancia} onCambio={(v) => cambiar({ ganancia: v }, 'ganancia')} /></label>
             </div>
             <div className="sf-m-dos">
-              <label className="sf-m-campo-txt">IVA<select value={f.iva} onChange={(e) => cambiar({ iva: e.target.value }, 'costo')}><option value="21">21%</option><option value="10.5">10,5%</option><option value="sin_iva">Sin IVA</option></select></label>
+              <label className="sf-m-campo-txt">IVA<select value={f.iva} onChange={(e) => cambiar({ iva: e.target.value }, 'costo')}><option value="21">21%</option><option value="10.5">10,5%</option><option value="exento">Exento</option><option value="sin_iva">Sin IVA</option></select></label>
               <label className="sf-m-campo-txt">Se vende por<select value={f.unidad} onChange={(e) => cambiar({ unidad: e.target.value })}><option value="unid">Unidad</option><option value="mts">Metro</option><option value="lts">Litro</option><option value="kg">Kilo</option><option value="cm">Centímetro</option>{f.unidad && !['unid', 'mts', 'lts', 'kg', 'cm'].includes(f.unidad) && <option value={f.unidad}>{f.unidad}</option>}</select></label>
             </div>
             <label className="sf-m-campo-txt">Precio de venta<NumeroMovil className="is-grande" placeholder="$ 0,00" valor={f.precio} onCambio={(v) => cambiar({ precio: v }, 'precio')} /></label>
@@ -10545,7 +10653,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
           <div className="sf-m-cont">
             <div className="sf-m-titulo"><h2>{nombreComprobanteCompra(c)}</h2><small>{[c.proveedor, formatearFecha(c.fecha), `PC-${c.numero}`].join(' · ')}</small></div>
             <div className="sf-m-tarjeta">{c.items.map((item, i) => <FilaMovil key={item.id || i} titulo={item.descripcion || 'Producto'} detalle={`${formatearCantidad(item.cantidad)} ${item.unidad || 'unid'} · neto ${formatearDinero(item.cantidad > 0 ? item.subtotal / item.cantidad : 0)} c/u`} importe={formatearDinero(item.subtotal)} />)}</div>
-            {datosPares([c.iva21 > 0.009 && ['IVA 21%', formatearDinero(c.iva21)], c.iva105 > 0.009 && ['IVA 10,5%', formatearDinero(c.iva105)], c.ingresosBrutos > 0.009 && ['Percepciones', formatearDinero(c.ingresosBrutos)], c.flete > 0.009 && ['Flete', formatearDinero(c.flete)], Math.abs(c.ajusteMonto) > 0.009 && ['Ajuste', formatearDinero(c.ajusteMonto)], ['Total', formatearDinero(c.monto), true], c.imputableSaldo && ['Falta pagar', formatearDinero(c.pendiente)], c.vencimientoPago && ['Vence', formatearFechaInputLocal(c.vencimientoPago)]])}
+            {datosPares([c.iva21 > 0.009 && ['IVA 21%', formatearDinero(c.iva21)], c.iva105 > 0.009 && ['IVA 10,5%', formatearDinero(c.iva105)], ...IMPUESTOS_COMPRA.map(([campo, nombre]) => c[campo] > 0.009 && [nombre, formatearDinero(c[campo])]), c.flete > 0.009 && ['Flete', formatearDinero(c.flete)], Math.abs(c.ajusteMonto) > 0.009 && ['Ajuste', formatearDinero(c.ajusteMonto)], ['Total', formatearDinero(c.monto), true], c.imputableSaldo && ['Falta pagar', formatearDinero(c.pendiente)], c.vencimientoPago && ['Vence', formatearFechaInputLocal(c.vencimientoPago)]])}
             {c.pendiente > 0.009 && puede.proveedores && <button type="button" className="sf-m-btn" onClick={() => { acciones.pagoIniciar({ nombre: c.proveedor }, { id: c.pedidoId, numero: c.numero, estado: c.estadoPedido }); ir('pagar'); }}><Banknote size={20} /> Pagar esta compra</button>}
             <p className="sf-m-pie">Las compras se corrigen desde la versión completa.</p>
           </div>
@@ -10634,11 +10742,11 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             </>}
             {compra.items.length > 0 && <div className="sf-m-tarjeta">{compra.items.map((item) => (
               <ItemMovil key={item.id} alMantener={() => setMenu({ titulo: item.descripcion, opciones: [{ texto: 'Cambiar cantidad o costo', icono: <Pencil size={20} />, hacer: () => setItemCompra(item.id) }, { texto: 'Quitar', peligro: true, icono: <Trash2 size={20} />, hacer: () => acciones.compraQuitar(item.id) }] })}>
-                <button type="button" onClick={() => setItemCompra(item.id)}><span>{item.descripcion}</span><small className={parseNumeroBasico(item.costoFacturaBruto ?? item.costoPesos) > 0 ? '' : 'is-aviso'}>{parseNumeroBasico(item.costoFacturaBruto ?? item.costoPesos) > 0 ? `${formatearDinero(parseNumeroBasico(item.costoFacturaBruto ?? item.costoPesos))} por ${item.unidad || 'unid'}${parseNumeroBasico(item.descuento) > 0 ? ` − ${formatearPorcentaje(parseNumeroBasico(item.descuento))}%` : ''}${item.iva ? `${compra.modoIva === 'mas_iva' ? ' + IVA ' : ' · IVA inc. '}${String(item.iva).replace('.', ',')}%` : ' · sin IVA'}` : 'Tocá para poner el costo'}</small></button>
+                <button type="button" onClick={() => setItemCompra(item.id)}><span>{item.descripcion}</span><small className={parseNumeroBasico(item.costoFacturaBruto ?? item.costoPesos) > 0 ? '' : 'is-aviso'}>{parseNumeroBasico(item.costoFacturaBruto ?? item.costoPesos) > 0 ? `${formatearDinero(parseNumeroBasico(item.costoFacturaBruto ?? item.costoPesos))} por ${item.unidad || 'unid'}${parseNumeroBasico(item.descuento) > 0 ? ` − ${formatearPorcentaje(parseNumeroBasico(item.descuento))}%` : ''}${esIvaExento(item.iva) ? ' · exento' : item.iva ? `${compra.modoIva === 'mas_iva' ? ' + IVA ' : ' · IVA inc. '}${String(item.iva).replace('.', ',')}%` : ' · sin IVA'}` : 'Tocá para poner el costo'}</small></button>
                 <div><CantidadMovil cantidad={parseNumeroBasico(item.cantidad) || 0} onCambio={(n) => acciones.compraItem(item.id, { cantidad: String(n) })} onQuitar={() => acciones.compraQuitar(item.id)} onEditar={() => setItemCompra(item.id)} /><b>{formatearDinero(compra.importes[item.id] || 0)}</b></div>
               </ItemMovil>
             ))}</div>}
-            {compra.items.length > 0 && datosPares([['Neto', formatearDinero(compra.neto)], compra.iva21 > 0.009 && ['IVA 21%', formatearDinero(compra.iva21)], compra.iva105 > 0.009 && ['IVA 10,5%', formatearDinero(compra.iva105)], compra.percepciones > 0.009 && ['Percepciones', formatearDinero(compra.percepciones)], compra.flete > 0.009 && ['Flete', formatearDinero(compra.flete)], Math.abs(compra.ajuste) > 0.009 && ['Ajuste', formatearDinero(compra.ajuste)], ['Total', formatearDinero(compra.total), true]])}
+            {compra.items.length > 0 && datosPares([['Neto', formatearDinero(compra.neto)], compra.iva21 > 0.009 && ['IVA 21%', formatearDinero(compra.iva21)], compra.iva105 > 0.009 && ['IVA 10,5%', formatearDinero(compra.iva105)], ...IMPUESTOS_COMPRA.map(([campo, nombre]) => parseNumeroConSigno(compra.impuestos?.[campo]) > 0.009 && [nombre, formatearDinero(parseNumeroConSigno(compra.impuestos[campo]))]), compra.flete > 0.009 && ['Flete', formatearDinero(compra.flete)], Math.abs(compra.ajuste) > 0.009 && ['Ajuste', formatearDinero(compra.ajuste)], ['Total', formatearDinero(compra.total), true]])}
           </div>
           <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn is-total" disabled={!compra.proveedor || !(compra.total > 0.009)} onClick={() => { const sinCosto = compra.items.filter((item) => !(parseNumeroBasico(item.costoFacturaBruto ?? item.costoPesos) > 0)); if (sinCosto.length) { acciones.notificar(`Falta el costo de ${sinCosto[0].descripcion}${sinCosto.length > 1 ? ` y ${sinCosto.length - 1} más` : ''}.`, { tipo: 'warning', titulo: 'Faltan costos' }); return; } ir('compraDatos'); }}><span>Continuar</span><span>{formatearDinero(compra.total)}</span></button></div>
           {(itemCompra === 'nuevo' || editado) && <EditorCompraMovil key={itemCompra} item={editado || null} onCerrar={() => setItemCompra(null)} onGuardar={(v) => { if (editado) acciones.compraItem(editado.id, v); else acciones.compraManual(v); setItemCompra(null); }} onQuitar={() => { if (editado) acciones.compraQuitar(editado.id); setItemCompra(null); }} />}
@@ -10667,9 +10775,9 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             {masCompra || compra.iva21Texto || compra.iva105Texto || compra.percepciones > 0 || compra.flete > 0 || compra.notas ? <>
               <div className="sf-m-dos"><label className="sf-m-campo-txt">IVA 21% $<NumeroMovil placeholder={formatearDinero(compra.iva21).replace('$', '').trim()} valor={compra.iva21Texto} onCambio={(v) => poner('iva21Texto', v)} /></label><label className="sf-m-campo-txt">IVA 10,5% $<NumeroMovil placeholder={formatearDinero(compra.iva105).replace('$', '').trim()} valor={compra.iva105Texto} onCambio={(v) => poner('iva105Texto', v)} /></label></div>
               <p className="sf-m-pie">El IVA se calcula solo. Escribilo solamente si la factura dice otro importe.</p>
-              <div className="sf-m-dos"><label className="sf-m-campo-txt">Percepciones $<NumeroMovil placeholder="0" valor={compra.percepcionesTexto} onCambio={(v) => poner('percepciones', v)} /></label><label className="sf-m-campo-txt">Flete $<NumeroMovil placeholder="0" valor={compra.fleteTexto} onCambio={(v) => poner('flete', v)} /></label></div>
+              <div className="sf-m-dos">{IMPUESTOS_COMPRA.map(([campo, nombre]) => <label key={campo} className="sf-m-campo-txt">{nombre} $<NumeroMovil placeholder="0" valor={compra.impuestos?.[campo] || ''} onCambio={(v) => poner(campo, v)} /></label>)}<label className="sf-m-campo-txt">Flete $<NumeroMovil placeholder="0" valor={compra.fleteTexto} onCambio={(v) => poner('flete', v)} /></label></div>
               <label className="sf-m-campo-txt">Notas<textarea rows={2} value={compra.notas} onChange={(e) => poner('notas', e.target.value)} /></label>
-            </> : <button type="button" className="sf-m-texto is-solo" onClick={() => setMasCompra(true)}>Corregir IVA, percepciones, flete o notas</button>}
+            </> : <button type="button" className="sf-m-texto is-solo" onClick={() => setMasCompra(true)}>IVA, percepciones, impuestos, flete o notas</button>}
           </div>
           <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn is-total" disabled={cajaFrena} onClick={async () => {
             if (!(await acciones.confirmar(`${formatearDinero(compra.total)} a ${compra.proveedor}, ${contado ? 'ya pagada' : 'a cuenta'}. ${compra.stock ? 'Suma stock' : 'No toca el stock'} y actualiza los costos.`, { titulo: '¿Registrar la compra?', textoAceptar: 'Registrar' }))) return;
@@ -11634,7 +11742,8 @@ function AppInterna() {
   const [pedidoCompraAjusteMonto, setPedidoCompraAjusteMonto] = useState('');
   const [pedidoCompraIva21, setPedidoCompraIva21] = useState('');
   const [pedidoCompraIva105, setPedidoCompraIva105] = useState('');
-  const [pedidoCompraIngresosBrutos, setPedidoCompraIngresosBrutos] = useState('');
+  const [impuestosCompra, setImpuestosCompra] = useState({});
+  const ponerImpuestoCompra = (campo, valor) => setImpuestosCompra((prev) => ({ ...prev, [campo]: valor }));
   const [pedidoCompraFlete, setPedidoCompraFlete] = useState('');
   // Stock, costo del proveedor y precio general son decisiones independientes.
   // El importe escrito en el remito no recibe descuentos ni flete implícitos.
@@ -11795,10 +11904,7 @@ function AppInterna() {
   const [busquedaPanelProductosPuntoVenta, setBusquedaPanelProductosPuntoVenta] = useState('');
   const [busquedaSelectorClientePuntoVenta, setBusquedaSelectorClientePuntoVenta] = useState('');
   const [modalItemServicioPuntoVentaAbierto, setModalItemServicioPuntoVentaAbierto] = useState(false);
-  const [busquedaItemServicioPuntoVenta, setBusquedaItemServicioPuntoVenta] = useState('');
-  const [productosItemServicioPuntoVentaSeleccionados, setProductosItemServicioPuntoVentaSeleccionados] = useState([]);
-  const [cantidadesItemServicioPuntoVenta, setCantidadesItemServicioPuntoVenta] = useState({});
-  const [manoObraItemServicioPuntoVenta, setManoObraItemServicioPuntoVenta] = useState('');
+  const [servicioEnEdicion, setServicioEnEdicion] = useState(null);
   const [pantallaClientePuntoVentaActiva, setPantallaClientePuntoVentaActiva] = useState(false);
   const [modoPantallaClientePuntoVenta, setModoPantallaClientePuntoVenta] = useState('carrito');
   const [efectivoRecibidoPuntoVenta, setEfectivoRecibidoPuntoVenta] = useState('');
@@ -12690,7 +12796,7 @@ function AppInterna() {
     // Flujo disponible: solamente dinero efectivamente cobrado, menos egresos y retiros.
     const flujoNeto = ventasCobradas + cobros + otrosIngresos - egresos - retirosCaja;
 
-    const impuestos = { ventas21: 0, ventas105: 0, compras21: 0, compras105: 0, totalVentas: 0, totalCompras: 0, ventasSinAlicuotaGuardada: 0 };
+    const impuestos = { ventas21: 0, ventas105: 0, compras21: 0, compras105: 0, totalVentas: 0, totalCompras: 0, ventasSinAlicuotaGuardada: 0, ventasExentas: 0, comprasExentas: 0, comprasNoGravadas: 0, comprasSinCredito: 0, comprasSinCreditoMonto: 0, libroCompras: [], ...leerImpuestosCompra() };
     movsFiltrados.forEach((m) => {
       if (m.tipo === 'venta') {
         const detalle = m.detallesPago || {};
@@ -12714,40 +12820,61 @@ function AppInterna() {
           const descuento = Math.max(0, Number(item.descuento) || 0);
           const base = Math.max(0, Number(item.subtotal ?? item.total ?? (cantidad * precio * (1 - descuento / 100))) || 0);
           const iva = tasa === '10.5' ? base * 10.5 / 110.5 : (tasa === '21' ? base * 21 / 121 : 0);
+          if (esIvaExento(tasa)) impuestos.ventasExentas += signoIva * base;
           if (tasa === '10.5') impuestos.ventas105 += signoIva * iva; else if (tasa === '21') impuestos.ventas21 += signoIva * iva;
         });
       }
     });
-    // IVA crédito fiscal: solo cuentan las compras efectivamente recibidas y con
-    // comprobante cargado. Un pedido "guardado" o "enviado" todavía no genera crédito.
+    // Las facturas hechas sobre remitos de cuenta corriente no son una venta aparte,
+    // pero su IVA sí es débito fiscal.
+    renglonesFacturasCaja.forEach(({ fecha: fechaFactura, factura: f, esNotaCreditoInformativa }) => {
+      const fecha = new Date(fechaFactura);
+      if (Number.isNaN(fecha.getTime()) || fecha < inicio || fecha > fin) return;
+      const letra = /_([abc])$/.exec(textoSeguroTrim(f?.tipoComprobante, '')) || /([abc])$/i.exec(textoSeguroTrim(f?.arca?.tipo, ''));
+      if (letra && letra[1].toLowerCase() === 'c') return;
+      const signo = esNotaCreditoInformativa ? -1 : 1;
+      if (Array.isArray(f?.arca?.lineasIva) && f.arca.lineasIva.length) {
+        f.arca.lineasIva.forEach((linea) => { const iva = signo * Math.max(0, Number(linea?.iva) || 0); if (String(linea?.alicuota) === '10.5') impuestos.ventas105 += iva; else if (String(linea?.alicuota) === '21') impuestos.ventas21 += iva; });
+        impuestos.ventasExentas += signo * Math.max(0, Number(f.arca.exento) || 0);
+        return;
+      }
+      (f?.items || []).forEach((item) => {
+        const base = Math.max(0, Number(item?.subtotal ?? item?.total) || 0);
+        const tasa = String(item?.iva ?? '').replace(',', '.');
+        if (tasa === '10.5') impuestos.ventas105 += signo * base * 10.5 / 110.5; else if (tasa === '21') impuestos.ventas21 += signo * base * 21 / 121; else if (esIvaExento(tasa)) impuestos.ventasExentas += signo * base;
+      });
+    });
+    // Compras: entran las recibidas, con factura y número, por la fecha de la compra.
+    // El IVA es crédito solo con factura A.
     impuestos.comprasExcluidas = 0;
     impuestos.comprasExcluidasMonto = 0;
-    impuestos.comprasSinFechaComprobante = 0;
     (pedidosCompra || []).forEach((p) => {
-      const ivaPedido = Math.max(0, Number(p.iva21) || 0) + Math.max(0, Number(p.iva105) || 0);
-      const estadoPedido = textoSeguroTrim(p?.estado, 'guardado');
-      const tieneComprobante = Boolean(textoSeguroTrim(p?.numeroComprobante, ''));
-      const computable = estadoPedido === 'recibido' && tieneComprobante;
-      // La imputación del IVA va por fecha del comprobante. Sin esa fecha no se
-      // puede saber a qué período fiscal corresponde, así que queda fuera y se avisa.
-      const fechaComprobanteValida = esFechaInputValida(p?.fechaComprobante) || Boolean(p?.fechaComprobante);
+      const c = leerCompraFiscal(p);
       const fecha = fechaLocalDesdeTexto(p.fechaComprobante || p.fechaPedido || p.fechaCreacion);
       if (Number.isNaN(fecha.getTime()) || fecha < inicio || fecha > fin) return;
-      if (!computable) {
-        if (ivaPedido > 0.009) { impuestos.comprasExcluidas += 1; impuestos.comprasExcluidasMonto += ivaPedido; }
+      const recibido = textoSeguroTrim(p?.estado, 'guardado') === 'recibido';
+      if (recibido && !c.letra) {
+        if (c.iva > 0.009) { impuestos.comprasSinCredito += 1; impuestos.comprasSinCreditoMonto += c.iva; }
         return;
       }
-      if (!fechaComprobanteValida && ivaPedido > 0.009) {
-        impuestos.comprasSinFechaComprobante += 1;
-        impuestos.comprasExcluidas += 1;
-        impuestos.comprasExcluidasMonto += ivaPedido;
+      if (!recibido || !c.numero) {
+        if (c.iva > 0.009) { impuestos.comprasExcluidas += 1; impuestos.comprasExcluidasMonto += c.iva; }
         return;
       }
-      impuestos.compras21 += Math.max(0, Number(p.iva21) || 0);
-      impuestos.compras105 += Math.max(0, Number(p.iva105) || 0);
+      const fila = {
+        id: p.id, fecha, comprobante: `${c.tipo} ${c.numero}`.trim(), proveedor: c.proveedor, pedido: textoSeguroTrim(p.numero, ''),
+        neto: c.daCredito ? c.signo * c.neto : 0, exento: c.signo * c.exento, noGravado: c.daCredito ? c.signo * c.noGravado : 0, iva21: c.daCredito ? c.signo * c.iva21 : 0, iva105: c.daCredito ? c.signo * c.iva105 : 0,
+        ...Object.fromEntries(Object.entries(c.impuestos).map(([campo, n]) => [campo, c.signo * n])), flete: c.signo * c.flete, total: c.signo * c.total
+      };
+      impuestos.libroCompras.push(fila);
+      impuestos.compras21 += fila.iva21; impuestos.compras105 += fila.iva105; impuestos.comprasExentas += fila.exento; impuestos.comprasNoGravadas += fila.noGravado;
+      IMPUESTOS_COMPRA.forEach(([campo]) => { impuestos[campo] += fila[campo]; });
     });
+    impuestos.libroCompras.sort((a, b) => a.fecha - b.fecha);
     impuestos.totalVentas = impuestos.ventas21 + impuestos.ventas105;
     impuestos.totalCompras = impuestos.compras21 + impuestos.compras105;
+    // La percepción de IVA es un pago a cuenta: baja lo que queda por pagar.
+    impuestos.saldoIva = impuestos.totalVentas - impuestos.totalCompras - impuestos.percepcionIva;
 
     const vendedoresReportePorId = new Map((vendedores || []).map((vendedor) => [vendedor.id, {
       vendedorId: vendedor.id,
@@ -13257,6 +13384,7 @@ function AppInterna() {
     };
     const filasVendedores = (datosReporte.vendedores?.filas || []).map((fila) => ({ tipo: 'Vendedor', descripcion: fila.vendedorNombre, medio: `${fila.comprobantes} comprobante(s)`, importe: Math.abs(fila.comisiones || 0), signo: fila.comisiones >= 0 ? '+/-' : '-', usuario: `Pagado: ${formatearDinero(fila.pagos || 0)}` }));
     const filasTarjetas = (datosReporte.tarjetas?.filas || []).map((fila) => ({ tipo: fila.tipo === 'debito' ? 'Débito' : 'Crédito', descripcion: `${fila.tarjeta} · ${fila.plan}`, medio: `${fila.operaciones} operación(es)`, importe: Math.abs(fila.totalPosnet || 0), signo: fila.totalPosnet >= 0 ? '+' : '-', usuario: `Neto: ${formatearDinero(fila.netoEstimado || 0)}` }));
+    const filasLibroCompras = (campo) => datosReporte.impuestos.libroCompras.filter((x) => Math.abs(x[campo]) > 0.009).map((x) => ({ fecha: x.fecha, tipo: 'Compra', descripcion: x.comprobante, medio: x.proveedor, importe: Math.abs(x[campo]), signo: x[campo] < 0 ? '-' : '+', usuario: `PC-${x.pedido}` }));
     Object.assign(definiciones, {
       vendedoresVentas: { titulo: 'Detalle de ventas asignadas a vendedores', explicacion: 'Importe de los comprobantes con vendedor asignado en el período. Las notas de crédito restan.', total: datosReporte.vendedores.ventas, filas: soloMovimientos((m) => m.tipo === 'venta' && m?.detallesPago?.vendedorId) },
       vendedoresComisiones: { titulo: 'Detalle de comisiones de vendedores', explicacion: 'Suma las comisiones generadas por las ventas asignadas a cada vendedor durante el período.', total: datosReporte.vendedores.comisiones, filas: filasVendedores },
@@ -13268,8 +13396,9 @@ function AppInterna() {
       tarjetasNeto: { titulo: 'Detalle del neto estimado de tarjetas', explicacion: 'Importe estimado que debería acreditar la tarjeta para cada plan.', total: datosReporte.tarjetas.netoEstimado, filas: filasTarjetas.map((fila) => ({ ...fila, importe: Math.abs((datosReporte.tarjetas.filas.find((item) => `${item.tarjeta} · ${item.plan}` === fila.descripcion)?.netoEstimado) || 0) })) },
       ivaVentas21: { titulo: 'Detalle de IVA ventas 21%', explicacion: 'IVA débito fiscal calculado sobre facturas A/B de ventas con alícuota del 21%.', total: datosReporte.impuestos.ventas21, filas: soloMovimientos((m) => m.tipo === 'venta' && (m.detallesPago?.items || []).some((item) => String(item.iva ?? item.alicuotaIva ?? '').replace(',', '.') === '21')) },
       ivaVentas105: { titulo: 'Detalle de IVA ventas 10,5%', explicacion: 'IVA débito fiscal calculado sobre facturas A/B de ventas con alícuota del 10,5%.', total: datosReporte.impuestos.ventas105, filas: soloMovimientos((m) => m.tipo === 'venta' && (m.detallesPago?.items || []).some((item) => String(item.iva ?? item.alicuotaIva ?? '').replace(',', '.') === '10.5')) },
-      ivaCompras21: { titulo: 'Detalle de IVA compras 21%', explicacion: 'IVA crédito fiscal informado en pedidos y compras del período.', total: datosReporte.impuestos.compras21, filas: (pedidosCompra || []).filter((p) => Number(p.iva21 || 0) > 0).map((p) => ({ fecha: p.fechaComprobante || p.fechaPedido || p.fechaCreacion, tipo: 'Compra', descripcion: `Pedido de compra PC-${p.numero || '000000'}`, medio: 'Proveedor', importe: Number(p.iva21 || 0), signo: '+', usuario: p.proveedor || '-' })) },
-      ivaCompras105: { titulo: 'Detalle de IVA compras 10,5%', explicacion: 'IVA crédito fiscal informado en pedidos y compras del período.', total: datosReporte.impuestos.compras105, filas: (pedidosCompra || []).filter((p) => Number(p.iva105 || 0) > 0).map((p) => ({ fecha: p.fechaComprobante || p.fechaPedido || p.fechaCreacion, tipo: 'Compra', descripcion: `Pedido de compra PC-${p.numero || '000000'}`, medio: 'Proveedor', importe: Number(p.iva105 || 0), signo: '+', usuario: p.proveedor || '-' })) }
+      ivaCompras21: { titulo: 'Detalle de IVA compras 21%', explicacion: 'IVA crédito fiscal de las facturas A recibidas en el período.', total: datosReporte.impuestos.compras21, filas: filasLibroCompras('iva21') },
+      ivaCompras105: { titulo: 'Detalle de IVA compras 10,5%', explicacion: 'IVA crédito fiscal de las facturas A recibidas en el período.', total: datosReporte.impuestos.compras105, filas: filasLibroCompras('iva105') },
+      ...Object.fromEntries([...IMPUESTOS_COMPRA, ['comprasExentas', 'Compras exentas']].map(([campo, nombre]) => [`compra_${campo}`, { titulo: `Detalle de ${nombre.toLowerCase()}`, explicacion: 'Importes de las facturas de compra recibidas en el período.', total: datosReporte.impuestos[campo], filas: filasLibroCompras(campo === 'comprasExentas' ? 'exento' : campo) }]))
     });
     const detalle = definiciones[clave];
     return detalle ? { ...detalle, periodo, clave } : null;
@@ -15968,7 +16097,7 @@ function AppInterna() {
         const ivaRegistrado = Math.max(0, parseNumeroBasico(pedido?.iva21)) + Math.max(0, parseNumeroBasico(pedido?.iva105));
         const ivaCargadoAMano = Boolean(pedido?.ivaManual21 || pedido?.ivaManual105);
         const faltaIva = !ivaCargadoAMano && ivaRegistrado < 0.01 && ivaImplicito > 0.01;
-        const extrasCompra = Math.max(0, parseNumeroBasico(pedido?.ingresosBrutos)) + Math.max(0, parseNumeroBasico(pedido?.flete)) + parseNumeroConSigno(pedido?.ajusteMonto);
+        const extrasCompra = sumarImpuestosCompra(pedido) + Math.max(0, parseNumeroBasico(pedido?.flete)) + parseNumeroConSigno(pedido?.ajusteMonto);
         const totalGuardado = Math.max(0, parseNumeroBasico(pedido?.totalEstimado) || 0);
         const monto = esCompraDirecta
           ? (faltaIva
@@ -16003,7 +16132,7 @@ function AppInterna() {
           ajusteMonto: parseNumeroConSigno(pedido?.ajusteMonto),
           iva21: faltaIva || (!esCompraDirecta && ivaRegistrado <= 0.01) ? ivaPorTasa.iva21 : Math.max(0, parseNumeroBasico(pedido?.iva21)),
           iva105: faltaIva || (!esCompraDirecta && ivaRegistrado <= 0.01) ? ivaPorTasa.iva105 : Math.max(0, parseNumeroBasico(pedido?.iva105)),
-          ingresosBrutos: Math.max(0, parseNumeroBasico(pedido?.ingresosBrutos)),
+          ...leerImpuestosCompra(pedido),
           flete: Math.max(0, parseNumeroBasico(pedido?.flete)),
           impuestoProvincial: parseNumeroBasico(pedido?.detalleRecepcion?.impuestoProvincial),
           otrosImpuestos: parseNumeroBasico(pedido?.detalleRecepcion?.otrosImpuestos),
@@ -18369,50 +18498,18 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     });
   };
 
-  const cerrarModalItemServicioPuntoVenta = () => {
-    setModalItemServicioPuntoVentaAbierto(false);
-    setBusquedaItemServicioPuntoVenta('');
-    setProductosItemServicioPuntoVentaSeleccionados([]);
-    setCantidadesItemServicioPuntoVenta({});
-    setManoObraItemServicioPuntoVenta('');
-  };
+  const cerrarModalItemServicioPuntoVenta = () => { setModalItemServicioPuntoVentaAbierto(false); setServicioEnEdicion(null); };
 
-  const agregarItemServicioPuntoVenta = () => {
-    const seleccionados = (productos || []).filter((producto) => productosItemServicioPuntoVentaSeleccionados.includes(producto?.id));
-    if (!seleccionados.length) {
-      notificarSistema('Seleccioná al menos un producto del inventario.', { tipo: 'warning', titulo: 'Productos requeridos' });
-      return;
-    }
-    const componentesServicio = seleccionados.map((producto) => ({
-      productoId: producto.id,
-      codigo: textoSeguroTrim(producto.codigo, ''),
-      descripcion: textoSeguroTrim(producto.descripcion, 'Producto'),
-      cantidad: 1,
-      precio: Math.max(0, obtenerPrecioVentaProductoActualizado(producto) || 0),
-      unidad: textoSeguroTrim(producto.unidad, 'unid')
-    })).map((componente) => ({
-      ...componente,
-      cantidad: Math.max(0.01, parseNumeroBasico(cantidadesItemServicioPuntoVenta[componente.productoId]) || 1)
-    }));
-    const precioProductos = componentesServicio.reduce((total, componente) => total + componente.precio * componente.cantidad, 0);
-    const manoObra = Math.max(0, parseNumeroBasico(manoObraItemServicioPuntoVenta) || 0);
-    const itemServicio = {
-      ...crearItemPuntoVentaVacio(),
-      codigo: 'SERVICIO',
-      descripcion: componentesServicio.map((componente) => componente.descripcion).join(' + '),
-      cantidad: '1',
-      unidad: 'servicio',
-      precio: normalizarPrecioPuntoVenta(precioProductos + manoObra),
-      descuento: '0',
-      esItemServicio: true,
-      componentesServicio,
-      precioProductos,
-      manoObraPesos: manoObra
+  const guardarItemServicioPuntoVenta = ({ lineas, manoObra, enProductos, total, descripcion }) => {
+    // El servicio lleva el IVA de sus productos si es uno solo; si no, el general.
+    const ivas = [...new Set(lineas.map((l) => textoSeguroTrim((productos || []).find((p) => p.id === l.productoId)?.iva, 'sin_iva')))];
+    const datos = {
+      codigo: 'SERVICIO', descripcion, precio: normalizarPrecioPuntoVenta(total), iva: ivas.length === 1 ? ivas[0] : '21',
+      esItemServicio: true, componentesServicio: lineas, precioProductos: enProductos, manoObraPesos: manoObra
     };
-    setFormPuntoVenta((prev) => {
-      const items = (prev.items || []).filter((item) => item?.descripcion || item?.codigo || parseNumeroBasico(item?.precio));
-      return { ...prev, items: [...items, itemServicio] };
-    });
+    setFormPuntoVenta((prev) => (servicioEnEdicion
+      ? { ...prev, items: prev.items.map((item) => (item.id === servicioEnEdicion.id ? { ...item, ...datos, iva: item.iva || datos.iva } : item)) }
+      : { ...prev, items: [...(prev.items || []).filter((item) => !renglonVacioPuntoVenta(item)), { ...crearItemPuntoVentaVacio(), cantidad: '1', unidad: 'unid', descuento: '0', ...datos }] }));
     cerrarModalItemServicioPuntoVenta();
   };
 
@@ -18457,7 +18554,9 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
   const sumarImpactoStockPuntoVenta = (impactos, item = {}, multiplicador = 0, visitados = new Set()) => {
     if (!multiplicador) return;
     if (item?.esItemServicio && Array.isArray(item?.componentesServicio)) {
-      item.componentesServicio.forEach((componente) => sumarImpactoStockPuntoVenta(impactos, componente, multiplicador, visitados));
+      // Dos servicios iguales descuentan dos veces cada producto.
+      const veces = Math.max(0, parseNumeroBasico(item?.cantidad ?? 1) || 0);
+      item.componentesServicio.forEach((componente) => sumarImpactoStockPuntoVenta(impactos, { ...componente, cantidad: veces * (parseNumeroBasico(componente?.cantidad) || 0) }, multiplicador, visitados));
       return;
     }
     const producto = obtenerProductoParaImpactoStockPuntoVenta(item);
@@ -19404,7 +19503,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     const sumarVenta = (item, cantidad, visitados = []) => {
       if (!cantidad) return;
       if (item?.esItemServicio && Array.isArray(item?.componentesServicio)) {
-        item.componentesServicio.forEach((c) => sumarVenta(c, Math.sign(cantidad) * (parseNumeroBasico(c?.cantidad) || 0), visitados));
+        item.componentesServicio.forEach((c) => sumarVenta(c, cantidad * (parseNumeroBasico(c?.cantidad) || 0), visitados));
         return;
       }
       const producto = buscar(item);
@@ -24943,10 +25042,30 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         ['IVA débito (ventas)', '10,5%', numeroParaPlanilla(r.impuestos.ventas105)],
         ['IVA crédito (compras)', '21%', numeroParaPlanilla(r.impuestos.compras21)],
         ['IVA crédito (compras)', '10,5%', numeroParaPlanilla(r.impuestos.compras105)],
-        ['Saldo de IVA', 'Total', numeroParaPlanilla(r.impuestos.totalVentas - r.impuestos.totalCompras)]
+        ['Ventas exentas', 'Exento', numeroParaPlanilla(r.impuestos.ventasExentas)],
+        ['Compras exentas', 'Exento', numeroParaPlanilla(r.impuestos.comprasExentas)],
+        ['Compras no gravadas', '-', numeroParaPlanilla(r.impuestos.comprasNoGravadas)],
+        ...IMPUESTOS_COMPRA.map(([campo, nombre]) => [`${nombre} (compras)`, '-', numeroParaPlanilla(r.impuestos[campo])]),
+        ['Saldo de IVA (débito − crédito − percepción de IVA)', 'Total', numeroParaPlanilla(r.impuestos.saldoIva)]
       ];
     }
     return [['Sin datos']];
+  };
+
+  // Libro de compras del período: una fila por factura.
+  const COLUMNAS_LIBRO_COMPRAS = [['neto', 'Neto gravado'], ['exento', 'Exento'], ['noGravado', 'No gravado'], ['iva21', 'IVA 21%'], ['iva105', 'IVA 10,5%'], ...IMPUESTOS_COMPRA, ['flete', 'Flete'], ['total', 'Total']];
+  const exportarLibroCompras = () => {
+    const libro = XLSX.utils.book_new();
+    const filas = datosReporte.impuestos.libroCompras;
+    const redondear = (n) => Math.round(Number(n || 0) * 100) / 100;
+    const hoja = XLSX.utils.aoa_to_sheet([
+      ['Fecha', 'Comprobante', 'Proveedor', 'CUIT', ...COLUMNAS_LIBRO_COMPRAS.map(([, nombre]) => nombre)],
+      ...filas.map((x) => [formatearFecha(x.fecha), x.comprobante, x.proveedor, textoSeguroTrim((proveedores || []).find((prov) => normalizarTextoBusqueda(prov?.nombre) === normalizarTextoBusqueda(x.proveedor))?.cuit, ''), ...COLUMNAS_LIBRO_COMPRAS.map(([campo]) => redondear(x[campo]))]),
+      ['Total', '', '', '', ...COLUMNAS_LIBRO_COMPRAS.map(([campo]) => redondear(filas.reduce((acc, x) => acc + x[campo], 0)))]
+    ]);
+    hoja['!cols'] = [12, 28, 34, 16, ...COLUMNAS_LIBRO_COMPRAS.map(() => 18)].map((wch) => ({ wch }));
+    XLSX.utils.book_append_sheet(libro, hoja, 'Compras');
+    descargarArchivoTemporal(new File([XLSX.write(libro, { bookType: 'xlsx', type: 'array' })], `Libro de compras ${obtenerFechaInputLocal()}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   };
 
   const exportarReporteCsv = async () => {
@@ -25009,9 +25128,9 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       nota: reporteInventario.sinCosto > 0 ? `${reporteInventario.sinCosto} producto(s) con stock no tienen costo cargado: el capital real es mayor.` : ''
     };
     if (tipo === 'impuestos') return {
-      kpis: [['IVA ventas', r.impuestos.totalVentas, 'Débito fiscal'], ['IVA compras', r.impuestos.totalCompras, 'Crédito fiscal'], [r.impuestos.totalVentas >= r.impuestos.totalCompras ? 'IVA a pagar' : 'IVA a favor', Math.abs(r.impuestos.totalVentas - r.impuestos.totalCompras), 'Estimado']],
+      kpis: [['IVA ventas', r.impuestos.totalVentas, 'Débito fiscal'], ['IVA compras', r.impuestos.totalCompras, 'Crédito fiscal'], ['Percepción de IVA', r.impuestos.percepcionIva, 'Pago a cuenta'], [r.impuestos.saldoIva >= 0 ? 'IVA a pagar' : 'IVA a favor', Math.abs(r.impuestos.saldoIva), 'Estimado']],
       barras: { titulo: 'IVA de ventas y de compras', filas: [fila('Ventas (débito)', r.impuestos.totalVentas), fila('Compras (crédito)', r.impuestos.totalCompras)] },
-      nota: [r.impuestos.comprasExcluidas > 0 ? `${r.impuestos.comprasExcluidas} compra(s) quedaron afuera por no estar recibidas o no tener número o fecha de comprobante (${formatearDinero(r.impuestos.comprasExcluidasMonto)} de IVA).` : '', r.impuestos.ventasSinAlicuotaGuardada > 0 ? `${r.impuestos.ventasSinAlicuotaGuardada} ítem(s) vendidos no tenían alícuota guardada: se usó la del producto.` : '', 'Es una estimación para control interno.'].filter(Boolean).join(' ')
+      nota: [r.impuestos.comprasExcluidas > 0 ? `${r.impuestos.comprasExcluidas} compra(s) quedaron afuera por no estar recibidas o no tener número de comprobante (${formatearDinero(r.impuestos.comprasExcluidasMonto)} de IVA).` : '', r.impuestos.ventasSinAlicuotaGuardada > 0 ? `${r.impuestos.ventasSinAlicuotaGuardada} ítem(s) vendidos no tenían alícuota guardada: se usó la del producto.` : '', 'Es una estimación para control interno.'].filter(Boolean).join(' ')
     };
     return { kpis: [] };
   };
@@ -25437,7 +25556,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         formatearCantidad(cantidad),
         textoSeguroTrim(item?.unidad, 'unid'),
         formatearDinero(precio),
-        ivaItem === 'sin_iva' ? '-' : `${ivaItem}%`,
+        ivaItem === 'sin_iva' ? '-' : esIvaExento(ivaItem) ? 'Exento' : `${ivaItem.replace('.', ',')}%`,
         descuento > 0 ? `${formatearCantidad(descuento)}%` : '-',
         formatearDinero(subtotal)
       ];
@@ -31120,7 +31239,7 @@ function obtenerCategoriaProducto(producto) {
     if (fila) return { fila, codigo: textoSeguroTrim(fila[columnaCodigo], ''), producto: porCodigo.get(clave(fila)) };
     return { fila: filas.find(conPrecio) || null, codigo: '', producto: null };
   };
-  const textoIva = (iva = '') => ({ 21: '21%', 10.5: '10,5%', sin_iva: 'Sin IVA' }[String(iva)] || '');
+  const textoIva = (iva = '') => ({ 21: '21%', 10.5: '10,5%', sin_iva: 'Sin IVA', exento: 'Exento' }[String(iva)] || '');
 
   // Productos de la lista que se compran por rollo o paquete y, comparando con el
   // costo que ya tienen, si el precio parece ser por el rollo o por el metro.
@@ -31553,7 +31672,7 @@ function obtenerCategoriaProducto(producto) {
         // IVA normalizado a los valores del sistema ('21', '10.5', 'sin_iva');
         // antes se guardaba el texto tal cual («21%», «IVA 10,5») en el producto.
         const ivaTexto = normalizarTextoBusqueda(ivaRaw);
-        const ivaNormalizado = !ivaRaw ? '' : (ivaTexto.includes('10') ? '10.5' : (ivaTexto.includes('21') ? '21' : (/exent|sin|no grav|^0([.,]0+)?\s*%?$/.test(ivaTexto) ? 'sin_iva' : '')));
+        const ivaNormalizado = !ivaRaw ? '' : (ivaTexto.includes('10') ? '10.5' : (ivaTexto.includes('21') ? '21' : (/exent/.test(ivaTexto) ? 'exento' : /sin|no grav|^0([.,]0+)?\s*%?$/.test(ivaTexto) ? 'sin_iva' : '')));
         const iva = ivaNormalizado || (producto?.iva || '21');
         // Un precio en 0 o vacío no borra el costo que ya tenía el producto.
         const costoValido = costoArchivo !== null && costoArchivo > 0;
@@ -33108,7 +33227,10 @@ function obtenerCategoriaProducto(producto) {
       const codigo = relacionado?.codigo || relacionado?.codigoInterno || fila.codigo || codigoNuevo();
       codigosUsados.add(normalizarCodigoParaComparar(codigo));
       const tasaIva = fila.iva !== '' && fila.iva !== undefined ? Number(fila.iva) : (Number(relacionado?.iva) || 21);
-      const { valor: valorCosto, ivaItem, columna } = costoSegunColumnaImportada(fila, tasaIva);
+      const importado = costoSegunColumnaImportada(fila, tasaIva);
+      const { valor: valorCosto, columna } = importado;
+      // Sin IVA en el Excel manda el del producto: exento o sin IVA no pasan a 21%.
+      const ivaItem = (fila.iva === '' || fila.iva === undefined) && relacionado ? alicuotaItemNuevoCompra(relacionado) : importado.ivaItem;
       if (columna === 'sin_iva') columnasSinIva += 1;
       if (columna === 'con_iva') columnasConIva += 1;
       const costoFinal = valorCosto === null || valorCosto === undefined ? '' : String(Math.round(Number(valorCosto) * 10000) / 10000);
@@ -33325,7 +33447,7 @@ function obtenerCategoriaProducto(producto) {
     setPedidoCompraAjusteMonto('');
     setPedidoCompraIva21('');
     setPedidoCompraIva105('');
-    setPedidoCompraIngresosBrutos('');
+    setImpuestosCompra({});
     setPedidoCompraFlete('');
     setModalActivo('pedido_compra');
   };
@@ -33364,7 +33486,7 @@ function obtenerCategoriaProducto(producto) {
     setPedidoCompraAjusteMonto('');
     setPedidoCompraIva21('');
     setPedidoCompraIva105('');
-    setPedidoCompraIngresosBrutos('');
+    setImpuestosCompra({});
     setPedidoCompraFlete('');
     setModalActivo('pedido_compra');
   };
@@ -33409,7 +33531,7 @@ function obtenerCategoriaProducto(producto) {
     };
     setPedidoCompraIva21(pedido?.ivaManual21 ? formatearIvaGuardado(pedido?.iva21) : '');
     setPedidoCompraIva105(pedido?.ivaManual105 ? formatearIvaGuardado(pedido?.iva105) : '');
-    setPedidoCompraIngresosBrutos(pedido?.ingresosBrutos ?? '');
+    setImpuestosCompra(Object.fromEntries(Object.entries(leerImpuestosCompra(pedido)).map(([campo, n]) => [campo, n > 0 ? String(n) : ''])));
     setPedidoCompraFlete(pedido?.flete ?? '');
     setIncluirImagenPedidoCompraPdf(Boolean(pedido?.incluirImagenes));
     setMostrarPrecioUnitarioPedidoCompraPdf(pedido?.mostrarPrecioUnitario !== false);
@@ -33491,7 +33613,7 @@ function obtenerCategoriaProducto(producto) {
     setPedidoCompraAjusteMonto('');
     setPedidoCompraIva21('');
     setPedidoCompraIva105('');
-    setPedidoCompraIngresosBrutos('');
+    setImpuestosCompra({});
     setPedidoCompraFlete('');
     setPedidoOrigenRecepcion(pedido);
     setModalActivo('pedido_compra');
@@ -33980,6 +34102,7 @@ function obtenerCategoriaProducto(producto) {
       const producto = item?.productoId ? (productos || []).find((p) => p.id === item.productoId) : null;
       const ivaProducto = String(producto?.iva ?? '');
       if (ivaProducto === 'sin_iva' || ivaProducto === '0') return item;
+      if (esIvaExento(ivaProducto)) return normalizarItemPedidoCompra({ ...item, iva: 'exento' });
       return normalizarItemPedidoCompra({ ...item, iva: ivaProducto === '10.5' ? '10.5' : '21' });
     }));
   };
@@ -33990,6 +34113,7 @@ function obtenerCategoriaProducto(producto) {
     if (compraDirectaActiva && modoIvaCompra === 'sin_iva') return '';
     const iva = String(producto?.iva ?? '');
     if (iva === 'sin_iva' || iva === '0') return '';
+    if (esIvaExento(iva)) return 'exento';
     return iva === '10.5' ? '10.5' : '21';
   };
 
@@ -34201,6 +34325,19 @@ function obtenerCategoriaProducto(producto) {
       });
       return;
     }
+    if (compraDirectaActiva && !opciones?.confirmarPrecios && !opciones?.gananciaMapa) {
+      const fiscal = leerCompraFiscal({ tipoComprobanteProveedor: compraDirectaTipoComprobante, numeroComprobanteProveedor: compraDirectaNumeroComprobante });
+      const soloDigitos = (texto) => String(texto || '').split(/[-\s]+/).map((parte) => parte.replace(/\D/g, '').replace(/^0+/, '')).filter(Boolean).join('-');
+      const numero = soloDigitos(fiscal.numero);
+      const repetida = numero && (pedidosCompra || []).find((p) => {
+        if (p.id === pedidoCompraEditandoId) return false;
+        const otra = leerCompraFiscal(p);
+        return normalizarTextoBusqueda(otra.proveedor) === normalizarTextoBusqueda(proveedorPrincipalCompra) && normalizarTextoBusqueda(otra.tipo) === normalizarTextoBusqueda(fiscal.tipo) && soloDigitos(otra.numero) === numero;
+      });
+      if (repetida && !(await confirmarSistema(`${[fiscal.tipo, fiscal.numero].filter(Boolean).join(' ')} de ${proveedorPrincipalCompra} ya está cargada en la compra PC-${textoSeguroTrim(repetida.numero, '')} del ${formatearFecha(repetida.fechaPedido || repetida.fechaCreacion)}. Si la cargás otra vez, se duplican la deuda y el stock.`, { tipo: 'warning', titulo: 'Comprobante repetido', textoAceptar: 'Cargar igual' }))) return;
+      if (fiscal.signo < 0 && !(await confirmarSistema('Desde esta ventana, una nota de crédito suma mercadería y deuda igual que una factura. En el reporte de impuestos sí resta. ¿La cargás así?', { tipo: 'warning', titulo: 'Nota de crédito', textoAceptar: 'Cargar así' }))) return;
+      if (fiscal.daCredito && !numero && !(await confirmarSistema('Es una factura A y no tiene número. Sin el número, el IVA y las percepciones no entran en el reporte de impuestos.', { tipo: 'warning', titulo: 'Falta el número', textoAceptar: 'Registrar sin número', textoCancelar: 'Completar' }))) return;
+    }
     // Corrección de una compra ya recibida: primero se resuelven las dudas y
     // recién después se escribe. Al volver de «Revisar precios» no se repiten.
     const compraAnterior = pedidoCompraEditandoId ? (pedidosCompra || []).find((p) => p.id === pedidoCompraEditandoId) || null : null;
@@ -34289,14 +34426,14 @@ function obtenerCategoriaProducto(producto) {
     const iva105 = compraDirectaActiva
       ? obtenerIvaCompraDirecta(filas, '10.5')
       : (pedidoCompraEditandoId ? Math.max(0, parseNumeroBasico(pedidoCompraIva105)) : 0);
-    const ingresosBrutos = Math.max(0, parseNumeroConSigno(pedidoCompraIngresosBrutos));
+    const impuestosFactura = leerImpuestosCompra(impuestosCompra);
     // El flete se conserva informado para el cálculo posterior del precio
     // final, pero no forma parte del importe de una compra directa/remito.
     const flete = Math.max(0, parseNumeroConSigno(pedidoCompraFlete));
     // El subtotal de cada ítem ya está sin IVA (se descuenta por ítem si
     // corresponde), así que el IVA siempre se suma aparte para el total.
     const ivaSeSumaAlTotal = compraDirectaActiva;
-    const totalEstimado = Math.max(0, subtotalBase + (ivaSeSumaAlTotal ? iva21 + iva105 : 0) + ingresosBrutos + flete + ajusteMonto);
+    const totalEstimado = Math.round(Math.max(0, subtotalBase + (ivaSeSumaAlTotal ? iva21 + iva105 : 0) + sumarImpuestosCompra(impuestosFactura) + flete + ajusteMonto) * 100) / 100;
     // Los productos nuevos (ítems "+ Manual") se crean ya con la cantidad
     // comprada como stock: después no se los puede encontrar en el listado
     // local de productos (todavía no llegó la actualización de Firestore), así
@@ -34450,14 +34587,15 @@ function obtenerCategoriaProducto(producto) {
       descuentoPorcentaje,
       descuentoMonto,
       ajusteMonto,
-      iva21,
-      iva105,
+      iva21: Math.round(iva21 * 100) / 100,
+      iva105: Math.round(iva105 * 100) / 100,
       ...(compraDirectaActiva ? { modoIvaCompra } : {}),
       ivaManual21: textoSeguroTrim(pedidoCompraIva21, '') !== '',
       ivaManual105: textoSeguroTrim(pedidoCompraIva105, '') !== '',
       preciosSinIva: Boolean(ivaSeSumaAlTotal),
       ivaIncluidoEnTotal: Boolean(ivaSeSumaAlTotal),
-      ingresosBrutos,
+      ...impuestosFactura,
+      importeExento: Math.round(filas.reduce((acc, item) => (esIvaExento(item.iva) ? acc + Number(item.subtotal || 0) : acc), 0) * 100) / 100,
       flete,
       aplicarCondicionesProveedorCompra: false,
       aplicarDescuentoProveedorCompra: false,
@@ -35399,10 +35537,10 @@ function obtenerCategoriaProducto(producto) {
         lineasResumen.push(['Subtotal neto', subtotalNeto]);
         if (r.iva21 > 0.004) lineasResumen.push(['IVA 21%', r.iva21]);
         if (r.iva105 > 0.004) lineasResumen.push(['IVA 10,5%', r.iva105]);
-        if (r.ingresosBrutos > 0.004) lineasResumen.push(['Ingresos Brutos', r.ingresosBrutos]);
+        IMPUESTOS_COMPRA.forEach(([campo, nombre]) => { if (r[campo] > 0.004) lineasResumen.push([nombre, r[campo]]); });
         if (r.flete > 0.004) lineasResumen.push(['Flete', r.flete]);
         if (Math.abs(r.ajuste || 0) > 0.004) lineasResumen.push(['Ajuste', r.ajuste]);
-        const calculado = subtotalNeto + (r.iva21 || 0) + (r.iva105 || 0) + (r.ingresosBrutos || 0) + (r.flete || 0) + (r.ajuste || 0);
+        const calculado = subtotalNeto + (r.iva21 || 0) + (r.iva105 || 0) + sumarImpuestosCompra(r) + (r.flete || 0) + (r.ajuste || 0);
         total = Math.max(0, r.total > 0 ? r.total : calculado);
       }
       if (cursorResumenY + (lineasResumen.length * 5.5) > 272) {
@@ -35489,7 +35627,7 @@ function obtenerCategoriaProducto(producto) {
       resumenImpuestos: compraDirectaActiva ? {
         iva21: obtenerIvaCompraDirecta(itemsPedidoCompra, '21'),
         iva105: obtenerIvaCompraDirecta(itemsPedidoCompra, '10.5'),
-        ingresosBrutos: Math.max(0, parseNumeroConSigno(pedidoCompraIngresosBrutos)),
+        ...leerImpuestosCompra(impuestosCompra),
         flete: Math.max(0, parseNumeroConSigno(pedidoCompraFlete)),
         ajuste: 0,
         total: 0
@@ -38490,14 +38628,14 @@ function obtenerCategoriaProducto(producto) {
               const neto = filas.reduce((acc, item) => acc + (item.subtotal || 0), 0);
               const iva21 = filas.length ? obtenerIvaCompraDirecta(filas, '21') : 0;
               const iva105 = filas.length ? obtenerIvaCompraDirecta(filas, '10.5') : 0;
-              const percepciones = Math.max(0, parseNumeroConSigno(pedidoCompraIngresosBrutos));
+              const percepciones = sumarImpuestosCompra(impuestosCompra);
               const flete = Math.max(0, parseNumeroConSigno(pedidoCompraFlete));
               const ajuste = parseNumeroConSigno(pedidoCompraAjusteMonto);
-              const borrador = { proveedor: proveedorCompraSeleccionado, items: items.map((item) => ({ ...item, imagen: '' })), modoIva: modoIvaCompra, metodo: compraDirectaMetodoPago, tipo: compraDirectaTipoComprobante, numero: compraDirectaNumeroComprobante, fecha: pedidoCompraFechaPedido, recepcion: pedidoCompraFechaRecepcion, notas: pedidoCompraNotas, flete: pedidoCompraFlete, percepciones: pedidoCompraIngresosBrutos, iva21Texto: pedidoCompraIva21, iva105Texto: pedidoCompraIva105, stock: compraImpactaInventario, modoPrecio: modoActualizacionPrecioCompra };
+              const borrador = { proveedor: proveedorCompraSeleccionado, items: items.map((item) => ({ ...item, imagen: '' })), modoIva: modoIvaCompra, metodo: compraDirectaMetodoPago, tipo: compraDirectaTipoComprobante, numero: compraDirectaNumeroComprobante, fecha: pedidoCompraFechaPedido, recepcion: pedidoCompraFechaRecepcion, notas: pedidoCompraNotas, flete: pedidoCompraFlete, impuestos: impuestosCompra, iva21Texto: pedidoCompraIva21, iva105Texto: pedidoCompraIva105, stock: compraImpactaInventario, modoPrecio: modoActualizacionPrecioCompra };
               return {
                 abierta: modalActivo === 'pedido_compra' && Boolean(compraDirectaActiva), items, importes: Object.fromEntries(items.map((item) => [item.id, (parseNumeroBasico(item.cantidad) || 0) * (parseNumeroBasico(item.costoFacturaBruto ?? item.costoPesos) || 0) * (1 - Math.min(100, Math.max(0, parseNumeroBasico(item.descuento) || 0)) / 100)])),
                 neto, iva21, iva105, percepciones, flete, ajuste, total: filas.length ? Math.max(0, neto + iva21 + iva105 + percepciones + flete + ajuste) : 0,
-                percepcionesTexto: pedidoCompraIngresosBrutos, fleteTexto: pedidoCompraFlete, vencimiento: pedidoCompraVencimiento,
+                percepciones, fleteTexto: pedidoCompraFlete, vencimiento: pedidoCompraVencimiento,
                 anticipos: obtenerAnticiposDisponiblesCompra(proveedorCompraSeleccionado), anticiposPuestos: anticiposVincularCompra,
                 precios: vistaPreviaPreciosCompra, nuevos: vistaPreviaGananciaNuevos, ...borrador, items, borrador, huella: JSON.stringify(borrador)
               };
@@ -38624,7 +38762,7 @@ function obtenerCategoriaProducto(producto) {
               setProveedorCompraSeleccionado(borrador.proveedor || ''); setItemsPedidoCompra(borrador.items || []); setModoIvaCompra(borrador.modoIva === 'mas_iva' ? 'mas_iva' : 'incluido');
               setCompraDirectaMetodoPago(borrador.metodo || 'cuenta_corriente'); setCompraDirectaTipoComprobante(borrador.tipo || ''); setCompraDirectaNumeroComprobante(borrador.numero || '');
               setPedidoCompraFechaPedido(borrador.fecha || obtenerFechaInputLocal()); setPedidoCompraFechaRecepcion(borrador.recepcion || obtenerFechaInputLocal()); setPedidoCompraNotas(borrador.notas || '');
-              setPedidoCompraFlete(borrador.flete || ''); setPedidoCompraIngresosBrutos(borrador.percepciones || ''); setPedidoCompraIva21(borrador.iva21Texto || ''); setPedidoCompraIva105(borrador.iva105Texto || ''); setCompraImpactaInventario(borrador.stock !== false); setModoActualizacionPrecioCompra(borrador.modoPrecio || 'siempre');
+              setPedidoCompraFlete(borrador.flete || ''); setImpuestosCompra(borrador.impuestos || (borrador.percepciones ? { ingresosBrutos: borrador.percepciones } : {})); setPedidoCompraIva21(borrador.iva21Texto || ''); setPedidoCompraIva105(borrador.iva105Texto || ''); setCompraImpactaInventario(borrador.stock !== false); setModoActualizacionPrecioCompra(borrador.modoPrecio || 'siempre');
             },
             compraRetomar: () => setModalActivo('pedido_compra'),
             compraSuspender: () => { setVistaPreviaPreciosCompra(null); setVistaPreviaGananciaNuevos(null); setModalActivo((prev) => (prev === 'pedido_compra' ? null : prev)); },
@@ -38644,7 +38782,7 @@ function obtenerCategoriaProducto(producto) {
               agregarItemManualPedidoCompra();
               setItemsPedidoCompra((prev) => prev.map((item, i) => (i === prev.length - 1 ? { ...item, descripcion: v.descripcion.trim(), cantidad: v.cantidad, costo: v.costo, costoPesos: v.costo, costoBaseCompraPesos: v.costo, costoFacturaBruto: v.costo, descuento: v.descuento, iva: v.iva } : item)));
             },
-            compraDato: (campo, valor) => ({ metodo: setCompraDirectaMetodoPago, tipo: setCompraDirectaTipoComprobante, numero: setCompraDirectaNumeroComprobante, fecha: setPedidoCompraFechaPedido, recepcion: setPedidoCompraFechaRecepcion, modoPrecio: setModoActualizacionPrecioCompra, stock: setCompraImpactaInventario, percepciones: setPedidoCompraIngresosBrutos, iva21Texto: setPedidoCompraIva21, iva105Texto: setPedidoCompraIva105, flete: setPedidoCompraFlete, notas: setPedidoCompraNotas, vencimiento: (v) => { vencimientoCompraManualRef.current = true; setPedidoCompraVencimiento(v); } })[campo](valor),
+            compraDato: (campo, valor) => ({ metodo: setCompraDirectaMetodoPago, tipo: setCompraDirectaTipoComprobante, numero: setCompraDirectaNumeroComprobante, fecha: setPedidoCompraFechaPedido, recepcion: setPedidoCompraFechaRecepcion, modoPrecio: setModoActualizacionPrecioCompra, stock: setCompraImpactaInventario, ...Object.fromEntries(IMPUESTOS_COMPRA.map(([clave]) => [clave, (v) => ponerImpuestoCompra(clave, v)])), iva21Texto: setPedidoCompraIva21, iva105Texto: setPedidoCompraIva105, flete: setPedidoCompraFlete, notas: setPedidoCompraNotas, vencimiento: (v) => { vencimientoCompraManualRef.current = true; setPedidoCompraVencimiento(v); } })[campo](valor),
             compraAnticipo: (id) => setAnticiposVincularCompra((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])),
             compraPrecio: (i) => setVistaPreviaPreciosCompra((prev) => prev.map((c, k) => (k === i ? { ...c, seleccionado: !c.seleccionado } : c))),
             compraGanancia: actualizarGananciaNuevoItemCompra,
@@ -39815,7 +39953,7 @@ function obtenerCategoriaProducto(producto) {
                                   <p className="text-xl font-black text-emerald-700">{costoProveedorTexto}</p>
                                   {fila.costoPesos > 0 && (
                                     <p className="text-[10px] font-bold text-slate-500">
-                                      En pesos · {fila.ivaProducto === 'sin_iva' ? 'sin IVA' : 'IVA incluido'} · cotización actual
+                                      En pesos · {['sin_iva', 'exento'].includes(fila.ivaProducto) ? 'sin IVA' : 'IVA incluido'} · cotización actual
                                     </p>
                                   )}
                                   <p className="text-[10px] font-bold text-slate-500">
@@ -41007,7 +41145,7 @@ function obtenerCategoriaProducto(producto) {
                                       ) : (
                                         <div>
                                           <ul>{(mov.items || []).map((item, i) => <li key={i}><span>{formatearCantidad(item.cantidad)} {textoSeguroTrim(item.unidad, 'unid')} · {textoSeguroTrim(item.descripcion, 'Ítem')}</span><b>{formatearDinero(item.subtotal || 0)}</b></li>)}
-                                            {[['IVA 21%', mov.iva21], ['IVA 10,5%', mov.iva105], ['Ingresos Brutos', mov.ingresosBrutos], ['Flete', mov.flete], ['Ajuste', mov.ajusteMonto]].filter(([, n]) => Math.abs(Number(n || 0)) > 0.009).map(([nombre, n]) => <li key={nombre}><span>{nombre}</span><b>{formatearDinero(n)}</b></li>)}</ul>
+                                            {[['IVA 21%', mov.iva21], ['IVA 10,5%', mov.iva105], ...IMPUESTOS_COMPRA.map(([campo, nombre]) => [nombre, mov[campo]]), ['Flete', mov.flete], ['Ajuste', mov.ajusteMonto]].filter(([, n]) => Math.abs(Number(n || 0)) > 0.009).map(([nombre, n]) => <li key={nombre}><span>{nombre}</span><b>{formatearDinero(n)}</b></li>)}</ul>
                                           <p>Pedida el {formatearFecha(mov.fechaPedido)}{mov.fechaRecepcion ? `, recibida el ${formatearFecha(mov.fechaRecepcion)}` : ''}.{(mov.pagosAplicados || []).length ? ` Pagos: ${mov.pagosAplicados.map((pago) => `${formatearFecha(pago.fecha)} ${formatearDinero(pago.monto || 0)}`).join(' · ')}.` : ''}</p>
                                         </div>
                                       )}
@@ -43187,16 +43325,19 @@ function obtenerCategoriaProducto(producto) {
                 <div className="space-y-5">
                   <div className="sf-rep-intro">
                     <h2 className="text-lg font-black text-orange-900">Balance de IVA e impuestos</h2>
-                    <p className="text-xs font-bold text-orange-700 mt-1">Facturas A/B de ventas y compras dentro del período seleccionado. El IVA crédito solo cuenta pedidos de compra marcados como recibidos y con número de comprobante cargado.</p>
+                    <p className="text-xs font-bold text-orange-700 mt-1">Ventas con factura A o B y compras recibidas con factura dentro del período. El IVA de compras es crédito solo con factura A y número cargado.</p>
                   </div>
-                  {(datosReporte.impuestos.comprasExcluidas > 0 || datosReporte.impuestos.ventasSinAlicuotaGuardada > 0) && (
+                  {(datosReporte.impuestos.comprasExcluidas > 0 || datosReporte.impuestos.comprasSinCredito > 0 || datosReporte.impuestos.ventasSinAlicuotaGuardada > 0) && (
                     <div className="sf-rep-alerta">
                       <AlertCircle size={18} className="shrink-0" />
                       <div>
                         <p className="font-black">Hay comprobantes que quedaron fuera de este cálculo.</p>
                         <ul>
                           {datosReporte.impuestos.comprasExcluidas > 0 && (
-                            <li>{datosReporte.impuestos.comprasExcluidas} pedido(s) de compra con {formatearDinero(datosReporte.impuestos.comprasExcluidasMonto)} de IVA no se computaron porque todavía no están en estado "Recibido" o les falta el número de comprobante{datosReporte.impuestos.comprasSinFechaComprobante > 0 ? ` (${datosReporte.impuestos.comprasSinFechaComprobante} además sin fecha de comprobante)` : ''}. Completalos en Proveedores › Pedidos de compra.</li>
+                            <li>{datosReporte.impuestos.comprasExcluidas} compra(s) con {formatearDinero(datosReporte.impuestos.comprasExcluidasMonto)} de IVA no se cuentan: no están recibidas o les falta el número de comprobante. Se completa desde Pedidos, corrigiendo la compra.</li>
+                          )}
+                          {datosReporte.impuestos.comprasSinCredito > 0 && (
+                            <li>{datosReporte.impuestos.comprasSinCredito} compra(s) con {formatearDinero(datosReporte.impuestos.comprasSinCreditoMonto)} de IVA están cargadas con remito o sin comprobante. Si tenés la factura A, corregí el tipo y el número para sumarlas.</li>
                           )}
                           {datosReporte.impuestos.ventasSinAlicuotaGuardada > 0 && (
                             <li>{datosReporte.impuestos.ventasSinAlicuotaGuardada} ítem(s) vendidos no tienen la alícuota guardada en el comprobante: se usó la que el producto tiene hoy, que pudo cambiar después de la venta.</li>
@@ -43212,16 +43353,39 @@ function obtenerCategoriaProducto(producto) {
                     <WidgetCard titulo="IVA compras 10,5%" monto={datosReporte.impuestos.compras105} icono={Truck} colorClase="text-emerald-600" onClick={() => mostrarDetalleIndicadorReporte('ivaCompras105')} />
                   </div>
                   <div className="sf-rep-card sf-rep-ivabox">
-                    <h3>Balance de IVA por alícuota</h3>
+                    <h3>Balance de IVA</h3>
                     <table>
-                      <thead><tr><th>Alícuota</th><th className="sf-r">IVA débito (ventas)</th><th className="sf-r">IVA crédito (compras)</th><th className="sf-r">Saldo</th></tr></thead>
+                      <thead><tr><th>Alícuota</th><th className="sf-r">Ventas (débito)</th><th className="sf-r">Compras (crédito)</th><th className="sf-r">Saldo</th></tr></thead>
                       <tbody>
                         <tr><td>21 %</td><td className="sf-r">{formatearDinero(datosReporte.impuestos.ventas21)}</td><td className="sf-r">{formatearDinero(datosReporte.impuestos.compras21)}</td><td className="sf-r">{formatearDinero(datosReporte.impuestos.ventas21 - datosReporte.impuestos.compras21)}</td></tr>
                         <tr><td>10,5 %</td><td className="sf-r">{formatearDinero(datosReporte.impuestos.ventas105)}</td><td className="sf-r">{formatearDinero(datosReporte.impuestos.compras105)}</td><td className="sf-r">{formatearDinero(datosReporte.impuestos.ventas105 - datosReporte.impuestos.compras105)}</td></tr>
+                        <tr><td>Percepción de IVA (a cuenta)</td><td className="sf-r">—</td><td className="sf-r">{formatearDinero(datosReporte.impuestos.percepcionIva)}</td><td className="sf-r">{formatearDinero(0 - datosReporte.impuestos.percepcionIva)}</td></tr>
                       </tbody>
-                      <tfoot><tr><td>Saldo IVA estimado</td><td className="sf-r">{formatearDinero(datosReporte.impuestos.totalVentas)}</td><td className="sf-r">{formatearDinero(datosReporte.impuestos.totalCompras)}</td><td className={`sf-r ${datosReporte.impuestos.totalVentas - datosReporte.impuestos.totalCompras > 0 ? 'sf-bad' : 'sf-ok'}`}>{formatearDinero(datosReporte.impuestos.totalVentas - datosReporte.impuestos.totalCompras)}</td></tr></tfoot>
+                      <tfoot><tr><td>{datosReporte.impuestos.saldoIva >= 0 ? 'IVA a pagar estimado' : 'IVA a favor estimado'}</td><td className="sf-r">{formatearDinero(datosReporte.impuestos.totalVentas)}</td><td className="sf-r">{formatearDinero(datosReporte.impuestos.totalCompras + datosReporte.impuestos.percepcionIva)}</td><td className={`sf-r ${datosReporte.impuestos.saldoIva > 0 ? 'sf-bad' : 'sf-ok'}`}>{formatearDinero(Math.abs(datosReporte.impuestos.saldoIva))}</td></tr></tfoot>
                     </table>
-                    <p className="sf-rep-note">Saldo positivo: IVA a pagar. Saldo negativo: saldo a favor. Las notas de crédito de Factura A/B restan IVA débito.</p>
+                    <p className="sf-rep-note">Las notas de crédito restan. Es una estimación para control interno: la liquidación la confirma tu contador.</p>
+                  </div>
+                  <div className="sf-rep-card sf-rep-ivabox">
+                    <h3>Exento y otros impuestos</h3>
+                    <table>
+                      <thead><tr><th>Concepto</th><th className="sf-r">Importe</th></tr></thead>
+                      <tbody>
+                        <tr><td>Ventas exentas</td><td className="sf-r">{formatearDinero(datosReporte.impuestos.ventasExentas)}</td></tr>
+                        {[['comprasExentas', 'Compras exentas'], ...IMPUESTOS_COMPRA].map(([campo, nombre]) => <tr key={campo}><td>{Math.abs(datosReporte.impuestos[campo]) > 0.009 ? <button type="button" className="sf-w-enlace" onClick={() => mostrarDetalleIndicadorReporte(`compra_${campo}`)}>{nombre}</button> : nombre}</td><td className="sf-r">{formatearDinero(datosReporte.impuestos[campo])}</td></tr>)}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="sf-rep-card sf-rep-ivabox">
+                    <div className="sf-rep-libro-cab"><h3>Libro de compras</h3><button type="button" className="sf-w-btn" disabled={!datosReporte.impuestos.libroCompras.length} onClick={exportarLibroCompras}><Download size={16} /> Excel</button></div>
+                    {!datosReporte.impuestos.libroCompras.length ? <p className="sf-rep-note">No hay facturas de compra recibidas y con número en este período.</p> : (
+                      <div className="sf-rep-libro">
+                        <table>
+                          <thead><tr><th>Fecha</th><th>Comprobante</th><th>Proveedor</th>{COLUMNAS_LIBRO_COMPRAS.map(([campo, nombre]) => <th key={campo} className="sf-r">{nombre}</th>)}</tr></thead>
+                          <tbody>{datosReporte.impuestos.libroCompras.map((x) => <tr key={x.id}><td>{formatearFecha(x.fecha)}</td><td>{x.comprobante}</td><td>{x.proveedor}</td>{COLUMNAS_LIBRO_COMPRAS.map(([campo]) => <td key={campo} className="sf-r">{Math.abs(x[campo]) > 0.009 ? formatearDinero(x[campo]) : '—'}</td>)}</tr>)}</tbody>
+                          <tfoot><tr><td colSpan={3}>Total</td>{COLUMNAS_LIBRO_COMPRAS.map(([campo]) => <td key={campo} className="sf-r">{formatearDinero(datosReporte.impuestos.libroCompras.reduce((acc, x) => acc + x[campo], 0))}</td>)}</tr></tfoot>
+                        </table>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -45255,7 +45419,7 @@ function obtenerCategoriaProducto(producto) {
                                     ? <>Código {ejemplo.codigo} de la lista → tu producto <b>{ejemplo.producto.descripcion}</b> · IVA de la ficha: {ivaFicha || 'sin cargar, se usa 21%'}</>
                                     : 'Ningún código de la lista coincide con tus productos. Ejemplo con el primer precio y 21% de IVA.'}</dt></div>
                                   <div><dt>Precio de lista</dt><dd>{formatoMonto(lista)}</dd></div>
-                                  {cfg.ivaIncluido && <div><dt>{alicuota === 'sin_iva' ? 'Producto sin IVA' : `IVA ${alicuota.replace('.', ',')}% (÷ ${String(1 + factorIvaLista(alicuota)).replace('.', ',')})`}</dt><dd>− {formatoMonto(lista - sinIva)}</dd></div>}
+                                  {cfg.ivaIncluido && <div><dt>{!factorIvaLista(alicuota) ? 'Producto sin IVA' : `IVA ${alicuota.replace('.', ',')}% (÷ ${String(1 + factorIvaLista(alicuota)).replace('.', ',')})`}</dt><dd>− {formatoMonto(lista - sinIva)}</dd></div>}
                                   {conProveedor && <div><dt>Descuento {textoDescuento(descuentos) || '(ninguno)'}</dt><dd>− {formatoMonto(sinIva - conDescuento)}</dd></div>}
                                   {neto - conDescuento > 0.004 && <div><dt>Gastos y flete {String(contado?.gastos).replace('.', ',')}% (del proveedor)</dt><dd>+ {formatoMonto(neto - conDescuento)}</dd></div>}
                                   <div className="is-total"><dt>Costo neto sin IVA</dt><dd>{formatoMonto(neto)}</dd></div>
@@ -46145,7 +46309,7 @@ function obtenerCategoriaProducto(producto) {
         <Modal
           titulo={pedidoOrigenRecepcion ? 'Cargar compra desde pedido' : (compraDirectaActiva ? (pedidoCompraEditandoId ? 'Corregir compra' : 'Cargar compra directa') : (pedidoCompraEditandoId ? 'Editar pedido' : 'Nuevo pedido de compra'))}
           onClose={() => { setCompraDirectaActiva(false); setSelectorInventarioPedidoCompraAbierto(false); setLibroImportacionCompra(null); setAnticiposVincularCompra([]); setPedidoOrigenRecepcion(null); setGananciaNuevosMapaConfirmado(null); setVistaPreviaGananciaNuevos(null); setGananciaNuevosParaTodos(''); setCompraDirectaSinIva(false); setModalActivo(null); }}
-          customWidth="max-w-7xl"
+          customWidth={compraDirectaActiva ? 'max-w-[1480px]' : 'max-w-7xl'}
           modalVariant="sf-purchase-modal"
           footer={compraDirectaActiva ? null : (
             <PieVentanaSF>
@@ -46387,7 +46551,7 @@ function obtenerCategoriaProducto(producto) {
                     {compraDirectaActiva && <button type="button" onClick={agregarItemTemporalPedidoCompra} className="sf-purchase-action border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100" title="Flete, seguro u otro cargo sin crear stock">
                       + Gasto
                     </button>}
-                    <button type="button" onClick={() => { setItemsPedidoCompra([]); setPedidoCompraIva21(''); setPedidoCompraIva105(''); setPedidoCompraIngresosBrutos(''); setPedidoCompraFlete(''); setPedidoCompraAjusteMonto(''); setGananciaNuevosMapaConfirmado(null); }} disabled={!itemsPedidoCompra.length} className="sf-purchase-action sf-purchase-action-clear">
+                    <button type="button" onClick={() => { setItemsPedidoCompra([]); setPedidoCompraIva21(''); setPedidoCompraIva105(''); setImpuestosCompra({}); setPedidoCompraFlete(''); setPedidoCompraAjusteMonto(''); setGananciaNuevosMapaConfirmado(null); }} disabled={!itemsPedidoCompra.length} className="sf-purchase-action sf-purchase-action-clear">
                       Limpiar
                     </button>
                   </div>
@@ -46403,7 +46567,7 @@ function obtenerCategoriaProducto(producto) {
                   // (minmax, decimales), así que se fija acá como valor plano.
                   // La referencia "Pedida" no es una columna aparte: se ve como
                   // tooltip y resaltado ámbar sobre "Recibida" cuando difiere.
-                  const colsGridTemplate = '64px minmax(170px,1.4fr) 92px 58px 108px 100px 58px 70px 140px 32px';
+                  const colsGridTemplate = '84px minmax(170px,1.4fr) 100px 66px 100px 116px 66px 96px 130px 32px';
                   return (
                   <div className="sf-purchase-items-scroll flex-1 min-h-0 overflow-y-auto overflow-x-auto bg-slate-50/70" style={{ '--sf-pu-cols': colsGridTemplate }}>
                     <div className="sf-pu-thead hidden lg:grid sticky top-0 z-10 gap-1 items-center px-2 py-1.5 bg-slate-900 text-white text-[9px] font-black uppercase tracking-wider">
@@ -46472,10 +46636,11 @@ function obtenerCategoriaProducto(producto) {
                               </div>
                               <div>
                                 <label className="lg:hidden block text-[8px] font-black text-slate-500 uppercase tracking-wider mb-0.5">{pedidoOrigenRecepcion ? 'Recibida' : 'Cant.'}</label>
-                                <input
-                                  value={item.cantidad ?? ''}
-                                  inputMode="decimal"
-                                  onChange={(e) => actualizarCantidadPedidoCompra(item.id, e.target.value)}
+                                <NumeroPuntoVenta
+                                  valor={item.cantidad ?? ''}
+                                  unidad={item.unidad}
+                                  aria-label="Cantidad"
+                                  onCambio={(v) => actualizarCantidadPedidoCompra(item.id, v)}
                                   className={`w-full h-8 px-2 border rounded-lg text-center text-[11px] font-black outline-none focus:ring-2 focus:ring-emerald-500 ${tieneDiferenciaCantidad ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-slate-200 bg-white'}`}
                                   title={tieneDiferenciaCantidad ? `Difiere de lo pedido (${formatearCantidad(cantidadPedidaRef)})` : undefined}
                                 />
@@ -46502,22 +46667,22 @@ function obtenerCategoriaProducto(producto) {
                               </div>
                               <div>
                                 <label className="lg:hidden block text-[8px] font-black text-slate-500 uppercase tracking-wider mb-0.5">Costo remito</label>
-                                <input
-                                  value={item.costoFacturaBruto ?? item.costoPesos ?? ''}
-                                  inputMode="decimal"
-                                  type="text"
-                                  onChange={(e) => actualizarCampoItemPedidoCompra(item.id, 'costoPesos', e.target.value.replace(',', '.'))}
+                                <NumeroPuntoVenta
+                                  valor={item.costoFacturaBruto ?? item.costoPesos ?? ''}
+                                  aria-label="Costo"
+                                  onCambio={(v) => actualizarCampoItemPedidoCompra(item.id, 'costoPesos', v)}
                                   className="w-full h-8 px-2 border border-slate-200 rounded-lg bg-white text-right text-[11px] font-bold outline-none focus:ring-2 focus:ring-emerald-500"
                                   placeholder="0.00"
                                 />
                               </div>
                               <div>
                                 <label className="lg:hidden block text-[8px] font-black text-slate-500 uppercase tracking-wider mb-0.5">Desc. %</label>
-                                <input
-                                  value={item.descuento ?? ''}
-                                  inputMode="decimal"
-                                  type="text"
-                                  onChange={(e) => actualizarCampoItemPedidoCompra(item.id, 'descuento', e.target.value.replace(',', '.'))}
+                                <NumeroPuntoVenta
+                                  valor={item.descuento ?? ''}
+                                  unidad="kg"
+                                  maximo={100}
+                                  aria-label="Descuento"
+                                  onCambio={(v) => actualizarCampoItemPedidoCompra(item.id, 'descuento', v)}
                                   className="w-full h-8 px-2 border border-slate-200 rounded-lg bg-white text-right text-[11px] font-bold outline-none focus:ring-2 focus:ring-emerald-500"
                                   placeholder="0"
                                 />
@@ -46525,7 +46690,7 @@ function obtenerCategoriaProducto(producto) {
                               <div>
                                 <label className="lg:hidden block text-[8px] font-black text-slate-500 uppercase tracking-wider mb-0.5">IVA</label>
                                 <SelectSF value={item.iva || ''} onChange={(e) => aplicarIvaItemPedidoCompra(item.id, e.target.value)} title={modoIvaCompra === 'mas_iva' ? 'El Costo es neto: el IVA elegido se suma en el subtotal.' : 'El Costo lleva el IVA incluido: el IVA elegido se resta para el costo neto del producto.'} className="w-full h-8 px-1 border border-slate-200 rounded-lg bg-white text-[10px] font-bold">
-                                  <option value="">No</option><option value="21">21%</option><option value="10.5">10,5%</option>
+                                  <option value="">No</option><option value="21">21%</option><option value="10.5">10,5%</option><option value="exento">Exento</option>
                                 </SelectSF>
                               </div>
                               <div className="h-8 bg-white border border-emerald-100 rounded-lg px-2 flex items-center justify-end overflow-hidden">
@@ -46543,27 +46708,39 @@ function obtenerCategoriaProducto(producto) {
                   );
                 })()}
               </div>
-              {compraDirectaActiva && (
-                <div className="shrink-0 grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_260px_auto] gap-2 items-end rounded-xl border border-emerald-200 bg-emerald-50 p-2.5">
-                  <div>
-                    <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800">Monto total de la compra</p>
-                    <div className="mt-2 grid grid-cols-2 lg:grid-cols-4 gap-2">
-                      <label className="text-[9px] font-black uppercase tracking-wide text-emerald-800"><span className="flex items-center justify-between gap-1">IVA 21%{pedidoCompraIva21 !== '' && <button type="button" onClick={() => setPedidoCompraIva21('')} title="Volver al cálculo automático según los ítems" className="normal-case text-[9px] font-black text-amber-700 hover:underline">manual · auto ↺</button>}</span><input value={pedidoCompraIva21 === '' ? Number(calcularIvaAutomaticoPedidoCompra(itemsPedidoCompra, '21')).toFixed(2) : pedidoCompraIva21} inputMode="decimal" onChange={(e) => setPedidoCompraIva21(e.target.value)} title="Se calcula automáticamente con los ítems; si lo corregís a mano queda fijo hasta que toques «auto»." className={`mt-0.5 w-full rounded-md border bg-white px-2 py-1 text-[11px] font-bold text-right text-slate-700 ${pedidoCompraIva21 !== '' ? 'border-amber-300' : 'border-slate-200'}`} /></label>
-                      <label className="text-[9px] font-black uppercase tracking-wide text-emerald-800"><span className="flex items-center justify-between gap-1">IVA 10,5%{pedidoCompraIva105 !== '' && <button type="button" onClick={() => setPedidoCompraIva105('')} title="Volver al cálculo automático según los ítems" className="normal-case text-[9px] font-black text-amber-700 hover:underline">manual · auto ↺</button>}</span><input value={pedidoCompraIva105 === '' ? Number(calcularIvaAutomaticoPedidoCompra(itemsPedidoCompra, '10.5')).toFixed(2) : pedidoCompraIva105} inputMode="decimal" onChange={(e) => setPedidoCompraIva105(e.target.value)} title="Se calcula automáticamente con los ítems; si lo corregís a mano queda fijo hasta que toques «auto»." className={`mt-0.5 w-full rounded-md border bg-white px-2 py-1 text-[11px] font-bold text-right text-slate-700 ${pedidoCompraIva105 !== '' ? 'border-amber-300' : 'border-slate-200'}`} /></label>
-                      <label className="text-[9px] font-black uppercase tracking-wide text-emerald-800">Ingresos Brutos<input value={pedidoCompraIngresosBrutos} inputMode="decimal" onChange={(e) => setPedidoCompraIngresosBrutos(e.target.value)} placeholder="0,00" className="mt-0.5 w-full rounded-md border border-emerald-200 bg-white px-2 py-1 text-[11px] font-bold text-right text-slate-700" /></label>
-                      <label className="text-[9px] font-black uppercase tracking-wide text-emerald-800">Flete<input value={pedidoCompraFlete} inputMode="decimal" onChange={(e) => setPedidoCompraFlete(e.target.value)} placeholder="0,00" className="mt-0.5 w-full rounded-md border border-emerald-200 bg-white px-2 py-1 text-[11px] font-bold text-right text-slate-700" /></label>
+              {compraDirectaActiva && (() => {
+                const filas = construirFilasPedidoCompra(itemsPedidoCompra || []);
+                const neto = filas.reduce((acc, item) => acc + Number(item.subtotal || 0), 0);
+                const exento = filas.reduce((acc, item) => (esIvaExento(item.iva) ? acc + Number(item.subtotal || 0) : acc), 0);
+                const iva = obtenerIvaCompraDirecta(itemsPedidoCompra, '21') + obtenerIvaCompraDirecta(itemsPedidoCompra, '10.5');
+                const impuestos = sumarImpuestosCompra(impuestosCompra);
+                const flete = Math.max(0, parseNumeroConSigno(pedidoCompraFlete));
+                const ajuste = parseNumeroConSigno(pedidoCompraAjusteMonto);
+                const campoIva = (nombre, tasa, manual, poner) => (
+                  <label className="sf-pc-campo"><span>{nombre}{manual !== '' && <button type="button" title="Volver al cálculo según los productos" onClick={(e) => { e.preventDefault(); poner(''); }}>Recalcular</button>}</span><NumeroPuntoVenta valor={manual === '' ? Number(calcularIvaAutomaticoPedidoCompra(itemsPedidoCompra, tasa)).toFixed(2) : manual} onCambio={poner} /></label>
+                );
+                return (
+                  <div className="sf-pc-pie">
+                    <div className="sf-pc-campos">
+                      {campoIva('IVA 21%', '21', pedidoCompraIva21, setPedidoCompraIva21)}
+                      {campoIva('IVA 10,5%', '10.5', pedidoCompraIva105, setPedidoCompraIva105)}
+                      <label className="sf-pc-campo" title="Suma de los productos marcados como exentos. Ya está dentro del subtotal."><span>Importe exento</span><input type="text" readOnly tabIndex={-1} value={textoNumeroVenta(exento, 2)} /></label>
+                      {IMPUESTOS_COMPRA.map(([campo, nombre]) => <label key={campo} className="sf-pc-campo"><span>{nombre}</span><NumeroPuntoVenta placeholder="0,00" valor={impuestosCompra[campo] ?? ''} onCambio={(v) => ponerImpuestoCompra(campo, v)} /></label>)}
+                      <label className="sf-pc-campo"><span>Flete</span><NumeroPuntoVenta placeholder="0,00" valor={pedidoCompraFlete} onCambio={setPedidoCompraFlete} /></label>
+                    </div>
+                    <div className="sf-pc-total">
+                      <dl>
+                        <div><dt>Subtotal sin IVA</dt><dd>{formatearDinero(neto)}</dd></div>
+                        <div><dt>IVA</dt><dd>{formatearDinero(iva)}</dd></div>
+                        <div><dt>Otros impuestos y flete</dt><dd>{formatearDinero(impuestos + flete)}</dd></div>
+                        {Math.abs(ajuste) > 0.009 && <div><dt>Ajuste</dt><dd>{formatearDinero(ajuste)}</dd></div>}
+                      </dl>
+                      <p><span>Total</span><strong>{formatearDinero(Math.max(0, neto + iva + impuestos + flete + ajuste))}</strong></p>
+                      <button type="button" className="sf-bud-new" onClick={() => guardarPedidoCompra()} disabled={!itemsPedidoCompra.length || guardandoPedidoCompra}>{guardandoPedidoCompra ? 'Guardando…' : (pedidoCompraEditandoId && !pedidoOrigenRecepcion ? 'Guardar cambios' : 'Registrar compra')}</button>
                     </div>
                   </div>
-                  <input
-                    value={formatearDinero(construirFilasPedidoCompra(itemsPedidoCompra || []).reduce((acc, item) => acc + Number(item.subtotal || 0), 0) + obtenerIvaCompraDirecta(itemsPedidoCompra, '21') + obtenerIvaCompraDirecta(itemsPedidoCompra, '10.5') + parseNumeroConSigno(pedidoCompraIngresosBrutos) + Math.max(0, parseNumeroConSigno(pedidoCompraFlete)) + parseNumeroConSigno(pedidoCompraAjusteMonto))}
-                    readOnly
-                    className="w-full h-10 min-h-10 px-3 py-0 rounded-lg border border-emerald-300 bg-white text-sm font-black text-right text-emerald-900 outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                  <button type="button" onClick={() => guardarPedidoCompra()} disabled={!itemsPedidoCompra.length || guardandoPedidoCompra} className="w-full sm:w-auto sm:min-w-[140px] h-10 min-h-10 px-4 py-0 bg-slate-800 hover:bg-black disabled:bg-slate-300 text-white font-black rounded-lg text-[10px] uppercase tracking-wider">
-                    {guardandoPedidoCompra ? 'Guardando…' : (pedidoCompraEditandoId && !pedidoOrigenRecepcion ? 'Guardar cambios' : 'Registrar')}
-                  </button>
-                </div>
-              )}
+                );
+              })()}
             </div>
           </div>
         </Modal>
@@ -46954,7 +47131,7 @@ function obtenerCategoriaProducto(producto) {
               <div className="col-span-1">
                 <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">IVA</label>
                 <SelectSF value={formProducto.iva} onChange={(e) => { const val = e.target.value; setFormProducto((prev) => recalcularFormularioProducto({ ...prev, iva: val }, campoPrecioProductoPreferido)); }} className="w-full px-2 py-2 bg-white border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-600 outline-none text-xs font-bold uppercase">
-                  <option value="sin_iva">Sin IVA</option><option value="10.5">10.5%</option><option value="21">21%</option>
+                  <option value="sin_iva">Sin IVA</option><option value="exento">Exento</option><option value="10.5">10,5%</option><option value="21">21%</option>
                 </SelectSF>
               </div>
               <div className="col-span-1">
@@ -49852,20 +50029,21 @@ function obtenerCategoriaProducto(producto) {
                                 className="sf-icon-btn"
                                 disabled={esItemDevolucionVinculada}
                                 onClick={() => {
+                                  if (item.esItemServicio) { setServicioEnEdicion(item); setModalItemServicioPuntoVentaAbierto(true); return; }
                                   setItemIdPuntoVentaParaStock(item.id);
                                   setItemIndexParaStock(null);
                                   setProductosStockSeleccionados([]);
                                   setBusquedaStockModal('');
                                   setModalActivo('seleccionar_stock');
                                 }}
-                                title="Buscar en inventario"
-                              ><Search size={14} /></button>
+                                title={item.esItemServicio ? 'Editar el servicio' : 'Buscar en inventario'}
+                              >{item.esItemServicio ? <Pencil size={14} /> : <Search size={14} />}</button>
                               <input
                                 type="text"
                                 value={item.codigo || ''}
-                                readOnly={esItemDevolucionVinculada}
+                                readOnly={esItemDevolucionVinculada || Boolean(item.esItemServicio)}
                                 onChange={(e) => actualizarCodigoItemPuntoVenta(item.id, e.target.value)}
-                                onBlur={(e) => resolverCodigoItemPuntoVenta(item.id, e.target.value)}
+                                onBlur={(e) => { if (!item.esItemServicio) resolverCodigoItemPuntoVenta(item.id, e.target.value); }}
                                 onKeyDown={(e) => {
                                   if (e.key !== 'Enter') return;
                                   e.preventDefault();
@@ -49919,7 +50097,7 @@ function obtenerCategoriaProducto(producto) {
                               onKeyDown={alSeguir}
                             />
                           </td>
-                          <td className="sf-c-iva"><SelectSF value={item.iva || 'sin_iva'} disabled={esItemDevolucionVinculada} onChange={(e) => actualizarItemPuntoVenta(item.id, 'iva', e.target.value)}><option value="sin_iva">Sin IVA</option><option value="10.5">10,5%</option><option value="21">21%</option></SelectSF></td>
+                          <td className="sf-c-iva"><SelectSF value={item.iva || 'sin_iva'} disabled={esItemDevolucionVinculada} onChange={(e) => actualizarItemPuntoVenta(item.id, 'iva', e.target.value)}><option value="sin_iva">Sin IVA</option><option value="exento">Exento</option><option value="10.5">10,5%</option><option value="21">21%</option></SelectSF></td>
                           <td className="sf-c-dto">
                             <NumeroPuntoVenta
                               valor={item.descuento}
@@ -50313,38 +50491,8 @@ function obtenerCategoriaProducto(producto) {
       )}
 
       {modalActivo === 'punto_venta' && modalItemServicioPuntoVentaAbierto && (
-        <Modal
-          titulo="Agregar ítem y servicio"
-          onClose={cerrarModalItemServicioPuntoVenta}
-          customWidth="max-w-3xl"
-          extraClases="z-[65]"
-        >
-          <div className="space-y-4">
-            <div className="bg-purple-50 border border-purple-200 rounded-xl p-3">
-              <p className="text-xs font-black uppercase tracking-wider text-purple-800">Seleccioná los productos que forman el trabajo</p>
-              <p className="text-[11px] font-semibold text-purple-700 mt-1">Se mostrarán como una sola línea en el comprobante. La mano de obra se suma al precio final y no se detalla.</p>
-            </div>
-            <div className="relative">
-              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-purple-500 pointer-events-none" />
-              <input autoFocus type="text" value={busquedaItemServicioPuntoVenta} onChange={(e) => setBusquedaItemServicioPuntoVenta(e.target.value)} className="w-full pl-9 pr-3 py-2.5 bg-white border border-purple-200 rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-purple-500" placeholder="Buscar por descripción o código" />
-            </div>
-            <div className="max-h-[calc(42*var(--sf-1vh,1vh))] overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
-              {(productos || []).filter((producto) => coincideBusquedaCompuesta([producto?.descripcion, producto?.codigo, producto?.codigoInterno, producto?.codigoBarras], busquedaItemServicioPuntoVenta)).slice(0, 250).map((producto) => {
-                const seleccionado = productosItemServicioPuntoVentaSeleccionados.includes(producto.id);
-                return (
-                  <label key={`servicio-pv-${producto.id}`} className={`flex items-center justify-between gap-3 px-3 py-2.5 cursor-pointer ${seleccionado ? 'bg-purple-50' : 'hover:bg-slate-50'}`}>
-                    <span className="flex items-center gap-3 min-w-0"><input type="checkbox" checked={seleccionado} onChange={() => { setProductosItemServicioPuntoVentaSeleccionados((prev) => seleccionado ? prev.filter((id) => id !== producto.id) : [...prev, producto.id]); if (!seleccionado) setCantidadesItemServicioPuntoVenta((prev) => ({ ...prev, [producto.id]: prev[producto.id] || '1' })); }} className="w-4 h-4 accent-purple-600" /><span className="min-w-0"><span className="block text-sm font-black text-slate-900 truncate">{producto.descripcion || 'Producto sin descripción'}</span><span className="block text-[10px] font-bold text-slate-500">{producto.codigo || producto.codigoInterno || 'Sin código'} · {formatearDinero(obtenerPrecioVentaProductoActualizado(producto) || 0)}</span></span></span>
-                    <span className="shrink-0 flex items-center gap-2"><input type="text" inputMode="decimal" value={cantidadesItemServicioPuntoVenta[producto.id] ?? '1'} disabled={!seleccionado} onChange={(e) => setCantidadesItemServicioPuntoVenta((prev) => ({ ...prev, [producto.id]: e.target.value }))} onClick={(e) => e.stopPropagation()} className="w-16 px-2 py-1 border border-purple-200 rounded-lg text-center text-xs font-black disabled:bg-slate-100 disabled:text-slate-400" aria-label={`Cantidad de ${producto.descripcion || 'producto'}`} /><span className="text-[10px] font-black text-slate-500">Stock: {formatearCantidad(producto.cantidad ?? producto.stock ?? 0)}</span></span>
-                  </label>
-                );
-              })}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-              <div><label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1">Mano de obra (pesos)</label><input type="text" inputMode="decimal" value={manoObraItemServicioPuntoVenta} onChange={(e) => setManoObraItemServicioPuntoVenta(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border border-purple-200 text-lg font-black outline-none focus:ring-2 focus:ring-purple-500" placeholder="0,00" /></div>
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2.5"><p className="text-[10px] font-black uppercase tracking-wider text-emerald-700">Precio final</p><p className="text-xl font-black text-emerald-800">{formatearDinero((productos || []).filter((producto) => productosItemServicioPuntoVentaSeleccionados.includes(producto?.id)).reduce((total, producto) => total + Math.max(0, obtenerPrecioVentaProductoActualizado(producto) || 0), 0) + Math.max(0, parseNumeroBasico(manoObraItemServicioPuntoVenta) || 0))}</p></div>
-            </div>
-            <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2 border-t border-slate-200"><button type="button" onClick={cerrarModalItemServicioPuntoVenta} className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-black uppercase tracking-wider">Cancelar</button><button type="button" onClick={agregarItemServicioPuntoVenta} className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-black uppercase tracking-wider">Agregar ítem y servicio</button></div>
-          </div>
+        <Modal titulo={servicioEnEdicion ? 'Editar servicio' : 'Agregar servicio'} onClose={cerrarModalItemServicioPuntoVenta} customWidth="max-w-5xl" extraClases="z-[65]">
+          <VentanaServicioVenta productos={productos || []} precioDe={obtenerPrecioVentaProductoActualizado} inicial={servicioEnEdicion} onGuardar={guardarItemServicioPuntoVenta} onCerrar={cerrarModalItemServicioPuntoVenta} />
         </Modal>
       )}
 
