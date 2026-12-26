@@ -561,6 +561,57 @@ const redondearDosDecimales = (valor) => Math.round((Number(valor) || 0) * 100 +
 const redondearCantidadFactura = (valor) => Math.round((Number(valor) || 0) * 1000) / 1000;
 const CLAVE_IMPORTE_REMITO = '__importe';
 
+// Renglones de un remito con los aumentos aplicados desde la cuenta corriente.
+// Si el precio nuevo por la cantidad da justo lo que se cargó en la cuenta, el
+// renglón sale con el precio nuevo. Si el aumento fue solo sobre lo que faltaba
+// pagar (o el renglón tiene descuento), se agrega abajo por el importe cargado:
+// así el total del comprobante coincide siempre con la cuenta.
+const aplicarAumentosAItems = (items = [], ajustes = []) => {
+  const texto = (v) => String(v ?? '').trim();
+  const numero = (v) => Math.max(0, parseNumeroBasico(v) || 0);
+  const filas = (items || []).map((item) => ({ item, extras: [] }));
+  const subtotal = (item, precio = numero(item?.precio)) => numero(item?.cantidad) * precio * (1 - Math.min(100, numero(item?.descuento)) / 100);
+  const sueltos = [];
+  const grupos = new Map();
+  (ajustes || []).forEach((ajuste) => {
+    const detalle = Array.isArray(ajuste?.detallesPago?.items) ? ajuste.detallesPago.items : [];
+    let asignado = 0;
+    detalle.forEach((it) => {
+      const diferencia = numero(it?.diferencia);
+      if (diferencia <= 0) return;
+      const id = texto(it?.productoId);
+      const codigo = texto(it?.codigo).toLowerCase();
+      const descripcion = texto(it?.descripcion).toLowerCase();
+      let propias = id ? filas.filter((f) => texto(f.item?.productoId) === id) : [];
+      if (!propias.length && codigo) propias = filas.filter((f) => texto(f.item?.codigo).toLowerCase() === codigo);
+      if (!propias.length && descripcion) propias = filas.filter((f) => texto(f.item?.descripcion).toLowerCase() === descripcion);
+      asignado += diferencia;
+      if (!propias.length) { sueltos.push({ descripcion: texto(it?.descripcion), monto: diferencia }); return; }
+      const grupo = grupos.get(propias[0]) || { propias, diferencia: 0, precioNuevo: 0 };
+      grupo.diferencia += diferencia;
+      grupo.precioNuevo = Math.max(grupo.precioNuevo, numero(it?.precioNuevo));
+      grupos.set(propias[0], grupo);
+    });
+    const resto = numero(ajuste?.monto) - asignado;
+    if (resto > 0.009) sueltos.push({ descripcion: '', monto: resto });
+  });
+  const renglonAumento = (monto, descripcion = '', base = null) => ({
+    productoId: '', codigo: '', cantidad: 1, precio: redondearDosDecimales(monto), descuento: 0, unidad: '', iva: base?.iva,
+    descripcion: descripcion ? `Aumento de precio · ${descripcion}` : 'Aumento de precio', esAumentoPrecio: true
+  });
+  grupos.forEach(({ propias, diferencia, precioNuevo }) => {
+    const antes = propias.reduce((acc, f) => acc + subtotal(f.item), 0);
+    const conNuevo = propias.reduce((acc, f) => acc + subtotal(f.item, precioNuevo), 0);
+    if (precioNuevo > 0 && Math.abs(conNuevo - antes - diferencia) <= 0.011) {
+      propias.forEach((f) => { f.item = { ...f.item, precio: precioNuevo }; });
+      return;
+    }
+    const ultima = propias[propias.length - 1];
+    ultima.extras.push(renglonAumento(diferencia, texto(ultima.item?.descripcion), ultima.item));
+  });
+  return [...filas.flatMap((f) => [f.item, ...f.extras]), ...sueltos.map((x) => renglonAumento(x.monto, x.descripcion))];
+};
+
 const construirLineasFacturables = ({ mov = null, items = [], facturas = [], ajustes = [], devoluciones = [] } = {}) => {
   const montoRemito = Math.max(0, parseNumeroBasico(mov?.monto));
   const vigentes = (facturas || []).filter((f) => f && !f.anulada && !f.esNotaCredito && f.tipoComprobante !== 'nota_credito'
@@ -1597,6 +1648,16 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-317',
+    fecha: '2026-12-26',
+    titulo: 'El PDF del remito sale con los precios actualizados',
+    cambios: [
+      'Cuentas corrientes: al aplicar un aumento a un remito, el PDF, la vista previa, la impresión y la app muestran el precio nuevo y el total actualizado.',
+      'Si el remito ya tenía un pago parcial, o el producto un descuento, el aumento sale en un renglón aparte por el importe cargado en la cuenta.',
+      'Las facturas y notas ya emitidas no cambian.'
+    ]
+  },
   {
     version: '2026.12.22-316',
     fecha: '2026-12-26',
@@ -19846,6 +19907,24 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     return [];
   };
 
+  // Aumentos aplicados a un remito desde la cuenta corriente. Las facturas y
+  // notas quedan como se emitieron: ahí el aumento no cambia el comprobante.
+  const obtenerAumentosRemito = (mov = null) => {
+    const detalles = mov?.detallesPago || {};
+    if (!mov?.id || mov?.tipo === 'actualizacion_precio_cc' || normalizarMetodoPago(mov?.metodoPago) !== 'cuenta_corriente') return [];
+    if (detalles?.arca?.cae || TIPOS_COMPROBANTE_ARCA.includes(detalles?.tipoComprobante)) return [];
+    return (movimientos || []).filter((m) => m?.tipo === 'actualizacion_precio_cc' && String(m?.detallesPago?.cargoOrigenId || '') === String(mov.id));
+  };
+  // Lo que se imprime o se ve del comprobante. Para stock, devoluciones y
+  // facturación se sigue usando obtenerItemsDocumentoVenta (precios originales).
+  const obtenerItemsImpresionVenta = (mov = null) => {
+    const items = obtenerItemsDocumentoVenta(mov);
+    const aumentos = obtenerAumentosRemito(mov);
+    return items.length && aumentos.length ? aplicarAumentosAItems(items, aumentos) : items;
+  };
+  const obtenerImporteImpresionVenta = (mov = null) => Math.abs(Number(mov?.monto || 0))
+    + obtenerAumentosRemito(mov).reduce((acc, m) => acc + Math.max(0, parseNumeroBasico(m?.monto) || 0), 0);
+
   // Stock bajo: lo vendido en 30 días, lo que ya está pedido y cuánto reponer.
   const analisisStockBajo = useMemo(() => {
     if (vista !== 'stock_bajo') return { filas: [], sinMinimo: [], pedidos: [] };
@@ -20892,7 +20971,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       return construirHtmlRemitoR(mov, autoPrint);
     }
     const detalles = mov?.detallesPago || {};
-    const items = obtenerItemsDocumentoVenta(mov);
+    const items = obtenerItemsImpresionVenta(mov);
     const incluirImagenes = Boolean(opciones?.incluirImagenes);
     const tipoComp = detalles?.tipoComprobante || 'remito_x';
     const etiquetaComprobante = OPCIONES_COMPROBANTE_VENTA.find((op) => op.value === tipoComp)?.label || 'Comprobante';
@@ -21019,7 +21098,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     const esVentaTarjeta = ['tarjeta', 'tarjeta_credito', 'tarjeta_debito'].includes(normalizarMetodoPago(mov?.metodoPago)) && Number(detalles?.tarjetaTotalPosnet || 0) > 0;
     const total = esVentaTarjeta
       ? Math.max(0, Number(detalles?.tarjetaTotalPosnet || mov?.monto || 0))
-      : (totalItems > 0 ? totalItems : Math.abs(Number(mov?.monto || 0)));
+      : (totalItems > 0 ? totalItems : obtenerImporteImpresionVenta(mov));
     const filasDocumento = filas.length ? filas : [{
       codigo: '-',
       descripcion: textoSeguroTrim(mov?.descripcion, 'Comprobante de venta'),
@@ -21240,7 +21319,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
                     <div>Actualización del saldo${resumenRecargoRemito.esEstimado ? ' estimada' : ''} <b>+ ${formatearDinero(resumenRecargoRemito.recargo)}</b></div>
                     <div class="mora-total">Total actualizado <b>${formatearDinero(resumenRecargoRemito.totalActualizado)}</b></div>
                   </div>
-                  <div class="mora-note">El precio de los productos y el total original del remito se mantienen. La actualización se informa por separado para facilitar el seguimiento de la cuenta.</div>
+                  <div class="mora-note">${obtenerAumentosRemito(mov).length ? 'Los precios incluyen los aumentos ya aplicados al remito.' : 'El precio de los productos y el total original del remito se mantienen.'} La actualización se informa por separado para facilitar el seguimiento de la cuenta.</div>
                 </div>
               ` : ''}
               ${notas ? `<div class="note"><b>Notas:</b> ${notas}</div>` : ''}
@@ -25901,7 +25980,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     if (!mov) throw new Error('Comprobante no disponible');
     const detalles = mov?.detallesPago || {};
     const esVentaTarjeta = ['tarjeta', 'tarjeta_credito', 'tarjeta_debito'].includes(normalizarMetodoPago(mov?.metodoPago)) && Number(detalles?.tarjetaTotalPosnet || 0) > 0;
-    const items = obtenerItemsDocumentoVenta(mov);
+    const items = obtenerItemsImpresionVenta(mov);
     const tipoComprobante = detalles?.tipoComprobante || (detalles?.origen === 'remito_r' ? 'remito_r' : 'remito_x');
     const arcaDoc = detalles?.arca?.cae ? detalles.arca : null;
     const etiqueta = (arcaDoc ? etiquetaComprobanteArca(arcaDoc) : '')
@@ -25929,7 +26008,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       ];
     });
     if (!filas.length) {
-      filas.push(['-', textoSeguroTrim(mov?.descripcion, 'Comprobante de venta'), '-', '-', '-', '-', '-', formatearDinero(Math.abs(Number(mov?.monto || 0)))]);
+      filas.push(['-', textoSeguroTrim(mov?.descripcion, 'Comprobante de venta'), '-', '-', '-', '-', '-', formatearDinero(obtenerImporteImpresionVenta(mov))]);
     }
     const totalItems = items.reduce((total, item) => {
       const cantidad = Math.max(0, parseNumeroBasico(item?.cantidad) || 0);
@@ -25938,7 +26017,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       const bruto = cantidad * precio;
       return total + Math.max(0, bruto - (bruto * descuento / 100));
     }, 0);
-    const total = arcaDoc ? Number(arcaDoc.total || 0) : (totalItems > 0 ? totalItems : Math.abs(Number(mov?.monto || 0)));
+    const total = arcaDoc ? Number(arcaDoc.total || 0) : (totalItems > 0 ? totalItems : obtenerImporteImpresionVenta(mov));
     const docPdf = crearPdfA4('portrait', { titulo: `${etiqueta} ${numero}` });
     dibujarEncabezadoPdfDoc(docPdf, {
       logo: textoSeguroTrim(logoEmpresaRender, textoSeguroTrim(logoEmpresaFallbackRender, '')),
@@ -39034,10 +39113,10 @@ function obtenerCategoriaProducto(producto) {
       }
       const mov = tipo === 'factura' ? construirMovimientoDesdeFacturaEmitida(dato) : dato;
       const arca = mov?.detallesPago?.arca;
-      const total = Math.abs(Number(mov?.monto || 0));
+      const total = obtenerImporteImpresionVenta(mov);
       return {
         archivo: await generarArchivoComprobante(mov),
-        lectura: { nombre: textoSeguroTrim(mov?.detallesPago?.cliente, 'Consumidor final'), fecha: `${formatearFecha(mov.fecha)} · ${formatearHora(mov.fecha)}`, items: (obtenerItemsDocumentoVenta(mov) || []).map(linea), totales: [mov.metodoPago && ['Pago', obtenerEtiquetaMetodoPago(mov.metodoPago)], arca?.cae && ['CAE', arca.cae], ['Total', formatearDinero(total), true]] }
+        lectura: { nombre: textoSeguroTrim(mov?.detallesPago?.cliente, 'Consumidor final'), fecha: `${formatearFecha(mov.fecha)} · ${formatearHora(mov.fecha)}`, items: (obtenerItemsImpresionVenta(mov) || []).map(linea), totales: [mov.metodoPago && ['Pago', obtenerEtiquetaMetodoPago(mov.metodoPago)], arca?.cae && ['CAE', arca.cae], ['Total', formatearDinero(total), true]] }
       };
     };
     const verCuentas = puedeVerClientes || puedeVerCuentasCorrientes;
