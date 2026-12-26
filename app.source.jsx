@@ -1598,6 +1598,15 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-313',
+    fecha: '2026-12-26',
+    titulo: 'Fotos de facturas: códigos que se leen parecidos',
+    cambios: [
+      'Si en la foto un código se lee con una letra cambiada (una I por un 1, una O por un 0), igual encuentra tu producto y te lo marca para que lo revises.',
+      'Si no se alcanza a leer el IVA de los renglones, lo deduce del total impreso.'
+    ]
+  },
+  {
     version: '2026.12.22-312',
     fecha: '2026-12-26',
     titulo: 'Cargar compras desde el PDF o la foto de la factura',
@@ -7498,6 +7507,13 @@ const leerArchivosFactura = async (archivos, { cuitPropio = '', alAvanzar = () =
     if (porFoto) factura = unirLecturas(factura, interpretarFactura(pasadas[1], { cuitPropio, qr }), qr);
     cabeceras.forEach((palabras) => { factura = completarCabecera(factura, palabras, cuitPropio); });
     if (voto && !qr && voto.numero) factura.numero = voto.numero;
+    // No se leyó el IVA pero el total impreso lo delata: la diferencia es justo 10,5% o 21%.
+    const suma = factura.items.reduce((acc, x) => acc + x.cantidad * x.precio * (1 - (x.descuento || 0) / 100), 0);
+    if (factura.letra !== 'X' && suma > 0 && factura.totales.total && factura.items.every((x) => !x.iva || x.ivaDudoso)) {
+      const resto = factura.totales.total - suma - sumarImpuestosCompra(factura.totales);
+      const tasa = [10.5, 21].find((t) => Math.abs(resto - suma * t / 100) <= Math.max(1, factura.items.length * 0.05));
+      if (tasa) { factura.modoIva = 'mas_iva'; factura.items = factura.items.map((x) => ({ ...x, iva: String(tasa), ivaDudoso: false })); }
+    }
     return { ...factura, vistas, porFoto, numeroDudoso: Boolean(porFoto && !qr && factura.numero && !voto?.seguro) };
   } finally { try { await lector?.terminate(); } catch { /* ya cerrado */ } }
 };
@@ -7533,7 +7549,7 @@ const VentanaFactura = ({ archivos, proveedores, nombres, productos, cuitPropio,
   }, []);
   const nombreProveedor = cab.proveedor === '__nuevo' ? cab.nuevo.trim() : cab.proveedor;
   const poner = (id, cambios) => setFilas((prev) => prev.map((x) => (x.id === id ? { ...x, ...cambios } : x)));
-  const hallados = useMemo(() => new Map(filas.map((x) => [x.id, x.elegido === null ? { producto: null, motivo: '' } : x.elegido ? { producto: productos.find((p) => p.id === x.elegido) || null, motivo: 'elegido a mano' } : reconocer({ codigoProveedor: x.codigo, codigo: x.codigo, descripcion: x.descripcion, proveedor: nombreProveedor, porCodigo: true })])), [filas, nombreProveedor, productos]);
+  const hallados = useMemo(() => new Map(filas.map((x) => [x.id, x.elegido === null ? { producto: null, motivo: '' } : x.elegido ? { producto: productos.find((p) => p.id === x.elegido) || null, motivo: 'elegido a mano' } : reconocer({ codigoProveedor: x.codigo, codigo: x.codigo, descripcion: x.descripcion, proveedor: nombreProveedor, porFoto: Boolean(f?.porFoto) })])), [filas, nombreProveedor, productos, f]);
   const activas = filas.filter((x) => x.si);
   const importe = (x) => (parseNumeroBasico(x.cantidad) || 0) * (parseNumeroBasico(x.precio) || 0) * (1 - (x.descuento || 0) / 100);
   const suma = activas.reduce((acc, x) => acc + importe(x), 0);
@@ -7553,7 +7569,7 @@ const VentanaFactura = ({ archivos, proveedores, nombres, productos, cuitPropio,
     try {
       await onCargar({
         proveedor: nombreProveedor, crear: cab.proveedor === '__nuevo', cuit: f.cuit, tipo: cab.tipo, numero: cab.numero.trim(), fecha: cab.fecha, vencimiento: cab.vencimiento, modoIva: f.modoIva, impuestos: leerImpuestosCompra(f.totales),
-        items: activas.map((x) => ({ codigo: x.codigo.trim(), descripcion: x.descripcion.trim(), cantidad: parseNumeroBasico(x.cantidad), precio: parseNumeroBasico(x.precio), descuento: x.descuento || 0, iva: x.iva, productoId: hallados.get(x.id)?.producto?.id || '' }))
+        items: activas.map((x) => ({ codigo: hallados.get(x.id)?.parecido ? hallados.get(x.id).producto.codigo : x.codigo.trim(), descripcion: x.descripcion.trim(), cantidad: parseNumeroBasico(x.cantidad), precio: parseNumeroBasico(x.precio), descuento: x.descuento || 0, iva: x.iva, productoId: hallados.get(x.id)?.producto?.id || '' }))
       });
     } finally { setCargando(false); }
   };
@@ -7591,7 +7607,7 @@ const VentanaFactura = ({ archivos, proveedores, nombres, productos, cuitPropio,
                       <td className="is-num"><b>{formatearDinero(importe(x))}</b></td>
                     </tr>
                     <tr className={`sf-fa-estado ${x.si ? '' : 'is-no'}`}><td /><td colSpan={6}>
-                      {h.producto ? <span className={h.dudoso ? 'is-ambar' : 'is-verde'}>{h.dudoso ? <AlertCircle size={13} /> : <Check size={13} />} {h.dudoso ? 'Mismo código, otra descripción: ' : 'En tu inventario: '}<b>{h.producto.descripcion}</b></span> : <span className="is-azul"><Plus size={13} /> Se crea como producto nuevo</span>}
+                      {h.producto ? <span className={h.dudoso ? 'is-ambar' : 'is-verde'}>{h.dudoso ? <AlertCircle size={13} /> : <Check size={13} />} {h.parecido ? `Código parecido (${h.producto.codigo}): ` : h.dudoso ? 'Mismo código, otra descripción: ' : 'En tu inventario: '}<b>{h.producto.descripcion}</b></span> : <span className="is-azul"><Plus size={13} /> Se crea como producto nuevo{f.porFoto && x.codigo.trim() ? ': revisá el código con la hoja' : ''}</span>}
                       <button type="button" onClick={() => { setBuscando(buscando === x.id ? null : x.id); setTexto(''); }}>{h.producto ? 'Cambiar' : 'Buscar en el inventario'}</button>
                       {h.producto && <button type="button" onClick={() => poner(x.id, { elegido: null })}>Es nuevo</button>}
                       {!x.codigo.trim() && filas.some((y) => y.codigo.trim()) && <span className="is-ambar"><AlertCircle size={13} /> No se leyó el código: copialo de la hoja</span>}
@@ -33517,6 +33533,13 @@ function obtenerCategoriaProducto(producto) {
     const mias = palabras(fila.descripcion || '');
     const mismoCodigo = claves.length && lista.filter((p) => [p?.codigo, p?.codigoInterno].some((c) => claves.includes(claveCodigo(c)))).map((p) => ({ p, comunes: [...palabras(p?.descripcion || '')].filter((x) => mias.has(x)).length })).sort((a, b) => b.comunes - a.comunes)[0];
     if (mismoCodigo && (mismoCodigo.comunes >= Math.min(2, mias.size || 2) || !claves.some((c) => /^0\d{5}$/.test(c)))) return { producto: mismoCodigo.p, motivo: 'código', dudoso: mismoCodigo.comunes === 0 };
+    // En una foto la I se lee 1 y la O se lee 0: se busca el código parecido, si hay uno solo.
+    if (fila.porFoto && claves.length) {
+      const parecida = (c) => String(c || '').toLowerCase().replace(/[il|]/g, '1').replace(/[oqd]/g, '0').replace(/s/g, '5').replace(/b/g, '8').replace(/z/g, '2').replace(/g/g, '6');
+      const buscadas = claves.filter((c) => c.length >= 4).map(parecida);
+      const casi = lista.filter((p) => [p?.codigo, p?.codigoInterno, ...(Array.isArray(p?.proveedoresCostos) ? p.proveedoresCostos.map((x) => x?.codigoProveedor) : [])].some((c) => { const k = claveCodigo(c); return k && !/^0\d{5}$/.test(k) && buscadas.includes(parecida(k)); }));
+      if (casi.length === 1) return { producto: casi[0], motivo: 'código parecido', dudoso: true, parecido: true };
+    }
     const descripcion = normalizarTextoBusqueda(fila.descripcion || '');
     const porNombre = descripcion && lista.find((p) => normalizarTextoBusqueda(p?.descripcion || '') === descripcion);
     if (porNombre) return { producto: porNombre, motivo: 'descripción igual' };
