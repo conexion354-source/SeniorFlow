@@ -1598,6 +1598,18 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-306',
+    fecha: '2026-12-26',
+    titulo: 'Pago con tarjeta: ventana nueva y correcciones',
+    cambios: [
+      'Se elige Crédito o Débito, la tarjeta y el plan en una sola lista que muestra el recargo, el valor de cada cuota y el total de cada uno.',
+      'Al elegir una tarjeta con varios planes ya no se carga el primero solo: así no se cobra un recargo por error.',
+      '«Otra tarjeta» permite indicar cuotas y recargo. También se puede guardar el número de cupón, y buscar la venta por ese número.',
+      'Ya se puede registrar la devolución de una compra con tarjeta, por lo que se cobró en el posnet.',
+      'Al corregir una venta con un plan vencido o modificado, la pantalla y lo guardado usan las condiciones con las que se cobró.'
+    ]
+  },
+  {
     version: '2026.12.22-305',
     fecha: '2026-12-26',
     titulo: 'Punto de venta: el cuadro del total queda fijo',
@@ -4692,7 +4704,8 @@ const calcularFinanciacionTarjeta = (importeContado = 0, plan = null) => {
   const baseVentaTarjeta = (contado + normalizado.cargoFijo) / divisorComercio;
   const totalCalculado = baseVentaTarjeta * (1 + costoFinancieroCliente);
   const cuotas = Math.max(1, normalizado.cuotas);
-  const centavosMinimos = Math.ceil((totalCalculado - Number.EPSILON) * 100);
+  // El margen evita que un resto de cálculo (150360,00000001) sume un centavo.
+  const centavosMinimos = Math.ceil(totalCalculado * 100 - 1e-4);
   const centavosPorCuota = Math.ceil(centavosMinimos / cuotas);
   const totalPosnet = (centavosPorCuota * cuotas) / 100;
   const cuota = centavosPorCuota / 100;
@@ -4709,6 +4722,83 @@ const calcularFinanciacionTarjeta = (importeContado = 0, plan = null) => {
     costoFinancieroCliente: costoFinancieroCliente * 100,
     comisionComercio: comisionComercio * 100
   };
+};
+// Elegir tarjeta y plan en el punto de venta. Cada plan muestra lo que paga el cliente.
+const VentanaTarjetaVenta = ({ tipo, contado, planes, elegido, form, onCambiar, onTipo, onCerrar }) => {
+  const clave = (nombre) => normalizarTextoBusqueda(nombre || '');
+  const tarjetas = [...new Map(planes.map((p) => [clave(p.tarjeta), p])).entries()].map(([id, p]) => ({ id, nombre: p.tarjeta, color: p.color, logo: p.logoTarjeta }));
+  const manual = Boolean(textoSeguroTrim(form.tarjetaManual, ''));
+  const [vista, setVista] = useState(() => (manual ? 'otra' : elegido ? clave(elegido.tarjeta) : tarjetas.length === 1 ? tarjetas[0].id : tarjetas.length ? '' : 'otra'));
+  const deTarjeta = planes.filter((p) => clave(p.tarjeta) === vista).sort((a, b) => a.cuotas - b.cuotas || a.plan.localeCompare(b.plan, 'es'));
+  // Un plan ya guardado que hoy no se ofrece (venció o cambió) igual se muestra elegido.
+  const lista = elegido && !manual && clave(elegido.tarjeta) === vista && !deTarjeta.some((p) => p.id === elegido.id) ? [elegido, ...deTarjeta] : deTarjeta;
+  const abrir = (id) => {
+    setVista(id);
+    if (id === 'otra') { onCambiar({ tarjetaPlanId: '' }); return; }
+    const suyos = planes.filter((p) => clave(p.tarjeta) === id);
+    // Con un solo plan no hay nada que elegir; con varios lo decide quien vende.
+    onCambiar({ tarjetaManual: '', tarjetaPlanId: suyos.length === 1 ? suyos[0].id : '' });
+  };
+  const listo = Boolean(elegido || manual);
+  const cajaRef = useRef(null);
+  useEffect(() => {
+    if (!listo && tarjetas.length === 1 && planes.length === 1) onCambiar({ tarjetaManual: '', tarjetaPlanId: planes[0].id });
+    // El teclado queda dentro de la ventana: Enter confirma lo elegido.
+    const espera = setTimeout(() => {
+      const caja = cajaRef.current;
+      if (caja && !caja.querySelector('.sf-tj-otra')) (caja.querySelector('.sf-tj-planes input:checked') || caja.querySelector('.sf-tj-planes input') || caja.querySelector('.sf-tj-tarjetas button'))?.focus();
+    }, 60);
+    return () => clearTimeout(espera);
+  }, []);
+  const f = calcularFinanciacionTarjeta(contado, elegido);
+  const cuenta = (plan) => calcularFinanciacionTarjeta(contado > 0 ? contado : 100000, plan);
+  const recargoTexto = (x) => (x.porcentajeRecuperacion > 0.004 ? `${formatearCantidad(Math.round(x.porcentajeRecuperacion * 100) / 100)}%` : 'Sin recargo');
+  return (
+    <form ref={cajaRef} className="sf-tj" onSubmit={(e) => { e.preventDefault(); if (listo) onCerrar(); }}>
+      <div className="sf-tj-cab">
+        <div className="sf-pvw-seg" role="group" aria-label="Tipo de tarjeta">{[['credito', 'Crédito'], ['debito', 'Débito']].map(([valor, texto]) => <button key={valor} type="button" aria-pressed={tipo === valor} className={tipo === valor ? 'is-active' : ''} onClick={() => { if (tipo === valor) return; setVista(''); onTipo(valor); }}>{texto}</button>)}</div>
+        <p><span>Precio contado</span><b>{formatearDinero(contado)}</b></p>
+      </div>
+      <div className="sf-tj-tarjetas" role="group" aria-label="Tarjeta">
+        {tarjetas.map((t) => <button key={t.id} type="button" aria-pressed={vista === t.id} onClick={() => abrir(t.id)}>{t.logo ? <img src={t.logo} alt="" /> : <i style={{ background: t.color }} aria-hidden="true" />}{t.nombre}</button>)}
+        <button type="button" aria-pressed={vista === 'otra'} onClick={() => abrir('otra')}><Plus size={14} />Otra tarjeta</button>
+      </div>
+      <div className="sf-tj-cuerpo">
+        {vista === 'otra' ? (
+          <>
+            {!tarjetas.length && <p className="sf-tj-nota">No hay planes de {tipo === 'debito' ? 'débito' : 'crédito'} cargados. Se agregan en Ajustes → Tarjetas y planes; mientras tanto, completá los datos acá.</p>}
+            <div className="sf-tj-otra">
+              <label className="sf-pvw-f"><span>Tarjeta</span><input type="text" autoFocus autoComplete="off" value={form.tarjetaManual || ''} placeholder={tipo === 'debito' ? 'Ej: Maestro' : 'Ej: Cabal'} onChange={(e) => onCambiar({ tarjetaManual: e.target.value, tarjetaPlanId: '' })} /></label>
+              {tipo === 'credito' && <label className="sf-pvw-f"><span>Cuotas</span><NumeroPuntoVenta valor={form.tarjetaManualCuotas} vacio="" placeholder="1" maximo={60} onCambio={(v) => onCambiar({ tarjetaManualCuotas: v === '' ? '' : String(Math.floor(Number(v))) })} /></label>}
+              <label className="sf-pvw-f"><span>Recargo %</span><NumeroPuntoVenta valor={form.tarjetaManualRecargo} unidad="kg" vacio="" placeholder="0" maximo={99} onCambio={(v) => onCambiar({ tarjetaManualRecargo: v })} /></label>
+            </div>
+          </>
+        ) : !vista ? <p className="sf-tj-nota is-centro">Elegí la tarjeta para ver sus planes.</p> : (
+          <table className="sf-tj-planes">
+            <thead><tr><th>Plan</th><th>Recargo</th><th className="sf-r">Cada cuota</th><th className="sf-r">Total</th></tr></thead>
+            <tbody>{lista.map((plan) => {
+              const x = cuenta(plan);
+              const puesto = elegido?.id === plan.id;
+              const elegir = () => onCambiar({ tarjetaPlanId: plan.id, tarjetaManual: '' });
+              return (
+                <tr key={plan.id} className={puesto ? 'is-on' : ''} onClick={elegir} onDoubleClick={(e) => { e.preventDefault(); elegir(); onCerrar(); }}>
+                  <td><label><input type="radio" name="sf-plan-tarjeta" checked={puesto} onChange={elegir} /><span>{plan.plan}</span>{esPlanTarjetaPromoVigente(plan) && <em title={plan.vigenciaHasta ? `Vigente hasta el ${formatearFechaInputLocal(plan.vigenciaHasta)}` : undefined}>Promo{plan.vigenciaHasta ? ` hasta ${formatearFechaInputLocal(plan.vigenciaHasta)}` : ''}</em>}{!planes.some((p) => p.id === plan.id) && <em className="is-gris">El de esta venta</em>}</label></td>
+                  <td>{recargoTexto(x)}</td>
+                  <td className="sf-r">{contado > 0 ? `${x.cuotas} × ${formatearDinero(x.cuota)}` : `${x.cuotas}`}</td>
+                  <td className="sf-r"><b>{contado > 0 ? formatearDinero(x.totalPosnet) : '—'}</b></td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        )}
+      </div>
+      <div className="sf-tj-pie">
+        <label className="sf-pvw-f"><span>N° de cupón (opcional)</span><input type="text" inputMode="numeric" autoComplete="off" value={form.tarjetaCupon || ''} onChange={(e) => onCambiar({ tarjetaCupon: e.target.value })} /></label>
+        <div className="sf-tj-total"><span>Cobrar en el posnet</span><strong>{listo ? formatearDinero(f.totalPosnet) : '—'}</strong><small>{!listo ? 'Falta elegir' : `${f.cuotas === 1 ? '1 pago' : `${f.cuotas} cuotas de ${formatearDinero(f.cuota)}`}${f.recargo > 0.009 ? ` · recargo ${formatearDinero(f.recargo)}` : ''}`}</small></div>
+        <button type="submit" className="sf-bud-new" disabled={!listo}>Listo</button>
+      </div>
+    </form>
+  );
 };
 const redondearImporteVentaHaciaArriba = (importe = 0) => {
   const importeConCentavos = Math.round((Math.max(0, Number(importe) || 0) + Number.EPSILON) * 100) / 100;
@@ -5568,6 +5658,10 @@ const crearFormularioPuntoVentaVacio = () => ({
   metodoPago: 'cuenta_corriente',
   tarjetaPlanId: '',
   tarjetaManual: '',
+  tarjetaManualCuotas: '',
+  tarjetaManualRecargo: '',
+  tarjetaCupon: '',
+  tarjetaOriginal: null,
   vendedorId: '',
   vendedorNombre: '',
   comisionPorcentaje: '',
@@ -7607,7 +7701,7 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
     const importe = filtros.texto.replace(/[^\d,.]/g, '');
     const filas = delPeriodo.filter((x) => (!filtros.tipo || (filtros.tipo === 'factura' ? /^factura_/.test(x.tipo || '') : x.tipo === filtros.tipo))
       && (!filtros.metodo || (x.suma && x.metodo === filtros.metodo)) && (!filtros.vendedor || x.vendedor === filtros.vendedor)
-      && (!tokens.length || coincidePreparado(prepararCamposBusqueda([x.nombre, x.numero, x.cliente, x.vendedor && x.vendedorNombre, x.mov?.descripcion]), tokens)
+      && (!tokens.length || coincidePreparado(prepararCamposBusqueda([x.nombre, x.numero, x.cliente, x.vendedor && x.vendedorNombre, x.mov?.descripcion, x.mov?.detallesPago?.tarjetaCupon]), tokens)
         || (importe.length >= 3 && (formatearDinero(Math.abs(x.monto)).includes(importe) || String(Math.abs(x.monto).toFixed(2)).replace('.', ',').startsWith(importe.replace(/\.(?=\d{3})/g, ''))))));
     const valor = { fecha: (x) => x.fecha, comprobante: (x) => `${x.nombre} ${x.numero}`, cliente: (x) => x.cliente, total: (x) => x.monto }[orden.campo];
     return filas.sort((a, b) => { const va = valor(a); const vb = valor(b); const c = typeof va === 'number' ? va - vb : va.localeCompare(vb, 'es', { numeric: true, sensitivity: 'base' }); return (orden.asc ? c : -c) || b.fecha - a.fecha; });
@@ -7689,7 +7783,7 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
                     <td className="is-corta">{x.nombre} {x.numero}{x.marcas.length > 0 && <span className="sf-v-marcas">{x.marcas.map(([tono, texto, ayuda]) => <span key={texto} className={`sf-w-tag ${tono}`} title={ayuda}>{texto}</span>)}</span>}</td>
                     <td className="sf-v-cliente"><span title={x.cliente}>{x.cliente}</span></td>
                     {conVendedor && <td className="is-corta">{x.vendedor ? <span title={`Comisión ${formatearDinero(Number(d.comisionMonto || 0))}`}>{x.vendedorNombre}<small>{formatearCantidad(d.comisionPorcentaje)}%</small></span> : '—'}</td>}
-                    <td className="is-corta">{x.metodo ? <span className={`sf-pay-chip sf-pay--${x.metodo}`}><i className="sf-pay-dot" aria-hidden="true" />{x.metodo === 'cuenta_corriente' ? 'Cta. cte.' : pago(x)}</span> : '—'}</td>
+                    <td className="is-corta">{x.metodo ? <span className={`sf-pay-chip sf-pay--${x.metodo}`} title={d.tarjetaNombre ? [d.tarjetaNombre, d.tarjetaPlanNombre, d.tarjetaCupon && `cupón ${d.tarjetaCupon}`].filter(Boolean).join(' · ') : undefined}><i className="sf-pay-dot" aria-hidden="true" />{x.metodo === 'cuenta_corriente' ? 'Cta. cte.' : pago(x)}</span> : '—'}</td>
                     <td className={`is-num ${x.monto < 0 ? 'is-resta' : ''} ${x.suma ? '' : 'is-aparte'}`}>{x.esR ? '—' : <b>{x.monto < 0 ? '− ' : ''}{formatearDinero(Math.abs(x.monto))}</b>}</td>
                     <td className="is-acc">
                       <button type="button" data-en-menu="" className="sf-w-btn is-fila" onClick={ver}>Ver</button>
@@ -11432,7 +11526,6 @@ function AppInterna() {
   const [formRemitoR, setFormRemitoR] = useState(() => crearFormularioRemitoRVacio());
   const [mostrarSugerenciasClientePuntoVenta, setMostrarSugerenciasClientePuntoVenta] = useState(false);
   const [mostrarSugerenciasClienteRemitoR, setMostrarSugerenciasClienteRemitoR] = useState(false);
-  const [selectorTarjetaPuntoVentaAbierto, setSelectorTarjetaPuntoVentaAbierto] = useState('');
   const [selectorClientesPuntoVentaAbierto, setSelectorClientesPuntoVentaAbierto] = useState(false);
   const [busquedaRapidaPresupuesto, setBusquedaRapidaPresupuesto] = useState('');
   const [panelProductosPuntoVentaAbierto, setPanelProductosPuntoVentaAbierto] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1900);
@@ -16598,23 +16691,33 @@ function AppInterna() {
     () => planesTarjetaConfigurados.filter((plan) => plan.activo !== false && plan.tipo === tipoTarjetaPuntoVenta && esPlanTarjetaNombradoPuntoVenta(plan) && esPlanTarjetaVigenteEnFecha(plan)),
     [planesTarjetaConfigurados, tipoTarjetaPuntoVenta]
   );
+  // El plan que vale para la venta: el mismo para la pantalla y para lo que se guarda.
+  const resolverPlanTarjetaVenta = (form) => {
+    const metodo = normalizarMetodoPago(form.metodoPago);
+    if (!['tarjeta', 'tarjeta_credito', 'tarjeta_debito'].includes(metodo)) return null;
+    const tipo = metodo === 'tarjeta_debito' ? 'debito' : 'credito';
+    const libre = { tipo, otrosCargosPorcentaje: 0, cargoFijo: 0, diasAcreditacion: 0, activo: true };
+    if (textoSeguroTrim(form.devolucionOrigenId, '')) {
+      // Se devuelve lo que se cobró en el posnet, en proporción a lo que vuelve.
+      const origen = (movimientos || []).find((mov) => mov.id === form.devolucionOrigenId);
+      const d = origen?.detallesPago || {};
+      const base = Number(d.tarjetaTotalContado || 0);
+      return normalizarPlanTarjeta({ ...libre, id: textoSeguroTrim(d.tarjetaPlanId, 'origen'), tarjeta: textoSeguroTrim(d.tarjetaNombre, 'Tarjeta'), plan: textoSeguroTrim(d.tarjetaPlanNombre, '1 pago'), cuotas: 1, descuentoComercio: base > 0 ? Math.max(0, (Number(origen?.monto || 0) / base - 1) * 100) : 0 });
+    }
+    const id = textoSeguroTrim(form.tarjetaPlanId, '');
+    // Al corregir una venta valen las condiciones con las que se cobró, aunque el plan haya cambiado.
+    if (id && form.tarjetaOriginal?.id === id && form.tarjetaOriginal.tipo === tipo) return form.tarjetaOriginal;
+    const activo = id ? planesTarjetaActivos.find((plan) => plan.id === id && plan.tipo === tipo) : null;
+    if (activo) return activo;
+    const nombre = textoSeguroTrim(form.tarjetaManual, '');
+    const cuotas = tipo === 'debito' ? 1 : Math.max(1, Math.floor(parseNumeroBasico(form.tarjetaManualCuotas) || 1));
+    const recargo = Math.max(0, parseNumeroBasico(form.tarjetaManualRecargo) || 0);
+    if (nombre && (cuotas > 1 || recargo > 0)) return normalizarPlanTarjeta({ ...libre, id: 'manual', tarjeta: nombre, plan: cuotas === 1 ? '1 pago' : `${cuotas} cuotas`, cuotas, descuentoComercio: recargo });
+    return null;
+  };
   const planTarjetaPuntoVenta = useMemo(
-    () => planesTarjetaActivos.find((plan) => plan.id === formPuntoVenta.tarjetaPlanId) || null,
-    [planesTarjetaActivos, formPuntoVenta.tarjetaPlanId]
-  );
-  const tarjetasDisponiblesPuntoVenta = useMemo(() => {
-    const vistas = new Map();
-    planesTarjetaActivos.forEach((plan) => {
-      const nombre = textoSeguroTrim(plan?.tarjeta, '');
-      const clave = normalizarTextoBusqueda(nombre);
-      if (clave && !vistas.has(clave)) vistas.set(clave, nombre);
-    });
-    return Array.from(vistas.entries()).map(([clave, nombre]) => ({ clave, nombre }));
-  }, [planesTarjetaActivos]);
-  const tarjetaSeleccionadaPuntoVenta = normalizarTextoBusqueda(planTarjetaPuntoVenta?.tarjeta || '');
-  const planesTarjetaPorTarjetaPuntoVenta = useMemo(
-    () => planesTarjetaActivos.filter((plan) => !tarjetaSeleccionadaPuntoVenta || normalizarTextoBusqueda(plan?.tarjeta || '') === tarjetaSeleccionadaPuntoVenta),
-    [planesTarjetaActivos, tarjetaSeleccionadaPuntoVenta]
+    () => resolverPlanTarjetaVenta(formPuntoVenta),
+    [planesTarjetaActivos, movimientos, formPuntoVenta.metodoPago, formPuntoVenta.devolucionOrigenId, formPuntoVenta.tarjetaPlanId, formPuntoVenta.tarjetaOriginal, formPuntoVenta.tarjetaManual, formPuntoVenta.tarjetaManualCuotas, formPuntoVenta.tarjetaManualRecargo]
   );
   const financiacionTarjetaPuntoVenta = useMemo(
     () => calcularFinanciacionTarjeta(totalFormularioPuntoVenta, planTarjetaPuntoVenta),
@@ -17989,6 +18092,10 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       metodoPago: normalizarMetodoPago(mov?.metodoPago) === 'tarjeta' ? 'tarjeta_credito' : (normalizarMetodoPago(mov?.metodoPago) || 'cuenta_corriente'),
       tarjetaPlanId: textoSeguroTrim(detalles?.tarjetaPlanId, ''),
       tarjetaManual: detalles?.tarjetaManual ? textoSeguroTrim(detalles?.tarjetaNombre, '') : '',
+      tarjetaManualCuotas: detalles?.tarjetaManual && Number(detalles?.tarjetaCuotas) > 1 ? String(detalles.tarjetaCuotas) : '',
+      tarjetaManualRecargo: detalles?.tarjetaManual && Number(detalles?.tarjetaDescuentoComercio) > 0 ? String(detalles.tarjetaDescuentoComercio) : '',
+      tarjetaCupon: textoSeguroTrim(detalles?.tarjetaCupon, ''),
+      tarjetaOriginal: detalles?.tarjetaPlanId && !detalles?.tarjetaManual ? normalizarPlanTarjeta({ id: detalles.tarjetaPlanId, tarjeta: detalles.tarjetaNombre, tipo: detalles.tarjetaTipo || (normalizarMetodoPago(mov?.metodoPago) === 'tarjeta_debito' ? 'debito' : 'credito'), plan: detalles.tarjetaPlanNombre, cuotas: detalles.tarjetaCuotas, descuentoComercio: detalles.tarjetaDescuentoComercio, otrosCargosPorcentaje: detalles.tarjetaOtrosCargosPorcentaje, cargoFijo: detalles.tarjetaCargoFijo, diasAcreditacion: detalles.tarjetaDiasAcreditacion }) : null,
       vendedorId: textoSeguroTrim(detalles?.vendedorId, ''),
       vendedorNombre: textoSeguroTrim(detalles?.vendedorNombre, ''),
       comisionPorcentaje: detalles?.comisionPorcentaje ?? '',
@@ -18377,15 +18484,14 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     const metodoFormulario = normalizarMetodoPago(formPuntoVenta.metodoPago);
     const esMetodoTarjetaVenta = ['tarjeta', 'tarjeta_credito', 'tarjeta_debito'].includes(metodoFormulario);
     const tipoTarjetaVenta = metodoFormulario === 'tarjeta_debito' ? 'debito' : 'credito';
-    const planTarjetaVenta = esMetodoTarjetaVenta
-      ? (Array.isArray(configuracion?.tarjetasPlanes) ? configuracion.tarjetasPlanes : []).map(normalizarPlanTarjeta).find((plan) => plan.id === formPuntoVenta.tarjetaPlanId)
-      : null;
+    const planTarjetaVenta = esMetodoTarjetaVenta ? resolverPlanTarjetaVenta(formPuntoVenta) : null;
     // Tarjeta cargada a mano (sin plan configurado): se cobra el total contado
     // en 1 pago, sin recargo, con el nombre escrito.
     const tarjetaManualVenta = esMetodoTarjetaVenta ? textoSeguroTrim(formPuntoVenta.tarjetaManual, '') : '';
     const planTarjetaValido = Boolean(planTarjetaVenta && planTarjetaVenta.tipo === tipoTarjetaVenta);
     const usaTarjetaManualVenta = esMetodoTarjetaVenta && !planTarjetaValido && Boolean(tarjetaManualVenta);
     if (esMetodoTarjetaVenta && !planTarjetaValido && !usaTarjetaManualVenta) {
+      setTarjetaVentaAbierta(true);
       await notificarSistema('Elegí una tarjeta y su plan, o escribí el nombre de la tarjeta, antes de guardar la venta.', {
         tipo: 'warning',
         titulo: 'Plan de tarjeta requerido'
@@ -18839,7 +18945,9 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
           tarjetaValorCuota: totalContado,
           tarjetaNetoEstimado: totalContado
         } : {}),
+        ...(esMetodoTarjetaVenta && textoSeguroTrim(formPuntoVenta.tarjetaCupon, '') ? { tarjetaCupon: textoSeguroTrim(formPuntoVenta.tarjetaCupon, '') } : {}),
         ...(esMetodoTarjetaVenta && planTarjetaValido ? {
+          ...(planTarjetaVenta.id === 'manual' ? { tarjetaManual: true } : {}),
           tarjetaPlanId: planTarjetaVenta.id,
           tarjetaTipo: planTarjetaVenta.tipo,
           tarjetaNombre: planTarjetaVenta.tarjeta,
@@ -32458,11 +32566,13 @@ function obtenerCategoriaProducto(producto) {
         return;
       }
     }
+    // Volver a tocar «Tarjeta» abre lo elegido, no lo borra.
+    if (metodo === 'tarjeta_credito' && !MODO_MOVIL && ['tarjeta', 'tarjeta_credito', 'tarjeta_debito'].includes(normalizarMetodoPago(formPuntoVenta.metodoPago))) { setTarjetaVentaAbierta(true); return; }
     guardandoPuntoVentaRef.current = false;
     setCierrePantallaClientePuntoVenta(null);
     setPagoPendientePuntoVenta(null);
     setEfectivoRecibidoPuntoVenta('');
-    setFormPuntoVenta((prev) => ({ ...prev, metodoPago: metodo, tarjetaPlanId: '', tarjetaManual: '', cheque: metodo === 'cheque' ? (prev.cheque || crearChequeVentaVacio()) : null }));
+    setFormPuntoVenta((prev) => ({ ...prev, metodoPago: metodo, tarjetaPlanId: '', tarjetaManual: '', tarjetaManualCuotas: '', tarjetaManualRecargo: '', tarjetaCupon: '', cheque: metodo === 'cheque' ? (prev.cheque || crearChequeVentaVacio()) : null }));
     setChequeVentaAbierto(metodo === 'cheque');
     setTarjetaVentaAbierta(metodo === 'tarjeta_credito' || metodo === 'tarjeta_debito');
     refrescarPantallaClientePuntoVentaPronto();
@@ -49670,7 +49780,7 @@ function obtenerCategoriaProducto(producto) {
                   {[
                     ['efectivo', 'Efectivo'], ['transferencia', 'Transferencia'], ['tarjeta_credito', 'Tarjeta'], ['cuenta_corriente', 'Cuenta corriente'], ['cheque', 'Cheque']
                   ].map(([metodo, etiqueta]) => (
-                    <button key={`pv-pago-${metodo}`} type="button" onClick={() => seleccionarMetodoPagoPuntoVenta(metodo)} className={normalizarMetodoPago(formPuntoVenta.metodoPago) === metodo ? 'is-active' : ''}>{etiqueta}</button>
+                    <button key={`pv-pago-${metodo}`} type="button" onClick={() => seleccionarMetodoPagoPuntoVenta(metodo)} className={normalizarMetodoPago(formPuntoVenta.metodoPago) === metodo || (metodo === 'tarjeta_credito' && esTarjetaPuntoVenta) ? 'is-active' : ''}>{etiqueta}</button>
                   ))}
                 </div>
                 {normalizarConfigArca(configuracion).activa && (
@@ -49697,12 +49807,12 @@ function obtenerCategoriaProducto(producto) {
                       : 'Al guardar se confirma efectivo y cambio.'}
                   </span>
                 )}
-                {esTarjetaPuntoVenta && (
+                {esTarjetaPuntoVenta && !formPuntoVenta.devolucionOrigenId && (
                   <button type="button" className={`sf-chq-hint ${(planTarjetaPuntoVenta || textoSeguroTrim(formPuntoVenta.tarjetaManual, '')) ? 'is-ok' : 'is-pending'}`} onClick={() => setTarjetaVentaAbierta(true)} style={{ marginLeft: 'auto' }}>
-                    {textoSeguroTrim(formPuntoVenta.tarjetaManual, '')
-                      ? `${formPuntoVenta.tarjetaManual} · 1 pago · sin recargo · Editar`
-                      : planTarjetaPuntoVenta
-                        ? `${planTarjetaPuntoVenta.tarjeta} · ${planTarjetaPuntoVenta.plan}${mostrarResumenTarjetaPuntoVenta ? ` · ${financiacionTarjetaPuntoVenta.cuotas} x ${formatearDinero(financiacionTarjetaPuntoVenta.cuota)} · total ${formatearDinero(financiacionTarjetaPuntoVenta.totalPosnet)}` : ''} · Editar`
+                    {planTarjetaPuntoVenta
+                      ? `${planTarjetaPuntoVenta.tarjeta} · ${planTarjetaPuntoVenta.plan}${mostrarResumenTarjetaPuntoVenta && financiacionTarjetaPuntoVenta.cuotas > 1 ? ` de ${formatearDinero(financiacionTarjetaPuntoVenta.cuota)}` : ''} · Cambiar`
+                      : textoSeguroTrim(formPuntoVenta.tarjetaManual, '')
+                        ? `${formPuntoVenta.tarjetaManual} · 1 pago · Cambiar`
                         : 'Elegir tarjeta y plan'}
                   </button>
                 )}
@@ -49922,7 +50032,7 @@ function obtenerCategoriaProducto(producto) {
                   <div title={desgloseFormularioPuntoVenta.iva21 > 0.004 && desgloseFormularioPuntoVenta.iva105 > 0.004 ? `IVA 21%: ${formatearDinero(desgloseFormularioPuntoVenta.iva21)} · IVA 10,5%: ${formatearDinero(desgloseFormularioPuntoVenta.iva105)}` : undefined}><span>{desgloseFormularioPuntoVenta.iva21 > 0.004 && desgloseFormularioPuntoVenta.iva105 > 0.004 ? 'IVA 21% y 10,5%' : desgloseFormularioPuntoVenta.iva21 > 0.004 ? 'IVA 21% incluido' : desgloseFormularioPuntoVenta.iva105 > 0.004 ? 'IVA 10,5% incluido' : 'IVA incluido'}</span><strong>{formatearDinero(desgloseFormularioPuntoVenta.iva21 + desgloseFormularioPuntoVenta.iva105)}</strong></div>
                 </div>
                 <div className="sf-pvw-grand">
-                  <span>{mostrarResumenTarjetaPuntoVenta ? 'Cobrar POSNET' : 'Total'}</span>
+                  <span>{!mostrarResumenTarjetaPuntoVenta || formPuntoVenta.devolucionOrigenId ? 'Total' : financiacionTarjetaPuntoVenta.recargo > 0.009 ? `Posnet, con recargo de ${formatearDinero(financiacionTarjetaPuntoVenta.recargo)}` : 'Cobrar en el posnet'}</span>
                   <strong className={formatearDinero(totalCobroPuntoVentaVisible).length > 17 ? 'is-largo' : ''}>{formatearDinero(totalCobroPuntoVentaVisible)}</strong>
                 </div>
               </div>
@@ -50167,91 +50277,19 @@ function obtenerCategoriaProducto(producto) {
         </Modal>
       )}
 
-      {modalActivo === 'punto_venta' && tarjetaVentaAbierta && esTarjetaPuntoVenta && (
-        <Modal titulo="Pago con tarjeta" onClose={() => { setTarjetaVentaAbierta(false); setSelectorTarjetaPuntoVentaAbierto(''); }} customWidth="max-w-3xl" extraClases="z-[75]">
-          <div className="space-y-3" style={{ minHeight: 260 }}>
-            <div className="rounded-lg border border-indigo-200 bg-indigo-50/80 px-3 py-2">
-	                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
-		                        <div className="relative min-w-0">
-		                          <label className="block text-[8px] font-black text-indigo-700 uppercase tracking-wider mb-0.5 whitespace-nowrap">{tipoTarjetaPuntoVenta === 'debito' ? 'Tarjeta débito' : 'Tarjeta crédito'}</label>
-		                          <button type="button" onClick={() => setSelectorTarjetaPuntoVentaAbierto((actual) => actual === 'tarjeta' ? '' : 'tarjeta')} className="w-full h-9 px-2 bg-white border border-indigo-200 rounded-md text-[10px] font-black text-slate-900 outline-none focus:ring-1 focus:ring-indigo-500 flex items-center justify-between gap-2">
-		                            <span className="truncate">{planTarjetaPuntoVenta?.tarjeta || 'Seleccionar'}</span>
-		                            <span className="text-indigo-700">⌄</span>
-		                          </button>
-		                          {selectorTarjetaPuntoVentaAbierto === 'tarjeta' && (
-		                            <div className="absolute left-0 right-0 top-full z-40 mt-1 max-h-44 overflow-y-auto rounded-lg border border-indigo-100 bg-white p-1 shadow-xl">
-		                              {tarjetasDisponiblesPuntoVenta.length ? tarjetasDisponiblesPuntoVenta.map((tarjeta) => (
-		                                <button key={`pv-card-menu-${tarjeta.clave}`} type="button" onClick={() => { const primerPlan = planesTarjetaActivos.find((plan) => normalizarTextoBusqueda(plan?.tarjeta || '') === tarjeta.clave); setFormPuntoVenta((prev) => ({ ...prev, tarjetaPlanId: primerPlan?.id || '', tarjetaManual: '' })); setSelectorTarjetaPuntoVentaAbierto(''); refrescarPantallaClientePuntoVentaPronto(); }} className={`w-full rounded-md px-2 py-1.5 text-left text-[10px] font-black transition-colors ${tarjeta.clave === tarjetaSeleccionadaPuntoVenta ? 'bg-indigo-600 text-white' : 'text-slate-800 hover:bg-indigo-50'}`}>
-		                                  {tarjeta.nombre}
-		                                </button>
-		                              )) : (
-		                                <div className="px-2 py-2 text-[10px] font-bold text-slate-500">Sin tarjetas cargadas</div>
-		                              )}
-		                            </div>
-		                          )}
-		                        </div>
-		                        <div className="relative min-w-0">
-		                          <label className="block text-[8px] font-black text-indigo-700 uppercase tracking-wider mb-0.5 whitespace-nowrap">Plan e interés</label>
-		                          <button type="button" onClick={() => setSelectorTarjetaPuntoVentaAbierto((actual) => actual === 'plan' ? '' : 'plan')} className={`w-full h-9 px-2 border rounded-md text-[10px] font-black outline-none focus:ring-1 flex items-center justify-between gap-2 ${esPlanTarjetaPromoVigente(planTarjetaPuntoVenta) ? 'bg-emerald-50 border-emerald-200 text-emerald-800 focus:ring-emerald-500' : 'bg-white border-indigo-200 text-slate-900 focus:ring-indigo-500'}`}>
-		                            <span className="truncate">{planTarjetaPuntoVenta ? `${planTarjetaPuntoVenta.plan} · ${formatearCantidad(calcularFinanciacionTarjeta(100000, planTarjetaPuntoVenta).porcentajeRecuperacion)}%` : 'Seleccionar plan'}</span>
-		                            {esPlanTarjetaPromoVigente(planTarjetaPuntoVenta) && <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[8px] text-white">Vigente</span>}
-		                            <span className="text-indigo-700">⌄</span>
-		                          </button>
-		                          {selectorTarjetaPuntoVentaAbierto === 'plan' && (
-		                            <div className="absolute left-0 right-0 top-full z-40 mt-1 max-h-44 overflow-y-auto rounded-lg border border-indigo-100 bg-white p-1 shadow-xl">
-		                              {planesTarjetaPorTarjetaPuntoVenta.length ? planesTarjetaPorTarjetaPuntoVenta.map((plan) => {
-		                                const simulacionPlan = calcularFinanciacionTarjeta(100000, plan);
-		                                const promoVigentePlan = esPlanTarjetaPromoVigente(plan);
-		                                return (
-		                                  <button key={`pv-plan-menu-${plan.id}`} type="button" onClick={() => { setFormPuntoVenta((prev) => ({ ...prev, tarjetaPlanId: plan.id, tarjetaManual: '' })); setSelectorTarjetaPuntoVentaAbierto(''); refrescarPantallaClientePuntoVentaPronto(); }} className={`w-full rounded-md px-2 py-1.5 text-left text-[10px] font-black transition-colors ${formPuntoVenta.tarjetaPlanId === plan.id ? (promoVigentePlan ? 'bg-emerald-600 text-white' : 'bg-indigo-600 text-white') : (promoVigentePlan ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100' : 'text-slate-800 hover:bg-indigo-50')}`}>
-		                                    <span className="inline-flex w-full items-center justify-between gap-2"><span>{plan.plan} · {formatearCantidad(simulacionPlan.porcentajeRecuperacion)}%</span>{promoVigentePlan && <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[8px] text-white">Vigente</span>}</span>
-		                                  </button>
-		                                );
-		                              }) : (
-		                                <div className="px-2 py-2 text-[10px] font-bold text-slate-500">Sin planes para esta tarjeta</div>
-		                              )}
-		                            </div>
-		                          )}
-		                        </div>
-		                        <div className="min-w-0">
-		                          <label className="block text-[8px] font-black text-indigo-700 uppercase tracking-wider mb-0.5 whitespace-nowrap">Cuotas</label>
-		                          <div className="h-9 rounded-md border border-indigo-100 bg-white px-2 flex items-center min-w-0">
-		                            <strong className="text-[11px] leading-none text-slate-900 whitespace-nowrap tabular-nums">{planTarjetaPuntoVenta ? planTarjetaPuntoVenta.cuotas : '-'}</strong>
-		                          </div>
-		                        </div>
-		                        <div className="min-w-0">
-		                          <label className="block text-[8px] font-black text-indigo-700 uppercase tracking-wider mb-0.5 whitespace-nowrap">Original</label>
-		                          <div className="h-9 rounded-md border border-indigo-100 bg-white px-2 flex items-center min-w-0">
-		                            <strong className="text-[11px] leading-none text-slate-800 whitespace-nowrap tabular-nums">{formatearDinero(totalFormularioPuntoVenta)}</strong>
-		                          </div>
-		                        </div>
-		                        <div className="min-w-0">
-		                          <label className="block text-[8px] font-black text-indigo-700 uppercase tracking-wider mb-0.5 whitespace-nowrap">Con tarjeta</label>
-		                          <div className="h-9 rounded-md border border-indigo-100 bg-white px-2 flex items-center min-w-0">
-		                            <strong className="text-[11px] leading-none text-indigo-800 whitespace-nowrap tabular-nums">{mostrarResumenTarjetaPuntoVenta ? formatearDinero(financiacionTarjetaPuntoVenta.totalPosnet) : '-'}</strong>
-		                          </div>
-		                        </div>
-		                        <div className="min-w-0">
-		                          <label className="block text-[8px] font-black text-indigo-700 uppercase tracking-wider mb-0.5 whitespace-nowrap">Valor cuota</label>
-		                          <div className="h-9 rounded-md border border-indigo-100 bg-white px-2 flex items-center min-w-0">
-		                            <strong className="text-[11px] leading-none text-slate-900 whitespace-nowrap tabular-nums">{mostrarResumenTarjetaPuntoVenta ? `${financiacionTarjetaPuntoVenta.cuotas} x ${formatearDinero(financiacionTarjetaPuntoVenta.cuota)}` : '-'}</strong>
-		                          </div>
-		                        </div>
-	                      </div>
-	                      <div className="mt-2 flex items-center gap-2">
-	                        <label className="text-[8px] font-black text-indigo-700 uppercase tracking-wider whitespace-nowrap">O escribí la tarjeta</label>
-	                        <input
-	                          type="text"
-	                          value={formPuntoVenta.tarjetaManual || ''}
-	                          onChange={(e) => { const valor = e.target.value; setFormPuntoVenta((prev) => ({ ...prev, tarjetaManual: valor, tarjetaPlanId: valor.trim() ? '' : prev.tarjetaPlanId })); setSelectorTarjetaPuntoVentaAbierto(''); }}
-	                          placeholder={tipoTarjetaPuntoVenta === 'debito' ? 'Ej: Visa débito, Maestro' : 'Ej: Visa, Naranja, Cabal'}
-	                          className="flex-1 min-w-0 h-8 px-2 bg-white border border-indigo-200 rounded-md text-[11px] font-bold text-slate-900 outline-none focus:ring-1 focus:ring-indigo-500"
-	                        />
-	                        {textoSeguroTrim(formPuntoVenta.tarjetaManual, '') && <span className="text-[9px] font-black text-indigo-700 whitespace-nowrap">1 pago · sin recargo</span>}
-	                      </div>
-                  </div>
-            <div className="flex justify-end"><button type="button" className="sf-ca-btn sf-ca-btn-primary" onClick={() => { setTarjetaVentaAbierta(false); setSelectorTarjetaPuntoVentaAbierto(''); }}>Listo</button></div>
-          </div>
+      {modalActivo === 'punto_venta' && tarjetaVentaAbierta && esTarjetaPuntoVenta && !formPuntoVenta.devolucionOrigenId && (
+        <Modal titulo="Pago con tarjeta" onClose={() => setTarjetaVentaAbierta(false)} customWidth="max-w-3xl" extraClases="z-[75]" modalVariant="sf-sin-aviso">
+          <VentanaTarjetaVenta
+            key={tipoTarjetaPuntoVenta}
+            tipo={tipoTarjetaPuntoVenta}
+            contado={totalFormularioPuntoVenta}
+            planes={planesTarjetaActivos}
+            elegido={planTarjetaPuntoVenta}
+            form={formPuntoVenta}
+            onCambiar={(cambios) => { setFormPuntoVenta((prev) => ({ ...prev, ...cambios })); refrescarPantallaClientePuntoVentaPronto(); }}
+            onTipo={(tipo) => { setFormPuntoVenta((prev) => ({ ...prev, metodoPago: tipo === 'debito' ? 'tarjeta_debito' : 'tarjeta_credito', tarjetaPlanId: '', tarjetaManual: '', tarjetaManualCuotas: '', tarjetaManualRecargo: '' })); refrescarPantallaClientePuntoVentaPronto(); }}
+            onCerrar={() => setTarjetaVentaAbierta(false)}
+          />
         </Modal>
       )}
 
