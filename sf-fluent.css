@@ -6331,3 +6331,14 @@ html body .sf-app-shell .sf-pvw label.sf-pvw-notes > textarea { flex: 1; height:
 html body:has(.sf-pvw) button[title="Chat interno"]:not(#_a):not(#_b) { display: none !important; }
 @media (max-width: 1100px) { html body .sf-app-shell .sf-pvw .sf-pvw-bottom { grid-template-columns: 1fr; } }
 .sf-m .sf-m-visor footer button.is-mal { color: #ff9a8f; }
+
+/* Punto de venta: el cuadro del total no cambia de medida con el importe */
+html body .sf-app-shell .sf-pvw .sf-pvw-bottom { grid-template-columns: minmax(0, 1fr) 560px; }
+html body .sf-app-shell .sf-pvw .sf-pvw-total { box-sizing: border-box; height: 104px; gap: 20px; }
+html body .sf-app-shell .sf-pvw .sf-pvw-lines { min-width: 0; }
+html body .sf-app-shell .sf-pvw .sf-pvw-lines :is(span, strong) { white-space: nowrap; }
+html body .sf-app-shell .sf-pvw .sf-pvw-grand { flex: 0 0 272px; box-sizing: border-box; width: 272px; }
+html body .sf-app-shell .sf-pvw .sf-pvw-grand > strong { font-size: 30px; line-height: 38px; }
+html body .sf-app-shell .sf-pvw .sf-pvw-grand > strong.is-largo { font-size: 22px; }
+@media (max-width: 1100px) { html body .sf-app-shell .sf-pvw .sf-pvw-bottom { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { html body .sf-app-shell .sf-pvw .sf-pvw-total { height: auto; } html body .sf-app-shell .sf-pvw .sf-pvw-grand { flex: 1 1 auto; width: auto; } }

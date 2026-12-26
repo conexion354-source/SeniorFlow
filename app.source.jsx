@@ -1598,6 +1598,12 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-305',
+    fecha: '2026-12-26',
+    titulo: 'Punto de venta: el cuadro del total queda fijo',
+    cambios: ['El cuadro con el descuento, el IVA y el total mide siempre lo mismo, sin importar el largo del importe.']
+  },
+  {
     version: '2026.12.22-304',
     fecha: '2026-12-26',
     titulo: 'Punto de venta: más rápido y sin errores de carga',
@@ -49913,12 +49919,11 @@ function obtenerCategoriaProducto(producto) {
                 <div className="sf-pvw-lines">
                   {!formPuntoVenta.devolucionOrigenId && !(formPuntoVenta.facturaRemitoIds || []).length && <label className="sf-pvw-dg"><span>Descuento general %</span><NumeroPuntoVenta valor={formPuntoVenta.descuentoGeneral} unidad="kg" maximo={100} placeholder="0" onCambio={(valor) => setFormPuntoVenta((prev) => ({ ...prev, descuentoGeneral: valor }))} className="sf-r" /></label>}
                   <div><span>Subtotal sin IVA</span><strong>{formatearDinero(desgloseFormularioPuntoVenta.neto)}</strong></div>
-                  {desgloseFormularioPuntoVenta.iva105 > 0.004 && <div><span>IVA 10,5% incluido</span><strong>{formatearDinero(desgloseFormularioPuntoVenta.iva105)}</strong></div>}
-                  {desgloseFormularioPuntoVenta.iva21 > 0.004 && <div><span>IVA 21% incluido</span><strong>{formatearDinero(desgloseFormularioPuntoVenta.iva21)}</strong></div>}
+                  <div title={desgloseFormularioPuntoVenta.iva21 > 0.004 && desgloseFormularioPuntoVenta.iva105 > 0.004 ? `IVA 21%: ${formatearDinero(desgloseFormularioPuntoVenta.iva21)} · IVA 10,5%: ${formatearDinero(desgloseFormularioPuntoVenta.iva105)}` : undefined}><span>{desgloseFormularioPuntoVenta.iva21 > 0.004 && desgloseFormularioPuntoVenta.iva105 > 0.004 ? 'IVA 21% y 10,5%' : desgloseFormularioPuntoVenta.iva21 > 0.004 ? 'IVA 21% incluido' : desgloseFormularioPuntoVenta.iva105 > 0.004 ? 'IVA 10,5% incluido' : 'IVA incluido'}</span><strong>{formatearDinero(desgloseFormularioPuntoVenta.iva21 + desgloseFormularioPuntoVenta.iva105)}</strong></div>
                 </div>
                 <div className="sf-pvw-grand">
                   <span>{mostrarResumenTarjetaPuntoVenta ? 'Cobrar POSNET' : 'Total'}</span>
-                  <strong style={{ fontSize: `${Math.min(totalFormularioPuntoVentaFontSizeRem, 2.2)}rem` }}>{formatearDinero(totalCobroPuntoVentaVisible)}</strong>
+                  <strong className={formatearDinero(totalCobroPuntoVentaVisible).length > 17 ? 'is-largo' : ''}>{formatearDinero(totalCobroPuntoVentaVisible)}</strong>
                 </div>
               </div>
             </div>
