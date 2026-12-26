@@ -1598,6 +1598,18 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-314',
+    fecha: '2026-12-26',
+    titulo: 'Facturas: se compara con el código de proveedor',
+    cambios: [
+      'Al subir una factura (PDF, foto o Excel), el código se compara solo con el código que cada producto tiene asignado con ese proveedor, nunca con el código interno.',
+      'Si un producto tiene el mismo nombre o ese código como interno, se muestra como sugerencia y vos decidís con «Usar este».',
+      'Al registrar la compra, el código de la factura queda asignado al producto con ese proveedor: la próxima vez lo reconoce solo.',
+      'Corregido: si dos proveedores usaban el mismo código, una compra podía guardar el costo en el producto del otro proveedor.',
+      'La Factura y el Remito X con los mismos productos se toman como dos entregas y no se pregunta.'
+    ]
+  },
+  {
     version: '2026.12.22-313',
     fecha: '2026-12-26',
     titulo: 'Fotos de facturas: códigos que se leen parecidos',
@@ -7569,7 +7581,7 @@ const VentanaFactura = ({ archivos, proveedores, nombres, productos, cuitPropio,
     try {
       await onCargar({
         proveedor: nombreProveedor, crear: cab.proveedor === '__nuevo', cuit: f.cuit, tipo: cab.tipo, numero: cab.numero.trim(), fecha: cab.fecha, vencimiento: cab.vencimiento, modoIva: f.modoIva, impuestos: leerImpuestosCompra(f.totales),
-        items: activas.map((x) => ({ codigo: hallados.get(x.id)?.parecido ? hallados.get(x.id).producto.codigo : x.codigo.trim(), descripcion: x.descripcion.trim(), cantidad: parseNumeroBasico(x.cantidad), precio: parseNumeroBasico(x.precio), descuento: x.descuento || 0, iva: x.iva, productoId: hallados.get(x.id)?.producto?.id || '' }))
+        items: activas.map((x) => ({ codigo: hallados.get(x.id)?.parecido || x.codigo.trim(), descripcion: x.descripcion.trim(), cantidad: parseNumeroBasico(x.cantidad), precio: parseNumeroBasico(x.precio), descuento: x.descuento || 0, iva: x.iva, productoId: hallados.get(x.id)?.producto?.id || '' }))
       });
     } finally { setCargando(false); }
   };
@@ -7607,7 +7619,7 @@ const VentanaFactura = ({ archivos, proveedores, nombres, productos, cuitPropio,
                       <td className="is-num"><b>{formatearDinero(importe(x))}</b></td>
                     </tr>
                     <tr className={`sf-fa-estado ${x.si ? '' : 'is-no'}`}><td /><td colSpan={6}>
-                      {h.producto ? <span className={h.dudoso ? 'is-ambar' : 'is-verde'}>{h.dudoso ? <AlertCircle size={13} /> : <Check size={13} />} {h.parecido ? `Código parecido (${h.producto.codigo}): ` : h.dudoso ? 'Mismo código, otra descripción: ' : 'En tu inventario: '}<b>{h.producto.descripcion}</b></span> : <span className="is-azul"><Plus size={13} /> Se crea como producto nuevo{f.porFoto && x.codigo.trim() ? ': revisá el código con la hoja' : ''}</span>}
+                      {h.producto ? <span className={h.parecido || h.repetido ? 'is-ambar' : 'is-verde'}>{h.parecido || h.repetido ? <AlertCircle size={13} /> : <Check size={13} />} {h.parecido ? `Código de proveedor parecido (${h.parecido}): ` : h.repetido ? `Hay ${h.repetido} productos con ese código de proveedor: ` : h.motivo === 'elegido a mano' ? 'Elegido a mano: ' : 'Código de proveedor asignado: '}<b>{h.producto.descripcion}</b></span> : <><span className="is-azul"><Plus size={13} /> Se crea como producto nuevo{f.porFoto && x.codigo.trim() ? ': revisá el código con la hoja' : ''}</span>{h.sugerido && <span className="is-ambar">¿Es <b>{h.sugerido.descripcion}</b>? {h.porque[0].toUpperCase() + h.porque.slice(1)}. <button type="button" onClick={() => poner(x.id, { elegido: h.sugerido.id })}>Usar este</button></span>}</>}
                       <button type="button" onClick={() => { setBuscando(buscando === x.id ? null : x.id); setTexto(''); }}>{h.producto ? 'Cambiar' : 'Buscar en el inventario'}</button>
                       {h.producto && <button type="button" onClick={() => poner(x.id, { elegido: null })}>Es nuevo</button>}
                       {!x.codigo.trim() && filas.some((y) => y.codigo.trim()) && <span className="is-ambar"><AlertCircle size={13} /> No se leyó el código: copialo de la hoja</span>}
@@ -33511,38 +33523,34 @@ function obtenerCategoriaProducto(producto) {
     }
   };
 
-  // Reconoce un renglón de la factura en el inventario. El código impreso es del
-  // proveedor: primero se busca entre los códigos que tiene cada producto con él.
+  // Reconoce un renglón de la factura en el inventario. Solo vale el código que
+  // cada producto tiene asignado CON ESE PROVEEDOR; el código interno es otra cosa.
+  // Si coincide el interno o el nombre se devuelve como sugerencia, sin elegirlo.
   const reconocerProductoImportado = (fila = {}, descartados = null) => {
     if (descartados) return { producto: null, motivo: '' };
     // «PX 77», «px-77» y «PX.77» son el mismo código.
     const claveCodigo = (valor) => normalizarTextoBusqueda(valor || '').replace(/[^a-z0-9]/g, '');
     const claves = [fila.codigoProveedor, fila.codigo].map(claveCodigo).filter(Boolean);
-    const proveedor = normalizarTextoBusqueda(fila.proveedor || proveedorCompraSeleccionado || '');
+    const proveedor = normalizarClaveProveedorFlexible(fila.proveedor || proveedorCompraSeleccionado || '');
     const lista = productos || [];
+    const codigosDe = (p) => [...(obtenerCostosProveedorProducto(p) || []), p].filter((c) => normalizarClaveProveedorFlexible(c?.proveedor || '') === proveedor).map((c) => textoSeguroTrim(c?.codigoProveedor, '')).filter(Boolean);
     if (claves.length && proveedor) {
-      const porProveedor = lista.find((p) => (obtenerCostosProveedorProducto(p) || []).some((c) => normalizarTextoBusqueda(c?.proveedor || '') === proveedor && claves.includes(claveCodigo(c?.codigoProveedor)))
-        || (normalizarTextoBusqueda(p?.proveedor || '') === proveedor && claves.includes(claveCodigo(p?.codigoProveedor))));
-      if (porProveedor) return { producto: porProveedor, motivo: 'código del proveedor' };
-    }
-    const porBarras = claves.find((c) => c.length >= 8) && lista.find((p) => claves.includes(claveCodigo(p?.codigoBarras)));
-    if (porBarras) return { producto: porBarras, motivo: 'código de barras' };
-    // Muchos productos se cargaron con el código del proveedor como código propio.
-    // Los que numera el sistema (000123) no cuentan: coinciden por casualidad.
-    const palabras = (texto) => new Set(normalizarTextoBusqueda(texto).split(/[^a-z0-9]+/).filter((x) => x.length > 2));
-    const mias = palabras(fila.descripcion || '');
-    const mismoCodigo = claves.length && lista.filter((p) => [p?.codigo, p?.codigoInterno].some((c) => claves.includes(claveCodigo(c)))).map((p) => ({ p, comunes: [...palabras(p?.descripcion || '')].filter((x) => mias.has(x)).length })).sort((a, b) => b.comunes - a.comunes)[0];
-    if (mismoCodigo && (mismoCodigo.comunes >= Math.min(2, mias.size || 2) || !claves.some((c) => /^0\d{5}$/.test(c)))) return { producto: mismoCodigo.p, motivo: 'código', dudoso: mismoCodigo.comunes === 0 };
-    // En una foto la I se lee 1 y la O se lee 0: se busca el código parecido, si hay uno solo.
-    if (fila.porFoto && claves.length) {
-      const parecida = (c) => String(c || '').toLowerCase().replace(/[il|]/g, '1').replace(/[oqd]/g, '0').replace(/s/g, '5').replace(/b/g, '8').replace(/z/g, '2').replace(/g/g, '6');
-      const buscadas = claves.filter((c) => c.length >= 4).map(parecida);
-      const casi = lista.filter((p) => [p?.codigo, p?.codigoInterno, ...(Array.isArray(p?.proveedoresCostos) ? p.proveedoresCostos.map((x) => x?.codigoProveedor) : [])].some((c) => { const k = claveCodigo(c); return k && !/^0\d{5}$/.test(k) && buscadas.includes(parecida(k)); }));
-      if (casi.length === 1) return { producto: casi[0], motivo: 'código parecido', dudoso: true, parecido: true };
+      const iguales = lista.filter((p) => codigosDe(p).some((c) => claves.includes(claveCodigo(c))));
+      if (iguales.length) return { producto: iguales[0], motivo: 'código del proveedor', repetido: iguales.length > 1 ? iguales.length : 0 };
+      // En una foto la I se lee 1 y la O se lee 0: se busca el código parecido, si hay uno solo.
+      if (fila.porFoto) {
+        const parecida = (c) => c.replace(/[il]/g, '1').replace(/[oqd]/g, '0').replace(/s/g, '5').replace(/b/g, '8').replace(/z/g, '2').replace(/g/g, '6');
+        const buscadas = claves.filter((c) => c.length >= 4).map(parecida);
+        const casi = lista.map((p) => ({ p, codigo: codigosDe(p).find((c) => buscadas.includes(parecida(claveCodigo(c)))) })).filter((x) => x.codigo);
+        if (casi.length === 1) return { producto: casi[0].p, motivo: 'código parecido', parecido: casi[0].codigo };
+      }
     }
     const descripcion = normalizarTextoBusqueda(fila.descripcion || '');
     const porNombre = descripcion && lista.find((p) => normalizarTextoBusqueda(p?.descripcion || '') === descripcion);
-    if (porNombre) return { producto: porNombre, motivo: 'descripción igual' };
+    if (porNombre) return { producto: null, motivo: '', sugerido: porNombre, porque: 'tiene el mismo nombre' };
+    // Los códigos que numera el sistema (000123) coinciden por casualidad: no se sugieren.
+    const interno = claves.find((c) => !/^0\d{5}$/.test(c)) && lista.find((p) => [p?.codigo, p?.codigoInterno, p?.codigoBarras].some((c) => claves.includes(claveCodigo(c))));
+    if (interno) return { producto: null, motivo: '', sugerido: interno, porque: 'tiene ese código como interno' };
     return { producto: null, motivo: '' };
   };
 
@@ -33672,23 +33680,19 @@ function obtenerCategoriaProducto(producto) {
       const porId = (productos || []).find((p) => p.id === item.productoId);
       if (porId) return porId;
     }
-    const codigosItem = [
-      item.codigo,
-      item.codigoInterno,
-      item.codigoBarras,
-      item.codigoProveedor
-    ].map((valor) => normalizarTextoBusqueda(valor || '')).filter(Boolean);
-    if (codigosItem.length) {
-      const porCodigo = (productos || []).find((p) => {
-        const codigosProducto = [
-          p?.codigo,
-          p?.codigoInterno,
-          p?.codigoBarras,
-          p?.codigoProveedor
-        ].map((valor) => normalizarTextoBusqueda(valor || '')).filter(Boolean);
-        return codigosProducto.some((codigoProducto) => codigosItem.includes(codigoProducto));
-      });
-      if (porCodigo) return porCodigo;
+    // Se acaba de crear con esta compra y todavía no está en la lista: no es otro.
+    if (item.productoId && item.stockCargadoAlCrear) return null;
+    // Cada código con el suyo: el interno con el interno y el de proveedor solo
+    // con el que el producto tiene asignado a ESE proveedor.
+    const clave = (valor) => normalizarTextoBusqueda(valor || '');
+    const internos = [item.codigo, item.codigoInterno, item.codigoBarras].map(clave).filter(Boolean);
+    const porInterno = internos.length && (productos || []).find((p) => [p?.codigo, p?.codigoInterno, p?.codigoBarras].some((c) => clave(c) && internos.includes(clave(c))));
+    if (porInterno) return porInterno;
+    const codigoProveedor = clave(item.codigoProveedor);
+    const proveedorItem = normalizarClaveProveedorFlexible(item.proveedor || '');
+    if (codigoProveedor) {
+      const porProveedor = (productos || []).find((p) => [...(obtenerCostosProveedorProducto(p) || []), p].some((c) => clave(c?.codigoProveedor) === codigoProveedor && (!proveedorItem || normalizarClaveProveedorFlexible(c?.proveedor || '') === proveedorItem)));
+      if (porProveedor) return porProveedor;
     }
     const descripcion = normalizarTextoBusqueda(item.descripcion || '');
     if (descripcion) {
@@ -33698,19 +33702,7 @@ function obtenerCategoriaProducto(producto) {
     return null;
   };
 
-  const obtenerProductoRelacionadoRecepcionCompra = (item = {}) => {
-    if (item?.origenExcel && item?.manual && !item?.productoId) return null;
-    const productoBase = obtenerProductoParaPedidoCompra(item);
-    if (productoBase) return productoBase;
-    const codigoProveedor = normalizarTextoBusqueda(item?.codigoProveedor || '');
-    if (codigoProveedor) {
-      const porCodigoProveedor = (productos || []).find((p) => (
-        (obtenerCostosProveedorProducto(p) || []).some((costo) => normalizarTextoBusqueda(costo?.codigoProveedor || '') === codigoProveedor)
-      ));
-      if (porCodigoProveedor) return porCodigoProveedor;
-    }
-    return null;
-  };
+  const obtenerProductoRelacionadoRecepcionCompra = (item = {}) => obtenerProductoParaPedidoCompra(item);
 
   const obtenerImagenItemPedidoCompra = (item = {}) => {
     if (textoSeguroTrim(item?.imagen, '')) return item.imagen;
@@ -34741,7 +34733,9 @@ function obtenerCategoriaProducto(producto) {
 // (la nota de crédito pregunta más abajo)
       const huella = (items) => (items || []).filter((x) => !x?.temporal).map((x) => `${normalizarTextoBusqueda(x.codigo || x.descripcion || '')}·${parseNumeroBasico(x.cantidad) || 0}`).sort().join('|');
       const igual = !repetida && !pedidoCompraEditandoId && fiscal.signo > 0 && huella(filas) && (pedidosCompra || []).find((p) => textoSeguroTrim(p.estado, '') === 'recibido' && !esNotaCreditoCompra(p) && normalizarTextoBusqueda(leerCompraFiscal(p).proveedor) === normalizarTextoBusqueda(proveedorPrincipalCompra)
-        && Math.abs(new Date(`${String(p.fechaPedido || '').slice(0, 10)}T12:00:00`) - new Date(`${pedidoCompraFechaPedido}T12:00:00`)) <= 3 * 86400000 && huella(p.items) === huella(filas));
+        && Math.abs(new Date(`${String(p.fechaPedido || '').slice(0, 10)}T12:00:00`) - new Date(`${pedidoCompraFechaPedido}T12:00:00`)) <= 3 * 86400000 && huella(p.items) === huella(filas)
+        // Factura y remito X con lo mismo son dos entregas: no se pregunta.
+        && /remito/i.test(leerCompraFiscal(p).tipo || '') === /remito/i.test(fiscal.tipo || ''));
       if (igual && !(await confirmarSistema(`La compra PC-${textoSeguroTrim(igual.numero, '')} de ${proveedorPrincipalCompra} (${[leerCompraFiscal(igual).tipo, leerCompraFiscal(igual).numero].filter(Boolean).join(' ') || 'sin comprobante'}) tiene los mismos productos y cantidades. Si es la misma mercadería con otro comprobante, se duplican la deuda y el stock.`, { tipo: 'warning', titulo: 'Parece la misma mercadería', textoAceptar: 'Es otra compra' }))) return;
       if (fiscal.daCredito && !numero && !(await confirmarSistema('Es una factura A y no tiene número. Sin el número, el IVA y las percepciones no entran en el reporte de impuestos.', { tipo: 'warning', titulo: 'Falta el número', textoAceptar: 'Registrar sin número', textoCancelar: 'Completar' }))) return;
     }

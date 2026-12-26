@@ -6565,3 +6565,4 @@ html body .sf-app-shell .sf-fa-pie strong { font-size: 22px; font-weight: 600; f
 html body .sf-app-shell .sf-fa-pie .sf-bud-new:disabled { opacity: .45; cursor: not-allowed; }
 @media (max-width: 1000px) { html body .sf-app-shell .sf-fa { grid-template-columns: 1fr; height: auto; } html body .sf-app-shell .sf-fa-hoja { height: 40vh; } }
 html body .sf-app-shell .sf-fa-cab em { color: #8a5a00; font-style: normal; }
+html body .sf-app-shell .sf-fa-estado > td > span button { width: auto !important; height: 18px !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; color: var(--sfw-accent) !important; font-size: 12px !important; font-weight: 600 !important; text-decoration: underline; }
