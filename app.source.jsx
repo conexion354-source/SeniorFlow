@@ -1598,6 +1598,17 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-316',
+    fecha: '2026-12-26',
+    titulo: 'La devolución de un Remito X no pasa por ARCA',
+    cambios: [
+      'Registrar la devolución de un Remito X genera una nota de crédito interna, con numeración propia: no consulta a ARCA ni pide condición de IVA.',
+      'Las notas de crédito de facturas autorizadas siguen pasando por ARCA como siempre.',
+      'Corregido: si fallaba la descarga del código QR, el comprobante siguiente podía quedar autorizado por ARCA y sin guardar en el sistema.',
+      'Si el remito ya está incluido en una factura con CAE, avisa que primero hay que anular esa factura.'
+    ]
+  },
+  {
     version: '2026.12.22-315',
     fecha: '2026-12-26',
     titulo: 'Facturas con cantidad en bultos',
@@ -3803,6 +3814,9 @@ const normalizarReferenciaFacturaExterna = (detalles = {}) => {
 };
 // ---------- Facturación electrónica ARCA ----------
 const TIPOS_COMPROBANTE_ARCA = ['factura_a', 'factura_b', 'factura_c', 'nota_credito', 'nota_debito'];
+// La devolución de un Remito X es una nota interna: el remito nunca pasó por ARCA
+// y su nota tampoco. Manda el comprobante de origen, no el de la nota.
+const esDevolucionInterna = (tipoComprobante = '', origenId = '', tipoOrigen = '') => tipoComprobante === 'nota_credito' && Boolean(origenId) && !/factura|debito/i.test(String(tipoOrigen || ''));
 const LETRA_FACTURA_ARCA = { factura_a: 'A', factura_b: 'B', factura_c: 'C' };
 // Condición frente al IVA del receptor, en los códigos de ARCA (RG 5616).
 const CONDICION_IVA_RECEPTOR_ARCA = {
@@ -3888,19 +3902,28 @@ const encabezadosArca = async (servidorUrl = '', extra = {}) => {
   }
   return encabezados;
 };
-const cargarLibreriaQr = () => new Promise((resolve, reject) => {
-  if (window.QRCode) { resolve(window.QRCode); return; }
-  const existente = document.getElementById('sf-qrcode-lib');
-  const alCargar = () => (window.QRCode ? resolve(window.QRCode) : reject(new Error('No se pudo cargar el generador de QR.')));
-  if (existente) { existente.addEventListener('load', alCargar, { once: true }); existente.addEventListener('error', () => reject(new Error('No se pudo cargar el generador de QR.')), { once: true }); return; }
-  const script = document.createElement('script');
-  script.id = 'sf-qrcode-lib';
-  script.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
-  script.async = true;
-  script.onload = alCargar;
-  script.onerror = () => reject(new Error('No se pudo cargar el generador de QR.'));
-  document.head.appendChild(script);
-});
+// Se usa con el comprobante ya autorizado por ARCA y antes de guardarlo: nunca puede
+// quedar esperando. Si una descarga falla se vuelve a intentar desde cero, y a los
+// 6 segundos se sigue sin el QR.
+let descargaQr = null;
+const cargarLibreriaQr = () => {
+  if (window.QRCode) return Promise.resolve(window.QRCode);
+  if (!descargaQr) {
+    descargaQr = new Promise((resolve, reject) => {
+      document.getElementById('sf-qrcode-lib')?.remove();
+      const script = document.createElement('script');
+      const fallar = () => { script.remove(); reject(new Error('No se pudo cargar el generador de QR.')); };
+      script.id = 'sf-qrcode-lib';
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+      script.async = true;
+      script.onload = () => (window.QRCode ? resolve(window.QRCode) : fallar());
+      script.onerror = fallar;
+      window.setTimeout(() => { if (!window.QRCode) fallar(); }, 6000);
+      document.head.appendChild(script);
+    }).finally(() => { descargaQr = null; });
+  }
+  return descargaQr;
+};
 const generarQrDataUrl = async (texto = '') => {
   const QRCodeLib = await cargarLibreriaQr();
   const contenedor = document.createElement('div');
@@ -19411,7 +19434,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         await notificarSistema(`Este comprobante ya fue autorizado por ARCA (CAE ${arcaAnterior.cae}). No se puede cambiar el importe ni el tipo: para corregirlo emití una nota de crédito.`, { tipo: 'warning', titulo: 'Comprobante autorizado' });
         return;
       }
-    } else if (configArca.activa && TIPOS_COMPROBANTE_ARCA.includes(tipoComp)) {
+    } else if (configArca.activa && TIPOS_COMPROBANTE_ARCA.includes(tipoComp) && !esDevolucionInterna(tipoComp, devolucionOrigenId, formPuntoVenta.devolucionOrigenTipo)) {
       const clienteArca = (clientes || []).find((c) => c.id === clienteId) || null;
       const condicionCliente = condicionIvaVenta || claveCondicionFiscalCliente(clienteArca);
       const documentoArca = documentoClienteArca(clienteArca);
@@ -20131,6 +20154,12 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       await notificarSistema('La devolución solo puede iniciarse desde un comprobante de venta con productos.', {
         tipo: 'warning', titulo: 'Devolución no disponible'
       });
+      return;
+    }
+    // Si el remito ya se facturó con ARCA, una nota interna dejaría la factura entera viva.
+    const facturaConCae = esDevolucionInterna('nota_credito', mov.id, tipoOrigen) ? facturaDeRemito(mov) : null;
+    if (facturaConCae?.arca?.cae) {
+      await notificarSistema(`Este remito ya está en la ${obtenerEtiquetaFactura(facturaConCae.tipoComprobante)} N° ${facturaConCae.numeroFactura || '-'}, autorizada por ARCA. Primero anulá esa factura con una nota de crédito y después registrá la devolución del remito.`, { tipo: 'warning', titulo: 'Remito ya facturado' });
       return;
     }
     const resumen = obtenerResumenDevolucionComprobante(mov).filter((item) => item.cantidadDisponible > 0.0001);
@@ -50259,7 +50288,7 @@ function obtenerCategoriaProducto(producto) {
               </div>
               <div className="sf-pvw-f">
                 <label>N° de comprobante</label>
-                <input type="text" value={!formPuntoVenta.idMovimiento && normalizarConfigArca(configuracion).activa && TIPOS_COMPROBANTE_ARCA.includes(formPuntoVenta.tipoComprobante) ? 'Lo asigna ARCA' : numeroVistaPuntoVenta} readOnly title="El número se toma al guardar la venta" />
+                <input type="text" value={!formPuntoVenta.idMovimiento && normalizarConfigArca(configuracion).activa && TIPOS_COMPROBANTE_ARCA.includes(formPuntoVenta.tipoComprobante) && !esDevolucionInterna(formPuntoVenta.tipoComprobante, formPuntoVenta.devolucionOrigenId, formPuntoVenta.devolucionOrigenTipo) ? 'Lo asigna ARCA' : numeroVistaPuntoVenta} readOnly title="El número se toma al guardar la venta" />
               </div>
             </div>
 
@@ -50273,7 +50302,7 @@ function obtenerCategoriaProducto(producto) {
                     <button key={`pv-pago-${metodo}`} type="button" onClick={() => seleccionarMetodoPagoPuntoVenta(metodo)} className={normalizarMetodoPago(formPuntoVenta.metodoPago) === metodo || (metodo === 'tarjeta_credito' && esTarjetaPuntoVenta) ? 'is-active' : ''}>{etiqueta}</button>
                   ))}
                 </div>
-                {normalizarConfigArca(configuracion).activa && (
+                {normalizarConfigArca(configuracion).activa && !esDevolucionInterna(formPuntoVenta.tipoComprobante, formPuntoVenta.devolucionOrigenId, formPuntoVenta.devolucionOrigenTipo) && (
                   <label className="sf-pvw-condiva" title="Condición frente al IVA del cliente que se informa a ARCA. Se guarda en la ficha del cliente al facturar." style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flex: 'none', margin: 0 }}>
                     <span style={{ fontSize: 12, fontWeight: 600, color: '#5d6b7a', whiteSpace: 'nowrap' }}>Cond. IVA</span>
                     <SelectSF value={condicionIvaVentaEfectiva} onChange={(e) => cambiarCondicionIvaVenta(e.target.value)} style={{ height: 32, padding: '0 8px', border: '1px solid #c8d1d9', borderRadius: 4, fontSize: 13, background: '#fff', maxWidth: 190 }}>
