@@ -1598,6 +1598,17 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-301',
+    fecha: '2026-12-26',
+    titulo: 'App: actualizar precios de remitos y eliminar manteniendo apretado',
+    cambios: [
+      'App: en la cuenta del cliente aparecen los remitos impagos con precios nuevos. Se actualizan de a uno o todos juntos, con el mismo cálculo de la computadora.',
+      'App: manteniendo apretado un renglón se abren sus opciones, entre ellas Eliminar. Vale para ventas, remitos, cobros, clientes, productos, presupuestos, proveedores, pagos, compras y movimientos de caja.',
+      'App: eliminar pide confirmación y es solo para administradores. Lo que ya está facturado no se puede borrar: se anula con nota de crédito.',
+      'Al eliminar una venta, la pregunta del stock ahora dice «Sí, volver al stock» o «No, dejar el stock como está».'
+    ]
+  },
+  {
     version: '2026.12.22-300',
     fecha: '2026-12-25',
     titulo: 'Avisos: sin espacio vacío abajo',
@@ -7198,7 +7209,7 @@ const DialogoMovil = ({ dialogo, onResolver }) => {
         {dialogo.prompt && <input type={dialogo.inputType || 'text'} aria-label={dialogo.inputLabel || dialogo.titulo} placeholder={dialogo.inputPlaceholder || ''} value={valor} onChange={(e) => setValor(e.target.value)} />}
         <div>
           {conCancelar && <button type="button" className="sf-m-btn is-suave" onClick={() => onResolver(dialogo.prompt ? null : false)}>{dialogo.textoCancelar || 'Cancelar'}</button>}
-          <button type="button" className="sf-m-btn" autoFocus onClick={() => onResolver(dialogo.prompt ? valor : true)}>{dialogo.textoAceptar || 'Aceptar'}</button>
+          <button type="button" className={`sf-m-btn ${dialogo.tipo === 'danger' ? 'is-peligro' : ''}`} autoFocus onClick={() => onResolver(dialogo.prompt ? valor : true)}>{dialogo.textoAceptar || 'Aceptar'}</button>
         </div>
       </div>
     </div>
@@ -7245,10 +7256,48 @@ const ListaMovil = ({ items, vacio, children }) => {
     </>
   );
 };
-const FilaMovil = ({ titulo, detalle, importe, nota, tono = '', onClick, foto = null, quieta = false, conFlecha = false }) => {
+// Mantener apretado abre las opciones del renglón. Al soltar no se toma como un toque.
+const useMantener = (alMantener) => {
+  const e = useRef({});
+  const accion = useRef(alMantener);
+  accion.current = alMantener;
+  useEffect(() => () => clearTimeout(e.current.reloj), []);
+  if (!alMantener) return {};
+  const soltar = () => { clearTimeout(e.current.reloj); };
+  // Al levantar el dedo, el celular manda un toque a lo que haya quedado debajo: no cuenta
+  // ninguno hasta que se vuelva a apoyar.
+  const frenar = () => {
+    const parar = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); listo(); };
+    const listo = () => { window.removeEventListener('click', parar, true); window.removeEventListener('pointerdown', listo, true); };
+    window.addEventListener('click', parar, true); window.addEventListener('pointerdown', listo, true);
+  };
+  const abrir = () => { e.current.hecho = true; frenar(); clearTimeout(e.current.reloj); try { navigator.vibrate?.(15); } catch { /* sin vibración */ } accion.current?.(); };
+  return {
+    'data-mantener': '',
+    onPointerDown: (ev) => { if (ev.button > 0) return; clearTimeout(e.current.reloj); e.current = { x: ev.clientX, y: ev.clientY, hecho: false, reloj: setTimeout(abrir, 480) }; },
+    onPointerMove: (ev) => { if (Math.hypot(ev.clientX - e.current.x, ev.clientY - e.current.y) > 10) soltar(); },
+    onPointerUp: soltar, onPointerCancel: soltar, onPointerLeave: soltar,
+    onContextMenu: (ev) => { ev.preventDefault(); if (!e.current.hecho) abrir(); }
+  };
+};
+const ItemMovil = ({ alMantener, children }) => <div className="sf-m-item" {...useMantener(alMantener)}>{children}</div>;
+// Opciones de un renglón.
+const MenuMovil = ({ menu, onCerrar }) => (
+    <div className="sf-m-velo is-abajo" role="dialog" aria-modal="true" aria-label={menu.titulo} onClick={(e) => { if (e.target === e.currentTarget) onCerrar(); }} onContextMenu={(e) => e.preventDefault()}>
+      <div className="sf-m-dialogo sf-m-menu">
+        <h2>{menu.titulo}</h2>
+        {menu.detalle && <p>{menu.detalle}</p>}
+        <ul>{menu.opciones.filter(Boolean).map((o) => <li key={o.texto}><button type="button" className={o.peligro ? 'is-mal' : ''} onClick={() => { onCerrar(); o.hacer(); }}>{o.icono}{o.texto}</button></li>)}</ul>
+        {menu.nota && <p className="sf-m-nota">{menu.nota}</p>}
+        <button type="button" className="sf-m-btn is-suave" onClick={onCerrar}>Cancelar</button>
+      </div>
+    </div>
+);
+const FilaMovil = ({ titulo, detalle, importe, nota, tono = '', onClick, foto = null, quieta = false, conFlecha = false, alMantener = null }) => {
+  const mantener = useMantener(alMantener);
   const Etiqueta = onClick ? 'button' : 'div';
   return (
-    <Etiqueta type={onClick ? 'button' : undefined} className="sf-m-fila" onClick={onClick}>
+    <Etiqueta type={onClick ? 'button' : undefined} className="sf-m-fila" onClick={onClick} {...mantener}>
       {foto}
       <span className="sf-m-fila-txt"><span>{titulo}</span>{detalle && <small>{detalle}</small>}</span>
       {(importe || nota) && <span className="sf-m-fila-num">{importe && <b>{importe}</b>}{nota && <small className={tono ? `is-${tono}` : ''}>{nota}</small>}</span>}
@@ -8965,6 +9014,9 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
   const [metodoVentas, setMetodoVentas] = useState('');
   const [textoProveedores, setTextoProveedores] = useState('');
   const [filtroProveedores, setFiltroProveedores] = useState('');
+  const [menu, setMenu] = useState(null);
+  const menuRef = useRef(null);
+  menuRef.current = menu;
   const pantalla = pila[pila.length - 1];
   const cuerpo = useRef(null);
   const itemsVenta = (venta.form.items || []).filter((item) => textoSeguroTrim(item.descripcion, ''));
@@ -9037,6 +9089,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
   useEffect(() => {
     window.history.replaceState({ sfm: 0 }, '');
     const alVolver = (e) => {
+      if (menuRef.current) { setMenu(null); window.history.pushState({ sfm: nivel.current }, ''); return; }
       const destino = Math.max(0, Number(e.state?.sfm) || 0);
       nivel.current = destino;
       setPila((prev) => (prev.length > destino + 1 ? prev.slice(0, destino + 1) : prev));
@@ -9088,6 +9141,46 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
   ].map((x) => ({ ...x, busqueda: prepararCamposBusqueda([x.titulo, x.cliente]) })).sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0)), [datos.ventas, datos.facturas]);
   const filtrar = (lista, texto) => { const tokens = tokenizarBusquedaCompuesta(texto); return tokens.length ? lista.filter((x) => coincidePreparado(x.busqueda, tokens)) : lista; };
   const presupuestos = useMemo(() => (puede.presupuestos ? datos.presupuestos : []).map((p) => ({ p, busqueda: prepararCamposBusqueda([p.clienteNombre, p.numero, p.notas]) })).sort((a, b) => new Date(b.p.fecha || 0) - new Date(a.p.fecha || 0)), [datos.presupuestos, puede.presupuestos]);
+
+  // ---- Mantener apretado: opciones y eliminar, con las mismas funciones de la computadora.
+  const eliminando = useRef(false);
+  const eliminar = async (hacer) => {
+    if (eliminando.current) return;
+    eliminando.current = true;
+    try {
+      if (!(await haySenal(sinInternet))) { acciones.notificar('Para hacer este cambio hace falta internet.', { tipo: 'warning', titulo: 'Sin señal' }); return; }
+      await hacer();
+    } catch (error) {
+      console.error('No se pudo eliminar', error);
+      acciones.notificar('El cambio no terminó de guardarse. Fijate cómo quedó antes de repetirlo.', { tipo: 'error', titulo: 'Revisalo' });
+    } finally { eliminando.current = false; }
+  };
+  const opcionEliminar = (texto, hacer) => puede.admin && { texto, peligro: true, icono: <Trash2 size={20} />, hacer: () => eliminar(hacer) };
+  // Sin nada para ofrecer no se abre un menú vacío.
+  const alMantener = (armar) => { const m = armar(); return m.opciones.some(Boolean) || m.nota ? () => setMenu(m) : null; };
+  const menuMovimiento = (m, { titulo, detalle = '', ver = null, cliente = null, aumento = 0 }) => {
+    const motivo = puede.admin ? acciones.motivoNoEliminar(m) : '';
+    const que = m.tipo === 'cobro' ? 'cobro' : m.tipo === 'actualizacion_precio_cc' ? '' : esRecargoMoraMovimiento(m) ? 'recargo' : m.tipo === 'saldo_inicial_cc' ? 'carga histórica' : m.tipo === 'venta' ? (String(m?.detallesPago?.tipoComprobante || '').startsWith('remito') ? 'remito' : 'venta') : esMovimientoPagoProveedor(m) ? 'pago' : 'movimiento';
+    return {
+      titulo, detalle, nota: motivo,
+      opciones: [
+        ver && { texto: m.tipo === 'cobro' ? 'Ver recibo' : 'Ver comprobante', icono: <Eye size={20} />, hacer: ver },
+        puede.admin && aumento > 0.009 && cliente && { texto: `Actualizar precios (+ ${formatearDinero(aumento)})`, icono: <RefreshCw size={20} />, hacer: () => eliminar(() => acciones.preciosActualizar(m.id, cliente)) },
+        !motivo && opcionEliminar(que ? `Eliminar ${que}` : 'Deshacer el ajuste de precio', () => acciones.eliminarMovimiento(m, cliente))
+      ]
+    };
+  };
+  // Calcularlo recorre todo el inventario: se rehace solo si cambió algo.
+  const aumentosRef = useRef({});
+  const aumentosDe = (c, estado) => {
+    const g = aumentosRef.current;
+    if (g.c !== c || g.p !== datos.productos || g.m !== datos.movimientos) {
+      let lista = [];
+      try { lista = acciones.preciosNuevos(c, estado); } catch (error) { console.error('No se pudieron calcular los precios nuevos', error); }
+      aumentosRef.current = { c, p: datos.productos, m: datos.movimientos, lista: lista.map((x) => ({ ...x, monto: x.items.reduce((acc, i) => acc + Number(i.diferencia || 0), 0) })) };
+    }
+    return aumentosRef.current.lista;
+  };
 
   const cambiarOpciones = async (cambios) => {
     if (trabajando) return;
@@ -9280,7 +9373,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               {metodos.length > 0 && <section><h2>Por forma de pago</h2><div className="sf-m-tarjeta">{metodos.map((x) => <button key={x.clave} type="button" className="sf-m-fila sf-m-metodo" aria-pressed={elegido?.clave === x.clave} onClick={() => setMetodoVentas(elegido?.clave === x.clave ? '' : x.clave)}><span className="sf-m-fila-txt"><span>{x.etiqueta}</span><small>{x.cantidad} {x.cantidad === 1 ? 'comprobante' : 'comprobantes'}</small></span><span className="sf-m-fila-num"><b>{formatearDinero(x.total)}</b></span></button>)}</div></section>}
               <div className="sf-m-cabezal"><h2>{elegido ? elegido.etiqueta : 'Comprobantes'}</h2>{elegido && <button type="button" className="sf-m-texto" onClick={() => setMetodoVentas('')}>Ver todos</button>}</div>
             </>}
-            <ListaMovil key={`${periodoVentas}-${elegido?.clave || ''}`} items={visibles} vacio={periodoVentas === 'hoy' ? 'Todavía no hay ventas hoy.' : 'No hay ventas en este período.'}>{(m) => <FilaMovil key={m.id} titulo={textoSeguroTrim(m?.detallesPago?.cliente, 'Consumidor final')} detalle={`${etiquetaVenta(m)} · ${periodoVentas === 'hoy' ? '' : `${formatearFecha(m.fecha)}, `}${new Date(m.fecha).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}`} importe={esRemitoR(m) ? '' : `${esCredito(m) ? '− ' : ''}${formatearDinero(Math.abs(Number(m.monto || 0)))}`} nota={esRemitoR(m) ? 'Remito R' : obtenerEtiquetaMetodoPago(m.metodoPago).replace(/^cuenta corriente$/i, 'Cta. cte.')} tono={esCredito(m) ? 'mal' : ''} onClick={() => abrirDocumento('venta', m, etiquetaVenta(m))} />}</ListaMovil>
+            <ListaMovil key={`${periodoVentas}-${elegido?.clave || ''}`} items={visibles} vacio={periodoVentas === 'hoy' ? 'Todavía no hay ventas hoy.' : 'No hay ventas en este período.'}>{(m) => <FilaMovil key={m.id} titulo={textoSeguroTrim(m?.detallesPago?.cliente, 'Consumidor final')} detalle={`${etiquetaVenta(m)} · ${periodoVentas === 'hoy' ? '' : `${formatearFecha(m.fecha)}, `}${new Date(m.fecha).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}`} importe={esRemitoR(m) ? '' : `${esCredito(m) ? '− ' : ''}${formatearDinero(Math.abs(Number(m.monto || 0)))}`} nota={esRemitoR(m) ? 'Remito R' : obtenerEtiquetaMetodoPago(m.metodoPago).replace(/^cuenta corriente$/i, 'Cta. cte.')} tono={esCredito(m) ? 'mal' : ''} onClick={() => abrirDocumento('venta', m, etiquetaVenta(m))} alMantener={alMantener(() => menuMovimiento(m, { titulo: etiquetaVenta(m), detalle: `${textoSeguroTrim(m?.detallesPago?.cliente, 'Consumidor final')} · ${formatearDinero(Math.abs(Number(m.monto || 0)))}`, ver: () => abrirDocumento('venta', m, etiquetaVenta(m)) }))} />}</ListaMovil>
           </div>
           <div className="sf-m-pie-fijo"><button type="button" className={`sf-m-btn ${seguir ? 'is-total' : ''}`} onClick={() => ir('vender')}>{seguir ? <><span>Seguir la venta</span><span>{formatearDinero(venta.contado)}</span></> : <><Plus size={22} /> Nueva venta</>}</button></div>
         </>
@@ -9303,10 +9396,10 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
                         const falta = producto && !producto.esProductoCompuesto && cantidad > obtenerStockActualProducto(producto);
                         const descuento = parseNumeroBasico(item.descuento) || 0;
                         return (
-                          <div key={item.id} className="sf-m-item">
+                          <ItemMovil key={item.id} alMantener={() => setMenu({ titulo: item.descripcion, opciones: [{ texto: 'Cambiar cantidad o precio', icono: <Pencil size={20} />, hacer: () => setItemEditado(item.id) }, { texto: 'Quitar', peligro: true, icono: <Trash2 size={20} />, hacer: () => acciones.ventaQuitar(item.id) }] })}>
                             <button type="button" onClick={() => setItemEditado(item.id)}><span>{item.descripcion}</span><small>{formatearDinero(parseNumeroBasico(item.precio))} c/u{descuento > 0 ? ` − ${formatearPorcentaje(descuento)}%` : ''}</small>{falta && <small className="is-aviso">En stock hay {formatearCantidad(Math.max(0, obtenerStockActualProducto(producto)))}</small>}</button>
                             <div><CantidadMovil cantidad={cantidad} onCambio={(n) => acciones.ventaItem(item.id, { cantidad: n })} onQuitar={() => acciones.ventaQuitar(item.id)} onEditar={() => setItemEditado(item.id)} /><b>{formatearDinero(subtotalItemVenta(item))}</b></div>
-                          </div>
+                          </ItemMovil>
                         );
                       })}</div>
                     )}
@@ -9578,7 +9671,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
           {pantalla.noEsta && textoProductos === pantalla.noEsta && <p className="sf-m-nota">El código {pantalla.noEsta} no está cargado en ningún producto.</p>}
           {pantalla.noEsta && textoProductos === pantalla.noEsta && puede.crearProductos && <button type="button" className="sf-m-btn" onClick={() => { acciones.productoIniciar({ codigoBarras: String(pantalla.noEsta) }); ir('productoNuevo'); }}><Plus size={20} /> Crear producto con este código</button>}
           {puede.stockBajo && chips([['todos', 'Todos'], ['bajos', `Stock bajo ${bajos.length}`]], filtroProductos, setFiltroProductos)}
-          <ListaMovil key={`${filtroProductos}-${textoProductos}`} items={productosVista} vacio="No hay productos que coincidan.">{(p) => <FilaMovil key={p.id} foto={<FotoMovil producto={p} />} titulo={p.descripcion} detalle={[p.codigo, p.marca].filter(Boolean).join(' · ')} importe={formatearDinero(acciones.precio(p))} nota={obtenerStockActualProducto(p) <= 0 ? 'Sin stock' : `Quedan ${formatearCantidad(obtenerStockActualProducto(p))}`} tono={nivelStock(p)} onClick={() => ir('producto', { id: p.id })} />}</ListaMovil>
+          <ListaMovil key={`${filtroProductos}-${textoProductos}`} items={productosVista} vacio="No hay productos que coincidan.">{(p) => <FilaMovil key={p.id} foto={<FotoMovil producto={p} />} titulo={p.descripcion} detalle={[p.codigo, p.marca].filter(Boolean).join(' · ')} importe={formatearDinero(acciones.precio(p))} nota={obtenerStockActualProducto(p) <= 0 ? 'Sin stock' : `Quedan ${formatearCantidad(obtenerStockActualProducto(p))}`} tono={nivelStock(p)} onClick={() => ir('producto', { id: p.id })} alMantener={alMantener(() => ({ titulo: p.descripcion, detalle: [p.codigo, formatearDinero(acciones.precio(p))].filter(Boolean).join(' · '), opciones: [puede.crearProductos && !p.esProductoCompuesto && { texto: 'Clonar', icono: <Copy size={20} />, hacer: () => { acciones.productoClonar(p); ir('productoNuevo'); } }, puede.crearProductos && opcionEliminar('Eliminar producto', () => acciones.eliminarProducto(p.id))] }))} />}</ListaMovil>
         </div>
       </>
     ),
@@ -9721,7 +9814,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             <BuscadorMovil valor={textoClientes} onCambio={setTextoClientes} texto="Buscar cliente" />
             {!textoClientes && chips([['vencidas', `Vencidas ${vencidas.length}`], ['deuda', `Con deuda ${conDeuda.length}`], ['todos', 'Todos']], filtro, setFiltroClientes)}
             {!textoClientes && filtro !== 'todos' && lista.length > 0 && <p className="sf-m-suma"><span>{filtro === 'vencidas' ? 'Vencido en total' : 'Te deben en total'}</span><b>{formatearDinero(filtro === 'vencidas' ? totalVencido : conDeuda.reduce((acc, x) => acc + x.debe, 0))}</b></p>}
-            <ListaMovil key={`${filtro}-${textoClientes}`} items={lista} vacio={filtro === 'vencidas' && !textoClientes ? 'No hay cuentas vencidas.' : 'No hay clientes que coincidan.'}>{({ c, debe, vencida, vencido, dias }) => <FilaMovil key={c.id} titulo={c.nombre || 'Sin nombre'} detalle={vencida ? `Atrasada ${formatearTextoDias(dias || 0)}` : debe > 0.009 ? 'Al día' : 'No debe'} importe={debe > 0.009 ? formatearDinero(filtro === 'vencidas' && !textoClientes ? vencido : debe) : ''} onClick={() => ir('cuenta', { id: c.id })} />}</ListaMovil>
+            <ListaMovil key={`${filtro}-${textoClientes}`} items={lista} vacio={filtro === 'vencidas' && !textoClientes ? 'No hay cuentas vencidas.' : 'No hay clientes que coincidan.'}>{({ c, debe, vencida, vencido, dias }) => <FilaMovil key={c.id} titulo={c.nombre || 'Sin nombre'} detalle={vencida ? `Atrasada ${formatearTextoDias(dias || 0)}` : debe > 0.009 ? 'Al día' : 'No debe'} importe={debe > 0.009 ? formatearDinero(filtro === 'vencidas' && !textoClientes ? vencido : debe) : ''} onClick={() => ir('cuenta', { id: c.id })} alMantener={alMantener(() => ({ titulo: c.nombre || 'Sin nombre', detalle: debe > 0.009 ? `Debe ${formatearDinero(debe)}` : 'No debe', opciones: [opcionEliminar('Eliminar cliente', () => acciones.eliminarCliente(c))] }))} />}</ListaMovil>
           </div>
         </>
       );
@@ -9734,6 +9827,8 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
       const favor = Number(estado.saldoFavor || 0);
       const wa = acciones.whatsapp(c.whatsapp || c.telefono || '');
       const pendientes = estado.ticketsPendientes || [];
+      const aumentos = pendientes.length ? aumentosDe(c, estado) : [];
+      const aumentoDe = (id) => aumentos.find((a) => a.cargoOrigenId === id)?.monto || 0;
       const movimientos = (estado.movimientosDesc || []).slice(0, 60);
       const nombreMov = (m) => (m.tipo === 'cobro' ? 'Pago' : esRecargoMoraMovimiento(m) ? 'Recargo por mora' : m?.detallesPago?.tipoComprobante ? etiquetaVenta(m) : textoSeguroTrim(m.descripcion, 'Movimiento'));
       const hoy = obtenerFechaInputLocal();
@@ -9753,10 +9848,13 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               <button type="button" className="sf-m-btn is-suave" onClick={() => abrirDocumento('cuenta', c, 'Resumen de cuenta')}><FileText size={20} /> Resumen</button>
             </div>
             {puede.vender && <div className="sf-m-dos"><button type="button" className="sf-m-btn is-suave" onClick={() => { acciones.ventaCliente({ id: c.id }); ir('vender'); }}><ShoppingCart size={20} /> Venderle</button><button type="button" className="sf-m-btn is-suave" onClick={() => { acciones.clienteAbrir(c); ir('facturar', { id: c.id }); }}><Receipt size={20} /> Facturar varios</button></div>}
-            {pendientes.length > 0 && <section><h2>Sin pagar</h2><div className="sf-m-tarjeta">{pendientes.map((t) => <FilaMovil key={t.id} titulo={nombreMov(t)} detalle={conFactura(t)} importe={formatearDinero(t.pendiente)} nota={esFechaInputValida(t.fechaVencimiento) ? (t.fechaVencimiento < hoy ? 'Vencido' : `Vence el ${formatearFechaInputLocal(t.fechaVencimiento)}`) : ''} tono={esFechaInputValida(t.fechaVencimiento) && t.fechaVencimiento < hoy ? 'mal' : ''} conFlecha onClick={verDocumento(t)} />)}</div></section>}
+            {aumentos.length > 0 && <section><h2>Precios nuevos</h2><div className="sf-m-tarjeta">
+              {aumentos.map((a) => { const t = pendientes.find((y) => y.id === a.cargoOrigenId); return <div key={a.cargoOrigenId} className="sf-m-fila"><span className="sf-m-fila-txt"><span>{t ? nombreMov(t) : a.cargoDescripcion}</span><small>{a.items.length === 1 ? a.items[0].descripcion : `${a.items.length} productos aumentaron`}</small><small className="is-mal">+ {formatearDinero(a.monto)}</small></span>{puede.admin && <button type="button" className="sf-m-texto" onClick={() => eliminar(() => acciones.preciosActualizar(a.cargoOrigenId, c))}>Actualizar</button>}</div>; })}
+            </div>{puede.admin ? aumentos.length > 1 && <button type="button" className="sf-m-btn is-suave" onClick={() => eliminar(() => acciones.preciosActualizar('', c))}><RefreshCw size={20} /> Actualizar los {aumentos.length} (+ {formatearDinero(aumentos.reduce((acc, a) => acc + a.monto, 0))})</button> : <p className="sf-m-pie">Los puede aplicar un administrador.</p>}</section>}
+            {pendientes.length > 0 && <section><h2>Sin pagar</h2><div className="sf-m-tarjeta">{pendientes.map((t) => <FilaMovil key={t.id} titulo={nombreMov(t)} detalle={conFactura(t)} importe={formatearDinero(t.pendiente)} nota={esFechaInputValida(t.fechaVencimiento) ? (t.fechaVencimiento < hoy ? 'Vencido' : `Vence el ${formatearFechaInputLocal(t.fechaVencimiento)}`) : ''} tono={esFechaInputValida(t.fechaVencimiento) && t.fechaVencimiento < hoy ? 'mal' : ''} conFlecha onClick={verDocumento(t)} alMantener={alMantener(() => menuMovimiento(acciones.movimiento(t.id) || t, { titulo: nombreMov(t), detalle: `Resta ${formatearDinero(t.pendiente)}`, ver: verDocumento(t) || null, cliente: c, aumento: aumentoDe(t.id) }))} />)}</div></section>}
             {movimientos.length > 0 && <section><h2>Movimientos</h2><div className="sf-m-tarjeta">{movimientos.map((m) => {
               const abre = documentoDe(m);
-              return <FilaMovil key={m.id} quieta titulo={nombreMov(m)} detalle={conFactura(m)} importe={`${m.tipo === 'cobro' ? '− ' : ''}${formatearDinero(Number(m.monto || 0))}`} nota={abre ? (abre === 'recibo' ? 'Ver recibo' : 'Ver comprobante') : ''} tono={abre ? 'link' : ''} onClick={verDocumento(m)} />;
+              return <FilaMovil key={m.id} quieta titulo={nombreMov(m)} detalle={conFactura(m)} importe={`${m.tipo === 'cobro' ? '− ' : ''}${formatearDinero(Number(m.monto || 0))}`} nota={abre ? (abre === 'recibo' ? 'Ver recibo' : 'Ver comprobante') : ''} tono={abre ? 'link' : ''} onClick={verDocumento(m)} alMantener={alMantener(() => menuMovimiento(acciones.movimiento(m.id) || m, { titulo: nombreMov(m), detalle: `${formatearFecha(m.fecha)} · ${formatearDinero(Number(m.monto || 0))}`, ver: verDocumento(m) || null, cliente: c, aumento: aumentoDe(m.id) }))} />;
             })}</div></section>}
           </div>
         </>
@@ -9764,7 +9862,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
     },
     comprobantes: () => {
       const lista = filtrar(comprobantes, textoComprobantes);
-      return <>{cab('Comprobantes')}<div className="sf-m-cont"><BuscadorMovil valor={textoComprobantes} onCambio={setTextoComprobantes} texto="Buscar cliente o número" /><ListaMovil key={textoComprobantes} items={lista} vacio={textoComprobantes ? 'No hay comprobantes que coincidan.' : 'Todavía no hay comprobantes.'}>{(x) => <FilaMovil key={`${x.tipo}-${x.id}`} titulo={x.cliente} detalle={x.titulo} importe={`${x.resta ? '− ' : ''}${formatearDinero(x.monto)}`} nota={formatearFecha(x.fecha)} onClick={() => abrirDocumento(x.tipo, x.dato, x.titulo)} />}</ListaMovil></div></>;
+      return <>{cab('Comprobantes')}<div className="sf-m-cont"><BuscadorMovil valor={textoComprobantes} onCambio={setTextoComprobantes} texto="Buscar cliente o número" /><ListaMovil key={textoComprobantes} items={lista} vacio={textoComprobantes ? 'No hay comprobantes que coincidan.' : 'Todavía no hay comprobantes.'}>{(x) => <FilaMovil key={`${x.tipo}-${x.id}`} titulo={x.cliente} detalle={x.titulo} importe={`${x.resta ? '− ' : ''}${formatearDinero(x.monto)}`} nota={formatearFecha(x.fecha)} onClick={() => abrirDocumento(x.tipo, x.dato, x.titulo)} alMantener={alMantener(() => { const ver = () => abrirDocumento(x.tipo, x.dato, x.titulo); const detalle = `${x.cliente} · ${formatearDinero(x.monto)}`; return x.tipo === 'venta' ? menuMovimiento(x.dato, { titulo: x.titulo, detalle, ver }) : { titulo: x.titulo, detalle, nota: puede.admin ? 'Una factura no se elimina: se anula con una nota de crédito desde el comprobante.' : '', opciones: [{ texto: 'Ver comprobante', icono: <Eye size={20} />, hacer: ver }] }; })} />}</ListaMovil></div></>;
     },
     proveedores: () => {
       const conDeuda = proveedores.filas.filter((x) => x.saldo > 0.009);
@@ -9779,7 +9877,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             <BuscadorMovil valor={textoProveedores} onCambio={setTextoProveedores} texto="Buscar proveedor" />
             {!tokens.length && chips([['vencidos', `Vencidos ${vencidos.length}`], ['deuda', `Les debés ${conDeuda.length}`], ['todos', 'Todos']], filtro, setFiltroProveedores)}
             {!tokens.length && filtro !== 'todos' && lista.length > 0 && <p className="sf-m-suma"><span>{filtro === 'vencidos' ? 'Vencido en total' : 'Debés en total'}</span><b>{formatearDinero(lista.reduce((acc, x) => acc + (filtro === 'vencidos' ? x.vencido : x.saldo), 0))}</b></p>}
-            <ListaMovil key={`${filtro}-${textoProveedores}`} items={lista} vacio={tokens.length ? 'No hay proveedores que coincidan.' : filtro === 'todos' ? 'Todavía no hay proveedores.' : 'No le debés a nadie.'}>{(x) => <FilaMovil key={x.clave} titulo={x.prov.nombre} detalle={x.proximo ? textoVencimiento(x.proximo.vencimientoPago) : x.ultimaCompra ? `Última compra ${formatearFecha(x.ultimaCompra)}` : 'Sin compras'} importe={x.saldo > 0.009 ? formatearDinero(filtro === 'vencidos' && !tokens.length ? x.vencido : x.saldo) : ''} nota={x.saldo > 0.009 ? (x.vencido > 0.009 ? 'Vencido' : '') : x.favor + x.anticipos > 0.009 ? `A favor ${formatearDinero(x.favor + x.anticipos)}` : 'Al día'} tono={x.vencido > 0.009 ? 'mal' : ''} onClick={() => ir('proveedor', { id: x.clave })} />}</ListaMovil>
+            <ListaMovil key={`${filtro}-${textoProveedores}`} items={lista} vacio={tokens.length ? 'No hay proveedores que coincidan.' : filtro === 'todos' ? 'Todavía no hay proveedores.' : 'No le debés a nadie.'}>{(x) => <FilaMovil key={x.clave} titulo={x.prov.nombre} detalle={x.proximo ? textoVencimiento(x.proximo.vencimientoPago) : x.ultimaCompra ? `Última compra ${formatearFecha(x.ultimaCompra)}` : 'Sin compras'} importe={x.saldo > 0.009 ? formatearDinero(filtro === 'vencidos' && !tokens.length ? x.vencido : x.saldo) : ''} nota={x.saldo > 0.009 ? (x.vencido > 0.009 ? 'Vencido' : '') : x.favor + x.anticipos > 0.009 ? `A favor ${formatearDinero(x.favor + x.anticipos)}` : 'Al día'} tono={x.vencido > 0.009 ? 'mal' : ''} onClick={() => ir('proveedor', { id: x.clave })} alMantener={alMantener(() => ({ titulo: x.prov.nombre, detalle: x.saldo > 0.009 ? `Le debés ${formatearDinero(x.saldo)}` : 'Al día', opciones: [!x.sinFicha && opcionEliminar('Eliminar proveedor', () => acciones.eliminarProveedor(x.prov))] }))} />}</ListaMovil>
           </div>
         </>
       );
@@ -9791,6 +9889,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
       const movimientos = (estado.movimientosDesc || []).slice(0, 80);
       const wa = acciones.whatsapp(x.prov.telefono || '');
       const aFavor = x.favor + x.anticipos;
+      const menuCompra = (c) => ({ titulo: nombreComprobanteCompra(c), detalle: `${x.prov.nombre} · ${formatearDinero(c.monto ?? c.pendiente)}`, opciones: [{ texto: 'Ver detalle', icono: <Eye size={20} />, hacer: () => ir('compraVer', { id: c.pedidoId }) }, puede.compras && opcionEliminar('Eliminar compra', () => acciones.eliminarCompra(c.pedidoId))] });
       return (
         <>
           {cab(x.prov.nombre, wa && <a className="sf-m-texto" href={wa} target="_blank" rel="noreferrer">WhatsApp</a>)}
@@ -9802,10 +9901,10 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               {puede.compras ? <button type="button" className="sf-m-btn is-suave" onClick={() => empezarCompra(x.prov.nombre)}><ShoppingCart size={20} /> Comprarle</button> : <button type="button" className="sf-m-btn is-suave" onClick={() => abrirDocumento('cuentaProveedor', x.prov, 'Resumen de cuenta')}><FileText size={20} /> Resumen</button>}
             </div>
             {puede.compras && <button type="button" className="sf-m-btn is-suave" onClick={() => abrirDocumento('cuentaProveedor', x.prov, 'Resumen de cuenta')}><FileText size={20} /> Resumen de cuenta</button>}
-            {x.pendientes.length > 0 && <section><h2>Sin pagar</h2><div className="sf-m-tarjeta">{x.pendientes.map((cargo) => <FilaMovil key={cargo.pedidoId} titulo={nombreComprobanteCompra(cargo)} detalle={formatearFecha(cargo.fecha)} importe={formatearDinero(cargo.pendiente)} nota={cargo.vencimientoPago ? textoVencimiento(cargo.vencimientoPago) : ''} tono={cargo.dias !== null && cargo.dias < 0 ? 'mal' : ''} conFlecha onClick={() => ir('compraVer', { id: cargo.pedidoId })} />)}</div></section>}
+            {x.pendientes.length > 0 && <section><h2>Sin pagar</h2><div className="sf-m-tarjeta">{x.pendientes.map((cargo) => <FilaMovil key={cargo.pedidoId} titulo={nombreComprobanteCompra(cargo)} detalle={formatearFecha(cargo.fecha)} importe={formatearDinero(cargo.pendiente)} nota={cargo.vencimientoPago ? textoVencimiento(cargo.vencimientoPago) : ''} tono={cargo.dias !== null && cargo.dias < 0 ? 'mal' : ''} conFlecha onClick={() => ir('compraVer', { id: cargo.pedidoId })} alMantener={alMantener(() => menuCompra(cargo))} />)}</div></section>}
             {movimientos.length > 0 && <section><h2>Movimientos</h2><div className="sf-m-tarjeta">{movimientos.map((m) => (m.tipoMovimiento === 'pago'
-              ? <FilaMovil key={`p-${m.id}`} quieta titulo={m.pagoAnticipado ? 'Anticipo' : `Pago en ${obtenerEtiquetaMetodoPago(m.metodoPago).toLowerCase()}`} detalle={formatearFecha(m.fecha)} importe={`− ${formatearDinero(m.monto)}`} nota="Ver recibo" tono="link" onClick={() => abrirDocumento('pagoProveedor', acciones.pagoOriginal(m.id) || m, 'Recibo de pago')} />
-              : <FilaMovil key={m.id} quieta titulo={nombreComprobanteCompra(m)} detalle={`${formatearFecha(m.fecha)}${m.imputableSaldo ? '' : ' · Pedido sin recibir'}`} importe={formatearDinero(m.monto)} nota="Ver detalle" tono="link" onClick={() => ir('compraVer', { id: m.pedidoId })} />))}</div></section>}
+              ? <FilaMovil key={`p-${m.id}`} quieta titulo={m.pagoAnticipado ? 'Anticipo' : `Pago en ${obtenerEtiquetaMetodoPago(m.metodoPago).toLowerCase()}`} detalle={formatearFecha(m.fecha)} importe={`− ${formatearDinero(m.monto)}`} nota="Ver recibo" tono="link" onClick={() => abrirDocumento('pagoProveedor', acciones.pagoOriginal(m.id) || m, 'Recibo de pago')} alMantener={alMantener(() => ({ titulo: m.pagoAnticipado ? 'Anticipo' : 'Pago a proveedor', detalle: `${x.prov.nombre} · ${formatearDinero(m.monto)}`, opciones: [{ texto: 'Ver recibo', icono: <Eye size={20} />, hacer: () => abrirDocumento('pagoProveedor', acciones.pagoOriginal(m.id) || m, 'Recibo de pago') }, acciones.pagoOriginal(m.id) && opcionEliminar('Eliminar pago', () => acciones.eliminarPago(m.id))] }))} />
+              : <FilaMovil key={m.id} quieta titulo={nombreComprobanteCompra(m)} detalle={`${formatearFecha(m.fecha)}${m.imputableSaldo ? '' : ' · Pedido sin recibir'}`} importe={formatearDinero(m.monto)} nota="Ver detalle" tono="link" onClick={() => ir('compraVer', { id: m.pedidoId })} alMantener={alMantener(() => menuCompra(m))} />))}</div></section>}
           </div>
         </>
       );
@@ -9907,10 +10006,10 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               <button type="button" className="sf-m-texto is-solo" onClick={() => setItemCompra('nuevo')}>Agregar un producto que no está en el inventario</button>
             </>}
             {compra.items.length > 0 && <div className="sf-m-tarjeta">{compra.items.map((item) => (
-              <div key={item.id} className="sf-m-item">
+              <ItemMovil key={item.id} alMantener={() => setMenu({ titulo: item.descripcion, opciones: [{ texto: 'Cambiar cantidad o costo', icono: <Pencil size={20} />, hacer: () => setItemCompra(item.id) }, { texto: 'Quitar', peligro: true, icono: <Trash2 size={20} />, hacer: () => acciones.compraQuitar(item.id) }] })}>
                 <button type="button" onClick={() => setItemCompra(item.id)}><span>{item.descripcion}</span><small className={parseNumeroBasico(item.costoFacturaBruto ?? item.costoPesos) > 0 ? '' : 'is-aviso'}>{parseNumeroBasico(item.costoFacturaBruto ?? item.costoPesos) > 0 ? `${formatearDinero(parseNumeroBasico(item.costoFacturaBruto ?? item.costoPesos))} por ${item.unidad || 'unid'}${parseNumeroBasico(item.descuento) > 0 ? ` − ${formatearPorcentaje(parseNumeroBasico(item.descuento))}%` : ''}${item.iva ? `${compra.modoIva === 'mas_iva' ? ' + IVA ' : ' · IVA inc. '}${String(item.iva).replace('.', ',')}%` : ' · sin IVA'}` : 'Tocá para poner el costo'}</small></button>
                 <div><CantidadMovil cantidad={parseNumeroBasico(item.cantidad) || 0} onCambio={(n) => acciones.compraItem(item.id, { cantidad: String(n) })} onQuitar={() => acciones.compraQuitar(item.id)} onEditar={() => setItemCompra(item.id)} /><b>{formatearDinero(compra.importes[item.id] || 0)}</b></div>
-              </div>
+              </ItemMovil>
             ))}</div>}
             {compra.items.length > 0 && datosPares([['Neto', formatearDinero(compra.neto)], compra.iva21 > 0.009 && ['IVA 21%', formatearDinero(compra.iva21)], compra.iva105 > 0.009 && ['IVA 10,5%', formatearDinero(compra.iva105)], compra.percepciones > 0.009 && ['Percepciones', formatearDinero(compra.percepciones)], compra.flete > 0.009 && ['Flete', formatearDinero(compra.flete)], Math.abs(compra.ajuste) > 0.009 && ['Ajuste', formatearDinero(compra.ajuste)], ['Total', formatearDinero(compra.total), true]])}
           </div>
@@ -9981,10 +10080,10 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               const cantidad = parseNumeroBasico(item.cantidad) || 0;
               const descuento = parseNumeroBasico(item.descuento) || 0;
               return (
-                <div key={item.id} className="sf-m-item">
+                <ItemMovil key={item.id} alMantener={() => setMenu({ titulo: item.descripcion, opciones: [{ texto: 'Cambiar cantidad o precio', icono: <Pencil size={20} />, hacer: () => setItemPresupuesto(item.id) }, { texto: 'Quitar', peligro: true, icono: <Trash2 size={20} />, hacer: () => quitarItem(item.id) }] })}>
                   <button type="button" onClick={() => setItemPresupuesto(item.id)}><span>{item.descripcion}</span><small>{formatearDinero(parseNumeroBasico(item.precio))} c/u{descuento > 0 ? ` − ${formatearPorcentaje(descuento)}%` : ''}</small></button>
                   <div><CantidadMovil cantidad={cantidad} onCambio={(n) => cambiarItem(item.id, { cantidad: n })} onQuitar={() => quitarItem(item.id)} onEditar={() => setItemPresupuesto(item.id)} /><b>{formatearDinero(subtotalItemVenta(item))}</b></div>
-                </div>
+                </ItemMovil>
               );
             })}</div>}
             {itemsPresupuesto.length > 0 && <>
@@ -10000,7 +10099,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
     },
     presupuestos: () => {
       const lista = filtrar(presupuestos, textoPresupuestos);
-      return <>{cab('Presupuestos', <button type="button" className="sf-m-texto" onClick={() => ir('presupuestoNuevo')}>{itemsPresupuesto.length ? 'Seguir' : <><Plus size={20} />Nuevo</>}</button>)}<div className="sf-m-cont"><BuscadorMovil valor={textoPresupuestos} onCambio={setTextoPresupuestos} texto="Buscar cliente o número" /><ListaMovil key={textoPresupuestos} items={lista} vacio={textoPresupuestos ? 'No hay presupuestos que coincidan.' : 'Todavía no hay presupuestos.'}>{({ p }) => <FilaMovil key={p.id} titulo={textoSeguroTrim(p.clienteNombre, 'Sin cliente')} detalle={`${acciones.numeroPresupuesto(p)} · ${formatearFecha(p.fecha)}`} importe={formatearDinero(p.total)} nota={etiquetaEstadoPresupuesto(p.estado)} onClick={() => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`)} />}</ListaMovil></div></>;
+      return <>{cab('Presupuestos', <button type="button" className="sf-m-texto" onClick={() => ir('presupuestoNuevo')}>{itemsPresupuesto.length ? 'Seguir' : <><Plus size={20} />Nuevo</>}</button>)}<div className="sf-m-cont"><BuscadorMovil valor={textoPresupuestos} onCambio={setTextoPresupuestos} texto="Buscar cliente o número" /><ListaMovil key={textoPresupuestos} items={lista} vacio={textoPresupuestos ? 'No hay presupuestos que coincidan.' : 'Todavía no hay presupuestos.'}>{({ p }) => <FilaMovil key={p.id} titulo={textoSeguroTrim(p.clienteNombre, 'Sin cliente')} detalle={`${acciones.numeroPresupuesto(p)} · ${formatearFecha(p.fecha)}`} importe={formatearDinero(p.total)} nota={etiquetaEstadoPresupuesto(p.estado)} onClick={() => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`)} alMantener={alMantener(() => ({ titulo: `Presupuesto ${acciones.numeroPresupuesto(p)}`, detalle: `${textoSeguroTrim(p.clienteNombre, 'Sin cliente')} · ${formatearDinero(p.total)}`, opciones: [{ texto: 'Ver presupuesto', icono: <Eye size={20} />, hacer: () => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`) }, opcionEliminar('Eliminar presupuesto', () => acciones.eliminarPresupuesto(p.id))] }))} />}</ListaMovil></div></>;
     },
     caja: () => {
       const movs = datos.caja.movimientos;
@@ -10017,7 +10116,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               {puede.resumenes && datosPares([['Ventas', formatearDinero(datos.caja.ventas)], ['Otros ingresos', formatearDinero(datos.caja.otrosIngresos)], ['Gastos', formatearDinero(datos.caja.gastos)], ['Pagos a proveedores', formatearDinero(datos.caja.pagosProveedores)]])}
             </>
           )}
-          <section><h2>Movimientos de hoy</h2><ListaMovil items={movs} vacio="Todavía no hay movimientos hoy.">{(m) => <FilaMovil key={m.id} quieta titulo={nombre(m)} detalle={[formatearHora(m.fecha), m.informativo ? m.cliente : textoSeguroTrim(m.detallesPago?.cliente || m.detallesPago?.proveedor, m.descripcion), !m.informativo && m.metodoPago && obtenerEtiquetaMetodoPago(m.metodoPago)].filter(Boolean).join(' · ')} importe={`${sale(m) ? '− ' : ''}${formatearDinero(Math.abs(Number(m.monto || 0)))}`} nota={m.noImpactaCaja || normalizarMetodoPago(m.metodoPago) === 'cuenta_corriente' ? 'No mueve la caja' : ''} onClick={abre(m)} />}</ListaMovil></section>
+          <section><h2>Movimientos de hoy</h2><ListaMovil items={movs} vacio="Todavía no hay movimientos hoy.">{(m) => <FilaMovil key={m.id} quieta titulo={nombre(m)} detalle={[formatearHora(m.fecha), m.informativo ? m.cliente : textoSeguroTrim(m.detallesPago?.cliente || m.detallesPago?.proveedor, m.descripcion), !m.informativo && m.metodoPago && obtenerEtiquetaMetodoPago(m.metodoPago)].filter(Boolean).join(' · ')} importe={`${sale(m) ? '− ' : ''}${formatearDinero(Math.abs(Number(m.monto || 0)))}`} nota={m.noImpactaCaja || normalizarMetodoPago(m.metodoPago) === 'cuenta_corriente' ? 'No mueve la caja' : ''} onClick={abre(m)} alMantener={m.informativo ? null : alMantener(() => menuMovimiento(m, { titulo: nombre(m), detalle: formatearDinero(Math.abs(Number(m.monto || 0))), ver: abre(m) || null }))} />}</ListaMovil></section>
         </div>
       </>
       );
@@ -10089,6 +10188,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
         </>
       )}
       {trabajando && <div className="sf-m-velo" role="status"><div className="sf-m-trabajo"><Loader2 size={30} className="animate-spin" />{trabajando}</div></div>}
+      {menu && <MenuMovil menu={menu} onCerrar={() => setMenu(null)} />}
       {dialogo && <DialogoMovil key={`${dialogo.titulo}-${dialogo.mensaje}`} dialogo={dialogo} onResolver={onResolverDialogo} />}
     </div>
   );
@@ -18779,9 +18879,9 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     return cambios;
   };
 
-  const aplicarActualizacionPreciosCuentaCliente = async (cargoOrigenId = '') => {
-    if (!usuarioTieneRolAdministrador(usuarioActual) || !clienteSeleccionado) return;
-    const cambiosDisponibles = obtenerActualizacionesPrecioCuentaCliente(clienteSeleccionado, calcularEstadoCuentaCliente(clienteSeleccionado));
+  const aplicarActualizacionPreciosCuentaCliente = async (cargoOrigenId = '', cliente = clienteSeleccionado) => {
+    if (!usuarioTieneRolAdministrador(usuarioActual) || !cliente) return;
+    const cambiosDisponibles = obtenerActualizacionesPrecioCuentaCliente(cliente, calcularEstadoCuentaCliente(cliente));
     const cambios = cargoOrigenId
       ? cambiosDisponibles.filter((cambio) => String(cambio.cargoOrigenId || '') === String(cargoOrigenId))
       : cambiosDisponibles;
@@ -18790,7 +18890,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       return;
     }
     const totalPrevisto = cambios.reduce((acc, cambio) => acc + cambio.items.reduce((t, item) => t + item.diferencia, 0), 0);
-    const seguir = await confirmarSistema(`Se van a aplicar los precios nuevos a ${cambios.length === 1 ? (cambios[0].cargoDescripcion || 'este remito') : `${cambios.length} remitos`}. La deuda de ${clienteSeleccionado.nombre || 'este cliente'} sube ${formatearDinero(totalPrevisto)}. Después se puede deshacer.`, { titulo: 'Actualizar precios', textoAceptar: 'Actualizar' });
+    const seguir = await confirmarSistema(`Se van a aplicar los precios nuevos a ${cambios.length === 1 ? (cambios[0].cargoDescripcion || 'este remito') : `${cambios.length} remitos`}. La deuda de ${cliente.nombre || 'este cliente'} sube ${formatearDinero(totalPrevisto)}. Después se puede deshacer.`, { titulo: 'Actualizar precios', textoAceptar: 'Actualizar' });
     if (!seguir) return;
     try {
       let totalActualizado = 0;
@@ -18803,7 +18903,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
           descripcion: `Ajuste de precios vinculado a ${cambio.cargoDescripcion}`,
           metodoPago: 'cuenta_corriente', noImpactaCaja: true, fecha: new Date().toISOString(),
           usuario: usuarioActual?.nombre || usuarioActual?.username || 'Sistema',
-          detallesPago: { origen: 'actualizacion_precio_inventario', esActualizacionPrecioCuenta: true, clienteId: clienteSeleccionado.id, cliente: clienteSeleccionado.nombre || '', cargoOrigenId: cambio.cargoOrigenId, cargoOrigenDescripcion: cambio.cargoDescripcion || 'Remito', aplicadoEn: new Date().toISOString(), items: cambio.items }
+          detallesPago: { origen: 'actualizacion_precio_inventario', esActualizacionPrecioCuenta: true, clienteId: cliente.id, cliente: cliente.nombre || '', cargoOrigenId: cambio.cargoOrigenId, cargoOrigenDescripcion: cambio.cargoDescripcion || 'Remito', aplicadoEn: new Date().toISOString(), items: cambio.items }
         }));
       }
       await notificarSistema(`${cargoOrigenId ? 'Remito actualizado' : 'Actualización general completada'}: ${cambios.reduce((total, cambio) => total + cambio.items.length, 0)} producto(s) por ${formatearDinero(totalActualizado)}.`, { tipo: 'success', titulo: cargoOrigenId ? 'Remito actualizado' : 'Precios actualizados' });
@@ -18813,7 +18913,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     }
   };
 
-  const deshacerActualizacionPrecioCuentaCliente = async (actualizacion = null) => {
+  const deshacerActualizacionPrecioCuentaCliente = async (actualizacion = null, cliente = clienteSeleccionado) => {
     if (!usuarioTieneRolAdministrador(usuarioActual) || !actualizacion?.id || actualizacion?.tipo !== 'actualizacion_precio_cc') return;
     const monto = Math.max(0, Number(actualizacion?.monto || 0));
     const confirmar = await confirmarSistema(
@@ -18824,7 +18924,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     try {
       await deleteDoc(doc(db, 'movimientos', actualizacion.id));
       await recalcularSaldoClienteCuentaCorriente(
-        { id: clienteSeleccionado?.id || '', nombre: clienteSeleccionado?.nombre || '' },
+        { id: cliente?.id || '', nombre: cliente?.nombre || '' },
         movimientos.filter((movimiento) => movimiento.id !== actualizacion.id)
       );
       await notificarSistema('La actualización fue eliminada y la cuenta se recalculó.', { tipo: 'success', titulo: 'Actualización deshecha' });
@@ -20134,15 +20234,15 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     const confirmar = await confirmarSistema('¿Eliminar este comprobante de venta?', {
       titulo: 'Eliminar venta',
       tipo: 'danger',
-      textoConfirmar: 'Eliminar'
+      textoAceptar: 'Eliminar'
     });
     if (!confirmar) return;
 
     const reponerStock = await confirmarSistema('¿Deseás volver los productos de este comprobante al stock?\n\nSe restaurarán las cantidades originales de cada ítem.', {
       titulo: 'Restituir productos al stock',
       tipo: 'warning',
-      textoConfirmar: 'Aceptar',
-      textoCancelar: 'Cancelar'
+      textoAceptar: 'Sí, volver al stock',
+      textoCancelar: 'No, dejar el stock como está'
     });
 
     const detalles = mov?.detallesPago || {};
@@ -21834,9 +21934,10 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     setModalActivo('confirmar_eliminacion');
   };
 
-  const ejecutarEliminacion = async () => {
-    if (!movimientoAEliminar) return;
-    const mov = movimientoAEliminar;
+  const ejecutarEliminacion = async (dado = null) => {
+    // Como manejador de un botón llega el evento del clic: ese no sirve.
+    const mov = dado?.id && dado?.tipo && dado?.fecha ? dado : movimientoAEliminar;
+    if (!mov) return;
     
     if (mov.tipo === 'cobro') {
       const idClienteCobro = mov.detallesPago?.clienteId || '';
@@ -23781,11 +23882,11 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     });
   };
 
-  const eliminarRecargoCliente = async (movRecargo) => {
+  const eliminarRecargoCliente = async (movRecargo, cliente = clienteSeleccionado) => {
     if ((usuarioActual?.rol || '').toLowerCase() !== 'admin') return;
-    if (!clienteSeleccionado || !movRecargo || !esRecargoMoraMovimiento(movRecargo)) return;
+    if (!cliente || !movRecargo || !esRecargoMoraMovimiento(movRecargo)) return;
 
-    const pendienteRecargo = Math.max(0, Number(pendientePorCargoIdSeleccionado[movRecargo.id] ?? movRecargo.monto ?? 0));
+    const pendienteRecargo = Math.max(0, Number((cliente.id === clienteSeleccionado?.id ? pendientePorCargoIdSeleccionado[movRecargo.id] : (calcularEstadoCuentaCliente(cliente).cargosProcesados || []).find((c) => c.id === movRecargo.id)?.pendiente) ?? movRecargo.monto ?? 0));
     const confirmar = await confirmarSistema(
       `Se eliminará esta actualización de ${formatearDinero(Number(movRecargo.monto || 0))}.${pendienteRecargo > 0 ? `\nSe descontará del saldo pendiente ${formatearDinero(pendienteRecargo)}.` : ''}`,
       {
@@ -23797,8 +23898,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     if (!confirmar) return;
 
     await deleteDoc(doc(db, 'movimientos', movRecargo.id));
-    await updateDoc(doc(db, 'clientes', clienteSeleccionado.id), {
-      saldo: Math.max(0, Number(clienteSeleccionado.saldo || 0) - pendienteRecargo)
+    await updateDoc(doc(db, 'clientes', cliente.id), {
+      saldo: Math.max(0, Number(cliente.saldo || 0) - pendienteRecargo)
     });
   };
 
@@ -37545,7 +37646,7 @@ function obtenerCategoriaProducto(producto) {
     return (
       <div className="sf-m-raiz" onClickCapture={protegerDobleClick}>
         <AppMovil
-          datos={{ usuario: usuarioActualSeguro.nombre, empresa: textoSeguroTrim(configuracion?.nombre, ''), productos, stockBajo: puedeVerStockBajo ? productosStockBajo : [], clientes: verCuentas ? clientesVisiblesSegunAcceso : [], estados: estadoCuentaClientes, ventas: puedeVerVentas ? movimientosPuntoVenta : [], facturas: puedeVerVentas ? (facturasEmitidas || []) : [], presupuestos, avisos: puedeVerNotificaciones ? notificacionesSistema : [],
+          datos={{ usuario: usuarioActualSeguro.nombre, empresa: textoSeguroTrim(configuracion?.nombre, ''), productos, movimientos, stockBajo: puedeVerStockBajo ? productosStockBajo : [], clientes: verCuentas ? clientesVisiblesSegunAcceso : [], estados: estadoCuentaClientes, ventas: puedeVerVentas ? movimientosPuntoVenta : [], facturas: puedeVerVentas ? (facturasEmitidas || []) : [], presupuestos, avisos: puedeVerNotificaciones ? notificacionesSistema : [],
             caja: { movimientos: puedeVerCaja ? [...movimientos, ...renglonesFacturasCaja].filter((m) => m?.fecha && obtenerFechaInputLocal(new Date(m.fecha)) === obtenerFechaInputLocal()).sort((a, b) => new Date(b.fecha) - new Date(a.fecha)) : [], abierta: cajaSegura.estado === 'abierta', efectivo: saldoActual, inicial: cajaSegura.efectivoInicial, desde: cajaSegura.fechaApertura, ventas: totales.ventas, gastos: totales.gastos, pagosProveedores: totales.pagosProveedores, otrosIngresos: totales.otrosIngresos } }}
           venta={{ form: formPuntoVenta, total: totalCobroPuntoVentaVisible, contado: totalFormularioPuntoVenta, recibido: efectivoRecibidoPuntoVenta, vuelto: Math.max(0, recibidoEfectivoPuntoVentaNumero - totalCobroPuntoVentaVisible), planes: esTarjetaPuntoVenta ? planesTarjetaActivos : [], alias: textoSeguroTrim(configuracion?.pagoAlias, ''), apertura: formData.efectivo }}
           arca={(() => { const c = normalizarConfigArca(configuracion); return { activa: c.activa, enNube: /^https:/i.test(c.servidorUrl), monotributo: c.condicionIva === 'monotributo', cuit: c.cuit, puntoVenta: c.puntoVenta, condicion: condicionIvaVentaEfectiva }; })()}
@@ -37604,7 +37705,7 @@ function obtenerCategoriaProducto(producto) {
               };
             })()
           }}
-          puede={{ proveedores: puedeVerProveedores, compras: usuarioPuedeVerModulo('compras', usuarioActual), crearProductos: puedeVerInventario, vender: puedeVerVentas, productos: puedeVerInventario || puedeVerVentas, costos: puedeVerInventario, stockBajo: puedeVerStockBajo, clientes: verCuentas, comprobantes: puedeVerVentas, presupuestos: puedeVerPresupuestos, caja: puedeVerCaja, resumenes: usuarioPuedeVerResumenes(), avisos: puedeVerNotificaciones }}
+          puede={{ admin: usuarioTieneRolAdministrador(usuarioActual), proveedores: puedeVerProveedores, compras: usuarioPuedeVerModulo('compras', usuarioActual), crearProductos: puedeVerInventario, vender: puedeVerVentas, productos: puedeVerInventario || puedeVerVentas, costos: puedeVerInventario, stockBajo: puedeVerStockBajo, clientes: verCuentas, comprobantes: puedeVerVentas, presupuestos: puedeVerPresupuestos, caja: puedeVerCaja, resumenes: usuarioPuedeVerResumenes(), avisos: puedeVerNotificaciones }}
           acciones={{
             // La venta usa el mismo formulario y el mismo guardado que la computadora. El
             // número queda vacío a propósito: se toma recién al guardar.
@@ -37766,6 +37867,40 @@ function obtenerCategoriaProducto(producto) {
             },
             clienteCondicion: async (cliente, condicionFiscal) => { await updateDoc(doc(db, 'clientes', cliente.id), { condicionFiscal }); setClienteSeleccionado((prev) => (prev?.id === cliente.id ? { ...prev, condicionFiscal } : prev)); },
             clienteAbrir: setClienteSeleccionado,
+            preciosNuevos: obtenerActualizacionesPrecioCuentaCliente,
+            preciosActualizar: aplicarActualizacionPreciosCuentaCliente,
+            // Lo que ya pasó por una factura no se borra: se corrige con una nota de crédito.
+            motivoNoEliminar: (mov) => {
+              const d = mov?.detallesPago || {};
+              if (d.arca?.cae) return 'Está autorizado por ARCA: no se elimina. Para anularlo hacé una nota de crédito.';
+              const factura = (facturasEmitidas || []).find((f) => f && !f.anulada && !f.esNotaCredito && (f.id === mov?.detalleFacturaId || (Array.isArray(f.remitoIds) && f.remitoIds.includes(mov?.id))));
+              if (factura) return `Está en la factura N° ${factura.numeroFactura || '-'}: para eliminarlo, primero anulala con una nota de crédito.`;
+              if (mov?.facturaEnCurso?.token) return 'Se está facturando o quedó una factura sin confirmar. Revisala antes de eliminarlo.';
+              if (esMovimientoDescuentoCuentaCorriente(mov)) return 'Las notas de crédito se corrigen desde la computadora.';
+              return '';
+            },
+            eliminarMovimiento: async (mov, cliente = null) => {
+              if (!usuarioTieneRolAdministrador(usuarioActual) || !mov?.id) return;
+              if (mov.tipo === 'actualizacion_precio_cc') { await deshacerActualizacionPrecioCuentaCliente(mov, cliente || clientes.find((c) => c.id === mov.detallesPago?.clienteId) || null); return; }
+              if (esRecargoMoraMovimiento(mov)) { await eliminarRecargoCliente(mov, cliente || clientes.find((c) => c.id === mov.detallesPago?.clienteId) || null); return; }
+              if (esMovimientoPagoProveedor(mov)) {
+                const pagoId = textoSeguroTrim(mov.pagoProveedorId || mov.detallesPago?.pagoProveedorId, '');
+                const pago = (pagosProveedores || []).find((x) => x.id === pagoId);
+                if (pago) { await eliminarPagoProveedor(pago); return; }
+              }
+              if (mov.tipo === 'venta' && (mov.detallesPago?.tipoComprobante || ['punto_venta', 'remito_r'].includes(mov.detallesPago?.origen) || (mov.detallesPago?.items || []).length)) { await eliminarComprobantePuntoVenta(mov); return; }
+              const deCobro = mov.tipo === 'cobro' && textoSeguroTrim(mov.detallesPago?.cliente, '');
+              const seguir = await confirmarSistema(`${textoSeguroTrim(mov.descripcion, 'Movimiento')} por ${formatearDinero(Math.abs(Number(mov.monto || 0)))}.${deCobro ? `\n\nLa deuda de ${deCobro} vuelve a sumar ese importe.` : ''}\n\nNo se puede deshacer.`, { tipo: 'danger', titulo: '¿Eliminar este movimiento?', textoAceptar: 'Eliminar' });
+              if (!seguir) return;
+              await ejecutarEliminacion(mov);
+              setModalActivo(null);
+            },
+            eliminarCliente: eliminarClienteDirectorio,
+            eliminarProducto,
+            eliminarPresupuesto,
+            eliminarProveedor,
+            eliminarPago: (id) => eliminarPagoProveedor((pagosProveedores || []).find((x) => x.id === id) || null),
+            eliminarCompra: (id) => eliminarPedidoCompraGuardado((pedidosCompra || []).find((x) => x.id === id) || null),
             facturarIniciar: (cliente) => {
               abrirFacturacionVariosCliente(cliente);
               const letra = normalizarConfigArca(configuracion).condicionIva === 'monotributo' ? 'factura_c' : condicionRecibeFacturaA(claveCondicionFiscalCliente(cliente)) ? 'factura_a' : 'factura_b';
@@ -50928,7 +51063,7 @@ function obtenerCategoriaProducto(producto) {
             <div className="bg-red-50 p-4 rounded-2xl border border-red-200 text-center"><Trash2 size={32} className="text-red-500 mx-auto mb-2" /><p className="text-red-800 font-bold text-sm">¿Borrar este movimiento permanentemente?</p></div>
             <div className="bg-white border border-gray-200 rounded-xl p-4 text-center"><p className="font-bold text-gray-600 text-sm">{movimientoAEliminar.descripcion}</p><p className="text-xl font-black mt-1 text-red-600">{formatearDinero(movimientoAEliminar.monto)}</p></div>
             <PieVentanaSF onCancelar={() => { volverACuentaClienteSeleccionado(); setMovimientoAEliminar(null); }}>
-              <button type="button" onClick={ejecutarEliminacion} className="sf-bud-new is-peligro">Sí, borrar</button>
+              <button type="button" onClick={() => ejecutarEliminacion()} className="sf-bud-new is-peligro">Sí, borrar</button>
             </PieVentanaSF>
           </div>
         </Modal>

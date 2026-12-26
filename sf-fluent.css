@@ -6265,3 +6265,11 @@ html.sf-m-teclado .sf-m-velo.is-abajo .sf-m-dialogo { padding: 16px 20px 14px; g
 html.sf-m-teclado .sf-m-velo.is-abajo .sf-m-dialogo h2 { font-size: 17px; line-height: 22px; }
 html.sf-m-teclado .sf-m-ingreso footer { display: none; }
 .sf-m .sf-m-cuit input:focus { outline: 2px solid var(--m-azul); outline-offset: -1px; }
+
+/* App: mantener apretado un renglón. */
+.sf-m [data-mantener] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: pan-y; }
+.sf-m .sf-m-menu > ul { margin: 6px -20px 4px; padding: 0; list-style: none; border-top: 1px solid var(--m-linea); }
+.sf-m .sf-m-menu li { border-bottom: 1px solid var(--m-linea); }
+.sf-m .sf-m-menu li button { width: 100%; min-height: 56px; padding: 8px 20px; display: flex; align-items: center; gap: 14px; text-align: left; font-size: 17px; }
+.sf-m .sf-m-menu li button:active { background: #eef3f9; }
+.sf-m .sf-m-btn.is-peligro { background: #b42318; }
