@@ -6302,3 +6302,32 @@ html body .sf-app-shell .sf-v .sf-w-tabla td.is-aparte, html body .sf-app-shell 
 html body .sf-app-shell .sf-v button.sf-v-orden { display: inline-flex !important; align-items: center; gap: 4px; width: auto !important; height: auto !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; color: inherit !important; font: inherit !important; }
 html body .sf-app-shell .sf-v button.sf-v-orden:hover { color: var(--sfw-text) !important; }
 @media (max-width: 767px) { html body .sf-app-shell .sf-v .sf-w-tabla td.sf-v-cliente { max-width: none; } html body .sf-app-shell .sf-v-cab .sf-w-head-acciones { margin-left: 0; } }
+
+/* Punto de venta: cabecera compacta, más lugar para los ítems */
+html body .sf-app-shell .sf-pvw .sf-pvw-head { padding: 8px 14px 6px; border-bottom: 0; border-radius: 8px 8px 0 0; }
+html body .sf-app-shell .sf-pvw .sf-pvw-pay { margin-top: -10px; padding: 4px 14px 10px; border-top: 0; border-radius: 0 0 8px 8px; }
+html body .sf-app-shell .sf-pvw .sf-pvw-label { min-height: 16px; }
+html body .sf-app-shell .sf-pvw-head .sf-pvw-f { padding-top: 0; }
+html body .sf-app-shell .sf-pvw button.sf-pvw-cambio { display: inline-flex !important; align-items: center; gap: 4px; width: auto !important; height: 16px !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; color: var(--sfw-accent) !important; font-size: 12px !important; line-height: 16px !important; font-weight: 400 !important; }
+html body .sf-app-shell .sf-pvw button.sf-pvw-cambio:hover { text-decoration: underline; }
+html body .sf-app-shell .sf-pvw .sf-pvw-selected { position: absolute; top: -20px; left: 52px; height: 16px; padding: 0; background: transparent; max-width: calc(100% - 170px); }
+html body .sf-app-shell .sf-pvw .sf-pvw-itembar { padding: 6px 14px; }
+html body .sf-app-shell .sf-pvw .sf-w-menu > button.sf-w-btn { display: inline-flex !important; align-items: center; gap: 6px; height: 32px !important; padding: 0 12px !important; border: 1px solid var(--sfw-border-strong) !important; border-radius: 4px !important; background: #fff !important; color: var(--sfw-text) !important; font-size: 14px !important; font-weight: 400 !important; white-space: nowrap; }
+html body .sf-app-shell .sf-pvw .sf-w-menu > button.sf-w-btn:hover { background: #f6f6f6 !important; }
+html body .sf-app-shell .sf-pvw-det { display: flex; align-items: center; gap: 8px; }
+html body .sf-app-shell .sf-pvw-det input { flex: 1; min-width: 0; }
+html body .sf-app-shell .sf-pvw-st { flex: none; padding: 1px 6px; border-radius: 4px; background: #f0f0f0; color: var(--sfw-text-2); font-size: 12px; line-height: 16px; white-space: nowrap; }
+html body .sf-app-shell .sf-pvw-st.is-falta { background: #fde7e9; color: #a4262c; font-weight: 600; }
+html body .sf-app-shell table.sf-pvw-table tbody tr.is-error td { background: #fde7e9 !important; }
+html body .sf-app-shell .sf-pvw-table tr.is-error input::placeholder { color: #a4262c; opacity: 1; }
+html body .sf-app-shell .sf-pvw .sf-pvw-bottom { grid-template-columns: minmax(0, 1fr) 520px; }
+html body .sf-app-shell .sf-pvw .sf-pvw-total { flex-direction: row; align-items: center; gap: 24px; padding: 8px 14px; }
+html body .sf-app-shell .sf-pvw .sf-pvw-lines { flex: 1; display: grid; gap: 2px; }
+html body .sf-app-shell .sf-pvw .sf-pvw-grand { flex-direction: column; align-items: flex-end; gap: 0; padding: 0 0 0 20px; border-top: 0; border-left: 1px solid var(--sfw-border); }
+html body .sf-app-shell .sf-pvw .sf-pvw-dg { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; font-size: 12px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-pvw .sf-pvw-dg input { width: 64px !important; height: 26px !important; text-align: right; }
+html body .sf-app-shell .sf-pvw label.sf-pvw-notes { padding: 8px 14px; }
+html body .sf-app-shell .sf-pvw label.sf-pvw-notes > textarea { flex: 1; height: 32px; min-height: 32px; }
+html body:has(.sf-pvw) button[title="Chat interno"]:not(#_a):not(#_b) { display: none !important; }
+@media (max-width: 1100px) { html body .sf-app-shell .sf-pvw .sf-pvw-bottom { grid-template-columns: 1fr; } }
+.sf-m .sf-m-visor footer button.is-mal { color: #ff9a8f; }

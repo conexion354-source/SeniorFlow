@@ -1598,6 +1598,22 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-304',
+    fecha: '2026-12-26',
+    titulo: 'Punto de venta: más rápido y sin errores de carga',
+    cambios: [
+      'Precios y cantidades: «15.000» son quince mil. En lo que se vende por metro, litro o kilo, el punto sigue siendo decimal.',
+      'Lector de códigos: después de cada código pasa solo al renglón siguiente. Si el producto ya está, suma una unidad. Un código que no existe queda en rojo.',
+      'Cada renglón muestra el stock. Si no alcanza, avisa antes de guardar y se puede vender igual.',
+      'El número de comprobante se toma al guardar: dos computadoras que venden a la vez ya no lo repiten.',
+      'Se respeta el IVA elegido en cada renglón. Un renglón sin descripción o sin cantidad ya no se pierde: avisa cuál falta completar.',
+      'Descuento general sobre el total, además del descuento por ítem.',
+      'Al cancelar pregunta antes de perder la venta. Si el cliente nuevo ya existe, ofrece usar el que está. El límite de cuenta corriente ya no cuenta dos veces la venta que se corrige.',
+      'App: los presupuestos se editan y se eliminan desde el mismo presupuesto o manteniendo apretado en la lista.',
+      'Teclas: F2 busca un producto, F4 el cliente y F9 guarda. Hay más lugar para los ítems y «Pantalla cliente» pasó a un menú.'
+    ]
+  },
+  {
     version: '2026.12.22-303',
     fecha: '2026-12-26',
     titulo: 'Ventas: panel rediseñado y controles al eliminar',
@@ -4697,36 +4713,47 @@ const desglosarIvaIncluidoVenta = (importe = 0, iva = 'sin_iva') => {
   const neto = precioUnitarioNetoVenta(total, iva);
   return { neto, iva: total - neto, total };
 };
-const PrecioUnitarioNetoPuntoVenta = ({ precioFinal, iva, readOnly, onChange }) => {
-  const [editando, setEditando] = useState(false);
-  const [borrador, setBorrador] = useState('');
+// En pantalla «15.000» son quince mil. En lo que se vende por metro, litro o kilo el
+// punto se toma como decimal: del teclado numérico sale «1.250» para 1,250 kg.
+const leerNumeroVenta = (texto, unidad = '') => Math.max(0, (['mts', 'lts', 'kg', 'cm'].includes(unidad) ? parseNumeroBasico(texto) : numeroEscrito(texto)) || 0);
+const textoNumeroVenta = (valor, decimales = null, miles = true) => { const n = parseNumeroBasico(valor) || 0; return n.toLocaleString('es-AR', decimales === null ? { maximumFractionDigits: 3, useGrouping: miles } : { minimumFractionDigits: decimales, maximumFractionDigits: decimales }); };
+// Mientras se escribe respeta lo tecleado; al salir muestra lo que quedó cargado.
+const NumeroPuntoVenta = ({ valor, onCambio, unidad = '', maximo = null, vacio = '', ...resto }) => {
+  const [texto, setTexto] = useState(null);
+  const escrito = String(valor ?? '').trim();
+  return <input type="text" inputMode="decimal" autoComplete="off" {...resto} value={texto ?? (escrito === '' ? vacio : textoNumeroVenta(escrito, null, !['mts', 'lts', 'kg', 'cm'].includes(unidad)))} onFocus={(e) => e.target.select()} onBlur={() => setTexto(null)} onChange={(e) => { setTexto(e.target.value); const n = leerNumeroVenta(e.target.value, unidad); onCambio(e.target.value.trim() === '' ? '' : String(maximo === null ? n : Math.min(maximo, n))); }} />;
+};
+const PrecioUnitarioNetoPuntoVenta = ({ precioFinal, iva, readOnly, onChange, onKeyDown }) => {
+  const [borrador, setBorrador] = useState(null);
   const tieneIva = tasaIvaVenta(iva) > 0;
-  const valorVisible = tieneIva
-    ? precioUnitarioNetoVenta(parseNumeroBasico(precioFinal), iva).toFixed(2)
-    : String(precioFinal ?? '');
+  const escrito = String(precioFinal ?? '').trim();
+  const numero = tieneIva ? precioUnitarioNetoVenta(parseNumeroBasico(precioFinal), iva) : parseNumeroBasico(precioFinal);
   return (
     <input
       type="text"
       inputMode="decimal"
-      required
-      value={editando ? borrador : valorVisible}
+      autoComplete="off"
+      value={borrador ?? (escrito === '' ? '' : textoNumeroVenta(numero, 2))}
       readOnly={readOnly}
-      onFocus={() => { if (!readOnly) { setBorrador(valorVisible); setEditando(true); } }}
-      onBlur={() => setEditando(false)}
+      onFocus={(event) => event.target.select()}
+      onBlur={() => setBorrador(null)}
+      onKeyDown={onKeyDown}
       onChange={(event) => {
         const valor = event.target.value;
         setBorrador(valor);
-        onChange(valor.trim() === '' ? '' : (tieneIva
-          ? String(precioFinalDesdeNetoVenta(parseNumeroBasico(valor), iva))
-          : valor));
+        const n = leerNumeroVenta(valor);
+        onChange(valor.trim() === '' ? '' : String(tieneIva ? precioFinalDesdeNetoVenta(n, iva) : n));
       }}
       className="sf-r"
-      placeholder="0.00"
+      placeholder="0,00"
       aria-label={tieneIva ? 'Precio unitario neto sin IVA' : 'Precio unitario'}
       title={tieneIva ? 'Precio sin IVA. Al editarlo se recalcula el precio final.' : 'Precio final por unidad'}
     />
   );
 };
+// El descuento general se reparte en cada renglón: así la factura, las devoluciones,
+// los reportes y las comisiones usan el mismo importe.
+const descuentoConGeneral = (item, general) => { const g = Math.min(100, Math.max(0, parseNumeroBasico(general) || 0)); const d = Math.min(100, Math.max(0, parseNumeroBasico(item) || 0)); return g > 0 ? Math.round((100 - ((100 - d) * (100 - g)) / 100) * 1e4) / 1e4 : d; };
 const redondearPrecioProducto = (importe = 0, modo = 'ninguno') => {
   const factor = modo === 'cien' ? 100 : (modo === 'mil' ? 1000 : 1);
   const valor = Number.isFinite(Number(importe)) ? Number(importe) : 0;
@@ -5531,6 +5558,7 @@ const crearFormularioPuntoVentaVacio = () => ({
   tipoComprobante: 'remito_x',
   numeroComprobante: '',
   numeroComprobanteManual: false,
+  descuentoGeneral: '',
   metodoPago: 'cuenta_corriente',
   tarjetaPlanId: '',
   tarjetaManual: '',
@@ -9394,6 +9422,13 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
       ]
     };
   };
+  const editarPresupuesto = async (p) => {
+    const actual = datos.presupuestos.find((x) => x.id === p.id) || p;
+    const enCurso = presupuesto.form;
+    if (itemsPresupuesto.length && enCurso.id !== actual.id && !(await acciones.confirmar(enCurso.id ? 'Los cambios sin guardar del otro presupuesto se pierden.' : 'Hay un presupuesto nuevo sin guardar. Si seguís, se borra.', { titulo: '¿Editar este presupuesto?', textoAceptar: 'Editar' }))) return;
+    if (!itemsPresupuesto.length || enCurso.id !== actual.id) acciones.presupuestoEditar(actual);
+    if (pantalla.p === 'visor') reemplazar('presupuestoNuevo'); else ir('presupuestoNuevo');
+  };
   // Calcularlo recorre todo el inventario: se rehace solo si cambió algo.
   const aumentosRef = useRef({});
   const aumentosDe = (c, estado) => {
@@ -10293,12 +10328,14 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
         try {
           if (!(await haySenal(sinInternet))) { acciones.notificar('Sin señal no se puede guardar. El presupuesto queda armado para cuando vuelva.', { tipo: 'warning', titulo: 'Sin señal' }); return; }
           const hecho = await acciones.presupuestoGuardar();
-          if (hecho?.id) reemplazar('listo', { titulo: 'Presupuesto guardado', total: hecho.total, cliente: hecho.clienteNombre, presupuesto: hecho, nombre: `Presupuesto ${acciones.numeroPresupuesto(hecho)}` });
+          if (hecho?.id) reemplazar('listo', { titulo: f.id ? 'Presupuesto actualizado' : 'Presupuesto guardado', total: hecho.total, cliente: hecho.clienteNombre, presupuesto: hecho, nombre: `Presupuesto ${acciones.numeroPresupuesto(hecho)}` });
         } finally { setTrabajando(''); }
       };
       return (
         <>
-          {cab('Presupuesto', itemsPresupuesto.length > 0 && <button type="button" className="sf-m-texto" onClick={async () => { if (await acciones.confirmar('Se borra lo cargado en este presupuesto.', { titulo: '¿Vaciar el presupuesto?', textoAceptar: 'Vaciar' })) acciones.presupuestoVaciar(); }}>Vaciar</button>)}
+          {f.id
+            ? cab('Editar presupuesto', <button type="button" className="sf-m-texto" onClick={async () => { if (await acciones.confirmar('El presupuesto queda como estaba.', { titulo: '¿Descartar los cambios?', textoAceptar: 'Descartar' })) { acciones.presupuestoVaciar(); volver(); } }}>Descartar</button>)
+            : cab('Presupuesto', itemsPresupuesto.length > 0 && <button type="button" className="sf-m-texto" onClick={async () => { if (await acciones.confirmar('Se borra lo cargado en este presupuesto.', { titulo: '¿Vaciar el presupuesto?', textoAceptar: 'Vaciar' })) acciones.presupuestoVaciar(); }}>Vaciar</button>)}
           <div className="sf-m-cont">
             <button type="button" className="sf-m-cliente" onClick={() => { setClienteNuevo(null); ir('elegirCliente', { para: 'presupuesto' }); }}><span><small>Cliente</small><b>{cliente || 'Sin elegir'}</b></span><em>{cliente ? 'Cambiar' : 'Elegir'}</em></button>
             <div className="sf-m-agregar"><button type="button" onClick={() => { setTextoVenta(''); ir('agregar', { para: 'presupuesto' }); }}><Plus size={22} />Agregar producto</button><button type="button" aria-label="Escanear código" onClick={() => ir('escanear', { para: 'presupuesto' })}><ScanBarcode size={24} /></button></div>
@@ -10319,14 +10356,14 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               {presupuesto.resumen.descuentoGeneralMonto > 0.009 && datosPares([['Subtotal', formatearDinero(presupuesto.resumen.subtotalConDescuentos)], ['Descuento', `− ${formatearDinero(presupuesto.resumen.descuentoGeneralMonto)}`]])}
             </>}
           </div>
-          <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn is-total" disabled={presupuesto.resumen.total <= 0.009} onClick={guardar}><span>{cliente ? 'Guardar' : 'Elegir cliente'}</span><span>{formatearDinero(presupuesto.resumen.total)}</span></button></div>
+          <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn is-total" disabled={presupuesto.resumen.total <= 0.009} onClick={guardar}><span>{!cliente ? 'Elegir cliente' : f.id ? 'Guardar cambios' : 'Guardar'}</span><span>{formatearDinero(presupuesto.resumen.total)}</span></button></div>
           {(manual || editado) && <EditorItemMovil key={itemPresupuesto} item={editado || { cantidad: 1 }} manual={manual} onCerrar={() => setItemPresupuesto(null)} onGuardar={(valores) => { if (manual) acciones.presupuestoCambiar({ items: [...f.items, { id: `m-${Date.now()}`, codigo: '', unidad: 'unid', costoBase: '', logoMarca: '', productoId: '', ...valores }] }); else cambiarItem(editado.id, valores); setItemPresupuesto(null); }} onQuitar={() => { if (editado) quitarItem(editado.id); setItemPresupuesto(null); }} />}
         </>
       );
     },
     presupuestos: () => {
       const lista = filtrar(presupuestos, textoPresupuestos);
-      return <>{cab('Presupuestos', <button type="button" className="sf-m-texto" onClick={() => ir('presupuestoNuevo')}>{itemsPresupuesto.length ? 'Seguir' : <><Plus size={20} />Nuevo</>}</button>)}<div className="sf-m-cont"><BuscadorMovil valor={textoPresupuestos} onCambio={setTextoPresupuestos} texto="Buscar cliente o número" /><ListaMovil key={textoPresupuestos} items={lista} vacio={textoPresupuestos ? 'No hay presupuestos que coincidan.' : 'Todavía no hay presupuestos.'}>{({ p }) => <FilaMovil key={p.id} titulo={textoSeguroTrim(p.clienteNombre, 'Sin cliente')} detalle={`${acciones.numeroPresupuesto(p)} · ${formatearFecha(p.fecha)}`} importe={formatearDinero(p.total)} nota={etiquetaEstadoPresupuesto(p.estado)} onClick={() => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`)} alMantener={alMantener(() => ({ titulo: `Presupuesto ${acciones.numeroPresupuesto(p)}`, detalle: `${textoSeguroTrim(p.clienteNombre, 'Sin cliente')} · ${formatearDinero(p.total)}`, opciones: [{ texto: 'Ver presupuesto', icono: <Eye size={20} />, hacer: () => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`) }, opcionEliminar('Eliminar presupuesto', () => acciones.eliminarPresupuesto(p.id))] }))} />}</ListaMovil></div></>;
+      return <>{cab('Presupuestos', <button type="button" className="sf-m-texto" onClick={() => ir('presupuestoNuevo')}>{itemsPresupuesto.length ? 'Seguir' : <><Plus size={20} />Nuevo</>}</button>)}<div className="sf-m-cont"><BuscadorMovil valor={textoPresupuestos} onCambio={setTextoPresupuestos} texto="Buscar cliente o número" /><ListaMovil key={textoPresupuestos} items={lista} vacio={textoPresupuestos ? 'No hay presupuestos que coincidan.' : 'Todavía no hay presupuestos.'}>{({ p }) => <FilaMovil key={p.id} titulo={textoSeguroTrim(p.clienteNombre, 'Sin cliente')} detalle={`${acciones.numeroPresupuesto(p)} · ${formatearFecha(p.fecha)}`} importe={formatearDinero(p.total)} nota={etiquetaEstadoPresupuesto(p.estado)} onClick={() => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`)} alMantener={alMantener(() => ({ titulo: `Presupuesto ${acciones.numeroPresupuesto(p)}`, detalle: `${textoSeguroTrim(p.clienteNombre, 'Sin cliente')} · ${formatearDinero(p.total)}`, opciones: [{ texto: 'Ver presupuesto', icono: <Eye size={20} />, hacer: () => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`) }, { texto: 'Editar', icono: <Pencil size={20} />, hacer: () => editarPresupuesto(p) }, opcionEliminar('Eliminar presupuesto', () => acciones.eliminarPresupuesto(p.id))] }))} />}</ListaMovil></div></>;
     },
     caja: () => {
       const movs = datos.caja.movimientos;
@@ -10396,7 +10433,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
           </div>}
         </div>
         {visor.tipo === 'presupuesto' && <div className="sf-m-opciones">{[['imagenes', 'Imágenes'], visor.opciones?.imagenes && ['marca', 'Logo de marca'], ['soloPrecios', 'Solo precios']].filter(Boolean).map(([clave, texto]) => { const puesto = clave === 'marca' ? visor.opciones?.marca !== false : Boolean(visor.opciones?.[clave]); return <label key={clave}><input type="checkbox" checked={puesto} onChange={() => cambiarOpciones({ [clave]: !puesto })} />{texto}</label>; })}</div>}
-        <footer><button type="button" className="sf-m-btn" onClick={() => enviar(visor.archivo)}><Send size={20} /> Enviar</button><div><button type="button" onClick={() => guardarArchivo(visor.archivo)}><Download size={22} />Guardar</button><button type="button" onClick={() => { setVisor({ ...visor, vista: 'hoja' }); window.setTimeout(() => window.print(), 80); }}><Printer size={22} />Imprimir</button>{corregible && <button type="button" onClick={corregir}><Undo2 size={22} />Corregir</button>}</div></footer>
+        <footer><button type="button" className="sf-m-btn" onClick={() => enviar(visor.archivo)}><Send size={20} /> Enviar</button><div><button type="button" onClick={() => guardarArchivo(visor.archivo)}><Download size={22} />Guardar</button><button type="button" onClick={() => { setVisor({ ...visor, vista: 'hoja' }); window.setTimeout(() => window.print(), 80); }}><Printer size={22} />Imprimir</button>{corregible && <button type="button" onClick={corregir}><Undo2 size={22} />Corregir</button>}{visor.tipo === 'presupuesto' && puede.presupuestos && <button type="button" onClick={() => editarPresupuesto(visor.dato)}><Pencil size={22} />Editar</button>}{visor.tipo === 'presupuesto' && puede.admin && <button type="button" className="is-mal" onClick={() => eliminar(async () => { if (await acciones.eliminarPresupuesto(visor.dato.id)) volver(); })}><Trash2 size={22} />Eliminar</button>}</div></footer>
       </div>
       );
     }
@@ -16519,11 +16556,11 @@ function AppInterna() {
     () => (formPuntoVenta.items || []).reduce((acc, item) => {
       const cantidad = Math.max(0, parseNumeroBasico(item?.cantidad) || 0);
       const precio = Math.max(0, parseNumeroBasico(item?.precio) || 0);
-      const descuento = Math.min(100, Math.max(0, parseNumeroBasico(item?.descuento) || 0));
+      const descuento = descuentoConGeneral(item?.descuento, formPuntoVenta.descuentoGeneral);
       const subtotal = cantidad * precio;
       return acc + Math.max(0, subtotal - (subtotal * descuento / 100));
     }, 0),
-    [formPuntoVenta.items, redondeoVentasHaciaArribaActivo]
+    [formPuntoVenta.items, formPuntoVenta.descuentoGeneral, redondeoVentasHaciaArribaActivo]
   );
   const totalFormularioPuntoVenta = useMemo(
     () => redondeoVentasHaciaArribaActivo
@@ -16534,13 +16571,13 @@ function AppInterna() {
   const desgloseFormularioPuntoVenta = useMemo(() => (formPuntoVenta.items || []).reduce((acc, item) => {
     const cantidad = Math.max(0, parseNumeroBasico(item?.cantidad) || 0);
     const precio = Math.max(0, parseNumeroBasico(item?.precio) || 0);
-    const descuento = Math.min(100, Math.max(0, parseNumeroBasico(item?.descuento) || 0));
+    const descuento = descuentoConGeneral(item?.descuento, formPuntoVenta.descuentoGeneral);
     const desglose = desglosarIvaIncluidoVenta(cantidad * precio * (1 - descuento / 100), item?.iva);
     acc.neto += desglose.neto;
     if (String(item?.iva) === '21') acc.iva21 += desglose.iva;
     if (String(item?.iva) === '10.5') acc.iva105 += desglose.iva;
     return acc;
-  }, { neto: 0, iva21: 0, iva105: 0 }), [formPuntoVenta.items]);
+  }, { neto: 0, iva21: 0, iva105: 0 }), [formPuntoVenta.items, formPuntoVenta.descuentoGeneral]);
   const planesTarjetaConfigurados = useMemo(
     () => (Array.isArray(configuracion?.tarjetasPlanes) ? configuracion.tarjetasPlanes : []).map(normalizarPlanTarjeta),
     [configuracion?.tarjetasPlanes]
@@ -17292,11 +17329,36 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     });
     const maxNumero = base.reduce((acc, mov) => {
       const numero = textoSeguroTrim(mov?.detallesPago?.numeroComprobante, '');
+      // Los que numera ARCA (00011-00000013) llevan su propia serie.
+      if (mov?.detallesPago?.arca?.cae || /^\d+-\d+$/.test(numero)) return acc;
       const soloDigitos = numero.replace(/\D/g, '');
       const valor = Number(soloDigitos || 0);
       return Number.isFinite(valor) ? Math.max(acc, valor) : acc;
     }, 0);
     return String(maxNumero + 1).padStart(6, '0');
+  };
+  // Se va actualizando si otra computadora vende mientras esta venta está abierta.
+  const numeroVistaPuntoVenta = useMemo(() => (modalActivo !== 'punto_venta' ? '' : formPuntoVenta.idMovimiento || formPuntoVenta.numeroComprobanteManual ? formPuntoVenta.numeroComprobante : obtenerSiguienteNumeroComprobanteVenta(formPuntoVenta.tipoComprobante)), [modalActivo, movimientos, formPuntoVenta.idMovimiento, formPuntoVenta.numeroComprobanteManual, formPuntoVenta.numeroComprobante, formPuntoVenta.tipoComprobante]);
+  // El número se toma al guardar, de un contador común: dos equipos que venden a la vez
+  // no pueden recibir el mismo. Sin conexión con el contador se usa el último conocido.
+  const reservarNumeroComprobanteVenta = async (tipo) => {
+    const local = Number(obtenerSiguienteNumeroComprobanteVenta(tipo)) || 1;
+    try {
+      if (navigator.onLine === false) throw new Error('Sin conexión');
+      const ref = doc(db, 'sistema', 'numeracion');
+      const numero = await promesaConTimeout(runTransaction(db, async (tx) => {
+        const leido = await tx.get(ref);
+        const ultimo = Number((leido.exists() ? leido.data() : {})?.[tipo]) || 0;
+        // Un salto grande es un número viejo que ya se borró: manda lo que hay cargado.
+        const siguiente = ultimo >= local && ultimo - local < 50 ? ultimo + 1 : local;
+        tx.set(ref, { [tipo]: siguiente }, { merge: true });
+        return siguiente;
+      }), 6000, 'El contador no respondió.');
+      return String(numero).padStart(6, '0');
+    } catch (error) {
+      console.warn('No se pudo usar el contador de comprobantes; se toma el último conocido.', error);
+      return String(local).padStart(6, '0');
+    }
   };
 
   const obtenerReferenciaOrigenRemitoR = (detalles = {}) => {
@@ -17681,41 +17743,12 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     }));
   };
 
-  const actualizarCodigoItemPuntoVenta = (itemId = '', codigo = '') => {
-    const valorCodigo = (codigo || '').toString();
-    const criterio = normalizarCodigoParaComparar(valorCodigo);
-    const productosBase = productos || [];
-    const producto = criterio
-      ? (productosBase.find((p) => [
-          normalizarCodigoParaComparar(p?.codigo || ''),
-          normalizarCodigoParaComparar(p?.codigoInterno || ''),
-          normalizarCodigoParaComparar(p?.codigoBarras || '')
-        ].filter(Boolean).some((codigoItem) => codigoItem === criterio)) || null)
-      : null;
-    setFormPuntoVenta((prev) => {
-      const items = [...(prev.items || [])];
-      const indice = items.findIndex((item) => item.id === itemId);
-      if (indice < 0) return prev;
-      const item = items[indice];
-      if (!producto) {
-        items[indice] = { ...item, codigo: valorCodigo, productoId: '', imagen: '', logoMarca: '' };
-        return { ...prev, items };
-      }
-      items[indice] = {
-          ...item,
-          productoId: producto.id || '',
-          codigo: textoSeguroTrim(producto?.codigo, valorCodigo),
-          descripcion: textoSeguroTrim(producto?.descripcion, item.descripcion),
-          marca: textoSeguroTrim(producto?.marca, item.marca || ''),
-          precio: obtenerPrecioVentaProductoActualizado(producto) > 0 ? normalizarPrecioPuntoVenta(obtenerPrecioVentaProductoActualizado(producto)) : item.precio,
-          unidad: textoSeguroTrim(producto?.unidad, item.unidad || 'unid'),
-          iva: textoSeguroTrim(producto?.iva, item.iva || 'sin_iva'),
-          imagen: textoSeguroTrim(producto?.imagen, item.imagen || ''),
-          logoMarca: textoSeguroTrim(producto?.logoMarca, item.logoMarca || '')
-        };
-      return { ...prev, items };
-    });
-  };
+  // Mientras se escribe solo se guarda el texto: el producto se busca al terminar. Si se
+  // buscaba en cada letra, un código corto pisaba al que se estaba escaneando.
+  const actualizarCodigoItemPuntoVenta = (itemId = '', codigo = '') => setFormPuntoVenta((prev) => ({
+    ...prev,
+    items: (prev.items || []).map((item) => (item.id !== itemId ? item : { ...item, codigo: String(codigo || ''), ...(item.productoId ? { productoId: '', imagen: '', logoMarca: '', vieneDe: true } : {}) }))
+  }));
 
   const buscarProductoPorCodigoExacto = (codigo = '') => {
     const criterio = normalizarCodigoParaComparar(codigo || '');
@@ -17742,30 +17775,54 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       || null;
   };
 
-  const aplicarProductoInventarioPorCodigoExactoEnItemPuntoVenta = (itemId = '', codigo = '') => {
+  const renglonVacioPuntoVenta = (item) => !textoSeguroTrim(item?.codigo, '') && !textoSeguroTrim(item?.descripcion, '') && !parseNumeroBasico(item?.precio);
+  const irARenglonVacioPuntoVenta = () => {
+    setFormPuntoVenta((prev) => ((prev.items || []).some(renglonVacioPuntoVenta) ? prev : { ...prev, items: [...(prev.items || []), crearItemPuntoVentaVacio()] }));
+    window.setTimeout(() => document.querySelector('.sf-pvw-table tr[data-vacio] .sf-c-cod input')?.focus(), 40);
+  };
+  // «seguir»: se confirmó con Enter (o lo mandó el lector) y se pasa al renglón siguiente.
+  const resolverCodigoItemPuntoVenta = (itemId = '', codigo = '', { seguir = false } = {}) => {
     const valorCodigo = textoSeguroTrim(codigo, '');
     if (!valorCodigo) return;
     const producto = buscarProductoPorCodigoExacto(valorCodigo);
-    if (!producto) return;
-    setFormPuntoVenta((prev) => ({
-      ...prev,
-      items: (prev.items || []).map((item) => (
-        item.id !== itemId
-          ? item
-          : {
-              ...item,
-              productoId: producto.id || '',
-              codigo: textoSeguroTrim(producto?.codigo, valorCodigo),
-              descripcion: textoSeguroTrim(producto?.descripcion, item.descripcion),
-              marca: textoSeguroTrim(producto?.marca, item.marca || ''),
-              precio: obtenerPrecioVentaProductoActualizado(producto) > 0 ? normalizarPrecioPuntoVenta(obtenerPrecioVentaProductoActualizado(producto)) : item.precio,
-              unidad: textoSeguroTrim(producto?.unidad, item.unidad || 'unid'),
-              iva: textoSeguroTrim(producto?.iva, item.iva || 'sin_iva'),
-              imagen: textoSeguroTrim(producto?.imagen, item.imagen || ''),
-              logoMarca: textoSeguroTrim(producto?.logoMarca, item.logoMarca || '')
-            }
-      ))
-    }));
+    if (!producto) {
+      // Era otro producto: su nombre y su precio no pueden quedar con este código.
+      setFormPuntoVenta((prev) => ({ ...prev, items: (prev.items || []).map((item) => { if (item.id !== itemId || !item.vieneDe) return item; const { vieneDe, ...resto } = item; return { ...resto, descripcion: '', marca: '', precio: '' }; }) }));
+      if (!seguir) return;
+      // Un código de barras que no está queda marcado en rojo y se puede seguir escaneando.
+      if (/^\d{8,}$/.test(valorCodigo)) irARenglonVacioPuntoVenta();
+      else window.setTimeout(() => document.activeElement?.select?.(), 0);
+      return;
+    }
+    const precio = obtenerPrecioVentaProductoActualizado(producto);
+    setFormPuntoVenta((prev) => {
+      const items = prev.items || [];
+      const actual = items.find((item) => item.id === itemId);
+      if (!actual || actual.productoId === producto.id) return prev;
+      const repetido = seguir && items.find((item) => item.id !== itemId && item.productoId === producto.id && !item.esItemServicio);
+      const { vieneDe, ...limpio } = actual;
+      return {
+        ...prev,
+        items: items.map((item) => {
+          if (repetido && item.id === repetido.id) return { ...item, cantidad: String((parseNumeroBasico(item.cantidad) || 0) + 1) };
+          if (item.id !== itemId) return item;
+          if (repetido) return { ...crearItemPuntoVentaVacio(), id: item.id };
+          return {
+            ...limpio,
+            productoId: producto.id || '',
+            codigo: textoSeguroTrim(producto?.codigo, valorCodigo),
+            descripcion: textoSeguroTrim(producto?.descripcion, item.descripcion),
+            marca: textoSeguroTrim(producto?.marca, item.marca || ''),
+            precio: precio > 0 ? normalizarPrecioPuntoVenta(precio) : (vieneDe ? '' : item.precio),
+            unidad: textoSeguroTrim(producto?.unidad, item.unidad || 'unid'),
+            iva: textoSeguroTrim(producto?.iva, 'sin_iva'),
+            imagen: textoSeguroTrim(producto?.imagen, ''),
+            logoMarca: textoSeguroTrim(producto?.logoMarca, '')
+          };
+        })
+      };
+    });
+    if (seguir) irARenglonVacioPuntoVenta();
   };
 
   const actualizarCodigoItemRemitoR = (itemId = '', codigo = '') => {
@@ -18072,7 +18129,9 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     });
   };
 
-  const aplicarImpactoStockPuntoVenta = async ({ movimientoOriginal = null, itemsNuevos = [], tipoComprobanteNuevo = '', reingresaStockNuevo = true } = {}) => {
+  // Cómo queda el stock y cuánto no alcanzó. El inventario no baja de cero: lo que faltó
+  // se anota en la venta para no devolver de más si después se corrige o se elimina.
+  const calcularImpactoStockPuntoVenta = ({ movimientoOriginal = null, itemsNuevos = [], tipoComprobanteNuevo = '', reingresaStockNuevo = true } = {}) => {
     const impactos = new Map();
     if (movimientoOriginal?.id) {
       const detallesOriginales = movimientoOriginal?.detallesPago || {};
@@ -18080,28 +18139,79 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         ? 0
         : obtenerMultiplicadorStockComprobanteVenta(detallesOriginales?.tipoComprobante || '');
       (detallesOriginales?.items || []).forEach((item) => sumarImpactoStockPuntoVenta(impactos, item, -multiplicadorOriginal));
+      if (multiplicadorOriginal < 0) Object.entries(detallesOriginales?.stockFaltante || {}).forEach(([id, faltante]) => {
+        const impacto = impactos.get(id);
+        if (impacto) impactos.set(id, { ...impacto, delta: impacto.delta - (Number(faltante) || 0) });
+      });
     }
-
     const multiplicadorNuevo = tipoComprobanteNuevo === 'nota_credito' && reingresaStockNuevo === false
       ? 0
       : obtenerMultiplicadorStockComprobanteVenta(tipoComprobanteNuevo);
     (itemsNuevos || []).forEach((item) => sumarImpactoStockPuntoVenta(impactos, item, multiplicadorNuevo));
-
-    const actualizaciones = Array.from(impactos.values())
-      .filter(({ producto, delta }) => producto?.id && Math.abs(delta) > 0.0001)
-      .map(({ producto, delta }) => {
-        const stockActual = parseNumeroBasico(producto?.cantidad ?? producto?.stock ?? 0) || 0;
-        const stockNuevo = Math.max(0, stockActual + delta);
-        return updateDoc(doc(db, 'productos', producto.id), limpiarDatoFirestore({
-          cantidad: stockNuevo,
-          stock: stockNuevo,
-          fechaActualizacionStock: new Date().toISOString(),
-          fechaActualizacion: new Date().toISOString()
-        }));
-      });
-
+    const cambios = Array.from(impactos.values()).filter(({ producto }) => producto?.id).map(({ producto, delta }) => {
+      const stockActual = parseNumeroBasico(producto?.cantidad ?? producto?.stock ?? 0) || 0;
+      return { producto, delta, stockActual, stockNuevo: Math.max(0, stockActual + delta), falta: Math.max(0, Math.round(-(stockActual + delta) * 1000) / 1000) };
+    });
+    return { cambios, faltantes: multiplicadorNuevo < 0 ? Object.fromEntries(cambios.filter((c) => c.falta > 0.0009).map((c) => [c.producto.id, c.falta])) : {} };
+  };
+  const aplicarImpactoStockPuntoVenta = async (opciones = {}) => {
+    const actualizaciones = calcularImpactoStockPuntoVenta(opciones).cambios
+      .filter(({ delta }) => Math.abs(delta) > 0.0001)
+      .map(({ producto, stockNuevo }) => updateDoc(doc(db, 'productos', producto.id), limpiarDatoFirestore({
+        cantidad: stockNuevo,
+        stock: stockNuevo,
+        fechaActualizacionStock: new Date().toISOString(),
+        fechaActualizacion: new Date().toISOString()
+      })));
     if (actualizaciones.length) await Promise.all(actualizaciones);
   };
+  // Stock a la vista en cada renglón de la venta que se está armando.
+  const stockPuntoVenta = useMemo(() => {
+    if (modalActivo !== 'punto_venta' || formPuntoVenta.tipoComprobante === 'nota_credito' || (formPuntoVenta.facturaRemitoIds || []).length) return new Map();
+    const original = formPuntoVenta.idMovimiento ? (movimientos || []).find((mov) => mov.id === formPuntoVenta.idMovimiento) : null;
+    const { cambios, faltantes } = calcularImpactoStockPuntoVenta({ movimientoOriginal: original, itemsNuevos: formPuntoVenta.items, tipoComprobanteNuevo: formPuntoVenta.tipoComprobante });
+    const vendidas = new Map();
+    (formPuntoVenta.items || []).forEach((item) => sumarImpactoStockPuntoVenta(vendidas, item, -1));
+    return new Map(cambios.map((c) => [c.producto.id, { producto: c.producto, disponible: Math.max(0, c.stockActual + c.delta - (vendidas.get(c.producto.id)?.delta || 0)), falta: faltantes[c.producto.id] || 0 }]));
+  }, [modalActivo, formPuntoVenta.items, formPuntoVenta.tipoComprobante, formPuntoVenta.idMovimiento, formPuntoVenta.facturaRemitoIds, productos, movimientos]);
+
+  const cerrarPuntoVenta = async () => {
+    const conDatos = (formPuntoVenta.items || []).some((item) => !renglonVacioPuntoVenta(item)) || formPuntoVenta.clienteId || textoSeguroTrim(formPuntoVenta.notas, '');
+    if (conDatos && !(await confirmarSistema(formPuntoVenta.idMovimiento ? 'Los cambios que no guardaste se pierden.' : 'Se pierde lo que cargaste en esta venta.', { titulo: formPuntoVenta.idMovimiento ? '¿Salir sin guardar?' : '¿Descartar la venta?', textoAceptar: formPuntoVenta.idMovimiento ? 'Salir' : 'Descartar', textoCancelar: 'Seguir con la venta' }))) return;
+    setCierrePantallaClientePuntoVenta(null);
+    setPagoPendientePuntoVenta(null);
+    setModalActivo(null);
+    setItemIdPuntoVentaParaStock('');
+    setSelectorClientesPuntoVentaAbierto(false);
+    setBusquedaSelectorClientePuntoVenta('');
+    setMostrarSugerenciasClientePuntoVenta(false);
+    setFormPuntoVenta(crearFormularioPuntoVentaVacio());
+  };
+  // Teclas del punto de venta: F2 producto, F4 cliente, F9 guardar.
+  const teclasPuntoVentaRef = useRef({});
+  teclasPuntoVentaRef.current = {
+    F2: () => { if (!formPuntoVenta.devolucionOrigenId) abrirSelectorProductoPuntoVenta(); },
+    F4: () => { if (formPuntoVenta.modoCliente !== 'existente') volverBusquedaClientePuntoVenta(); window.setTimeout(() => { const campo = document.querySelector('.sf-pvw-clientbox input'); campo?.focus(); campo?.select?.(); }, 40); },
+    F9: () => guardarPuntoVenta(null)
+  };
+  useEffect(() => {
+    if (modalActivo !== 'punto_venta') return undefined;
+    const enfocar = window.setTimeout(() => {
+      const activo = document.activeElement;
+      if (!window.matchMedia?.('(pointer: fine)').matches || activo?.closest?.('.sf-pvw input, .sf-pvw textarea, .sf-system-dialog')) return;
+      document.querySelector('.sf-pvw-table tr[data-vacio] .sf-c-cod input')?.focus();
+    }, 150);
+    const alTeclear = (e) => {
+      if (!['F2', 'F4', 'F9'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+      if (document.querySelectorAll('.sf-modal-overlay').length > 1 || document.querySelector('.sf-pvw-overlay')) return;
+      e.preventDefault();
+      // Salir del campo termina de cargar lo que se estaba escribiendo.
+      document.activeElement?.blur?.();
+      window.setTimeout(() => teclasPuntoVentaRef.current[e.key]?.(), 60);
+    };
+    window.addEventListener('keydown', alTeclear);
+    return () => { window.clearTimeout(enfocar); window.removeEventListener('keydown', alTeclear); };
+  }, [modalActivo]);
 
   const guardarPuntoVenta = async (e, opciones = {}) => {
     if (e?.preventDefault) e.preventDefault();
@@ -18144,9 +18254,24 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     // reintegra efectivo tiene su propio control más abajo). Al terminar vuelve a la venta.
     if (!formPuntoVenta.idMovimiento && formPuntoVenta.tipoComprobante !== 'nota_credito'
       && !(await exigirCajaAbierta(() => setModalActivo('punto_venta')))) return;
+    // Un renglón a medio cargar no se puede perder en silencio: el total de la pantalla lo cuenta.
+    if (!textoSeguroTrim(formPuntoVenta.devolucionOrigenId, '')) {
+      const cargados = (formPuntoVenta.items || []).map((item, i) => ({ item, n: i + 1 })).filter(({ item }) => !renglonVacioPuntoVenta(item));
+      const nombreRenglon = ({ item, n }) => `renglón ${n}${textoSeguroTrim(item.descripcion, '') ? ` («${textoSeguroTrim(item.descripcion, '')}»)` : ''}`;
+      const sinDescripcion = cargados.find(({ item }) => !textoSeguroTrim(item.descripcion, ''));
+      const sinCantidad = cargados.find(({ item }) => !((parseNumeroBasico(item.cantidad) || 0) > 0));
+      if (sinDescripcion || sinCantidad) {
+        const codigoMalo = sinDescripcion && textoSeguroTrim(sinDescripcion.item.codigo, '');
+        await notificarSistema(sinDescripcion ? (codigoMalo ? `El código «${codigoMalo}» del renglón ${sinDescripcion.n} no está en el inventario. Corregilo, o escribí la descripción y el precio.` : `Falta la descripción en el renglón ${sinDescripcion.n}. Completala o eliminá el renglón.`) : `Falta la cantidad en el ${nombreRenglon(sinCantidad)}.`, { tipo: 'warning', titulo: 'Revisá los ítems' });
+        return;
+      }
+      const sinPrecio = cargados.filter(({ item }) => !((parseNumeroBasico(item.precio) || 0) > 0));
+      if (sinPrecio.length && !opciones?.confirmarPago && !(await confirmarSistema(`${sinPrecio.length === 1 ? `El ${nombreRenglon(sinPrecio[0])} está` : `Hay ${sinPrecio.length} renglones`} en $ 0,00.`, { titulo: '¿Vender sin precio?', textoAceptar: 'Sí, en $ 0', textoCancelar: 'Revisar' }))) return;
+    }
     let itemsNormalizados = (formPuntoVenta.items || [])
       .map((item) => ({
         ...item,
+        vieneDe: undefined,
         productoId: textoSeguroTrim(item?.productoId, ''),
         codigo: textoSeguroTrim(item?.codigo, ''),
         descripcion: textoSeguroTrim(item?.descripcion, ''),
@@ -18154,10 +18279,11 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         cantidad: Math.max(0, parseNumeroBasico(item?.cantidad) || 0),
         precio: Math.max(0, parseNumeroBasico(item?.precio) || 0),
         unidad: textoSeguroTrim(item?.unidad, 'unid'),
-        descuento: Math.min(100, Math.max(0, parseNumeroBasico(item?.descuento) || 0)),
+        descuento: descuentoConGeneral(item?.descuento, formPuntoVenta.descuentoGeneral),
         imagen: textoSeguroTrim(item?.imagen, ''),
         logoMarca: textoSeguroTrim(item?.logoMarca, ''),
-        iva: textoSeguroTrim((productos || []).find((producto) => producto?.id === item?.productoId)?.iva, textoSeguroTrim(item?.iva, 'sin_iva')),
+        // Vale el IVA que se ve en el renglón; el del producto es solo si no hay ninguno.
+        iva: textoSeguroTrim(item?.iva, textoSeguroTrim((productos || []).find((producto) => producto?.id === item?.productoId)?.iva, 'sin_iva')),
         esItemServicio: Boolean(item?.esItemServicio),
         componentesServicio: Array.isArray(item?.componentesServicio)
           ? item.componentesServicio.map((componente) => ({
@@ -18319,6 +18445,12 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         return;
       }
     }
+    const impactoStock = calcularImpactoStockPuntoVenta({ movimientoOriginal, itemsNuevos: itemsVentaNormalizados, tipoComprobanteNuevo: tipoComp, reingresaStockNuevo: formPuntoVenta.devolucionReingresaStock !== false });
+    const sinStock = impactoStock.cambios.filter((c) => impactoStock.faltantes[c.producto.id]);
+    if (sinStock.length && !opciones?.confirmarPago) {
+      const detalle = sinStock.slice(0, 6).map((c) => { const falta = impactoStock.faltantes[c.producto.id]; return `• ${textoSeguroTrim(c.producto.descripcion, 'Producto')}: ${formatearCantidad(Math.max(0, stockPuntoVenta.get(c.producto.id)?.disponible ?? c.stockActual))} en stock, ${falta === 1 ? 'falta 1' : `faltan ${formatearCantidad(falta)}`}`; }).join('\n');
+      if (!(await confirmarSistema(`${detalle}${sinStock.length > 6 ? `\n• y ${sinStock.length - 6} más` : ''}\n\nEl stock queda en 0.`, { titulo: 'No alcanza el stock', textoAceptar: 'Vender igual', textoCancelar: 'Revisar' }))) return;
+    }
     if (!opciones?.confirmarPago && !esNotaCredito && ['efectivo', 'transferencia'].includes(metodoFormulario)) {
       setPagoPendientePuntoVenta(metodoFormulario);
       setCierrePantallaClientePuntoVenta(null);
@@ -18397,6 +18529,15 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         clienteNombre = 'Consumidor Final';
         clienteWhatsapp = '';
       } else {
+        const yaCargado = clientes.find((c) => normalizarTextoBusqueda(c.nombre) === normalizarTextoBusqueda(nombreNuevo));
+        if (yaCargado) {
+          const usarlo = await confirmarSistema(`${yaCargado.nombre} ya está cargado: ${obtenerNumeroClienteTexto(yaCargado)}${yaCargado.whatsapp ? ` · ${yaCargado.whatsapp}` : ''}.\n\nSi es otra persona, agregale algo al nombre para distinguirla.`, { titulo: 'Ese cliente ya existe', textoAceptar: 'Usar el que está', textoCancelar: 'Cambiar el nombre' });
+          if (usarlo) {
+            seleccionarClientePuntoVenta(yaCargado);
+            await notificarSistema(`Quedó elegido ${yaCargado.nombre}. Volvé a tocar Guardar para terminar la venta.`, { tipo: 'info', titulo: 'Cliente elegido' });
+          }
+          return;
+        }
         // Se toma el bloqueo antes de crear el cliente para que un doble clic no genere clientes duplicados.
         if (guardandoPuntoVentaRef.current) return;
         guardandoPuntoVentaRef.current = true;
@@ -18411,6 +18552,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         clienteId = ref.id;
         clienteNombre = nombreNuevo;
         clienteWhatsapp = textoSeguroTrim(formPuntoVenta.whatsapp, '');
+        // Ya quedó creado: si la venta no se completa, el reintento usa este mismo.
+        setFormPuntoVenta((prev) => ({ ...prev, modoCliente: 'existente', clienteId: ref.id, clienteNombre: nombreNuevo, busquedaCliente: nombreNuevo }));
       }
     }
 
@@ -18424,11 +18567,6 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       ? sumarDiasFechaInputLocal(fechaDocInput, plazoCuentaCorriente)
       : '';
     const etiquetaComprobante = OPCIONES_COMPROBANTE_VENTA.find((op) => op.value === tipoComp)?.label || 'Comprobante';
-    const numeroComprobante = textoSeguroTrim(
-      formPuntoVenta.numeroComprobante,
-      obtenerSiguienteNumeroComprobanteVenta(tipoComp, formPuntoVenta.idMovimiento || '')
-    );
-    const descripcionBase = `${etiquetaComprobante}${numeroComprobante ? ` N° ${numeroComprobante}` : ''} - ${clienteNombre}`;
     // El saldo se reconstruye desde los movimientos confirmados. No se toca
     // antes de guardar: así una venta fallida no deja deuda o crédito fantasma.
 
@@ -18440,9 +18578,11 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
 
     if (esCuentaCorriente && clienteId && !esNotaCredito) {
       const limiteCuentaCorriente = Math.max(0, Number(clienteDestino?.limiteCuentaCorriente || 0));
-      const saldoActual = Number(estadoCuentaClientes[clienteId]?.saldoNeto ?? clienteDestino?.saldo ?? 0);
+      // Al corregir una venta, lo que ya debe por ella no se cuenta otra vez.
+      const yaSumado = movimientoOriginal?.id && normalizarMetodoPago(movimientoOriginal.metodoPago) === 'cuenta_corriente' && movimientoOriginal.detallesPago?.clienteId === clienteId && movimientoOriginal.detallesPago?.tipoComprobante !== 'nota_credito' ? Math.max(0, Number(movimientoOriginal.monto || 0)) : 0;
+      const saldoActual = Number(estadoCuentaClientes[clienteId]?.saldoNeto ?? clienteDestino?.saldo ?? 0) - yaSumado;
       const deudaConVenta = Math.max(0, saldoActual + total);
-      if (limiteCuentaCorriente > 0 && deudaConVenta > limiteCuentaCorriente + 0.009) {
+      if (limiteCuentaCorriente > 0 && deudaConVenta > limiteCuentaCorriente + 0.009 && !(yaSumado > 0 && total <= yaSumado + 0.009)) {
         await notificarSistema(
           `No se puede cargar esta venta en cuenta corriente. El cliente tiene ${saldoActual < 0 ? `${formatearDinero(Math.abs(saldoActual))} a favor` : `${formatearDinero(saldoActual)} pendiente`} y el límite es ${formatearDinero(limiteCuentaCorriente)}. Esta venta dejaría la cuenta con ${formatearDinero(deudaConVenta)} pendiente.`,
           { tipo: 'warning', titulo: 'Límite de cuenta corriente superado' }
@@ -18521,9 +18661,9 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         const limpiar = (v) => String(v ?? '').trim().replace(',', '.').replace(/%$/, '');
         const producto = item?.productoId ? (productos || []).find((p) => p?.id === item.productoId) : null;
         const deProducto = limpiar(producto?.iva);
-        if (ALICUOTAS_VALIDAS_ARCA.includes(deProducto)) return deProducto;
         const deItem = limpiar(item?.iva);
         if (ALICUOTAS_VALIDAS_ARCA.includes(deItem)) return deItem;
+        if (ALICUOTAS_VALIDAS_ARCA.includes(deProducto)) return deProducto;
         if (deItem === 'exento' || deProducto === 'exento') return 'exento';
         return '21';
       };
@@ -18595,6 +18735,12 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       }
     }
 
+    // Recién acá, con todo confirmado, se toma el número.
+    const conservaNumero = movimientoOriginal?.id ? textoSeguroTrim(movimientoOriginal?.detallesPago?.tipoComprobante, '') === tipoComp : formPuntoVenta.numeroComprobanteManual;
+    const numeroComprobante = arcaComprobante?.numeroFormateado
+      || (conservaNumero && textoSeguroTrim(formPuntoVenta.numeroComprobante, ''))
+      || await reservarNumeroComprobanteVenta(tipoComp);
+    const descripcionBase = `${etiquetaComprobante}${numeroComprobante ? ` N° ${numeroComprobante}` : ''} - ${clienteNombre}`;
     const itemsVentaFirestore = itemsVentaNormalizados.map((item) => ({
       ...item,
       ...(arcaComprobante && ivaArcaPorItem?.has(item) ? { iva: ivaArcaPorItem.get(item) } : {}),
@@ -18631,6 +18777,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         tipoComprobante: tipoComp,
         numeroComprobante: arcaComprobante?.numeroFormateado || numeroComprobante,
         fechaComprobante: fechaDocInput,
+        stockFaltante: impactoStock.faltantes,
+        ...(parseNumeroBasico(formPuntoVenta.descuentoGeneral) > 0 ? { descuentoGeneral: Math.min(100, parseNumeroBasico(formPuntoVenta.descuentoGeneral)) } : {}),
         ...(arcaComprobante ? { arca: arcaComprobante } : {}),
         fechaVencimientoCuentaCorriente,
         notas: textoSeguroTrim(formPuntoVenta.notas, ''),
@@ -32228,12 +32376,13 @@ function obtenerCategoriaProducto(producto) {
       whatsapp = cliente.whatsapp || whatsapp;
     }
 
-    const resumen = calcularResumenPresupuesto(items, 0);
+    const descuentoPresupuesto = Math.min(100, Math.max(0, parseNumeroBasico(formPuntoVenta.descuentoGeneral) || 0));
+    const resumen = calcularResumenPresupuesto(items, descuentoPresupuesto);
     const presupuesto = limpiarDatoFirestore({
       clienteId, clienteNombre, whatsapp, items,
       empresaNombre: textoSeguroTrim(configuracion?.nombre, NOMBRE_EMPRESA_FALLBACK),
       empresaLogo: textoSeguroTrim(logoEmpresaRender, textoSeguroTrim(configuracion?.logo, '')),
-      descuentoGeneral: 0, numero: obtenerSiguienteNumeroPresupuesto(),
+      descuentoGeneral: descuentoPresupuesto, numero: obtenerSiguienteNumeroPresupuesto(),
       aplicaFleteCosto: false, fletePorcentaje: 0, fleteMontoEstimado: 0, costoTotalEstimado: 0, gananciaEstimada: 0,
       total: resumen.total, estado: 'borrador', notas: textoSeguroTrim(formPuntoVenta.notas, ''), fecha: new Date().toISOString(), usuario: usuarioActual.nombre
     });
@@ -32380,6 +32529,7 @@ function obtenerCategoriaProducto(producto) {
     await deleteDoc(doc(db, 'presupuestos', id));
     setModalActivo(null);
     setPresupuestoSeleccionado(null);
+    return true;
   };
 
   const normalizarTextoArchivo = (texto = '') =>
@@ -37991,6 +38141,11 @@ function obtenerCategoriaProducto(producto) {
               return elegido?.nuevo
                 ? { ...prev, esNuevoCliente: true, clienteId: '', busquedaCliente: '', clienteNombre: elegido.nombre, whatsapp: elegido.whatsapp }
                 : { ...prev, esNuevoCliente: false, clienteId: cliente?.id || '', clienteNombre: cliente?.nombre || '', whatsapp: cliente?.whatsapp || '', busquedaCliente: cliente?.nombre || '' };
+            }),
+            presupuestoEditar: (p) => setFormPresupuesto({
+              ...crearFormularioPresupuestoVacio(), ...p, esNuevoCliente: false, busquedaCliente: p.clienteNombre || '', descuentoGeneral: p.descuentoGeneral ?? '',
+              aplicaFleteCosto: Boolean(p.aplicaFleteCosto), fletePorcentaje: p.fletePorcentaje ?? '',
+              items: (p.items || []).map((item, i) => ({ ...item, id: item?.id || `ed-${i}-${Date.now()}`, descuento: item?.descuento ?? 0 }))
             }),
             presupuestoVaciar: () => setFormPresupuesto(crearFormularioPresupuestoVacio()),
             presupuestoGuardar: () => guardarPresupuesto({ preventDefault: () => {} }),
@@ -49331,21 +49486,8 @@ function obtenerCategoriaProducto(producto) {
       {modalActivo === 'punto_venta' && (
         <Modal
           titulo="Punto de Venta"
-          onClose={() => {
-            const siguienteNumero = obtenerSiguienteNumeroComprobanteVenta('remito_x');
-            setCierrePantallaClientePuntoVenta(null);
-            setPagoPendientePuntoVenta(null);
-            setModalActivo(null);
-            setItemIdPuntoVentaParaStock('');
-            setSelectorClientesPuntoVentaAbierto(false);
-            setBusquedaSelectorClientePuntoVenta('');
-            setMostrarSugerenciasClientePuntoVenta(false);
-            setFormPuntoVenta({
-              ...crearFormularioPuntoVentaVacio(),
-              numeroComprobante: siguienteNumero,
-              numeroComprobanteManual: false
-            });
-          }}
+          onClose={cerrarPuntoVenta}
+          modalVariant="sf-sin-aviso"
           customWidth="max-w-7xl"
           fullScreen
         >
@@ -49357,41 +49499,19 @@ function obtenerCategoriaProducto(producto) {
                 {formPuntoVenta.facturaModo === 'por_remito' ? `Se emitirán ${formPuntoVenta.facturaRemitoIds.length} facturas, una por remito. ` : ''}Factura sobre {formPuntoVenta.facturaRemitoIds.length} remito(s) impago(s). No suma a la cuenta corriente ni descuenta stock: la deuda ya está en los remitos. La forma de pago queda como referencia; el cobro (transferencia, cheque o tarjeta) se registra después con un recibo. Los ítems vienen de los remitos tildados.
               </div>
             )}
-            <div className="sf-pvw-bar shrink-0">
-              <div className="sf-pvw-display">
-                <span className="sf-pvw-display-ico"><Monitor size={15} /></span>
-                <div>
-                  <strong>Pantalla cliente</strong>
-                  <small>
-                    {pantallaClientePuntoVentaActiva
-                      ? `En vivo · ${itemsPantallaClientePuntoVenta.length} líneas · ${formatearDinero(totalCobroPuntoVentaVisible)}`
-                      : 'Lista para abrir en segundo monitor'}
-                  </small>
-                </div>
-              </div>
-              <div className="sf-rep-tabs">
-                <button type="button" onClick={() => cambiarModoPantallaClientePuntoVenta('carrito')} className={modoPantallaClientePuntoVenta === 'carrito' ? 'bg-white' : ''}>Carrito</button>
-                <button type="button" onClick={() => cambiarModoPantallaClientePuntoVenta('producto')} className={modoPantallaClientePuntoVenta === 'producto' ? 'bg-white' : ''}>Producto</button>
-                <button type="button" onClick={() => cambiarModoPantallaClientePuntoVenta('comparar')} className={modoPantallaClientePuntoVenta === 'comparar' ? 'bg-white' : ''}>Comparar</button>
-              </div>
-              <button type="button" className="sf-bud-btn" onClick={abrirPantallaClientePuntoVenta}><Monitor size={14} /> {pantallaClientePuntoVentaActiva ? 'Actualizar' : 'Abrir display'}</button>
-              {pantallaClientePuntoVentaActiva && <button type="button" className="sf-bud-btn" onClick={cerrarPantallaClientePuntoVenta}>Cerrar display</button>}
-            </div>
-
             <div ref={refCabeceraPuntoVentaEstable} className="sf-pvw-card sf-pvw-head shrink-0">
               <div className="sf-pvw-client">
                 <div className="sf-pvw-label">
                   <label>Cliente</label>
-                  <div className="sf-rep-tabs">
-                    <button type="button" onClick={volverBusquedaClientePuntoVenta} className={formPuntoVenta.modoCliente === 'existente' ? 'bg-white' : ''}>Existente</button>
-                    <button type="button" onClick={activarNuevoClientePuntoVenta} className={formPuntoVenta.modoCliente === 'nuevo' ? 'bg-white' : ''}>Nuevo</button>
-                  </div>
+                  {formPuntoVenta.modoCliente === 'existente'
+                    ? <button type="button" className="sf-pvw-cambio" onClick={activarNuevoClientePuntoVenta}><Plus size={13} /> Cliente nuevo</button>
+                    : <button type="button" className="sf-pvw-cambio" onClick={volverBusquedaClientePuntoVenta}><Search size={13} /> Buscar uno cargado</button>}
                 </div>
                 {formPuntoVenta.modoCliente === 'existente' ? (
                   <div className="sf-pvw-clientbox">
                     <input
                       type="text"
-                      placeholder="Escribí al menos 2 letras para buscar cliente"
+                      placeholder="Consumidor final. Escribí para buscar un cliente (F4)"
                       value={formPuntoVenta.busquedaCliente}
                       onFocus={() => setMostrarSugerenciasClientePuntoVenta(normalizarTextoBusqueda(formPuntoVenta.busquedaCliente || '').length >= 2)}
                       onChange={(e) => {
@@ -49401,6 +49521,7 @@ function obtenerCategoriaProducto(producto) {
                         setFormPuntoVenta((prev) => ({ ...prev, busquedaCliente: valor, clienteId: '', clienteNombre: '' }));
                       }}
                       onKeyDown={(e) => {
+                        if (e.key === 'Enter' && clientesSugeridosPuntoVenta.length && !formPuntoVenta.clienteId) { e.preventDefault(); seleccionarClientePuntoVenta(clientesSugeridosPuntoVenta[0]); irARenglonVacioPuntoVenta(); return; }
                         const digitos = String(formPuntoVenta.busquedaCliente || '').replace(/\D/g, '');
                         if (e.key === 'Enter' && (digitos.length === 11 || (digitos.length >= 7 && digitos.length <= 8)) && !clientesSugeridosPuntoVenta.length) {
                           e.preventDefault();
@@ -49532,7 +49653,7 @@ function obtenerCategoriaProducto(producto) {
               </div>
               <div className="sf-pvw-f">
                 <label>N° de comprobante</label>
-                <input type="text" value={formPuntoVenta.numeroComprobante} readOnly title="El número se asigna automáticamente al guardar la venta" />
+                <input type="text" value={!formPuntoVenta.idMovimiento && normalizarConfigArca(configuracion).activa && TIPOS_COMPROBANTE_ARCA.includes(formPuntoVenta.tipoComprobante) ? 'Lo asigna ARCA' : numeroVistaPuntoVenta} readOnly title="El número se toma al guardar la venta" />
               </div>
             </div>
 
@@ -49598,10 +49719,15 @@ function obtenerCategoriaProducto(producto) {
                   <h3>{formPuntoVenta.devolucionOrigenId ? 'Ítems a devolver' : 'Ítems de la venta'}</h3>
                   {formPuntoVenta.devolucionOrigenId && <small>Indicá únicamente las cantidades devueltas · origen N° {formPuntoVenta.devolucionOrigenNumero || '-'}</small>}
                 </div>
-                <span className="sf-pvw-count">{(formPuntoVenta.items || []).length}</span>
+                <span className="sf-pvw-count">{(formPuntoVenta.items || []).filter((item) => !renglonVacioPuntoVenta(item)).length}</span>
                 <div className="sf-pvw-itemactions">
+                  <MenuFilaSF texto={pantallaClientePuntoVentaActiva ? 'Pantalla cliente en vivo' : 'Pantalla cliente'} icono={Monitor}>
+                    <button type="button" role="menuitem" onClick={abrirPantallaClientePuntoVenta}><Monitor size={16} /> {pantallaClientePuntoVentaActiva ? 'Actualizar la pantalla' : 'Abrir en el segundo monitor'}</button>
+                    {[['carrito', 'Mostrar el carrito'], ['producto', 'Mostrar un producto'], ['comparar', 'Comparar productos']].map(([modo, texto]) => <button key={modo} type="button" role="menuitem" aria-current={modoPantallaClientePuntoVenta === modo} onClick={() => cambiarModoPantallaClientePuntoVenta(modo)}><span className="sf-w-menu-ico" aria-hidden="true">{modoPantallaClientePuntoVenta === modo && <CheckCircle size={16} />}</span> {texto}</button>)}
+                    {pantallaClientePuntoVentaActiva && <button type="button" role="menuitem" onClick={cerrarPantallaClientePuntoVenta}><X size={16} /> Cerrar la pantalla</button>}
+                  </MenuFilaSF>
                   <button type="button" className={`sf-bud-btn sf-pvw-catbtn ${panelProductosPuntoVentaAbierto ? 'is-on' : ''}`} aria-pressed={panelProductosPuntoVentaAbierto} onClick={() => setPanelProductosPuntoVentaAbierto((v) => !v)} title="Mostrar u ocultar el catálogo lateral"><Package size={15} /><span>Catálogo</span></button>
-                  <button type="button" disabled={Boolean(formPuntoVenta.devolucionOrigenId)} onClick={abrirSelectorProductoPuntoVenta} className="sf-bud-new" aria-label="Agregar ítem desde inventario"><Plus size={15} /> Ítem</button>
+                  <button type="button" disabled={Boolean(formPuntoVenta.devolucionOrigenId)} onClick={abrirSelectorProductoPuntoVenta} className="sf-bud-btn" title="Buscar en el inventario (F2)" aria-label="Agregar ítem desde inventario"><Plus size={15} /> Ítem</button>
                   <button type="button" disabled={Boolean(formPuntoVenta.devolucionOrigenId)} onClick={() => setModalItemServicioPuntoVentaAbierto(true)} className="sf-bud-btn" aria-label="Agregar servicio"><Plus size={15} /> Servicio</button>
                   <button type="button" disabled={Boolean(formPuntoVenta.devolucionOrigenId)} onClick={agregarItemManualPuntoVenta} className="sf-bud-btn" aria-label="Agregar ítem manual"><Plus size={15} /> Ítem manual</button>
                 </div>
@@ -49632,8 +49758,11 @@ function obtenerCategoriaProducto(producto) {
                       const descuento = Math.min(100, Math.max(0, parseNumeroBasico(item?.descuento) || 0));
                       const subtotalBase = Math.max(0, (cantidad * precio) - ((cantidad * precio) * descuento / 100));
                       const subtotal = desglosarIvaIncluidoVenta(subtotalBase, item?.iva).neto;
+                      const codigoSinProducto = Boolean(textoSeguroTrim(item?.codigo, '') && !item?.productoId && !textoSeguroTrim(item?.descripcion, ''));
+                      const stockItem = item?.productoId ? stockPuntoVenta.get(item.productoId) : null;
+                      const alSeguir = (e) => { if (e.key === 'Enter' && !formPuntoVenta.devolucionOrigenId) { e.preventDefault(); irARenglonVacioPuntoVenta(); } };
                       return (
-                        <tr key={item.id}>
+                        <tr key={item.id} data-vacio={renglonVacioPuntoVenta(item) ? '' : undefined} className={codigoSinProducto ? 'is-error' : ''}>
                           <td className="sf-c-cod">
                             <div className="sf-pvw-codcell">
                               <button
@@ -49654,36 +49783,39 @@ function obtenerCategoriaProducto(producto) {
                                 value={item.codigo || ''}
                                 readOnly={esItemDevolucionVinculada}
                                 onChange={(e) => actualizarCodigoItemPuntoVenta(item.id, e.target.value)}
-                                onBlur={(e) => aplicarProductoInventarioPorCodigoExactoEnItemPuntoVenta(item.id, e.target.value)}
+                                onBlur={(e) => resolverCodigoItemPuntoVenta(item.id, e.target.value)}
                                 onKeyDown={(e) => {
                                   if (e.key !== 'Enter') return;
                                   e.preventDefault();
-                                  aplicarProductoInventarioPorCodigoExactoEnItemPuntoVenta(item.id, e.currentTarget.value);
+                                  resolverCodigoItemPuntoVenta(item.id, e.currentTarget.value, { seguir: true });
                                 }}
                                 placeholder="Código"
                               />
                             </div>
                           </td>
                           <td>
+                            <div className="sf-pvw-det">
                             <input
                               type="text"
                               autoComplete="off"
-                              required
+                              onKeyDown={alSeguir}
                               value={item.descripcion}
                               readOnly={esItemDevolucionVinculada}
                               onChange={(e) => actualizarItemPuntoVenta(item.id, 'descripcion', e.target.value)}
                               className="sf-pvw-desc"
-                              placeholder="Producto / Servicio"
+                              placeholder={codigoSinProducto ? 'Ese código no está en el inventario' : 'Producto / Servicio'}
                             />
+                            {stockItem && <small className={`sf-pvw-st ${stockItem.falta > 0 ? 'is-falta' : ''}`} title={stockItem.falta > 0 ? `Faltan ${formatearCantidad(stockItem.falta)}. Se puede vender igual.` : 'Stock disponible'}>Stock {formatearCantidad(stockItem.disponible)}</small>}
+                            </div>
                           </td>
                           <td className="sf-c-cant">
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              required
-                              value={item.cantidad}
-                              max={esItemDevolucionVinculada ? item.cantidadMaximaDevolucion : undefined}
-                              onChange={(e) => actualizarItemPuntoVenta(item.id, 'cantidad', e.target.value)}
+                            <NumeroPuntoVenta
+                              valor={item.cantidad}
+                              unidad={item.unidad}
+                              maximo={esItemDevolucionVinculada ? Number(item.cantidadMaximaDevolucion) || null : null}
+                              onCambio={(valor) => actualizarItemPuntoVenta(item.id, 'cantidad', valor)}
+                              onKeyDown={alSeguir}
+                              aria-label="Cantidad"
                               className="sf-r"
                             />
                           </td>
@@ -49702,18 +49834,21 @@ function obtenerCategoriaProducto(producto) {
                               iva={item.iva}
                               readOnly={esItemDevolucionVinculada}
                               onChange={(precio) => actualizarItemPuntoVenta(item.id, 'precio', precio)}
+                              onKeyDown={alSeguir}
                             />
                           </td>
                           <td className="sf-c-iva"><SelectSF value={item.iva || 'sin_iva'} disabled={esItemDevolucionVinculada} onChange={(e) => actualizarItemPuntoVenta(item.id, 'iva', e.target.value)}><option value="sin_iva">Sin IVA</option><option value="10.5">10,5%</option><option value="21">21%</option></SelectSF></td>
                           <td className="sf-c-dto">
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              value={item.descuento ?? '0'}
+                            <NumeroPuntoVenta
+                              valor={item.descuento}
+                              unidad="kg"
+                              maximo={100}
+                              vacio="0"
                               readOnly={esItemDevolucionVinculada}
-                              onChange={(e) => actualizarItemPuntoVenta(item.id, 'descuento', e.target.value)}
+                              onCambio={(valor) => actualizarItemPuntoVenta(item.id, 'descuento', valor)}
+                              onKeyDown={alSeguir}
+                              aria-label="Descuento en porcentaje"
                               className="sf-r"
-                              placeholder="0"
                             />
                           </td>
                           <td className="sf-c-sub sf-r"><strong>{formatearDinero(subtotal)}</strong></td>
@@ -49776,6 +49911,7 @@ function obtenerCategoriaProducto(producto) {
               </label>
               <div className="sf-pvw-card sf-pvw-total">
                 <div className="sf-pvw-lines">
+                  {!formPuntoVenta.devolucionOrigenId && !(formPuntoVenta.facturaRemitoIds || []).length && <label className="sf-pvw-dg"><span>Descuento general %</span><NumeroPuntoVenta valor={formPuntoVenta.descuentoGeneral} unidad="kg" maximo={100} placeholder="0" onCambio={(valor) => setFormPuntoVenta((prev) => ({ ...prev, descuentoGeneral: valor }))} className="sf-r" /></label>}
                   <div><span>Subtotal sin IVA</span><strong>{formatearDinero(desgloseFormularioPuntoVenta.neto)}</strong></div>
                   {desgloseFormularioPuntoVenta.iva105 > 0.004 && <div><span>IVA 10,5% incluido</span><strong>{formatearDinero(desgloseFormularioPuntoVenta.iva105)}</strong></div>}
                   {desgloseFormularioPuntoVenta.iva21 > 0.004 && <div><span>IVA 21% incluido</span><strong>{formatearDinero(desgloseFormularioPuntoVenta.iva21)}</strong></div>}
@@ -49791,36 +49927,18 @@ function obtenerCategoriaProducto(producto) {
               <button
                 type="button"
                 onClick={abrirAsignacionVendedorPuntoVenta}
-                className="sf-bud-new sf-pvw-seller"
+                className="sf-bud-btn sf-pvw-seller"
                 title={formPuntoVenta.vendedorId ? `${textoSeguroTrim(formPuntoVenta.vendedorNombre, 'Vendedor')} · ${formatearCantidad(formPuntoVenta.comisionPorcentaje)}%` : 'Asignar vendedor'}
                 aria-label="Asignar vendedor"
               >
                 <UserCog size={15} /><span className="sf-pvw-seller-txt">{formPuntoVenta.vendedorId ? `${textoSeguroTrim(formPuntoVenta.vendedorNombre, 'Vendedor')} · ${formatearCantidad(formPuntoVenta.comisionPorcentaje)}%` : 'Asignar vendedor'}</span>
               </button>
               <span className="sf-pvw-spacer" />
-              <button
-                type="button"
-                onClick={() => {
-                  const siguienteNumero = obtenerSiguienteNumeroComprobanteVenta('remito_x');
-                  setCierrePantallaClientePuntoVenta(null);
-                  setPagoPendientePuntoVenta(null);
-                  setModalActivo(null);
-                  setItemIdPuntoVentaParaStock('');
-                  setSelectorClientesPuntoVentaAbierto(false);
-                  setBusquedaSelectorClientePuntoVenta('');
-                  setMostrarSugerenciasClientePuntoVenta(false);
-                  setFormPuntoVenta({
-                    ...crearFormularioPuntoVentaVacio(),
-                    numeroComprobante: siguienteNumero,
-                    numeroComprobanteManual: false
-                  });
-                }}
-                className="sf-bud-btn"
-              >
+              <button type="button" onClick={cerrarPuntoVenta} className="sf-bud-btn">
                 Cancelar
               </button>
               <button type="button" onClick={generarPresupuestoDesdePuntoVenta} className="sf-bud-btn" title="Guarda el presupuesto y abre la previsualización con imágenes">Presupuesto</button>
-              <button type="button" onClick={() => guardarPuntoVenta(null)} className="sf-bud-new sf-pvw-save">Guardar venta</button>
+              <button type="button" onClick={() => guardarPuntoVenta(null)} className="sf-bud-new sf-pvw-save" title="Guardar (F9)">Guardar venta</button>
             </div>
             </div>
             {panelProductosPuntoVentaAbierto && (
