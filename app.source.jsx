@@ -1598,6 +1598,17 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-309',
+    fecha: '2026-12-26',
+    titulo: 'PDF del combo con diseño nuevo',
+    cambios: [
+      'El PDF del combo se rediseñó: el nombre del combo como título, los productos con foto y detalle, y un solo total destacado al final.',
+      'Ya no se repiten datos: los contactos salen una sola vez y, si se lleva una unidad, no se muestran cantidad, precio unitario y subtotal iguales.',
+      'Los nombres largos ya no se cortan con puntos suspensivos a los 90 caracteres y los productos se reparten mejor entre hojas.',
+      'En la vista previa se puede mostrar u ocultar el precio de cada producto y el logo de marca.'
+    ]
+  },
+  {
     version: '2026.12.22-308',
     fecha: '2026-12-26',
     titulo: 'Compras con todos los impuestos y reporte impositivo corregido',
@@ -5415,51 +5426,62 @@ const construirPaginasCatalogo = (grupos = []) => {
   return paginas;
 };
 
-const PAGINA_COMBO_ITEMS = 8;
-const construirPaginasCombo = (items = []) => {
+// Reparte los productos del combo en hojas A4 según el alto real de cada renglón.
+const construirPaginasCombo = (items = [], { conFotos = true, notas = '' } = {}) => {
   const lista = Array.isArray(items) ? items : [];
-  if (!lista.length) {
-    return [{ items: [], esPrimera: true, esFinal: true, pagina: 1, totalPaginas: 1 }];
-  }
-
-  if (lista.length === 1) {
-    return [{ items: lista, esPrimera: true, esFinal: true, pagina: 1, totalPaginas: 1 }];
-  }
-
-  const capacidadUnaPagina = PAGINA_COMBO_ITEMS;
-  const capacidadPrimeraSinTotales = PAGINA_COMBO_ITEMS;
-  const capacidadIntermedia = 11;
-  const capacidadFinal = 9;
-
-  if (lista.length <= capacidadUnaPagina) {
-    return [{ items: lista, esPrimera: true, esFinal: true, pagina: 1, totalPaginas: 1 }];
-  }
-
+  if (lista.length <= 1) return [{ items: lista, esPrimera: true, esFinal: true, pagina: 1, totalPaginas: 1 }];
+  const alto = conFotos ? 105 : 74;
+  const renglonesNotas = String(notas || '').trim() ? String(notas).trim().split('\n').reduce((acc, linea) => acc + Math.max(1, Math.ceil(linea.length / 58)), 0) : 0;
+  const cierre = Math.max(96, 40 + renglonesNotas * 19) + 60;
+  const espacio = (primera, final) => Math.max(1, Math.floor((1059 - (primera ? 214 : 78) - (final ? cierre : 26)) / alto));
   const paginas = [];
   let cursor = 0;
-  const cantidadPrimera = Math.min(capacidadPrimeraSinTotales, Math.max(1, lista.length - 1));
-  paginas.push({ items: lista.slice(cursor, cursor + cantidadPrimera), esPrimera: true, esFinal: false });
-  cursor += cantidadPrimera;
-
-  let restantes = Math.max(0, lista.length - cursor);
-  while (restantes > capacidadFinal) {
-    const cantidadIntermedia = Math.min(capacidadIntermedia, Math.max(1, restantes - capacidadFinal));
-    paginas.push({ items: lista.slice(cursor, cursor + cantidadIntermedia), esPrimera: false, esFinal: false });
-    cursor += cantidadIntermedia;
-    restantes = Math.max(0, lista.length - cursor);
+  while (cursor < lista.length) {
+    const primera = !paginas.length;
+    const restantes = lista.length - cursor;
+    const final = restantes <= espacio(primera, true);
+    // Siempre queda al menos un producto en la hoja del total.
+    const cantidad = final ? restantes : Math.min(espacio(primera, false), restantes - 1);
+    paginas.push(lista.slice(cursor, cursor + cantidad));
+    cursor += cantidad;
   }
-
-  paginas.push({ items: lista.slice(cursor), esPrimera: false, esFinal: true });
-  const totalPaginas = paginas.length;
-  return paginas.map((pagina, idx) => ({
-    ...pagina,
-    esPrimera: idx === 0,
-    esFinal: idx === totalPaginas - 1,
-    pagina: idx + 1,
-    totalPaginas
-  }));
+  return paginas.map((hoja, i) => ({ items: hoja, esPrimera: i === 0, esFinal: i === paginas.length - 1, pagina: i + 1, totalPaginas: paginas.length }));
 };
-
+const PDF_COMBO_CSS = `
+  .pdfc { display:flex; flex-direction:column; color:#111827; }
+  .pdfc-titulo { margin:16px 0 14px; }
+  .pdfc-titulo h1 { margin:0; font-size:28px; line-height:34px; font-weight:800; letter-spacing:-.3px; color:#111827; overflow-wrap:anywhere; }
+  .pdfc-titulo p { margin:4px 0 0; font-size:13px; line-height:18px; color:#4b5563; }
+  .pdfc-sigue { display:flex; justify-content:space-between; gap:16px; margin-bottom:10px; padding-bottom:8px; border-bottom:2px solid #111827; font-size:12px; line-height:16px; color:#4b5563; }
+  .pdfc-sigue b { color:#111827; font-weight:700; }
+  .pdfc-fila { display:flex; align-items:center; gap:16px; min-height:72px; padding:8px 0; border-bottom:1px solid #e5e7eb; break-inside:avoid; }
+  .pdfc-lista { border-top:1px solid #e5e7eb; }
+  .pdfc-foto { flex:none; display:flex; align-items:center; justify-content:center; width:88px; height:88px; border-radius:6px; overflow:hidden; }
+  .pdfc-foto img { width:100%; height:100%; object-fit:contain; background:#fff; }
+  .pdfc-texto { flex:1; min-width:0; }
+  .pdfc-nombre { margin:0; font-size:14.5px; line-height:19px; font-weight:700; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+  .pdfc-detalle { margin:2px 0 0; font-size:11.5px; line-height:15px; color:#4b5563; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+  .pdfc-cuenta { margin:3px 0 0; font-size:12px; line-height:16px; color:#374151; font-variant-numeric:tabular-nums; }
+  .pdfc-marca { flex:none; width:64px; height:36px; object-fit:contain; }
+  .pdfc-importe { flex:none; min-width:118px; text-align:right; font-size:15px; line-height:20px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .pdfc-unico { display:flex; flex-direction:column; gap:16px; }
+  .pdfc-unico .pdfc-foto { width:100%; height:470px; border:1px solid #e5e7eb; }
+  .pdfc-unico .pdfc-foto img { padding:18px; box-sizing:border-box; }
+  .pdfc-unico .pdfc-cab { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; }
+  .pdfc-unico .pdfc-nombre { font-size:20px; line-height:26px; display:block; overflow:visible; }
+  .pdfc-unico .pdfc-detalle { margin-top:6px; font-size:13.5px; line-height:20px; display:block; overflow:visible; white-space:pre-wrap; }
+  .pdfc-unico .pdfc-cuenta { margin-top:8px; font-size:14px; line-height:20px; }
+  .pdfc-unico .pdfc-marca { width:110px; height:56px; object-position:right top; }
+  .pdfc-cierre { display:flex; align-items:flex-start; justify-content:space-between; gap:28px; margin-top:20px; break-inside:avoid; }
+  .pdfc-notas { flex:1; min-width:0; }
+  .pdfc-notas h2 { margin:0 0 4px; font-size:12px; line-height:16px; font-weight:700; color:#b3261e; }
+  .pdfc-notas p { margin:0; font-size:13px; line-height:19px; color:#b3261e; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .pdfc-total { flex:none; min-width:270px; margin-left:auto; padding:12px 18px; border-radius:8px; background:#111827; color:#fff; text-align:right; }
+  .pdfc-total span { display:block; font-size:12.5px; line-height:17px; color:#d1d5db; }
+  .pdfc-total strong { display:block; font-size:30px; line-height:38px; font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; color:#fff; }
+  .pdfc-pie { margin-top:auto; padding-top:14px; display:flex; justify-content:space-between; font-size:10.5px; line-height:14px; color:#6b7280; }
+  @media print { .pdfc-total { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
+`;
 const construirPaginasPresupuesto = (items = [], incluirImagenes = false, notas = '') => {
   const lista = Array.isArray(items) ? items : [];
   const notasTexto = (notas || '').toString();
@@ -37595,7 +37617,7 @@ function obtenerCategoriaProducto(producto) {
     [catalogoAImprimir]
   );
   const paginasComboImpresion = useMemo(
-    () => construirPaginasCombo(comboAImprimir?.items || []),
+    () => construirPaginasCombo(comboAImprimir?.items || [], { conFotos: (comboAImprimir?.items || []).some((item) => item?.imagen), notas: comboAImprimir?.aclaraciones }),
     [comboAImprimir]
   );
   const paginasPresupuestoImpresion = useMemo(
@@ -45853,174 +45875,76 @@ function obtenerCategoriaProducto(producto) {
       {/* Modal Imprimir Combo */}
       {modalActivo === 'imprimir_combo' && comboAImprimir && (
         <div className="print-modal-root fixed inset-0 bg-gray-100 z-50 overflow-y-auto flex justify-center py-10 print:p-0 print:bg-white custom-scrollbar">
+          <div className="sf-pr-opciones print:hidden">
+            <label><input type="checkbox" checked={comboAImprimir.mostrarPrecioPorItem !== false} onChange={(e) => setComboAImprimir((prev) => ({ ...prev, mostrarPrecioPorItem: e.target.checked }))} />Precio de cada producto</label>
+            <label><input type="checkbox" checked={comboAImprimir.mostrarLogoMarca !== false} onChange={(e) => setComboAImprimir((prev) => ({ ...prev, mostrarLogoMarca: e.target.checked }))} />Logo de marca</label>
+          </div>
           <div className="fixed top-4 right-4 flex gap-2 print:hidden z-50">
             <button onClick={imprimirReporte} className="bg-orange-600 hover:bg-orange-700 text-white font-bold px-6 py-3 rounded-full shadow-lg flex items-center gap-2"><Printer size={20}/> Imprimir</button>
             <button onClick={descargarPdfVistaImpresion} disabled={descargandoPdfVistaImpresion} className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white font-bold px-6 py-3 rounded-full shadow-lg flex items-center gap-2"><Download size={20}/>{descargandoPdfVistaImpresion ? 'Generando...' : 'Descargar PDF'}</button>
             <button onClick={() => { setModalActivo(null); setComboAImprimir(null); }} className="bg-white text-gray-800 border border-gray-300 hover:bg-gray-100 p-3 rounded-full shadow-lg"><X size={24}/></button>
           </div>
 
+          <style>{PDF_COMBO_CSS}</style>
           <div className="print-modal-pages w-full max-w-[210mm] space-y-6 print:space-y-0">
-            {(paginasComboImpresion.length ? paginasComboImpresion : [{ items: [], esPrimera: true, esFinal: true, pagina: 1, totalPaginas: 1 }]).map((pagina) => (
-              <div key={`combo-${pagina.pagina}`} className="print-a4-sheet box-border bg-white w-full max-w-[210mm] min-h-[297mm] shadow-2xl print:shadow-none p-6 sm:p-8 text-black font-sans">
-                {pagina.esPrimera ? (
-                  <>
-                    <EncabezadoDocumentoPdf
-                      logo={obtenerLogoEmpresaPresupuesto()}
-                      nombre={obtenerNombreEmpresaPresupuesto()}
-                      contacto={contactoNegocioCabeceraPresupuesto}
-                      tipo="Presupuesto"
-                      numero="Combo"
-                      lineas={[`Fecha: ${new Date(comboAImprimir.fecha || Date.now()).toLocaleDateString('es-AR')}`, `Pág. ${pagina.pagina} de ${pagina.totalPaginas}`]}
-                    />
+            {paginasComboImpresion.map((pagina) => {
+              const todos = comboAImprimir.items || [];
+              const titulo = textoSeguroTrim(comboAImprimir.titulo, 'Combo Especial');
+              const notas = textoSeguroTrim(comboAImprimir.aclaraciones, '');
+              const conFotos = todos.some((item) => item?.imagen);
+              const conPrecios = comboAImprimir.mostrarPrecioPorItem !== false;
+              const cantidadDe = (item) => parseNumeroPresupuesto(item.cantidad) || 1;
+              const unidadDe = (item) => abreviarUnidadPdf(obtenerUnidadItem(item) || item?.unidad || 'unid');
+              // Con una sola unidad, cantidad y precio unitario no agregan nada.
+              const cuenta = (item) => (cantidadDe(item) === 1 ? '' : `${formatearCantidad(cantidadDe(item))} ${String(unidadDe(item) || '').toLowerCase()}${conPrecios ? ` × ${formatearDinero(parseNumeroPresupuesto(item.precio))}` : ''}`);
+              const marcaDe = (item) => (comboAImprimir.mostrarLogoMarca !== false ? obtenerLogoMarcaItem(item) : '');
+              const unico = todos.length === 1 ? todos[0] : null;
+              return (
+                <div key={`combo-${pagina.pagina}`} className="print-a4-sheet pdfc box-border bg-white w-full max-w-[210mm] min-h-[297mm] shadow-2xl print:shadow-none p-6 sm:p-8 font-sans">
+                  {pagina.esPrimera ? (
+                    <>
+                      <EncabezadoDocumentoPdf logo={obtenerLogoEmpresaPresupuesto()} nombre={obtenerNombreEmpresaPresupuesto()} contacto={contactoNegocioCabeceraPresupuesto} tipo="Presupuesto" numero={formatearFecha(comboAImprimir.fecha || new Date())} lineas={pagina.totalPaginas > 1 ? [`Página 1 de ${pagina.totalPaginas}`] : []} />
+                      <div className="pdfc-titulo"><h1>{titulo}</h1>{!unico && todos.length > 0 && <p>Incluye {todos.length} productos</p>}</div>
+                    </>
+                  ) : <div className="pdfc-sigue"><b>{titulo}</b><span>Página {pagina.pagina} de {pagina.totalPaginas}</span></div>}
 
-                    <div className="mb-3 bg-white border border-gray-300 rounded-xl px-3 py-2.5">
-                      <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Título del combo</p>
-                      <p className="text-lg font-black text-gray-900 leading-tight">{(comboAImprimir.titulo || 'Combo Especial').toUpperCase()}</p>
-                    </div>
-                    {(comboAImprimir.aclaraciones || '').trim() && (
-                      <div className="mb-3 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5">
-                        <p className="text-[10px] font-black text-red-700 uppercase tracking-wider">Aclaraciones</p>
-                        <p className="text-sm font-bold text-red-700 leading-relaxed whitespace-pre-wrap">{(comboAImprimir.aclaraciones || '').trim()}</p>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div className="mb-2 text-right">
-                    <p className="text-[10px] font-bold text-gray-500 uppercase">Pág.: {pagina.pagina}/{pagina.totalPaginas}</p>
-                  </div>
-                )}
-
-                {pagina.items.length === 1 && (comboAImprimir.items || []).length === 1 ? (
-                  <div className="border border-gray-200 rounded-2xl p-4 sm:p-5 bg-white print-no-break">
-                    <div className="grid grid-cols-1 sm:grid-cols-5 gap-5 items-start">
-                      <div className="sm:col-span-3">
-                        <div className="w-full h-[340px] sm:h-[430px] print:h-[126mm] border border-gray-200 rounded-2xl bg-gray-50 overflow-hidden flex items-center justify-center relative">
-                          {pagina.items[0]?.imagen ? (
-                            <img src={pagina.items[0].imagen} alt={pagina.items[0]?.descripcion || 'Producto'} className="w-full h-full object-contain p-3" />
-                          ) : (
-                            <div className="text-gray-300 flex items-center justify-center w-full h-full"><ImageIcon size={60} /></div>
-                          )}
-                          {comboAImprimir.mostrarLogoMarca !== false && obtenerLogoMarcaItem(pagina.items[0]) && (
-                            <div className="absolute top-3 left-3 w-16 h-16 flex items-center justify-center pointer-events-none">
-                              <img src={obtenerLogoMarcaItem(pagina.items[0])} alt="Logo marca" className="w-full h-full object-contain" />
-                            </div>
-                          )}
+                  {unico ? (
+                    <div className="pdfc-unico">
+                      {unico.imagen && <div className="pdfc-foto"><img src={unico.imagen} alt={unico.descripcion || 'Producto'} /></div>}
+                      <div className="pdfc-cab">
+                        <div className="pdfc-texto">
+                          {normalizarTextoBusqueda(unico.descripcion) !== normalizarTextoBusqueda(titulo) && <p className="pdfc-nombre">{unico.descripcion || '-'}</p>}
+                          {unico.detalles && <p className="pdfc-detalle">{unico.detalles}</p>}
+                          {cuenta(unico) && <p className="pdfc-cuenta">{cuenta(unico)}</p>}
                         </div>
-                      </div>
-                      <div className="sm:col-span-2 border border-indigo-100 bg-indigo-50/30 rounded-2xl p-4">
-                        <p className="text-[10px] font-black text-indigo-700 uppercase tracking-wider">Producto</p>
-                        <p className="mt-2 text-xl font-black text-gray-900 leading-tight break-words">{pagina.items[0]?.descripcion || '-'}</p>
-                        {pagina.items[0]?.detalles && (
-                          <p className="mt-3 text-sm font-semibold text-gray-500 leading-relaxed whitespace-pre-wrap break-words">{pagina.items[0].detalles}</p>
-                        )}
-                        <p className="mt-3 text-xs font-black text-indigo-700 uppercase tracking-wider">
-                          Cantidad: {parseNumeroPresupuesto(pagina.items[0]?.cantidad) || 1} {abreviarUnidadPdf(obtenerUnidadItem(pagina.items[0]))}
-                        </p>
-                        {comboAImprimir.mostrarPrecioPorItem !== false && (
-                          <div className="mt-6 border-t border-indigo-100 pt-3">
-                            <p className="text-[10px] font-black text-gray-500 uppercase tracking-wider">Precio unitario</p>
-                            <p className="text-3xl font-black text-indigo-700 tracking-tight">{formatearDinero(parseNumeroPresupuesto(pagina.items[0]?.precio))}</p>
-                            <p className="text-[11px] font-black text-indigo-800 mt-1">Subtotal: {formatearDinero((parseNumeroPresupuesto(pagina.items[0]?.precio) || 0) * (parseNumeroPresupuesto(pagina.items[0]?.cantidad) || 1))}</p>
-                          </div>
-                        )}
+                        {marcaDe(unico) && <img src={marcaDe(unico)} alt="" className="pdfc-marca" />}
                       </div>
                     </div>
-                  </div>
-                ) : (
-                  <table className="w-full border-collapse text-sm">
-                    <thead>
-                      <tr className="pdf-thead uppercase text-[10px] tracking-wider">
-                        <th className="text-left py-2 px-3 w-[25%]">Imagen</th>
-                        <th className="text-left py-2 px-3">Descripción</th>
-                        <th className="text-center py-2 px-3 w-[11%]">Cant.</th>
-                        {comboAImprimir.mostrarPrecioPorItem !== false && (
-                          <>
-                            <th className="text-right py-2 px-3 w-[18%]">Precio Unit.</th>
-                            <th className="text-right py-2 px-3 w-[18%]">Subtotal</th>
-                          </>
-                        )}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pagina.items.map((item, index) => {
-                        const logoMarcaItem = comboAImprimir.mostrarLogoMarca !== false ? obtenerLogoMarcaItem(item) : '';
-                        const mostrarLogoMarcaEnImagen = Boolean(logoMarcaItem && (comboAImprimir.items || []).length > 1);
-                        const cantidadItem = parseNumeroPresupuesto(item.cantidad) || 1;
-                        const unidadAbreviadaItem = abreviarUnidadPdf(
-                          obtenerUnidadItem(item) ||
-                          item?.unidad ||
-                          item?.unidadMedida ||
-                          item?.unidad_abreviada ||
-                          'unid'
-                        );
-                        return (
-                          <tr key={`${item.id || index}-${pagina.pagina}`} className="border-b border-gray-200 print-no-break">
-                            <td className="py-2 px-3 align-top">
-                              <div className="relative w-20 h-20">
-                                <div className="w-20 h-20 border border-gray-200 rounded-xl bg-white overflow-hidden flex items-center justify-center">
-                                  {item.imagen ? (
-                                    <img src={item.imagen} alt={item.descripcion || 'Producto'} className="w-full h-full object-contain" />
-                                  ) : (
-                                    <div className="text-gray-300 flex items-center justify-center w-full h-full"><ImageIcon size={26} /></div>
-                                  )}
-                                </div>
-                                {mostrarLogoMarcaEnImagen && (
-                                  <div className="absolute top-1 left-1 w-7 h-7 flex items-center justify-center pointer-events-none">
-                                    <img src={logoMarcaItem} alt="Logo marca" className="w-full h-full object-contain" />
-                                  </div>
-                                )}
-                              </div>
-                            </td>
-                            <td className="py-2 px-3 align-top">
-                              <p className="font-bold text-gray-900 text-sm leading-snug">{recortarTexto(item.descripcion || '-', 90)}</p>
-                              {item.detalles && (
-                                <p className="text-[11px] font-semibold text-gray-500 leading-snug mt-1">{recortarTexto(item.detalles, 100)}</p>
-                              )}
-                            </td>
-                            <td className="py-2 px-3 align-top text-center">
-                              <p className="text-sm font-black text-indigo-700">{cantidadItem}</p>
-                              <p className="mt-0.5 text-[9px] font-black text-gray-500 uppercase leading-none">{unidadAbreviadaItem}</p>
-                            </td>
-                            {comboAImprimir.mostrarPrecioPorItem !== false && (
-                              <>
-                                <td className="py-2 px-3 align-top text-right">
-                                  <p className="text-base font-black text-indigo-700">{formatearDinero(parseNumeroPresupuesto(item.precio))}</p>
-                                </td>
-                                <td className="py-2 px-3 align-top text-right">
-                                  <p className="text-base font-black text-indigo-800">{formatearDinero((parseNumeroPresupuesto(item.precio) || 0) * (parseNumeroPresupuesto(item.cantidad) || 1))}</p>
-                                </td>
-                              </>
-                            )}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                )}
+                  ) : (
+                    <div className="pdfc-lista">{pagina.items.map((item, index) => (
+                      <div key={`${item.id || index}-${pagina.pagina}`} className="pdfc-fila print-no-break">
+                        {conFotos && <div className="pdfc-foto">{item.imagen && <img src={item.imagen} alt={item.descripcion || 'Producto'} />}</div>}
+                        <div className="pdfc-texto">
+                          <p className="pdfc-nombre">{item.descripcion || '-'}</p>
+                          {item.detalles && <p className="pdfc-detalle">{item.detalles}</p>}
+                          {cuenta(item) && <p className="pdfc-cuenta">{cuenta(item)}</p>}
+                        </div>
+                        {marcaDe(item) && <img src={marcaDe(item)} alt="" className="pdfc-marca" />}
+                        {conPrecios && <div className="pdfc-importe">{formatearDinero((parseNumeroPresupuesto(item.precio) || 0) * cantidadDe(item))}</div>}
+                      </div>
+                    ))}</div>
+                  )}
 
-                {!pagina.esFinal ? (
-                  <div className="mt-3 text-right">
-                    <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Continúa en la siguiente página</p>
-                  </div>
-                ) : (
-                  <>
-                    <div className="mt-4 flex justify-end">
-                      <div className="w-full max-w-[340px] bg-indigo-50 border border-indigo-200 rounded-xl p-3 text-right">
-                        <p className="text-[11px] font-black text-indigo-700 uppercase tracking-wider">Total Final del Combo</p>
-                        <p className="text-3xl font-black text-indigo-800 tracking-tight">{formatearDinero(parseNumeroPresupuesto(comboAImprimir.total))}</p>
-                      </div>
+                  {pagina.esFinal && (
+                    <div className="pdfc-cierre print-no-break">
+                      {notas && <div className="pdfc-notas"><h2>Aclaraciones</h2><p>{notas}</p></div>}
+                      <div className="pdfc-total"><span>{unico ? 'Precio' : 'Total del combo'}</span><strong>{formatearDinero(parseNumeroPresupuesto(comboAImprimir.total))}</strong></div>
                     </div>
-
-                    <div className="mt-4 border-t border-gray-300 pt-2 text-center">
-                      <p className="text-[10px] text-gray-400 mt-1">Emitido por: {usuarioActual.nombre}</p>
-                      {contactoNegocioPdf.length > 0 && (
-                        <p className="text-[10px] text-gray-400 mt-0.5">{contactoNegocioPdf.join(' • ')}</p>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-            ))}
+                  )}
+                  <div className="pdfc-pie"><span>{pagina.esFinal ? `Atendido por ${textoSeguroTrim(usuarioActual?.nombre, 'nosotros')}` : 'Sigue en la página siguiente'}</span></div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
