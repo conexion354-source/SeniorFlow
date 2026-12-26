@@ -1598,6 +1598,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-315',
+    fecha: '2026-12-26',
+    titulo: 'Facturas con cantidad en bultos',
+    cambios: [
+      'Subir factura entiende la cantidad en bultos por unidades (3 x 20 = 60) con el descuento de cada renglón.',
+      'Si la hoja no trae el CUIT del proveedor, lo busca por el nombre.',
+      'También lee los totales cuando los títulos están en un renglón y los importes en el de abajo.'
+    ]
+  },
+  {
     version: '2026.12.22-314',
     fecha: '2026-12-26',
     titulo: 'Facturas: se compara con el código de proveedor',
@@ -7552,7 +7562,11 @@ const VentanaFactura = ({ archivos, proveedores, nombres, productos, cuitPropio,
       const porCuit = leida.cuit && proveedores.find((p) => cuit(p?.cuit) === leida.cuit)?.nombre;
       const porNombre = [...nombres].sort((a, b) => b.length - a.length).find((n) => normalizarTextoBusqueda(n).length >= 4 && contenido.includes(normalizarTextoBusqueda(n)));
       const sugerido = /^\s*([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9 .&-]{2,40}?\s(?:S\.?\s?R\.?\s?L\.?|S\.?\s?A\.?\s?S\.?|S\.?\s?A\.?))(?:\s|$)/m.exec(leida.texto || '')?.[1] || '';
-      const proveedor = porCuit || porNombre || proveedorActual || (leida.cuit ? '__nuevo' : '');
+      // «SUDAMERICANA S.R.L» en la hoja y «Importadora Sudamericana» en la lista son el mismo.
+      const nucleo = (t) => normalizarTextoBusqueda(t).replace(/\bs\.?\s?(?:r\.?\s?l|a\.?\s?s|a)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+      const buscado = nucleo(sugerido);
+      const parecidos = buscado.length >= 5 ? nombres.filter((n) => { const x = nucleo(n); return x.length >= 5 && (` ${x} `.includes(` ${buscado} `) || ` ${buscado} `.includes(` ${x} `)); }) : [];
+      const proveedor = porCuit || porNombre || proveedorActual || (parecidos.length === 1 ? parecidos[0] : '') || (leida.cuit || (sugerido && !parecidos.length) ? '__nuevo' : '');
       setF({ ...leida, sinCuit: Boolean(leida.cuit && proveedor && proveedor !== '__nuevo' && !porCuit) });
       setCab({ proveedor, nuevo: sugerido.trim(), tipo: tipoComprobanteFactura(leida), numero: leida.numero, fecha: leida.fecha, vencimiento: leida.vencimiento });
       setFilas(leida.items.map((it, i) => ({ ...it, id: i, si: true, cantidad: String(it.cantidad), precio: String(it.precio), elegido: undefined })));

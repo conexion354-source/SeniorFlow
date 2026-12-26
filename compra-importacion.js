@@ -150,7 +150,8 @@ const RE_TOTALES = /^(?:sub\s*total|total|importe\s*(?:neto|total)|neto|i\.?\s*v
 // Une las palabras de un mismo renglón siguiendo la más cercana a la derecha: así
 // aguanta hojas torcidas o arrugadas, donde el renglón no queda derecho.
 export const armarRenglones = (palabras = []) => {
-  const lista = palabras.filter((p) => String(p.t || '').trim()).map((p) => ({ ...p, t: String(p.t).trim(), cy: (p.y0 + p.y1) / 2, h: Math.max(4, p.y1 - p.y0) })).sort((a, b) => a.x0 - b.x0);
+  const separadas = palabras.flatMap((p) => { const m = /^(\d{1,3}(?:[.,]\d+)?%)(\d.*)$/.exec(String(p.t || '').trim()); if (!m) return [p]; const corte = p.x0 + (p.x1 - p.x0) * m[1].length / (m[1].length + m[2].length); return [{ ...p, t: m[1], x1: corte }, { ...p, t: m[2], x0: corte }]; });
+  const lista = separadas.filter((p) => String(p.t || '').trim()).map((p) => ({ ...p, t: String(p.t).trim(), cy: (p.y0 + p.y1) / 2, h: Math.max(4, p.y1 - p.y0) })).sort((a, b) => a.x0 - b.x0);
   const altos = lista.map((p) => p.h).sort((a, b) => a - b);
   const alto = altos[Math.floor(altos.length / 2)] || 10;
   const siguiente = new Map(); const anterior = new Map();
@@ -173,7 +174,7 @@ export const armarRenglones = (palabras = []) => {
 
 const ROTULOS = {
   codigo: /^(?:cod|codigo|art\.?$|articulo|sku|ref)/, cantidad: /^cant/, descripcion: /^(?:descrip|detalle|producto|denominac)/,
-  precio: /^(?:p\.?\s*unit|precio|pr\.|unitario)/, importe: /^(?:importe|sub\s*total|total)/, iva: /^(?:%?\s*iva|alic)/
+  precio: /^(?:p\.?\s*unit|precio|pr\.|unitario)/, bultos: /^(?:bult|cajas?$|packs?$)/, porBulto: /^(?:uxb|u\s*[x/.]\s*b|un.*\bx\s*(?:bulto|caja))/, importe: /^(?:importe|sub\s*total|total)/, iva: /^(?:%?\s*iva|alic)/
 };
 const buscarEncabezado = (renglones) => {
   let mejor = null;
@@ -212,6 +213,28 @@ const resolverCuenta = (fila, encabezado) => {
       if (!mejor || puntos > mejor.puntos) mejor = { puntos, q, u, imp, descuento, confirmado: true };
     });
   })));
+  // Cantidad en bultos: 3 x 20 = 60 unidades, y el precio es por unidad.
+  const colB = encabezado?.columnas?.bultos; const colU = encabezado?.columnas?.porBulto;
+  const porBultos = Boolean(colB && colU);
+  if (!mejor || porBultos) {
+    let compuesta = null;
+    numeros.forEach((a) => numeros.forEach((b) => {
+      if (b.i <= a.i || !Number.isInteger(a.valor) || !Number.isInteger(b.valor) || a.valor * b.valor > 100000) return;
+      const signo = /^[x×*]$/i.test(fila.palabras[a.i + 1]?.t || '') && b.i === a.i + 2;
+      const enColumnas = porBultos && Math.abs(centro(a.p) - centro(colB)) < Math.abs(centro(a.p) - centro(colU)) && Math.abs(centro(b.p) - centro(colU)) < Math.abs(centro(b.p) - centro(colB)) && b.i - a.i <= 2;
+      if (!signo && !enColumnas) return;
+      const q = a.valor * b.valor;
+      numeros.forEach((u) => numeros.forEach((imp) => {
+        if (u.i <= b.i || imp.i <= u.i) return;
+        factores.forEach(([factor, descuento]) => {
+          if (Math.abs(q * u.valor * factor - imp.valor) > Math.max(0.03, q * 0.0055 + 0.01, imp.valor * 0.00002)) return;
+          const puntos = imp.p.x0 / 1000 - (descuento ? 0.5 : 0);
+          if (!compuesta || puntos > compuesta.puntos) compuesta = { puntos, q: { p: a.p, i: a.i, valor: q }, u, imp, descuento, confirmado: true };
+        });
+      }));
+    }));
+    if (compuesta) return compuesta;
+  }
   if (mejor) return mejor;
   // Falta un número (mancha, doblez): con dos alcanza si están en sus columnas.
   if (!encabezado) return null;
@@ -281,33 +304,53 @@ const leerCabecera = (renglones, palabras, cuitPropio) => {
     .filter(({ t }) => !/original|asociad|cbu|cvu/.test(t))
     .sort((a, b) => Number(/factura|numero|n[°ºro]/.test(b.t)) - Number(/factura|numero|n[°ºro]/.test(a.t)) || a.y - b.y);
   if (candidatos[0]) cab.numero = `${candidatos[0].m[1]}-${candidatos[0].m[2]}`;
+  if (!cab.numero) {
+    const corto = renglones.map((r) => /(?:^|\s)(?:n\s*[°ºro.]{1,3}|numero)\s*:?\s*(\d{6,8})(?!\d)/.exec(sinAcentos(r.texto).replace(/[°º]/g, 'o'))?.[1]).find(Boolean);
+    if (corto) cab.numero = corto;
+  }
   const venc = /(?:vencimiento|vto\b\.?)(?!\.?\s*(?:de\s*)?c\.?a\.?e)[^\d\n]{0,14}(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})/.exec(plano);
   cab.vencimiento = aFechaIso(FECHA.exec(venc?.[1] || ''));
   const fecha = /fecha(?!\s*(?:de\s*)?(?:venc|vto|inicio))[^\d\n]{0,22}(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})/.exec(plano);
   cab.fecha = aFechaIso(FECHA.exec(fecha?.[1] || ''));
   // El CUIT que aparece desde «Cliente» en adelante es el de quien compra.
-  const corte = renglones.findIndex((r) => /\bcliente\b|\bsenor(?:es)?\b/.test(sinAcentos(r.texto)));
+  const corte = renglones.findIndex((r) => /\bcliente\b|\bsenor(?:es)?\b|\bsres\b/.test(sinAcentos(r.texto)));
   const cuitsDe = (lista) => [...lista.map((r) => r.texto).join('\n').matchAll(/(?<!\d)(20|23|24|27|30|33|34)[\s-]?(\d{8})[\s-]?(\d)(?!\d)/g)].map((m) => m.slice(1).join('')).filter((c) => c !== cuitPropio && cuitValido(c));
   const arriba = cuitsDe(corte < 0 ? renglones : renglones.slice(0, corte)); const abajo = corte < 0 ? [] : cuitsDe(renglones.slice(corte));
   cab.cuit = arriba.find((c) => /^3/.test(c)) || arriba[0] || abajo.find((c) => /^3/.test(c)) || '';
   return cab;
 };
 const leerTotales = (renglones) => {
+  // Totales en columnas: los títulos en un renglón y los importes en el de abajo.
+  const sueltos = [];
+  renglones.forEach((r, k) => {
+    const titulos = r.palabras.filter((p) => /[a-z]{2}/i.test(p.t));
+    if (titulos.length < 3 || ultimoImporte(r.texto)) return;
+    const importes = (renglones[k + 1]?.palabras || []).filter((p) => leerImporte(p.t).length);
+    if (importes.length < 2 || importes.length !== renglones[k + 1].palabras.length) return;
+    importes.forEach((p) => { const titulo = [...titulos].sort((a, b) => Math.abs(centro(a) - centro(p)) - Math.abs(centro(b) - centro(p)))[0]; sueltos.push({ texto: `${titulo.t} ${p.t}`, palabras: [titulo, p] }); });
+  });
+  let ivaSolo = 0;
   const t = { neto: 0, iva21: 0, iva105: 0, total: 0, percepcionIva: 0, percepcionIibb: 0, impuestosInternos: 0, impuestosMunicipales: 0 };
-  renglones.forEach((r) => {
+  [...sueltos, ...renglones].forEach((r) => {
     const plano = sinAcentos(r.texto).replace(/i\.?\s*v\.?\s*a\.?/g, 'iva').replace(/i\.?\s*i\.?\s*b\.?\s*b\.?/g, 'iibb');
     const importe = ultimoImporte(r.texto);
     if (!importe) return;
     const poner = (campo) => { if (!t[campo]) t[campo] = importe; };
     if (/percep.*iva|iva.*percep/.test(plano)) poner('percepcionIva');
     else if (/percep.*(iibb|ing|brut)|(iibb|ingresos brutos).*\d,\d\d/.test(plano)) poner('percepcionIibb');
-    else if (/imp(?:uestos?|\.)?\s*internos/.test(plano)) poner('impuestosInternos');
+    else if (/imp(?:uestos?|\.)?\s*int(?:ernos|\.|\s|$)/.test(plano)) poner('impuestosInternos');
     else if (/municip|tasa\s*(?:com|segur)/.test(plano)) poner('impuestosMunicipales');
     else if (/iva\s*(?:\(?\s*)?21|21\s*%\s*iva/.test(plano)) poner('iva21');
     else if (/iva\s*(?:\(?\s*)?10[.,]?5|10[.,]5\s*%\s*iva/.test(plano)) poner('iva105');
     else if (/^(?:importe\s*)?(?:sub\s*total|neto)|importe\s*neto|neto\s*gravado/.test(plano)) poner('neto');
+    else if (/^iva\s*:?\s*\$?\s*\d/.test(plano)) ivaSolo = ivaSolo || importe;
     else if (/(?:^|\s)total(?!es)/.test(plano) && !/son pesos/.test(plano)) t.total = Math.max(t.total, importe);
   });
+  // «IVA» sin decir la alícuota: la delata la proporción con el neto.
+  if (ivaSolo && !t.iva21 && !t.iva105 && t.neto) {
+    if (Math.abs(ivaSolo / t.neto - 0.21) < 0.0005) t.iva21 = ivaSolo;
+    else if (Math.abs(ivaSolo / t.neto - 0.105) < 0.0005) t.iva105 = ivaSolo;
+  }
   return t;
 };
 
