@@ -6383,3 +6383,29 @@ html body .sf-app-shell .sf-tj-total strong { display: block; font-size: 24px; l
 html body .sf-app-shell .sf-tj-pie .sf-bud-new { min-width: 96px; height: 36px !important; justify-content: center; }
 html body .sf-app-shell .sf-tj-pie .sf-bud-new:disabled { opacity: .45; cursor: not-allowed; }
 @media (max-width: 640px) { html body .sf-app-shell .sf-tj-pie { flex-wrap: wrap; } html body .sf-app-shell .sf-tj-otra { grid-template-columns: 1fr 1fr; } }
+
+/* Presupuestos y combos */
+html body .sf-app-shell .sf-w-tag.is-azul { background: #deecf9; color: #004578; }
+html body .sf-app-shell .sf-pr .sf-w-tabla td small { display: block; margin-top: 1px; color: var(--sfw-text-2); font-size: 12px; line-height: 16px; font-weight: 400; }
+html body .sf-app-shell .sf-pr .sf-w-tabla td.sf-v-cliente > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body .sf-app-shell .sf-pr .sf-w-tabla td small.is-alerta { color: #a4262c; }
+html body .sf-app-shell .sf-pr .sf-w-tabla td.sf-pr-nombre { min-width: 180px; }
+html body .sf-app-shell .sf-pr .sf-w-barra .sf-sales-date-input { width: 140px !important; }
+html body .sf-app-shell .sf-pr-ficha { display: flex; flex-direction: column; gap: 14px; height: auto; padding: 0; overflow: visible; }
+html body .sf-app-shell .sf-pr-ficha :is(span, strong, p, dt, dd, th, td, button) { letter-spacing: 0 !important; text-transform: none !important; }
+html body .sf-app-shell .sf-pr-cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+html body .sf-app-shell .sf-pr-cab > div:first-child strong { display: block; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--sfw-text); }
+html body .sf-app-shell .sf-pr-cab > div:first-child span { color: var(--sfw-text-2); font-size: 12px; line-height: 16px; }
+html body .sf-app-shell .sf-pr-items { max-height: min(44vh, 420px); overflow: auto; border: 1px solid var(--sfw-border); border-radius: 8px; background: #fff; }
+html body .sf-app-shell .sf-pr-resumen { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
+html body .sf-app-shell .sf-pr-resumen p { flex: 1; margin: 0; color: var(--sfw-text-2); font-size: 13px; line-height: 18px; white-space: pre-line; }
+html body .sf-app-shell .sf-pr-resumen dl { flex: none; min-width: 270px; margin: 0; }
+html body .sf-app-shell .sf-pr-resumen dl > div { display: flex; justify-content: space-between; gap: 24px; padding: 2px 0; font-size: 14px; line-height: 20px; }
+html body .sf-app-shell .sf-pr-resumen dt { color: var(--sfw-text-2); font-weight: 400; }
+html body .sf-app-shell .sf-pr-resumen dd { margin: 0; font-variant-numeric: tabular-nums; }
+html body .sf-app-shell .sf-pr-resumen .is-total { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--sfw-border); align-items: baseline; }
+html body .sf-app-shell .sf-pr-resumen .is-total dd { font-size: 22px; line-height: 28px; font-weight: 600; }
+html body .sf-app-shell .sf-pr-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+html body .sf-app-shell .sf-pr-pie > span:not(.sf-w-menu) { flex: 1; }
+.sf-pr-opciones { position: fixed; top: 80px; right: 16px; max-width: 190px; z-index: 50; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid #d1d1d1; border-radius: 8px; background: #fff; box-shadow: 0 4px 12px rgba(0, 0, 0, .12); font-size: 13px; }
+.sf-pr-opciones label { display: flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; font-weight: 400; }

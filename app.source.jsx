@@ -1598,6 +1598,20 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-307',
+    fecha: '2026-12-26',
+    titulo: 'Presupuestos y combos en un solo lugar',
+    cambios: [
+      'Presupuestos, Combos y Entregas parciales son pestañas del mismo módulo, con listados nuevos: búsqueda, estado, período, orden, páginas y descarga en PDF o Excel.',
+      'Al convertir un presupuesto en venta pasan también el descuento general y el IVA de cada producto.',
+      'Un presupuesto con venta cargada figura como Vendido, y avisa si se intenta vender otra vez.',
+      'Los precios escritos con punto de miles (15.000) se guardan bien en presupuestos y combos.',
+      'Al editar un combo se conservan los productos que ya no están en el inventario.',
+      'Nuevo: duplicar un presupuesto, pasar un combo a presupuesto y marcarlo como enviado al mandarlo por WhatsApp.',
+      'Eliminar presupuestos y combos queda solo para administradores.'
+    ]
+  },
+  {
     version: '2026.12.22-306',
     fecha: '2026-12-26',
     titulo: 'Pago con tarjeta: ventana nueva y correcciones',
@@ -3880,7 +3894,7 @@ const PERMISOS_USUARIO_OPCIONES = [
   { key: 'puedeVerProveedores', label: 'Proveedores', description: 'Acceso al módulo de proveedores.' },
   { key: 'puedeVerInventario', label: 'Inventario', description: 'Acceso al inventario y edición de productos.' },
   { key: 'puedeVerPresupuestos', label: 'Presupuestos', description: 'Acceso al módulo de presupuestos.' },
-  { key: 'puedeUsarCombos', label: 'Presupuesto Combo', description: 'Acceso al módulo de combos.' },
+  { key: 'puedeUsarCombos', label: 'Combos', description: 'Acceso a la pestaña Combos de Presupuestos.' },
   { key: 'puedeUsarFlyer', label: 'Flyer', description: 'Acceso al creador de flyers.' },
   { key: 'puedeVerReportes', label: 'Reportes', description: 'Acceso al panel de reportes.' },
   { key: 'puedeVerComparativa', label: 'Comparativa', description: 'Acceso a la comparativa de precios.' },
@@ -4053,7 +4067,7 @@ const AYUDA_SECCIONES = [
       { titulo: 'Cómo crear un presupuesto', pasos: ['Entrá a Presupuestos y tocá "Nuevo presupuesto".', 'Elegí el cliente.', 'Agregá productos, cantidades y ajustá precios o descuentos.', 'Guardá con el estado que corresponda.'] },
       { titulo: 'Cómo enviarlo al cliente', pasos: ['Abrí el presupuesto desde el listado.', 'Descargá el PDF o imprimilo.', 'Mandalo por el medio que uses con el cliente.'] },
       { titulo: 'Cómo registrar una entrega', pasos: ['Abrí el presupuesto aprobado.', 'Registrá lo entregado, total o parcial.', 'Lo pendiente de entrega sigue visible para el seguimiento.'] },
-      { titulo: 'Cómo armar un presupuesto combo', pasos: ['Entrá a Presupuesto combo.', 'Elegí los productos que forman el combo y su precio.', 'Previsualizá y descargá el resultado.'] }
+      { titulo: 'Cómo armar un presupuesto combo', pasos: ['Entrá a Presupuestos y abrí la pestaña Combos.', 'Tocá "Nuevo combo".', 'Elegí los productos que forman el combo y su precio.', 'Previsualizá y descargá el resultado.'] }
     ],
     claves: ['Un presupuesto no descuenta stock hasta que se convierte en venta.']
   },
@@ -5438,7 +5452,8 @@ const etiquetaEstadoPresupuesto = (estado) => ({
   aprobado: 'Aprobado',
   rechazado: 'Rechazado',
   pendiente_entrega: 'Entrega parcial',
-  venta_finalizada: 'Venta finalizada'
+  venta_finalizada: 'Entregado',
+  vendido: 'Vendido'
 }[estado] || 'Borrador');
 
 const crearFormularioPresupuestoVacio = () => ({
@@ -7810,6 +7825,256 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
         </div>
         {lista.length > 0 && <SFPagination pagina={pagina.pagina} porPagina={paginacion.porPagina} total={pagina.total} entidad="comprobantes" onPaginaChange={(n) => onPaginacion({ pagina: n })} onPorPaginaChange={(porPagina) => onPaginacion({ pagina: 1, porPagina })} />}
       </section>
+    </div>
+  );
+};
+// Presupuestos, combos y entregas pendientes: un solo módulo con pestañas.
+const TONOS_PRESUPUESTO = { enviado: 'is-ambar', aprobado: 'is-azul', rechazado: 'is-rojo', pendiente_entrega: 'is-ambar', vendido: 'is-verde', venta_finalizada: 'is-verde' };
+const GRUPOS_PRESUPUESTO = [['borrador', 'Borradores', '#6e6e6e'], ['enviado', 'Enviados', '#b88a00'], ['aprobado', 'Aprobados', '#0067c0'], ['pendiente_entrega', 'Entrega parcial', '#c75000'], ['vendido', 'Vendidos', '#0e700e'], ['venta_finalizada', 'Entregados', '#0e700e'], ['rechazado', 'Rechazados', '#a4262c']];
+const FILTROS_PRESUPUESTOS_VACIOS = { texto: '', estado: '', periodo: '', desde: '', hasta: '' };
+const DIAS_SIN_RESPUESTA = 7;
+const diasEsperaPresupuesto = (p) => { const t = new Date(p?.fechaEnviado || p?.fecha || '').getTime(); return Number.isFinite(t) ? Math.floor((Date.now() - t) / 86400000) : 0; };
+const resumenItemsTexto = (items) => { const lista = (Array.isArray(items) ? items : []).map((x) => textoSeguroTrim(x?.descripcion, '')).filter(Boolean); return lista.length > 1 ? `${lista[0]} y ${lista.length - 1} más` : lista[0] || 'Sin productos'; };
+const totalCombo = (c) => Number(c?.total || 0) || (Array.isArray(c?.items) ? c.items : []).reduce((acc, x) => acc + (parseNumeroBasico(x?.precio) || 0) * (parseNumeroBasico(x?.cantidad) || 1), 0);
+const PanelPresupuestos = ({ pestana, onPestana, presupuestos, combos, entregas, ventas, ganancias, gananciasCombo, puedePresupuestos, puedeCombos, puedeVender, esAdmin, acciones }) => {
+  const [filtros, setFiltros] = useState(FILTROS_PRESUPUESTOS_VACIOS);
+  const [textoCombos, setTextoCombos] = useState('');
+  const [orden, setOrden] = useState({ campo: 'fecha', asc: false });
+  const [ordenCombos, setOrdenCombos] = useState({ campo: 'fecha', asc: false });
+  const [paginacion, setPaginacion] = useState({ pagina: 1, porPagina: 25 });
+  const [verGanancia, setVerGanancia] = useState(false);
+  const actual = pestana === 'combos' ? (puedeCombos ? 'combos' : 'listado') : (puedePresupuestos ? pestana : 'combos');
+  const irA = (valor) => { setPaginacion((prev) => ({ ...prev, pagina: 1 })); onPestana(valor); };
+  const filtrar = (cambios) => { setFiltros((prev) => ({ ...prev, ...cambios })); setPaginacion((prev) => ({ ...prev, pagina: 1 })); };
+
+  const todos = useMemo(() => presupuestos.map((p) => {
+    const fecha = new Date(p.fecha || p.fechaCreacion || 0);
+    const estado = acciones.estado(p);
+    return {
+      id: p.id, p, estado, fecha: Number.isNaN(fecha.getTime()) ? 0 : fecha.getTime(), dia: Number.isNaN(fecha.getTime()) ? '' : fechaISOLocal(fecha), numero: acciones.numero(p), cliente: textoSeguroTrim(p.clienteNombre, 'Sin cliente'),
+      total: Number(p.total || 0), espera: estado === 'enviado' ? diasEsperaPresupuesto(p) : 0,
+      campos: prepararCamposBusqueda([acciones.numero(p), String(parseInt(p.numero, 10) || ''), p.clienteNombre, p.whatsapp, p.notas, p.usuario, etiquetaEstadoPresupuesto(estado), ...(Array.isArray(p.items) ? p.items : []).map((x) => `${x?.descripcion || ''} ${x?.codigo || ''}`)])
+    };
+  }), [presupuestos, ventas]);
+  const hoy = new Date();
+  const periodo = {
+    '': ['', ''], hoy: [fechaISOLocal(hoy), fechaISOLocal(hoy)],
+    '7dias': [fechaISOLocal(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 6)), fechaISOLocal(hoy)],
+    mes: [fechaISOLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), fechaISOLocal(hoy)],
+    anterior: [fechaISOLocal(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)), fechaISOLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 0))],
+    libre: filtros.desde && filtros.hasta && filtros.desde > filtros.hasta ? [filtros.hasta, filtros.desde] : [filtros.desde, filtros.hasta]
+  }[filtros.periodo];
+  const [ini, fin] = periodo;
+  const delPeriodo = useMemo(() => todos.filter((x) => (!ini || x.dia >= ini) && (!fin || x.dia <= fin)), [todos, ini, fin]);
+  const suma = (lista) => lista.reduce((acc, x) => acc + x.total, 0);
+  const de = (...estados) => delPeriodo.filter((x) => estados.includes(x.estado));
+  const enviados = de('enviado');
+  const demorados = enviados.filter((x) => x.espera >= DIAS_SIN_RESPUESTA).length;
+  const cerrados = de('vendido', 'venta_finalizada', 'pendiente_entrega');
+  const ofrecidos = delPeriodo.length - de('borrador').length;
+  const ordenar = (filas, valores, o) => [...filas].sort((a, b) => { const va = valores[o.campo](a); const vb = valores[o.campo](b); const c = typeof va === 'number' ? va - vb : String(va).localeCompare(String(vb), 'es', { numeric: true, sensitivity: 'base' }); return (o.asc ? c : -c) || b.fecha - a.fecha; });
+  const lista = useMemo(() => {
+    const tokens = tokenizarBusquedaCompuesta(filtros.texto);
+    return ordenar(delPeriodo.filter((x) => (!filtros.estado || x.estado === filtros.estado) && (!tokens.length || coincidePreparado(x.campos, tokens))), { fecha: (x) => x.fecha, numero: (x) => x.numero, cliente: (x) => x.cliente, total: (x) => x.total }, orden);
+  }, [delPeriodo, filtros.texto, filtros.estado, orden]);
+  const listaCombos = useMemo(() => {
+    const tokens = tokenizarBusquedaCompuesta(textoCombos);
+    return ordenar(combos.map((c) => ({ id: c.id, c, titulo: textoSeguroTrim(c.titulo, 'Combo Especial'), fecha: new Date(c.fechaActualizacion || c.fechaCreacion || 0).getTime() || 0, total: totalCombo(c) }))
+      .filter((x) => !tokens.length || coincidePreparado(prepararCamposBusqueda([x.titulo, x.c.usuario, x.c.aclaraciones, ...(Array.isArray(x.c.items) ? x.c.items : []).map((i) => `${i?.descripcion || ''} ${i?.codigo || ''}`)]), tokens)), { fecha: (x) => x.fecha, titulo: (x) => x.titulo, total: (x) => x.total }, ordenCombos);
+  }, [combos, textoCombos, ordenCombos]);
+  const pagina = obtenerPaginaLista(actual === 'combos' ? listaCombos : lista, paginacion.pagina, paginacion.porPagina);
+  const hayFiltros = Boolean(filtros.texto || filtros.estado || filtros.periodo);
+  const titulo = (campo, texto, clase = '', o = orden, poner = setOrden) => <th className={clase} aria-sort={o.campo === campo ? (o.asc ? 'ascending' : 'descending') : 'none'}><button type="button" className="sf-v-orden" onClick={() => { poner({ campo, asc: o.campo === campo ? !o.asc : !['fecha', 'total', 'numero'].includes(campo) }); setPaginacion((prev) => ({ ...prev, pagina: 1 })); }}>{texto}{o.campo === campo && (o.asc ? <ChevronUp size={14} /> : <ChevronDown size={14} />)}</button></th>;
+  const celdaGanancia = (g) => <td className={`is-num ${g && g.ganancia < 0 ? 'is-resta' : ''}`}>{g && g.costo > 0 ? <><b>{formatearDinero(g.ganancia)}</b><small>{g.margen.toFixed(1).replace('.', ',')}%</small></> : <span className="sf-w-nota" title="Los productos no tienen costo cargado">Sin costo</span>}</td>;
+  const buscador = (valor, poner, texto) => <label className="sf-w-buscar"><Search size={16} /><input type="text" placeholder={texto} aria-label={texto} value={valor} onChange={(e) => poner(e.target.value)} />{valor && <button type="button" className="sf-v-limpiar" aria-label="Borrar la búsqueda" onClick={() => poner('')}><X size={14} /></button>}</label>;
+  const botonGanancia = esAdmin && <button type="button" className="sf-w-enlace" aria-pressed={verGanancia} onClick={() => setVerGanancia(!verGanancia)}>{verGanancia ? 'Ocultar ganancia' : 'Ver ganancia'}</button>;
+  const paginador = (total, entidad) => total > 0 && <SFPagination pagina={pagina.pagina} porPagina={paginacion.porPagina} total={total} entidad={entidad} onPaginaChange={(n) => setPaginacion((prev) => ({ ...prev, pagina: n }))} onPorPaginaChange={(porPagina) => setPaginacion({ pagina: 1, porPagina })} />;
+  const textoPeriodo = !ini && !fin ? 'Todo el historial' : ini === fin ? formatearFechaInputLocal(ini) : `${ini ? `Desde ${formatearFechaInputLocal(ini)} ` : ''}${fin ? `hasta ${formatearFechaInputLocal(fin)}` : ''}`.trim();
+  const exportar = (tipo) => acciones.exportar(tipo, { periodo: textoPeriodo, filas: lista.map((x) => ({ fecha: new Date(x.fecha), numero: x.numero, cliente: x.cliente, items: Array.isArray(x.p.items) ? x.p.items.length : 0, usuario: textoSeguroTrim(x.p.usuario, ''), estado: etiquetaEstadoPresupuesto(x.estado), total: x.total })) });
+
+  return (
+    <div className="sf-w sf-v sf-pr print:hidden">
+      <EncabezadoSF titulo="Presupuestos" pestanas={<PestanasSF valor={actual} onChange={irA} etiqueta="Presupuestos y combos" opciones={[...(puedePresupuestos ? [{ valor: 'listado', texto: 'Presupuestos' }] : []), ...(puedeCombos ? [{ valor: 'combos', texto: 'Combos' }] : []), ...(puedePresupuestos ? [{ valor: 'pendientes_entrega', texto: 'Entregas parciales', cantidad: entregas.length }] : [])]} />}>
+        {actual === 'listado' && <MenuFilaSF texto="Descargar" icono={Download}>
+          <button type="button" role="menuitem" disabled={!lista.length} onClick={() => exportar('pdf')}><FileDown size={16} /> PDF</button>
+          <button type="button" role="menuitem" disabled={!lista.length} onClick={() => exportar('excel')}><FileText size={16} /> Excel</button>
+        </MenuFilaSF>}
+        {actual === 'combos' ? <button type="button" className="sf-w-btn is-primary" onClick={acciones.nuevoCombo}><Plus size={16} /> Nuevo combo</button> : <button type="button" className="sf-w-btn is-primary" onClick={acciones.nuevo}><Plus size={16} /> Nuevo presupuesto</button>}
+      </EncabezadoSF>
+
+      {actual === 'listado' && <>
+        <TotalesSF items={[
+          { etiqueta: 'Presupuestado', valor: formatearDinero(suma(delPeriodo)), nota: `${delPeriodo.length} ${delPeriodo.length === 1 ? 'presupuesto' : 'presupuestos'}` },
+          { etiqueta: 'Esperando respuesta', valor: formatearDinero(suma(enviados)), nota: demorados ? `${demorados} ${demorados === 1 ? 'lleva' : 'llevan'} más de ${DIAS_SIN_RESPUESTA} días` : `${enviados.length} ${enviados.length === 1 ? 'enviado' : 'enviados'}` },
+          { etiqueta: 'Aprobado, falta vender', valor: formatearDinero(suma(de('aprobado'))), nota: `${de('aprobado').length} ${de('aprobado').length === 1 ? 'presupuesto' : 'presupuestos'}` },
+          { etiqueta: 'Vendido o entregado', valor: formatearDinero(suma(cerrados)), nota: ofrecidos > 0 ? `${cerrados.length} de ${ofrecidos} ofrecidos (${Math.round((cerrados.length / ofrecidos) * 100)}%)` : '' }
+        ]} />
+        <section className="sf-w-panel is-lista">
+          <div className="sf-w-barra">
+            {buscador(filtros.texto, (texto) => filtrar({ texto }), 'Buscar por cliente, número o producto')}
+            <select aria-label="Período" value={filtros.periodo} onChange={(e) => filtrar({ periodo: e.target.value, ...(e.target.value === 'libre' && !filtros.desde ? { desde: fechaISOLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), hasta: fechaISOLocal(hoy) } : {}) })}>
+              <option value="">Todas las fechas</option><option value="hoy">Hoy</option><option value="7dias">Últimos 7 días</option><option value="mes">Este mes</option><option value="anterior">Mes pasado</option><option value="libre">Elegir fechas</option>
+            </select>
+            {filtros.periodo === 'libre' && <><input type="date" className="sf-sales-date-input" aria-label="Desde" value={filtros.desde} onChange={(e) => filtrar({ desde: e.target.value })} /><input type="date" className="sf-sales-date-input" aria-label="Hasta" value={filtros.hasta} onChange={(e) => filtrar({ hasta: e.target.value })} /></>}
+            {hayFiltros && <button type="button" className="sf-w-enlace" onClick={() => filtrar(FILTROS_PRESUPUESTOS_VACIOS)}>Quitar filtros</button>}
+            {botonGanancia}
+            <span className="sf-w-nota sf-v-cuenta">{lista.length} {lista.length === 1 ? 'presupuesto' : 'presupuestos'}{hayFiltros ? ` · ${formatearDinero(suma(lista))}` : ''}</span>
+          </div>
+          {delPeriodo.length > 0 && <div className="sf-v-metodos" role="group" aria-label="Estado">
+            {GRUPOS_PRESUPUESTO.map(([clave, texto, color]) => { const n = de(clave).length; return (n > 0 || filtros.estado === clave) && <button key={clave} type="button" style={{ '--pay': color, '--pay-bg': '#f3f3f3' }} aria-pressed={filtros.estado === clave} onClick={() => filtrar({ estado: filtros.estado === clave ? '' : clave })}><i className="sf-pay-dot" aria-hidden="true" /><span>{texto}</span><b>{n}</b></button>; })}
+          </div>}
+          <div className="sf-w-scroll">
+            {!lista.length ? <p className="sf-w-vacio">{hayFiltros ? 'Ningún presupuesto coincide con lo que buscás.' : 'Todavía no hay presupuestos. Tocá «Nuevo presupuesto» para hacer el primero.'}</p> : (
+              <table className="sf-w-tabla">
+                <thead><tr>{titulo('numero', 'Número')}{titulo('fecha', 'Fecha')}{titulo('cliente', 'Cliente', 'sf-v-cliente')}<th>Estado</th>{titulo('total', 'Total', 'is-num')}{esAdmin && verGanancia && <th className="is-num">Ganancia</th>}<th aria-label="Acciones" /></tr></thead>
+                <tbody>{pagina.items.map((x) => {
+                  const { p, estado } = x;
+                  const venta = ventas.get(p.id);
+                  const ver = () => acciones.ver(p);
+                  return (
+                    <tr key={p.id} onDoubleClick={(e) => { if (e.target.closest('button')) return; e.preventDefault(); ver(); }}>
+                      <td className="is-corta">{x.numero}</td>
+                      <td className="is-corta">{x.fecha ? formatearFecha(new Date(x.fecha)) : '—'}</td>
+                      <td className="sf-v-cliente"><span title={x.cliente}>{x.cliente}</span><small title={(Array.isArray(p.items) ? p.items : []).map((i) => `${formatearCantidad(i?.cantidad)} × ${i?.descripcion || ''}`).join('\n')}>{resumenItemsTexto(p.items)}</small></td>
+                      <td className="is-corta"><span className={`sf-w-tag ${TONOS_PRESUPUESTO[estado] || ''}`}>{etiquetaEstadoPresupuesto(estado)}</span>{x.espera >= DIAS_SIN_RESPUESTA && <small className="is-alerta">Hace {x.espera} días</small>}{venta && <small>Venta {textoSeguroTrim(venta.detallesPago?.numeroComprobante, '')}</small>}</td>
+                      <td className="is-num"><b>{formatearDinero(x.total)}</b></td>
+                      {esAdmin && verGanancia && celdaGanancia(ganancias[p.id])}
+                      <td className="is-acc">
+                        <button type="button" data-en-menu="" className="sf-w-btn is-fila" onClick={ver}>Ver</button>
+                        <MenuFilaSF>
+                          <button type="button" role="menuitem" onClick={ver}><Eye size={16} /> Ver presupuesto</button>
+                          <button type="button" role="menuitem" onClick={() => acciones.editar(p)}><Pencil size={16} /> Editar</button>
+                          <button type="button" role="menuitem" onClick={() => acciones.duplicar(p)}><Copy size={16} /> Duplicar</button>
+                          <button type="button" role="menuitem" onClick={() => acciones.pdf(p)}><FileDown size={16} /> Ver PDF o imprimir</button>
+                          <button type="button" role="menuitem" onClick={() => acciones.whatsapp(p)}><Send size={16} /> Enviar por WhatsApp</button>
+                          {venta ? <button type="button" role="menuitem" onClick={() => acciones.verVenta(venta)}><Eye size={16} /> Ver la venta</button> : puedeVender && <button type="button" role="menuitem" onClick={() => acciones.vender(p)}><ShoppingCart size={16} /> Convertir en venta</button>}
+                          <button type="button" role="menuitem" onClick={() => acciones.remitoR(p)}><Truck size={16} /> Generar Remito R</button>
+                          {!venta && ['borrador', 'enviado', 'aprobado', 'rechazado'].includes(estado) && <>
+                            {estado !== 'enviado' && <button type="button" role="menuitem" onClick={() => acciones.cambiarEstado(p.id, 'enviado')}><Clock size={16} /> Marcar como enviado</button>}
+                            {estado !== 'aprobado' && <button type="button" role="menuitem" onClick={() => acciones.cambiarEstado(p.id, 'aprobado')}><CheckCircle size={16} /> Marcar como aprobado</button>}
+                            {estado !== 'rechazado' && <button type="button" role="menuitem" onClick={() => acciones.cambiarEstado(p.id, 'rechazado')}><XCircle size={16} /> Marcar como rechazado</button>}
+                          </>}
+                          {esAdmin && <button type="button" role="menuitem" className="is-peligro" onClick={() => acciones.eliminar(p.id)}><Trash2 size={16} /> Eliminar</button>}
+                        </MenuFilaSF>
+                      </td>
+                    </tr>
+                  );
+                })}</tbody>
+              </table>
+            )}
+          </div>
+          {paginador(lista.length, 'presupuestos')}
+        </section>
+      </>}
+
+      {actual === 'combos' && <section className="sf-w-panel is-lista">
+        <div className="sf-w-barra">
+          {buscador(textoCombos, (texto) => { setTextoCombos(texto); setPaginacion((prev) => ({ ...prev, pagina: 1 })); }, 'Buscar por nombre o producto')}
+          {botonGanancia}
+          <span className="sf-w-nota sf-v-cuenta">{listaCombos.length} {listaCombos.length === 1 ? 'combo' : 'combos'}</span>
+        </div>
+        <div className="sf-w-scroll">
+          {!listaCombos.length ? <p className="sf-w-vacio">{combos.length ? 'Ningún combo coincide con lo que buscás.' : 'Todavía no hay combos. Tocá «Nuevo combo» para armar el primero.'}</p> : (
+            <table className="sf-w-tabla">
+              <thead><tr>{titulo('titulo', 'Combo', 'sf-v-cliente', ordenCombos, setOrdenCombos)}{titulo('fecha', 'Actualizado', '', ordenCombos, setOrdenCombos)}<th>Precio en el PDF</th>{titulo('total', 'Total', 'is-num', ordenCombos, setOrdenCombos)}{esAdmin && verGanancia && <th className="is-num">Ganancia</th>}<th aria-label="Acciones" /></tr></thead>
+              <tbody>{pagina.items.map(({ c, titulo: nombre, fecha, total }) => (
+                <tr key={c.id} onDoubleClick={(e) => { if (e.target.closest('button')) return; e.preventDefault(); acciones.editarCombo(c); }}>
+                  <td className="sf-v-cliente"><span title={nombre}>{nombre}</span><small title={(Array.isArray(c.items) ? c.items : []).map((i) => `${formatearCantidad(i?.cantidad)} × ${i?.descripcion || ''}`).join('\n')}>{resumenItemsTexto(c.items)}</small></td>
+                  <td className="is-corta">{fecha ? formatearFecha(new Date(fecha)) : '—'}</td>
+                  <td className="is-corta">{c.mostrarPrecioPorItem !== false ? 'Por producto' : 'Solo el total'}</td>
+                  <td className="is-num"><b>{formatearDinero(total)}</b></td>
+                  {esAdmin && verGanancia && celdaGanancia(gananciasCombo[c.id])}
+                  <td className="is-acc">
+                    <button type="button" data-en-menu="" className="sf-w-btn is-fila" onClick={() => acciones.editarCombo(c)}>Editar</button>
+                    <MenuFilaSF>
+                      <button type="button" role="menuitem" onClick={() => acciones.editarCombo(c)}><Pencil size={16} /> Editar</button>
+                      <button type="button" role="menuitem" onClick={() => acciones.duplicarCombo(c)}><Copy size={16} /> Duplicar</button>
+                      <button type="button" role="menuitem" onClick={() => acciones.pdfCombo(c)}><FileDown size={16} /> Ver PDF o imprimir</button>
+                      {puedePresupuestos && <button type="button" role="menuitem" onClick={() => acciones.comboAPresupuesto(c)}><FileText size={16} /> Pasar a presupuesto</button>}
+                      {puedeVender && <button type="button" role="menuitem" onClick={() => acciones.venderCombo(c)}><ShoppingCart size={16} /> Convertir en venta</button>}
+                      {esAdmin && <button type="button" role="menuitem" className="is-peligro" onClick={() => acciones.eliminarCombo(c.id)}><Trash2 size={16} /> Eliminar</button>}
+                    </MenuFilaSF>
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+        {paginador(listaCombos.length, 'combos')}
+      </section>}
+
+      {actual === 'pendientes_entrega' && <section className="sf-w-panel is-lista">
+        <div className="sf-w-scroll">
+          {!entregas.length ? <p className="sf-w-vacio">No hay presupuestos con entregas a medias.</p> : (
+            <table className="sf-w-tabla">
+              <thead><tr><th>Número</th><th>Fecha</th><th>Cliente</th><th className="sf-v-cliente">Falta entregar</th><th className="is-num">Unidades</th><th aria-label="Acciones" /></tr></thead>
+              <tbody>{entregas.map(({ presupuesto: p, entrega }) => (
+                <tr key={p.id} onDoubleClick={(e) => { if (e.target.closest('button')) return; e.preventDefault(); acciones.verFaltante(p, entrega); }}>
+                  <td className="is-corta">{acciones.numero(p)}</td>
+                  <td className="is-corta">{formatearFecha(p.fecha)}</td>
+                  <td className="sf-pr-nombre">{textoSeguroTrim(p.clienteNombre, 'Sin cliente')}</td>
+                  <td className="sf-v-cliente"><span title={entrega.pendientes.map((i) => `${formatearCantidad(i.pendienteEntrega)} × ${i.descripcion}`).join('\n')}>{entrega.pendientes.map((i) => `${formatearCantidad(i.pendienteEntrega)} × ${i.descripcion}`).join(', ') || '—'}</span></td>
+                  <td className="is-num"><b>{formatearCantidad(entrega.totalPendiente)}</b></td>
+                  <td className="is-acc">
+                    <button type="button" data-en-menu="" className="sf-w-btn is-fila" onClick={() => acciones.terminarEntrega(p)}>Entregar</button>
+                    <MenuFilaSF>
+                      <button type="button" role="menuitem" onClick={() => acciones.terminarEntrega(p)}><Truck size={16} /> Entregar lo que falta</button>
+                      <button type="button" role="menuitem" onClick={() => acciones.verFaltante(p, entrega)}><Eye size={16} /> Ver lo que falta</button>
+                      <button type="button" role="menuitem" onClick={() => acciones.pdfFaltante(p, entrega)}><FileDown size={16} /> Descargar PDF</button>
+                      <button type="button" role="menuitem" onClick={() => acciones.ver(p)}><FileText size={16} /> Ver presupuesto</button>
+                      <button type="button" role="menuitem" onClick={() => acciones.cuentaCliente(p)}><Users size={16} /> Cuenta del cliente</button>
+                    </MenuFilaSF>
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      </section>}
+    </div>
+  );
+};
+// El presupuesto completo en una ventana, con todo lo que se puede hacer con él.
+const FichaPresupuesto = ({ p, estado, venta, resumen, ganancia, esAdmin, puedeVender, acciones }) => {
+  const items = Array.isArray(p.items) ? p.items : [];
+  const conDescuento = items.some((i) => parseNumeroBasico(i?.descuento) > 0);
+  const fijo = venta || !['borrador', 'enviado', 'aprobado', 'rechazado'].includes(estado);
+  return (
+    <div className="sf-w sf-pr-ficha">
+      <div className="sf-pr-cab">
+        <div><strong>{textoSeguroTrim(p.clienteNombre, 'Sin cliente')}</strong><span>{[formatearFecha(p.fecha), p.whatsapp, p.usuario && `Hecho por ${p.usuario}`].filter(Boolean).join(' · ')}</span></div>
+        {fijo ? <span className={`sf-w-tag ${TONOS_PRESUPUESTO[estado] || ''}`}>{etiquetaEstadoPresupuesto(estado)}{venta ? ` · Venta ${textoSeguroTrim(venta.detallesPago?.numeroComprobante, '')}` : ''}</span>
+          : <div className="sf-pvw-seg" role="group" aria-label="Estado">{['borrador', 'enviado', 'aprobado', 'rechazado'].map((e) => <button key={e} type="button" aria-pressed={estado === e} className={estado === e ? 'is-active' : ''} onClick={() => estado !== e && acciones.cambiarEstado(p.id, e)}>{etiquetaEstadoPresupuesto(e)}</button>)}</div>}
+      </div>
+      <div className="sf-pr-items">
+        <table className="sf-w-tabla">
+          <thead><tr><th>Código</th><th>Producto</th><th className="is-num">Cantidad</th><th className="is-num">Precio</th>{conDescuento && <th className="is-num">Desc.</th>}<th className="is-num">Total</th></tr></thead>
+          <tbody>{items.map((i, n) => { const bruto = (parseNumeroBasico(i?.cantidad) || 0) * (parseNumeroBasico(i?.precio) || 0); const dto = Math.min(100, Math.max(0, parseNumeroBasico(i?.descuento) || 0)); return <tr key={`${i?.id ?? ''}-${n}`}><td className="is-corta">{i?.codigo || '—'}</td><td>{i?.descripcion}</td><td className="is-num">{formatearCantidad(i?.cantidad)} {i?.unidad || ''}</td><td className="is-num">{formatearDinero(i?.precio)}</td>{conDescuento && <td className="is-num">{dto ? `${formatearCantidad(dto)}%` : '—'}</td>}<td className="is-num"><b>{formatearDinero(bruto * (1 - dto / 100))}</b></td></tr>; })}</tbody>
+        </table>
+      </div>
+      <div className="sf-pr-resumen">
+        <p>{textoSeguroTrim(p.notas, '')}</p>
+        <dl>
+          {resumen.descuentoGeneralMonto > 0.009 && <><div><dt>Subtotal</dt><dd>{formatearDinero(resumen.subtotalConDescuentos)}</dd></div><div><dt>Descuento {formatearCantidad(resumen.descuentoGeneralPct)}%</dt><dd>− {formatearDinero(resumen.descuentoGeneralMonto)}</dd></div></>}
+          {esAdmin && ganancia?.costo > 0 && <div><dt>Ganancia estimada</dt><dd>{formatearDinero(ganancia.ganancia)} ({ganancia.margen.toFixed(1).replace('.', ',')}%)</dd></div>}
+          <div className="is-total"><dt>Total</dt><dd>{formatearDinero(p.total)}</dd></div>
+        </dl>
+      </div>
+      <div className="sf-pr-pie">
+        <MenuFilaSF texto="Más">
+          <button type="button" role="menuitem" onClick={() => acciones.duplicar(p)}><Copy size={16} /> Duplicar</button>
+          <button type="button" role="menuitem" onClick={() => acciones.remitoR(p)}><Truck size={16} /> Generar Remito R</button>
+          <button type="button" role="menuitem" onClick={() => acciones.pedido(p)}><FileSpreadsheet size={16} /> Convertir en pedido de compra</button>
+          <button type="button" role="menuitem" onClick={() => acciones.pedidosProveedor(p)}><Download size={16} /> Pedidos por proveedor</button>
+          {esAdmin && <button type="button" role="menuitem" onClick={() => acciones.costos(p)}><BarChart2 size={16} /> Analizar costos</button>}
+          {esAdmin && <button type="button" role="menuitem" className="is-peligro" onClick={() => acciones.eliminar(p.id)}><Trash2 size={16} /> Eliminar</button>}
+        </MenuFilaSF>
+        <span />
+        <button type="button" className="sf-w-btn" onClick={() => acciones.whatsapp(p)}><Send size={16} /> WhatsApp</button>
+        <button type="button" className="sf-w-btn" onClick={() => acciones.pdf(p)}><Printer size={16} /> PDF</button>
+        <button type="button" className="sf-w-btn" onClick={() => acciones.editar(p)}><Pencil size={16} /> Editar</button>
+        {venta ? <button type="button" className="sf-w-btn is-primary" onClick={() => acciones.verVenta(venta)}>Ver la venta</button> : puedeVender && <button type="button" className="sf-w-btn is-primary" onClick={() => acciones.vender(p)}><ShoppingCart size={16} /> Convertir en venta</button>}
+      </div>
     </div>
   );
 };
@@ -10463,7 +10728,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
     },
     presupuestos: () => {
       const lista = filtrar(presupuestos, textoPresupuestos);
-      return <>{cab('Presupuestos', <button type="button" className="sf-m-texto" onClick={() => ir('presupuestoNuevo')}>{itemsPresupuesto.length ? 'Seguir' : <><Plus size={20} />Nuevo</>}</button>)}<div className="sf-m-cont"><BuscadorMovil valor={textoPresupuestos} onCambio={setTextoPresupuestos} texto="Buscar cliente o número" /><ListaMovil key={textoPresupuestos} items={lista} vacio={textoPresupuestos ? 'No hay presupuestos que coincidan.' : 'Todavía no hay presupuestos.'}>{({ p }) => <FilaMovil key={p.id} titulo={textoSeguroTrim(p.clienteNombre, 'Sin cliente')} detalle={`${acciones.numeroPresupuesto(p)} · ${formatearFecha(p.fecha)}`} importe={formatearDinero(p.total)} nota={etiquetaEstadoPresupuesto(p.estado)} onClick={() => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`)} alMantener={alMantener(() => ({ titulo: `Presupuesto ${acciones.numeroPresupuesto(p)}`, detalle: `${textoSeguroTrim(p.clienteNombre, 'Sin cliente')} · ${formatearDinero(p.total)}`, opciones: [{ texto: 'Ver presupuesto', icono: <Eye size={20} />, hacer: () => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`) }, { texto: 'Editar', icono: <Pencil size={20} />, hacer: () => editarPresupuesto(p) }, opcionEliminar('Eliminar presupuesto', () => acciones.eliminarPresupuesto(p.id))] }))} />}</ListaMovil></div></>;
+      return <>{cab('Presupuestos', <button type="button" className="sf-m-texto" onClick={() => ir('presupuestoNuevo')}>{itemsPresupuesto.length ? 'Seguir' : <><Plus size={20} />Nuevo</>}</button>)}<div className="sf-m-cont"><BuscadorMovil valor={textoPresupuestos} onCambio={setTextoPresupuestos} texto="Buscar cliente o número" /><ListaMovil key={textoPresupuestos} items={lista} vacio={textoPresupuestos ? 'No hay presupuestos que coincidan.' : 'Todavía no hay presupuestos.'}>{({ p }) => <FilaMovil key={p.id} titulo={textoSeguroTrim(p.clienteNombre, 'Sin cliente')} detalle={`${acciones.numeroPresupuesto(p)} · ${formatearFecha(p.fecha)}`} importe={formatearDinero(p.total)} nota={etiquetaEstadoPresupuesto(acciones.estadoPresupuesto(p))} onClick={() => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`)} alMantener={alMantener(() => ({ titulo: `Presupuesto ${acciones.numeroPresupuesto(p)}`, detalle: `${textoSeguroTrim(p.clienteNombre, 'Sin cliente')} · ${formatearDinero(p.total)}`, opciones: [{ texto: 'Ver presupuesto', icono: <Eye size={20} />, hacer: () => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`) }, { texto: 'Editar', icono: <Pencil size={20} />, hacer: () => editarPresupuesto(p) }, opcionEliminar('Eliminar presupuesto', () => acciones.eliminarPresupuesto(p.id))] }))} />}</ListaMovil></div></>;
     },
     caja: () => {
       const movs = datos.caja.movimientos;
@@ -11277,7 +11542,6 @@ function AppInterna() {
   const [busquedaAyuda, setBusquedaAyuda] = useState('');
   const [seccionAyudaActiva, setSeccionAyudaActiva] = useState('inicio');
   const [mostrarSoloConSaldoPendiente, setMostrarSoloConSaldoPendiente] = useState(false);
-  const [busquedaPresupuestos, setBusquedaPresupuestos] = useState('');
   const [busquedaInventario, setBusquedaInventario] = useState('');
   const [ordenInventario, setOrdenInventario] = useState('nombre');
   const [ordenInventarioDireccion, setOrdenInventarioDireccion] = useState('asc');
@@ -11496,11 +11760,9 @@ function AppInterna() {
   const [comboMostrarLogoMarca, setComboMostrarLogoMarca] = useState(true);
   const [comboAImprimir, setComboAImprimir] = useState(null);
   const [comboEditandoId, setComboEditandoId] = useState(null);
+  const [comboItemsSinProducto, setComboItemsSinProducto] = useState([]);
   const [guardandoCombo, setGuardandoCombo] = useState(false);
   const [busquedaCombosProductos, setBusquedaCombosProductos] = useState('');
-  const [busquedaCombosGuardados, setBusquedaCombosGuardados] = useState('');
-  const [presupuestosGananciaVisible, setPresupuestosGananciaVisible] = useState({});
-  const [combosGananciaVisible, setCombosGananciaVisible] = useState({});
 
   const [formPresupuesto, setFormPresupuesto] = useState(() => crearFormularioPresupuestoVacio());
   const [guardandoPresupuesto, setGuardandoPresupuesto] = useState(false);
@@ -11567,7 +11829,6 @@ function AppInterna() {
   const [remitoRPreviewHtml, setRemitoRPreviewHtml] = useState('');
   const [remitoRPreviewMovimiento, setRemitoRPreviewMovimiento] = useState(null);
   const [pendienteEntregaPreview, setPendienteEntregaPreview] = useState(null);
-  const [filtroEstadoPresupuestos, setFiltroEstadoPresupuestos] = useState('todos');
   const [presupuestoAImprimir, setPresupuestoAImprimir] = useState(null);
   const [retornoPrevisualizadorPresupuesto, setRetornoPrevisualizadorPresupuesto] = useState('');
   const [incluirImagenesPdf, setIncluirImagenesPdf] = useState(false);
@@ -11688,7 +11949,8 @@ function AppInterna() {
   });
 
   useEffect(() => {
-    if (vista === 'combos') setComboEditorActivo(false);
+    // «Combos» es una pestaña de Presupuestos.
+    if (vista === 'combos') { setPresupuestosSubvista('combos'); setVista('presupuestos'); }
   }, [vista]);
 
   useEffect(() => () => {
@@ -14595,45 +14857,22 @@ function AppInterna() {
     [clientesVisualizadosCuentaCorriente, paginacionListados.clientes]
   );
 
-  const presupuestosVisualizados = useMemo(() => {
-    return presupuestos.filter((p) => {
-      if (filtroEstadoPresupuestos !== 'todos' && claseEstadoPresupuesto(p?.estado) !== filtroEstadoPresupuestos) return false;
-      const numero = Number.isFinite(parseInt(p?.numero, 10)) ? parseInt(p?.numero, 10) : 0;
-      const numeroPlano = numero > 0 ? String(numero) : '';
-      const numeroCompleto = numero > 0 ? String(numero).padStart(6, '0') : '';
-      return coincideBusquedaCompuesta([
-        numeroPlano,
-        numeroCompleto,
-        `n° ${numeroCompleto}`,
-        p?.clienteNombre,
-        p?.notas,
-        p?.observaciones,
-        etiquetaEstadoPresupuesto(p?.estado),
-        ...((Array.isArray(p?.items) ? p.items : []).map((item) => `${item?.descripcion || ''} ${item?.codigo || ''}`))
-      ], busquedaPresupuestos);
+  // Un presupuesto está vendido si tiene una venta cargada, no por una marca aparte:
+  // si esa venta se borra o se devuelve entera, vuelve a su estado.
+  const ventaPorPresupuesto = useMemo(() => {
+    const devuelto = new Map();
+    const ventas = new Map();
+    (movimientos || []).forEach((mov) => { const d = mov?.detallesPago || {}; if (d.tipoComprobante === 'nota_credito' && d.devolucionOrigenId) devuelto.set(d.devolucionOrigenId, (devuelto.get(d.devolucionOrigenId) || 0) + Math.abs(Number(mov.monto || 0))); });
+    (movimientos || []).forEach((mov) => {
+      const d = mov?.detallesPago || {};
+      if (mov?.tipo !== 'venta' || d.origen !== 'punto_venta' || !d.presupuestoId || ['nota_credito', 'nota_debito', 'remito_r'].includes(d.tipoComprobante)) return;
+      const monto = Math.abs(Number(mov.monto || 0));
+      if (monto > 0 && (devuelto.get(mov.id) || 0) >= monto - 0.01) return;
+      ventas.set(d.presupuestoId, mov);
     });
-  }, [presupuestos, busquedaPresupuestos, filtroEstadoPresupuestos]);
-
-  const resumenEstadosPresupuestos = useMemo(() => {
-    const base = {
-      todos: { cantidad: 0, importe: 0 },
-      borrador: { cantidad: 0, importe: 0 },
-      enviado: { cantidad: 0, importe: 0 },
-      aprobado: { cantidad: 0, importe: 0 },
-      rechazado: { cantidad: 0, importe: 0 }
-    };
-    (presupuestos || []).forEach((p) => {
-      const total = Number(p?.total || 0) || 0;
-      base.todos.cantidad += 1;
-      base.todos.importe += total;
-      const clase = claseEstadoPresupuesto(p?.estado);
-      if (base[clase]) {
-        base[clase].cantidad += 1;
-        base[clase].importe += total;
-      }
-    });
-    return base;
-  }, [presupuestos]);
+    return ventas;
+  }, [movimientos]);
+  const estadoRealPresupuesto = (p) => (p?.estado !== 'pendiente_entrega' && ventaPorPresupuesto.has(p?.id) ? 'vendido' : claseEstadoPresupuesto(p?.estado));
 
   const obtenerTimestampFechaProducto = (valor) => {
     const fecha = valor?.toDate ? valor.toDate() : new Date(valor || 0);
@@ -14756,6 +14995,7 @@ function AppInterna() {
         setModalActivo('cliente_detalle');
       }
     }
+    if (alerta.vista === 'presupuestos') setPresupuestosSubvista(String(alerta.id || '').startsWith('presupuesto-entrega-') ? 'pendientes_entrega' : 'listado');
     setVista(alerta.vista);
   };
 
@@ -15297,21 +15537,21 @@ function AppInterna() {
   }, [productos, busquedaCombosProductos]);
 
   const productosComboSeleccionados = useMemo(
-    () => productos
+    () => [...productos
       .filter((p) => comboSeleccionIds.includes(p.id))
       .map((p) => ({
         ...p,
         precioCombo: comboPrecios[p.id] ?? (p.precio ?? ''),
         cantidadCombo: parseNumeroBasico(comboCantidades[p.id] ?? 1) || 1
-      })),
-    [productos, comboSeleccionIds, comboPrecios, comboCantidades]
+      })), ...comboItemsSinProducto.filter((p) => comboSeleccionIds.includes(p.id) && !productos.some((x) => x.id === p.id)).map((p) => ({
+        ...p,
+        sinProducto: true,
+        precioCombo: comboPrecios[p.id] ?? (p.precio ?? ''),
+        cantidadCombo: parseNumeroBasico(comboCantidades[p.id] ?? 1) || 1
+      }))],
+    [productos, comboItemsSinProducto, comboSeleccionIds, comboPrecios, comboCantidades]
   );
 
-  const combosVisualizados = useMemo(() => {
-    return combos.filter((combo) => {
-      return coincideBusquedaCompuesta([combo.titulo, combo.numero, combo.usuario], busquedaCombosGuardados);
-    });
-  }, [combos, busquedaCombosGuardados]);
 
   const obtenerCostoProductoPorItem = (item) => {
     if (!item) return 0;
@@ -15368,14 +15608,16 @@ function AppInterna() {
     const mapa = {};
     (presupuestos || []).forEach((p) => {
       const items = p?.items || [];
-      const resumenGuardadoValido = Number.isFinite(Number(p?.gananciaEstimada)) && Number.isFinite(Number(p?.costoTotalEstimado));
+      // Los hechos desde el punto de venta se guardaban con costo 0: se calculan.
+      const resumenGuardadoValido = Number.isFinite(Number(p?.gananciaEstimada)) && Number(p?.costoTotalEstimado) > 0;
       if (resumenGuardadoValido) {
         const ganancia = Number(p.gananciaEstimada || 0);
         const costoTotal = Number(p.costoTotalEstimado || 0);
         const total = Number(p.total || 0);
-        mapa[p.id] = { ganancia, costoTotal, fletePctAplicado: Number(p.fletePorcentaje || 0), fleteMonto: Number(p.fleteMontoEstimado || 0), costoTotalConFlete: costoTotal, margen: total > 0 ? (ganancia / total) * 100 : 0 };
+        mapa[p.id] = { costo: costoTotal, ganancia, costoTotal, fletePctAplicado: Number(p.fletePorcentaje || 0), fleteMonto: Number(p.fleteMontoEstimado || 0), costoTotalConFlete: costoTotal, margen: total > 0 ? (ganancia / total) * 100 : 0 };
       } else {
-        mapa[p.id] = calcularResumenGananciaPresupuesto(items, p?.descuentoGeneral || 0, p?.aplicaFleteCosto, p?.fletePorcentaje || 0);
+        const calculado = calcularResumenGananciaPresupuesto(items, p?.descuentoGeneral || 0, p?.aplicaFleteCosto, p?.fletePorcentaje || 0);
+        mapa[p.id] = { ...calculado, costo: calculado.costoTotalConFlete };
       }
     });
     return mapa;
@@ -15545,14 +15787,15 @@ function AppInterna() {
   const resumenGananciaCombosMap = useMemo(() => {
     const mapa = {};
     (combos || []).forEach((combo) => {
-      const resumenGuardadoValido = Number.isFinite(Number(combo?.gananciaEstimada)) && Number.isFinite(Number(combo?.costoTotalEstimado));
+      const resumenGuardadoValido = Number.isFinite(Number(combo?.gananciaEstimada)) && Number(combo?.costoTotalEstimado) > 0;
       if (resumenGuardadoValido) {
         const total = Number(combo?.total || 0) || 0;
         const costoTotal = Number(combo?.costoTotalEstimado || 0);
         const ganancia = Number(combo?.gananciaEstimada || 0);
-        mapa[combo.id] = { total, costoTotal, ganancia, margen: total > 0 ? (ganancia / total) * 100 : 0 };
+        mapa[combo.id] = { total, costo: costoTotal, costoTotal, ganancia, margen: total > 0 ? (ganancia / total) * 100 : 0 };
       } else {
-        mapa[combo.id] = calcularResumenGananciaCombo(combo);
+        const calculado = calcularResumenGananciaCombo(combo);
+        mapa[combo.id] = { ...calculado, costo: calculado.costoTotal };
       }
     });
     return mapa;
@@ -15560,7 +15803,7 @@ function AppInterna() {
 
   const resumenGananciaComboActual = useMemo(() => {
     const total = productosComboSeleccionados.reduce((acc, p) => acc + (parseNumeroBasico(p.precioCombo) * (parseNumeroBasico(p.cantidadCombo) || 1)), 0);
-    const costoTotal = productosComboSeleccionados.reduce((acc, p) => acc + (obtenerCostoProductoRealPesos(p) * (parseNumeroBasico(p.cantidadCombo) || 1)), 0);
+    const costoTotal = productosComboSeleccionados.reduce((acc, p) => acc + ((p.sinProducto ? parseNumeroBasico(p.costoBase) : obtenerCostoProductoRealPesos(p)) * (parseNumeroBasico(p.cantidadCombo) || 1)), 0);
     const ganancia = total - costoTotal;
     const margen = total > 0 ? (ganancia / total) * 100 : 0;
     return { total, costoTotal, ganancia, margen };
@@ -16171,8 +16414,8 @@ function AppInterna() {
     Object.entries(productosVencidosPorProveedor).forEach(([proveedor, items]) => alertas.push({ id: `precio-proveedor-${normalizarTextoBusqueda(proveedor)}`, prioridad: 'atencion', vista: 'inventario', busquedaProducto: proveedor, titulo: `Lista de ${proveedor} sin actualizar`, detalle: `${items.length} producto(s) sin actualización de precios durante más de 30 días.` }));
     if (usuarioPuedeVerModulo('presupuestos', usuarioActual)) {
       (presupuestos || []).forEach((p) => {
-        const dias = obtenerDiasDesdeFecha(p?.fecha || p?.fechaCreacion || '');
-        if (p?.estado === 'enviado' && dias !== null && dias >= 7) alertas.push({ id: `presupuesto-seguimiento-${p.id}`, prioridad: 'atencion', vista: 'presupuestos', titulo: 'Presupuesto sin respuesta', detalle: `${textoSeguroTrim(p.clienteNombre, 'Cliente')} · ${formatearDinero(p.total || 0)} · enviado hace ${dias} días` });
+        const dias = obtenerDiasDesdeFecha(p?.fechaEnviado || p?.fecha || p?.fechaCreacion || '');
+        if (estadoRealPresupuesto(p) === 'enviado' && dias !== null && dias >= DIAS_SIN_RESPUESTA) alertas.push({ id: `presupuesto-seguimiento-${p.id}`, prioridad: 'atencion', vista: 'presupuestos', titulo: 'Presupuesto sin respuesta', detalle: `${textoSeguroTrim(p.clienteNombre, 'Cliente')} · ${formatearDinero(p.total || 0)} · enviado hace ${dias} días` });
         if (p?.estado === 'pendiente_entrega') alertas.push({ id: `presupuesto-entrega-${p.id}`, prioridad: 'atencion', vista: 'presupuestos', titulo: 'Entrega parcial pendiente', detalle: `${textoSeguroTrim(p.clienteNombre, 'Cliente')} · ${formatearDinero(p.total || 0)}` });
       });
     }
@@ -17450,8 +17693,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
   const numeroVistaPuntoVenta = useMemo(() => (modalActivo !== 'punto_venta' ? '' : formPuntoVenta.idMovimiento || formPuntoVenta.numeroComprobanteManual ? formPuntoVenta.numeroComprobante : obtenerSiguienteNumeroComprobanteVenta(formPuntoVenta.tipoComprobante)), [modalActivo, movimientos, formPuntoVenta.idMovimiento, formPuntoVenta.numeroComprobanteManual, formPuntoVenta.numeroComprobante, formPuntoVenta.tipoComprobante]);
   // El número se toma al guardar, de un contador común: dos equipos que venden a la vez
   // no pueden recibir el mismo. Sin conexión con el contador se usa el último conocido.
-  const reservarNumeroComprobanteVenta = async (tipo) => {
-    const local = Number(obtenerSiguienteNumeroComprobanteVenta(tipo)) || 1;
+  const reservarNumeroComprobanteVenta = async (tipo, conocido = 0) => {
+    const local = conocido || Number(obtenerSiguienteNumeroComprobanteVenta(tipo)) || 1;
     try {
       if (navigator.onLine === false) throw new Error('Sin conexión');
       const ref = doc(db, 'sistema', 'numeracion');
@@ -24186,6 +24429,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
   const abrirVentaDesdePresupuesto = async (presupuesto = null, opciones = {}) => {
     if (!presupuesto) return;
     if (!opciones?.cajaVerificada && !(await exigirCajaAbierta((abierta) => { if (abierta) abrirVentaDesdePresupuesto(presupuesto, { ...opciones, cajaVerificada: true }); }))) return;
+    const ventaPrevia = opciones?.tipo === 'combo' || opciones?.cajaVerificada ? null : ventaPorPresupuesto.get(presupuesto.id);
+    if (ventaPrevia && !(await confirmarSistema(`Este presupuesto ya se vendió el ${formatearFecha(ventaPrevia.fecha)} (comprobante ${textoSeguroTrim(ventaPrevia.detallesPago?.numeroComprobante, 'sin número')}). Si seguís, se carga otra venta.`, { tipo: 'warning', titulo: 'Presupuesto ya vendido', textoAceptar: 'Vender de nuevo' }))) return;
     const itemsPresupuesto = Array.isArray(presupuesto?.items) ? presupuesto.items : [];
     const items = itemsPresupuesto
       .map((item, index) => {
@@ -24204,6 +24449,11 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         return {
           ...crearItemPuntoVentaVacio(),
           id: `pv-pres-${presupuesto.id}-${index}-${Date.now()}`,
+          productoId: textoSeguroTrim(productoRelacionado?.id, ''),
+          marca: textoSeguroTrim(productoRelacionado?.marca, ''),
+          iva: textoSeguroTrim(item?.iva, textoSeguroTrim(productoRelacionado?.iva, 'sin_iva')),
+          imagen: textoSeguroTrim(item?.imagen, textoSeguroTrim(productoRelacionado?.imagen, '')),
+          logoMarca: textoSeguroTrim(item?.logoMarca, textoSeguroTrim(productoRelacionado?.logoMarca, '')),
           codigo: textoSeguroTrim(item?.codigo, productoRelacionado?.codigo || ''),
           descripcion: descripcionItem,
           cantidad: String(cantidadItem),
@@ -24250,6 +24500,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       numeroComprobante: obtenerSiguienteNumeroComprobanteVenta('remito_x'),
       numeroComprobanteManual: false,
       metodoPago: 'cuenta_corriente',
+      descuentoGeneral: opciones?.tipo !== 'combo' && Number(presupuesto?.descuentoGeneral) > 0 ? String(presupuesto.descuentoGeneral) : '',
       notas: textoSeguroTrim(presupuesto?.notas, opciones?.tipo === 'combo' ? `Venta desde combo ${textoSeguroTrim(presupuesto?.titulo, 'Combo')}` : `Venta desde presupuesto ${numeroPresupuesto}`),
       items
     });
@@ -25418,6 +25669,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
   };
 
   const limpiarEditorCombo = () => {
+    setComboItemsSinProducto([]);
     setComboEditandoId(null);
     setComboTitulo('Combo Especial');
     setComboAclaraciones('');
@@ -25506,7 +25758,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     unidad: p.unidad || 'unid',
     cantidad: parseNumeroBasico(p.cantidadCombo) || 1,
     precio: parseNumeroPresupuesto(p.precioCombo),
-    costoBase: obtenerCostoProductoRealPesos(p),
+    costoBase: p.sinProducto ? parseNumeroBasico(p.costoBase) : obtenerCostoProductoRealPesos(p),
+    iva: textoSeguroTrim(p.iva, 'sin_iva'),
     imagen: p.imagen || '',
     logoMarca: p.logoMarca || ''
   }));
@@ -25579,7 +25832,6 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         });
       }
       limpiarEditorCombo();
-      setBusquedaCombosGuardados('');
       setComboEditorActivo(false);
       if (typeof window !== 'undefined') {
         requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
@@ -25599,36 +25851,22 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     }
   };
 
-  const abrirComboGuardadoEnEditor = (combo) => {
+  const cargarComboEnEditor = (combo, { copia = false } = {}) => {
     if (!combo) return;
-    const items = Array.isArray(combo.items) ? combo.items : [];
-    const precios = {};
-    const cantidades = {};
-    const ids = [];
-    items.forEach((item) => {
-      if (item?.id) {
-        ids.push(item.id);
-        precios[item.id] = item?.precio ?? '';
-        cantidades[item.id] = item?.cantidad ?? 1;
-      }
-    });
-    const faltantes = items.filter((item) => item?.id && !productos.some((p) => p.id === item.id));
-    if (faltantes.length > 0) {
-      notificarSistema(`${faltantes.length} producto(s) de este combo ya no existen en el inventario y no se pueden editar: ${faltantes.slice(0, 3).map((item) => item.descripcion || item.codigo || 'sin nombre').join(', ')}${faltantes.length > 3 ? '…' : ''}. Si guardás el combo se van a quitar.`, {
-        tipo: 'warning',
-        titulo: 'Productos no disponibles'
-      });
-    }
-    setComboEditandoId(combo.id || null);
-    setComboTitulo(combo.titulo || 'Combo Especial');
+    // Lo que ya no está en el inventario se conserva tal como se guardó.
+    const items = (Array.isArray(combo.items) ? combo.items : []).map((item, i) => ({ ...item, id: item?.id || `item-${i}` }));
+    setComboItemsSinProducto(items.filter((item) => !productos.some((p) => p.id === item.id)));
+    setComboEditandoId(copia ? null : combo.id || null);
+    setComboTitulo(copia ? `${combo.titulo || 'Combo Especial'} (copia)` : combo.titulo || 'Combo Especial');
     setComboAclaraciones(combo.aclaraciones || '');
     setComboMostrarPrecioItem(combo.mostrarPrecioPorItem !== false);
     setComboMostrarLogoMarca(combo.mostrarLogoMarca !== false);
-    setComboSeleccionIds(ids);
-    setComboPrecios(precios);
-    setComboCantidades(cantidades);
+    setComboSeleccionIds(items.map((item) => item.id));
+    setComboPrecios(Object.fromEntries(items.map((item) => [item.id, item.precio ?? ''])));
+    setComboCantidades(Object.fromEntries(items.map((item) => [item.id, item.cantidad ?? 1])));
     setComboEditorActivo(true);
   };
+  const abrirComboGuardadoEnEditor = (combo) => cargarComboEnEditor(combo);
 
   const abrirComboGuardadoParaPdf = (combo) => {
     if (!combo) return;
@@ -25657,63 +25895,24 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     setModalActivo('imprimir_combo');
   };
 
-  const duplicarCombo = (combo) => {
-    if (!combo) return;
-    const items = Array.isArray(combo.items) ? combo.items : [];
-    const ids = [];
-    const precios = {};
-    const cantidades = {};
-    items.forEach((item) => {
-      if (!item?.id) return;
-      ids.push(item.id);
-      precios[item.id] = item?.precio ?? '';
-      cantidades[item.id] = item?.cantidad ?? 1;
-    });
-    setComboEditandoId(null);
-    setComboTitulo(`${combo.titulo || 'Combo Especial'} (Copia)`);
-    setComboAclaraciones(combo.aclaraciones || '');
-    setComboMostrarPrecioItem(combo.mostrarPrecioPorItem !== false);
-    setComboMostrarLogoMarca(combo.mostrarLogoMarca !== false);
-    setComboSeleccionIds(ids);
-    setComboPrecios(precios);
-    setComboCantidades(cantidades);
-    setComboEditorActivo(true);
-  };
+  const duplicarCombo = (combo) => cargarComboEnEditor(combo, { copia: true });
 
   const eliminarCombo = async (comboId) => {
-    if (!comboId) return;
+    if (!comboId || !usuarioTieneRolAdministrador(usuarioActual)) return;
     const confirmar = await confirmarSistema('¿Seguro que deseas eliminar este combo guardado?', {
       tipo: 'danger',
       titulo: 'Eliminar combo',
       textoAceptar: 'Sí, eliminar'
     });
     if (!confirmar) return;
-    await deleteDoc(doc(db, 'combos', comboId));
+    try {
+      await deleteDoc(doc(db, 'combos', comboId));
+    } catch (error) {
+      console.error('No se pudo eliminar el combo', error);
+      await notificarSistema('No se pudo eliminar. Revisá la conexión e intentá de nuevo.', { tipo: 'error', titulo: 'Combos' });
+      return;
+    }
     if (comboEditandoId === comboId) limpiarEditorCombo();
-  };
-
-  const mostrarDetalleModoPrecioCombo = async (combo) => {
-    const porItem = combo?.mostrarPrecioPorItem !== false;
-    await notificarSistema(
-      porItem
-        ? 'Este combo está configurado para mostrar precio unitario y subtotal por ítem en el PDF.'
-        : 'Este combo está configurado para ocultar precios unitarios y mostrar únicamente el total final en el PDF.',
-      {
-        tipo: 'info',
-        titulo: 'Detalle de modo de precio'
-      }
-    );
-  };
-
-  const mostrarDetalleGananciaCombo = async (combo) => {
-    const resumenGanancia = resumenGananciaCombosMap[combo?.id] || { ganancia: 0, margen: 0 };
-    await notificarSistema(
-      `Ganancia estimada: ${formatearDinero(resumenGanancia.ganancia)}\nMargen estimado: ${resumenGanancia.margen.toFixed(1)}%`,
-      {
-        tipo: 'info',
-        titulo: 'Detalle de ganancia estimada'
-      }
-    );
   };
 
   // --- MANEJADORES DE INVENTARIO ---
@@ -32099,6 +32298,7 @@ function obtenerCategoriaProducto(producto) {
       productoId: textoSeguroTrim(item?.productoId, ''),
       codigo: textoSeguroTrim(item?.codigo, ''),
       descripcion: textoSeguroTrim(item?.descripcion, ''),
+      iva: textoSeguroTrim(item?.iva, ''),
       unidad: textoSeguroTrim(item?.unidad, 'unid'),
       cantidad: parseNumeroPresupuesto(item?.cantidad) || 1,
       precio: Math.max(0, parseNumeroPresupuesto(item?.precio)),
@@ -32389,7 +32589,7 @@ function obtenerCategoriaProducto(producto) {
       const resumen = calcularResumenPresupuesto(itemsNormalizados, formPresupuesto.descuentoGeneral);
       const numeroPresupuesto = formPresupuesto.id
         ? (parseEnteroPresupuesto(formPresupuesto.numero) || parseEnteroPresupuesto(presupuestos.find((p) => p.id === formPresupuesto.id)?.numero) || obtenerSiguienteNumeroPresupuesto())
-        : obtenerSiguienteNumeroPresupuesto();
+        : Number(await reservarNumeroComprobanteVenta('presupuesto', obtenerSiguienteNumeroPresupuesto()));
 
       let cId = clienteIdValidado;
       let cNombre = clienteNombreValidado;
@@ -32432,7 +32632,7 @@ function obtenerCategoriaProducto(producto) {
         costoTotalEstimado: resumenGananciaPresupuestoActual.costoTotalConFlete,
         gananciaEstimada: resumenGananciaPresupuestoActual.ganancia,
         total: resumen.total, estado: formPresupuesto.estado, notas: formPresupuesto.notas,
-        fecha: formPresupuesto.id ? formPresupuesto.fecha : new Date().toISOString(), usuario: usuarioActual.nombre
+        fecha: formPresupuesto.id ? formPresupuesto.fecha : new Date().toISOString(), usuario: formPresupuesto.id ? textoSeguroTrim(formPresupuesto.usuario, usuarioActual.nombre) : usuarioActual.nombre
       };
 
       let presupuestoGuardadoId = formPresupuesto.id || '';
@@ -32492,12 +32692,14 @@ function obtenerCategoriaProducto(producto) {
 
     const descuentoPresupuesto = Math.min(100, Math.max(0, parseNumeroBasico(formPuntoVenta.descuentoGeneral) || 0));
     const resumen = calcularResumenPresupuesto(items, descuentoPresupuesto);
+    const gananciaPresupuesto = calcularResumenGananciaPresupuesto(items, descuentoPresupuesto);
+    const numeroNuevo = Number(await reservarNumeroComprobanteVenta('presupuesto', obtenerSiguienteNumeroPresupuesto()));
     const presupuesto = limpiarDatoFirestore({
       clienteId, clienteNombre, whatsapp, items,
       empresaNombre: textoSeguroTrim(configuracion?.nombre, NOMBRE_EMPRESA_FALLBACK),
       empresaLogo: textoSeguroTrim(logoEmpresaRender, textoSeguroTrim(configuracion?.logo, '')),
-      descuentoGeneral: descuentoPresupuesto, numero: obtenerSiguienteNumeroPresupuesto(),
-      aplicaFleteCosto: false, fletePorcentaje: 0, fleteMontoEstimado: 0, costoTotalEstimado: 0, gananciaEstimada: 0,
+      descuentoGeneral: descuentoPresupuesto, numero: numeroNuevo,
+      aplicaFleteCosto: false, fletePorcentaje: 0, fleteMontoEstimado: 0, costoTotalEstimado: gananciaPresupuesto.costoTotalConFlete, gananciaEstimada: gananciaPresupuesto.ganancia,
       total: resumen.total, estado: 'borrador', notas: textoSeguroTrim(formPuntoVenta.notas, ''), fecha: new Date().toISOString(), usuario: usuarioActual.nombre
     });
     try {
@@ -32620,6 +32822,62 @@ function obtenerCategoriaProducto(producto) {
     setModalActivo('nuevo_presupuesto');
   };
 
+  const verPresupuesto = (p) => { setPresupuestoSeleccionado(p); setIncluirImagenesPdf(false); setIncluirLogoMarcaPresupuestoPdf(true); setSoloPreciosPorItemPresupuestoPdf(false); setModalActivo('opciones_presupuesto'); };
+  const nuevoPresupuestoCon = (datos = {}) => {
+    setPresupuestoSeleccionado(null);
+    setFormPresupuesto({ ...crearFormularioPresupuestoVacio(), ...datos });
+    setModalActivo('nuevo_presupuesto');
+  };
+  const duplicarPresupuesto = (p) => {
+    const cliente = (clientes || []).find((c) => c.id === p.clienteId);
+    nuevoPresupuestoCon({ clienteId: cliente?.id || '', clienteNombre: cliente?.nombre || '', busquedaCliente: cliente?.nombre || '', whatsapp: cliente?.whatsapp || '', notas: p.notas || '', descuentoGeneral: p.descuentoGeneral || '', aplicaFleteCosto: Boolean(p.aplicaFleteCosto), fletePorcentaje: p.fletePorcentaje ?? '', items: (p.items || []).map((item, i) => ({ ...item, id: `${Date.now()}-${i}`, descuento: item?.descuento ?? 0 })) });
+  };
+  const comboAPresupuesto = (combo) => nuevoPresupuestoCon({
+    notas: textoSeguroTrim(combo?.aclaraciones, ''),
+    items: (combo?.items || []).map((item, i) => {
+      const producto = (productos || []).find((p) => p.id === item.id);
+      return { ...(producto ? construirDatosItemDesdeProducto(producto) : { codigo: item.codigo || '', descripcion: item.descripcion || '', unidad: item.unidad || 'unid', costoBase: item.costoBase || '', imagen: item.imagen || '', logoMarca: item.logoMarca || '' }), id: `${Date.now()}-${i}`, precio: item.precio, cantidad: item.cantidad || 1, descuento: 0 };
+    })
+  });
+  const cuentaClientePresupuesto = (p) => {
+    const cliente = (clientes || []).find((c) => c.id === p?.clienteId) || (clientes || []).find((c) => normalizarTextoBusqueda(c?.nombre || '') === normalizarTextoBusqueda(p?.clienteNombre || ''));
+    if (cliente) abrirDetalleCliente(cliente);
+    else notificarSistema('No encontramos la cuenta de este cliente.', { tipo: 'warning', titulo: 'Cliente no disponible' });
+  };
+  const exportarPresupuestos = (tipo, { periodo, filas }) => ejecutarConCarga(tipo === 'pdf' ? 'Generando PDF…' : 'Generando Excel…', async () => {
+    try {
+      const nombre = `Presupuestos ${obtenerFechaInputLocal()}`;
+      const total = Math.round(filas.reduce((acc, x) => acc + x.total, 0) * 100) / 100;
+      if (tipo === 'excel') {
+        const libro = XLSX.utils.book_new();
+        const hoja = XLSX.utils.aoa_to_sheet([['Número', 'Fecha', 'Cliente', 'Productos', 'Hecho por', 'Estado', 'Total'], ...filas.map((x) => [x.numero, formatearFecha(x.fecha), x.cliente, x.items, x.usuario, x.estado, Math.round(x.total * 100) / 100]), ['Total', '', '', '', '', '', total]]);
+        hoja['!cols'] = [14, 12, 40, 11, 20, 16, 16].map((wch) => ({ wch }));
+        XLSX.utils.book_append_sheet(libro, hoja, 'Presupuestos');
+        descargarArchivoTemporal(new File([XLSX.write(libro, { bookType: 'xlsx', type: 'array' })], `${nombre}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        return;
+      }
+      const docPdf = crearPdfA4('portrait', { titulo: 'Presupuestos' });
+      const ahora = new Date();
+      dibujarEncabezadoDocumentoApp(docPdf, { tipo: 'Presupuestos', numero: periodo, lineasDoc: [`Emitido: ${formatearFecha(ahora)} ${formatearHora(ahora)}`] });
+      autoTable(docPdf, {
+        startY: 46,
+        head: [['Número', 'Fecha', 'Cliente', 'Hecho por', 'Estado', 'Total']],
+        body: filas.map((x) => [x.numero, formatearFecha(x.fecha), x.cliente, x.usuario || '-', x.estado, formatearDinero(x.total)]),
+        foot: [[`${filas.length} ${filas.length === 1 ? 'presupuesto' : 'presupuestos'}`, '', '', '', '', formatearDinero(total)]],
+        showFoot: 'lastPage',
+        margin: { left: 14, right: 14 },
+        rowPageBreak: 'avoid',
+        styles: { fontSize: 8.5, cellPadding: 1.6 },
+        columnStyles: { 5: { halign: 'right' } },
+        didParseCell: (celda) => { if (celda.section !== 'body' && celda.column.index === 5) celda.cell.styles.halign = 'right'; }
+      });
+      guardarPdfConPreview(docPdf, `${nombre}.pdf`);
+    } catch (error) {
+      console.error('No se pudo exportar el listado de presupuestos', error);
+      await notificarSistema('No se pudo generar el archivo.', { tipo: 'error', titulo: 'Presupuestos' });
+    }
+  });
+
   const abrirPdfPresupuesto = (presupuesto) => {
     if (!presupuesto) return;
     setPresupuestoSeleccionado(presupuesto);
@@ -32636,13 +32894,23 @@ function obtenerCategoriaProducto(producto) {
   };
 
   const eliminarPresupuesto = async (id) => {
-    const confirmar = await confirmarSistema('¿Seguro que deseas eliminar este presupuesto permanentemente?', {
+    if (!usuarioTieneRolAdministrador(usuarioActual)) return;
+    const actual = (presupuestos || []).find((p) => p.id === id);
+    const venta = ventaPorPresupuesto.get(id);
+    const aviso = venta ? ` Ya se vendió (comprobante ${textoSeguroTrim(venta.detallesPago?.numeroComprobante, 'sin número')}): la venta no se borra.` : actual?.entregaRemitoR ? ' Tiene entregas con Remito R: los remitos no se borran, pero se pierde el control de lo que falta entregar.' : '';
+    const confirmar = await confirmarSistema(`Se elimina el presupuesto ${obtenerNumeroPresupuestoTexto(actual)} de ${textoSeguroTrim(actual?.clienteNombre, 'sin cliente')}.${aviso} No se puede deshacer.`, {
       tipo: 'danger',
       titulo: 'Eliminar presupuesto',
       textoAceptar: 'Sí, eliminar'
     });
     if (!confirmar) return;
-    await deleteDoc(doc(db, 'presupuestos', id));
+    try {
+      await deleteDoc(doc(db, 'presupuestos', id));
+    } catch (error) {
+      console.error('No se pudo eliminar el presupuesto', error);
+      await notificarSistema('No se pudo eliminar. Revisá la conexión e intentá de nuevo.', { tipo: 'error', titulo: 'Presupuestos' });
+      return;
+    }
     setModalActivo(null);
     setPresupuestoSeleccionado(null);
     return true;
@@ -36781,7 +37049,10 @@ function obtenerCategoriaProducto(producto) {
     return new File([blob], nombreArchivo, { type: 'application/pdf' });
   };
 
-  const enviarWhatsAppPresupuesto = async (p) => {
+  const enviarWhatsAppPresupuesto = async (original) => {
+    // El teléfono de la ficha del cliente manda sobre el que tenía al cotizar.
+    const p = original ? { ...original, whatsapp: textoSeguroTrim((clientes || []).find((c) => c.id === original.clienteId)?.whatsapp, original.whatsapp || '') } : null;
+    const marcarEnviado = () => { if (estadoRealPresupuesto(p) === 'borrador') cambiarEstadoPresupuesto(p.id, 'enviado'); };
     if (!p?.whatsapp) {
       await notificarSistema('Este cliente no tiene un número de WhatsApp registrado.', {
         tipo: 'warning',
@@ -36821,6 +37092,7 @@ function obtenerCategoriaProducto(producto) {
           text: texto,
           files: [archivoPdf]
         });
+        marcarEnviado();
         setModalActivo(null);
         return;
       } catch (error) {
@@ -36843,7 +37115,7 @@ function obtenerCategoriaProducto(producto) {
     }
 
     const url = construirUrlWhatsApp(numeroDestino, texto);
-    if (url) window.open(url, '_blank');
+    if (url) { window.open(url, '_blank'); marcarEnviado(); }
     setModalActivo(null);
   };
 
@@ -37062,9 +37334,12 @@ function obtenerCategoriaProducto(producto) {
       });
       if (!confirmar) return;
     }
-    await updateDoc(doc(db, 'presupuestos', id), { estado: nuevoEstado });
-    setModalActivo(null);
-    setPresupuestoSeleccionado(null);
+    try {
+      await updateDoc(doc(db, 'presupuestos', id), { estado: nuevoEstado, ...(nuevoEstado === 'enviado' ? { fechaEnviado: new Date().toISOString() } : {}) });
+    } catch (error) {
+      console.error('No se pudo cambiar el estado del presupuesto', error);
+      await notificarSistema('No se pudo cambiar el estado. Revisá la conexión e intentá de nuevo.', { tipo: 'error', titulo: 'Presupuestos' });
+    }
   };
 
   const obtenerImagenItemPresupuesto = (item) => {
@@ -37572,8 +37847,7 @@ function obtenerCategoriaProducto(producto) {
     { visible: puedeVerVendedores, vista: 'vendedores', etiqueta: 'Vendedores', Icono: UserCog, color: 'teal' },
     { visible: puedeVerClientes || puedeVerCuentasCorrientes, vista: 'clientes', etiqueta: 'Cuentas corrientes', Icono: CreditCard, color: 'purple' },
     { visible: puedeVerClientes || puedeVerCuentasCorrientes, vista: 'clientes_directorio', etiqueta: 'Clientes', Icono: Users, color: 'teal' },
-    { visible: puedeVerPresupuestos, vista: 'presupuestos', etiqueta: 'Presupuestos', Icono: FileText, color: 'teal' },
-    { visible: puedeUsarCombos, vista: 'combos', etiqueta: 'Presupuesto combo', Icono: FileText, color: 'indigo' },
+    { visible: puedeVerPresupuestos || puedeUsarCombos, vista: 'presupuestos', etiqueta: 'Presupuestos', Icono: FileText, color: 'teal' },
     { visible: puedeUsarFlyer, vista: 'flyer', etiqueta: 'Flyer', Icono: ImageIcon, color: 'fuchsia' },
     { visible: puedeVerInventario, vista: 'inventario', etiqueta: 'Inventario', Icono: Package, color: 'violet' },
     { visible: puedeVerStockBajo, vista: 'stock_bajo', etiqueta: 'Stock bajo', Icono: AlertCircle, color: 'rose' },
@@ -37591,7 +37865,7 @@ function obtenerCategoriaProducto(producto) {
   const opcionesNavegacionVisibles = opcionesNavegacion.filter((opcion) => opcion.visible);
   const obtenerRutaSidebar = (vistaRuta) => opcionesNavegacionVisibles.find((opcion) => opcion.vista === vistaRuta);
   const gruposSidebar = [
-    { id: 'ventas', etiqueta: 'Ventas', Icono: ShoppingCart, rutas: ['ventas', 'vendedores', 'caja', 'clientes', 'presupuestos', 'combos'] },
+    { id: 'ventas', etiqueta: 'Ventas', Icono: ShoppingCart, rutas: ['ventas', 'vendedores', 'caja', 'clientes', 'presupuestos'] },
     { id: 'inventario', etiqueta: 'Inventario', Icono: Package, rutas: ['inventario', 'stock_bajo', 'compras', 'variacion_precios', 'mod_masiva'] }
   ].map((grupo) => ({ ...grupo, hijos: grupo.rutas.map(obtenerRutaSidebar).filter(Boolean) })).filter((grupo) => grupo.hijos.length > 0);
   const entradasSidebarGestion = ['notificaciones', 'clientes_directorio', 'proveedores', 'flyer', 'comparativa_paralela', 'rastreo', 'buscador_avanzado'].map(obtenerRutaSidebar).filter(Boolean);
@@ -37703,6 +37977,11 @@ function obtenerCategoriaProducto(producto) {
   const hojaPresupuesto = modalActivo === 'imprimir_presupuesto' && presupuestoAImprimir && (
         <div className="print-modal-root fixed inset-0 bg-gray-100 z-50 overflow-y-auto flex justify-center py-10 print:p-0 print:bg-white custom-scrollbar" data-hoja={[presupuestoAImprimir.id, incluirImagenesPdf, incluirLogoMarcaPresupuestoPdf, Boolean(presupuestoAImprimir.soloPreciosPorItem)].join('|')}>
           
+          <div className="sf-pr-opciones print:hidden">
+            <label><input type="checkbox" checked={incluirImagenesPdf} onChange={(e) => setIncluirImagenesPdf(e.target.checked)} />Con fotos</label>
+            {incluirImagenesPdf && <label><input type="checkbox" checked={incluirLogoMarcaPresupuestoPdf} onChange={(e) => setIncluirLogoMarcaPresupuestoPdf(e.target.checked)} />Con logo de marca</label>}
+            <label><input type="checkbox" checked={Boolean(presupuestoAImprimir.soloPreciosPorItem)} onChange={(e) => setPresupuestoAImprimir((prev) => ({ ...prev, soloPreciosPorItem: e.target.checked }))} />Solo precios, sin cantidades ni total</label>
+          </div>
           <div className="fixed top-4 right-4 flex gap-2 print:hidden z-50">
             <button onClick={imprimirReporte} className="bg-orange-600 hover:bg-orange-700 text-white font-bold px-6 py-3 rounded-full shadow-lg flex items-center gap-2"><Printer size={20}/> Imprimir</button>
             <button onClick={descargarPdfVistaImpresion} disabled={descargandoPdfVistaImpresion} className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white font-bold px-6 py-3 rounded-full shadow-lg flex items-center gap-2"><Download size={20}/>{descargandoPdfVistaImpresion ? 'Generando...' : 'Descargar PDF'}</button>
@@ -38423,6 +38702,7 @@ function obtenerCategoriaProducto(producto) {
             eliminarCliente: eliminarClienteDirectorio,
             eliminarProducto,
             eliminarPresupuesto,
+            estadoPresupuesto: estadoRealPresupuesto,
             eliminarProveedor,
             eliminarPago: (id) => eliminarPagoProveedor((pagosProveedores || []).find((x) => x.id === id) || null),
             eliminarCompra: (id) => eliminarPedidoCompraGuardado((pedidosCompra || []).find((x) => x.id === id) || null),
@@ -41624,189 +41904,28 @@ function obtenerCategoriaProducto(producto) {
         )}
 
         {/* --- VISTA: PRESUPUESTOS (Solo Admin) --- */}
-        {puedeVerPresupuestos && vista === 'presupuestos' && (
-          <div className="sf-module-budgets sf-trk sf-bud h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
-            <div className="sf-trk-bar sf-screen-header shrink-0">
-              <div className="sf-trk-title"><span className="sf-trk-ico"><ClipboardList size={16} /></span><h2>Presupuestos / Cotizaciones</h2></div>
-              <div className="sf-bud-tools">
-                <div className="sf-rep-tabs">
-                  <button type="button" onClick={() => setPresupuestosSubvista('listado')} className={presupuestosSubvista === 'listado' ? 'bg-white' : ''}>Listado</button>
-                  <button type="button" onClick={() => setPresupuestosSubvista('pendientes_entrega')} className={presupuestosSubvista === 'pendientes_entrega' ? 'bg-white' : ''}>Entrega parcial ({presupuestosPendientesEntrega.length})</button>
-                </div>
-                <div className="sf-trk-search">
-                  <Search size={15} />
-                  <input
-                    type="text"
-                    value={busquedaPresupuestos}
-                    onChange={(e) => setBusquedaPresupuestos(e.target.value)}
-                    placeholder="Buscar por número, cliente, producto o nota"
-                  />
-                  {busquedaPresupuestos.trim() && <button type="button" className="sf-trk-clear" onClick={() => setBusquedaPresupuestos('')} aria-label="Limpiar búsqueda"><X size={14} /></button>}
-                </div>
-                <button type="button" className="sf-bud-new" onClick={() => { setFormPresupuesto(crearFormularioPresupuestoVacio()); setModalActivo('nuevo_presupuesto'); }}><FilePlus2 size={15} /> Nuevo presupuesto</button>
-              </div>
-            </div>
-
-            {presupuestosSubvista === 'pendientes_entrega' ? (
-              <div className="sf-trk-panel flex flex-1 min-h-0 flex-col overflow-hidden">
-                <div className="sf-trk-panel-head shrink-0">
-                  <h3>Pendientes de entrega</h3>
-                  <span>{presupuestosPendientesEntrega.length}</span>
-                  <em className="sf-bud-hint">Presupuestos con cantidades entregadas parcialmente</em>
-                </div>
-                {presupuestosPendientesEntrega.length === 0 ? (
-                  <div className="sf-trk-empty"><CheckCircle size={26} /><p>No hay entregas parciales.</p></div>
-                ) : (
-                  <div className="sf-budget-list sf-trk-scroll flex-1 min-h-0 overflow-auto">
-                    <table className="sf-trk-table">
-                      <thead>
-                        <tr>
-                          <th>N°</th><th>Cliente</th><th>Fecha</th><th className="sf-r">Unidades pend.</th><th>Detalle pendiente</th><th className="sf-r"></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {presupuestosPendientesEntrega.map(({ presupuesto, entrega }) => (
-                          <tr
-                            key={`pendiente-entrega-${presupuesto.id}`}
-                            className="sf-trk-row"
-                          >
-                            <td className="sf-nowrap sf-muted">{obtenerNumeroPresupuestoTexto(presupuesto)}</td>
-                            <td className="sf-trk-main"><span title={presupuesto.clienteNombre}>{presupuesto.clienteNombre}</span></td>
-                            <td className="sf-nowrap">{formatearFecha(presupuesto.fecha)}</td>
-                            <td className="sf-r sf-trk-amount">{formatearCantidad(entrega.totalPendiente)}</td>
-                            <td>
-                              <div className="sf-bud-chips">
-                                {entrega.pendientes.slice(0, 3).map((item) => (
-                                  <span key={`pend-chip-${presupuesto.id}-${item.id}`} className="sf-bud-chip" title={item.descripcion}>
-                                    {item.descripcion}: {formatearCantidad(item.pendienteEntrega)} {item.unidad || 'unid'}
-                                  </span>
-                                ))}
-                                {entrega.pendientes.length > 3 && <span className="sf-bud-more">+{entrega.pendientes.length - 3}</span>}
-                              </div>
-                            </td>
-                            <td className="sf-r sf-bud-actions">
-<div className="sf-row-actions">
-                              <span hidden className="sf-solo-menu"><button type="button" onClick={() => { setPresupuestoSeleccionado(presupuesto); setIncluirImagenesPdf(false); setIncluirLogoMarcaPresupuestoPdf(true); setSoloPreciosPorItemPresupuestoPdf(false); setModalActivo('opciones_presupuesto'); }}>Ver opciones</button><button type="button" onClick={() => abrirPedidoCompraDesdePresupuesto(presupuesto)}>Convertir en pedido</button><button type="button" onClick={() => abrirRemitoRDesdePresupuesto(presupuesto, presupuesto?.estado === 'pendiente_entrega')}>Generar Remito R</button></span>
-                              <button type="button" className="sf-icon-btn" onClick={() => setPendienteEntregaPreview({ presupuesto, entrega })} title="Ver faltante"><Eye size={15} /></button>
-                              <button type="button" className="sf-icon-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfEntregaParcialPresupuesto(presupuesto, entrega))} title="Descargar PDF de entrega parcial"><Download size={15} /></button>
-                              <button
-                                type="button"
-                                className="sf-icon-btn"
-                                title="Ir a cuenta del cliente"
-                                onClick={() => {
-                                  const clienteRelacionado = (presupuesto?.clienteId
-                                    ? clientes.find((c) => c.id === presupuesto.clienteId)
-                                    : null) || clientes.find((c) => (
-                                    normalizarTextoBusqueda(c?.nombre || '') === normalizarTextoBusqueda(presupuesto?.clienteNombre || '')
-                                  ));
-                                  if (!clienteRelacionado) {
-                                    notificarSistema('No encontramos el cliente relacionado para abrir su cuenta corriente.', {
-                                      tipo: 'warning',
-                                      titulo: 'Cliente no disponible'
-                                    });
-                                    return;
-                                  }
-                                  abrirDetalleCliente(clienteRelacionado);
-                                }}
-                              ><Users size={15} /></button>
-                              <button type="button" className="sf-bud-primary-sm" onClick={() => abrirRemitoRDesdePresupuesto(presupuesto, true)}>Terminar entrega</button>
-                            </div>
-</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <>
-                <div className="sf-trk-kpis sf-bud-kpis shrink-0">
-                  {[
-                    { clave: 'todos', etiqueta: 'Todos' },
-                    { clave: 'borrador', etiqueta: 'Borradores' },
-                    { clave: 'enviado', etiqueta: 'Enviados' },
-                    { clave: 'aprobado', etiqueta: 'Aprobados' },
-                    { clave: 'rechazado', etiqueta: 'Rechazados' }
-                  ].map((tarjeta) => (
-                    <button key={`bud-kpi-${tarjeta.clave}`} type="button" aria-pressed={filtroEstadoPresupuestos === tarjeta.clave} onClick={() => setFiltroEstadoPresupuestos(tarjeta.clave)} className={`sf-trk-kpi ${filtroEstadoPresupuestos === tarjeta.clave ? 'is-active' : ''}`}>
-                      <span>{tarjeta.etiqueta}</span>
-                      <strong>{formatearDinero(resumenEstadosPresupuestos[tarjeta.clave].importe)}</strong>
-                      <em>{resumenEstadosPresupuestos[tarjeta.clave].cantidad} presupuesto(s)</em>
-                    </button>
-                  ))}
-                </div>
-
-                <div className="sf-trk-panel flex flex-1 min-h-0 flex-col overflow-hidden">
-                  <div className="sf-trk-panel-head shrink-0">
-                    <h3>Listado de presupuestos</h3>
-                    <span>{presupuestosVisualizados.length}</span>
-                  </div>
-                  {presupuestos.length === 0 ? (
-                    <div className="sf-trk-empty"><ClipboardList size={26} /><p>No hay presupuestos.</p></div>
-                  ) : presupuestosVisualizados.length === 0 ? (
-                    <div className="sf-trk-empty"><Search size={26} /><p>No se encontraron presupuestos con ese criterio.</p></div>
-                  ) : (
-                    <div className="sf-budget-list sf-trk-scroll flex-1 min-h-0 overflow-auto">
-                      <table className="sf-trk-table">
-                        <thead>
-                          <tr>
-                            <th>N°</th><th>Cliente</th><th>Fecha</th><th className="sf-r">Ítems</th><th>Estado</th><th className="sf-r">Total</th>{esAdminActual && <th className="sf-r">Ganancia</th>}<th className="sf-r"></th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {presupuestosVisualizados.map((p) => {
-                            const claseEstado = claseEstadoPresupuesto(p.estado);
-                            const resumenGanancia = resumenGananciaPresupuestosMap[p.id] || { ganancia: 0, margen: 0 };
-                            const visible = Boolean(presupuestosGananciaVisible[p.id]);
-                            return (
-                              <tr
-                                key={p.id}
-                                className="sf-trk-row"
-                                onClick={() => { setPresupuestoSeleccionado(p); setIncluirImagenesPdf(false); setIncluirLogoMarcaPresupuestoPdf(true); setSoloPreciosPorItemPresupuestoPdf(false); setModalActivo('opciones_presupuesto'); }}
-                              >
-                                <td className="sf-nowrap sf-muted">{obtenerNumeroPresupuestoTexto(p)}</td>
-                                <td className="sf-trk-main"><span title={p.clienteNombre}>{p.clienteNombre}</span></td>
-                                <td className="sf-nowrap">{formatearFecha(p.fecha)}</td>
-                                <td className="sf-r sf-muted">{Array.isArray(p.items) ? p.items.length : 0}</td>
-                                <td><span className={`sf-bud-state is-${claseEstado}`}>{etiquetaEstadoPresupuesto(p.estado)}</span></td>
-                                <td className="sf-r sf-trk-amount">{formatearDinero(p.total)}</td>
-                                {esAdminActual && (
-                                  <td className="sf-r sf-nowrap">
-<div className="sf-row-actions">
-                                    <span className={`sf-bud-profit ${resumenGanancia.ganancia < 0 ? 'is-neg' : ''}`}>
-                                      {visible ? `${formatearDinero(resumenGanancia.ganancia)} (${resumenGanancia.margen.toFixed(1)}%)` : '••••'}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      className="sf-icon-btn"
-                                      onClick={(e) => { e.stopPropagation(); setPresupuestosGananciaVisible((prev) => ({ ...prev, [p.id]: !prev[p.id] })); }}
-                                      title={visible ? 'Ocultar ganancia' : 'Mostrar ganancia'}
-                                    >
-                                      {visible ? <EyeOff size={15} /> : <Eye size={15} />}
-                                    </button>
-                                  </div>
-</td>
-                                )}
-                                <td className="sf-r sf-bud-actions" onClick={(e) => e.stopPropagation()}>
-<div className="sf-row-actions">
-                                  <span hidden className="sf-solo-menu"><button type="button" onClick={() => { setPresupuestoSeleccionado(p); setIncluirImagenesPdf(false); setIncluirLogoMarcaPresupuestoPdf(true); setSoloPreciosPorItemPresupuestoPdf(false); setModalActivo('opciones_presupuesto'); }}>Ver opciones</button><button type="button" onClick={() => abrirPedidoCompraDesdePresupuesto(p)}>Convertir en pedido</button><button type="button" onClick={() => abrirRemitoRDesdePresupuesto(p, p?.estado === 'pendiente_entrega')}>Generar Remito R</button></span>
-                              <button type="button" className="sf-icon-btn" onClick={() => abrirEdicionPresupuesto(p)} title="Editar presupuesto"><Edit2 size={15} /></button>
-                                  <button type="button" className="sf-icon-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => abrirPdfPresupuesto(p))} title="Ver PDF"><Printer size={15} /></button>
-                                  <button type="button" className="sf-icon-btn sf-icon-btn-danger" onClick={() => eliminarPresupuesto(p.id)} title="Eliminar presupuesto"><Trash2 size={15} /></button>
-                                </div>
-</td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
+        {(puedeVerPresupuestos || puedeUsarCombos) && vista === 'presupuestos' && !(comboEditorActivo && puedeUsarCombos && (presupuestosSubvista === 'combos' || !puedeVerPresupuestos)) && (
+          <PanelPresupuestos
+            pestana={presupuestosSubvista}
+            onPestana={setPresupuestosSubvista}
+            presupuestos={presupuestos}
+            combos={combos}
+            entregas={presupuestosPendientesEntrega}
+            ventas={ventaPorPresupuesto}
+            ganancias={resumenGananciaPresupuestosMap}
+            gananciasCombo={resumenGananciaCombosMap}
+            puedePresupuestos={puedeVerPresupuestos}
+            puedeCombos={puedeUsarCombos}
+            puedeVender={puedeVerVentas}
+            esAdmin={esAdminActual}
+            acciones={{
+              estado: estadoRealPresupuesto, numero: obtenerNumeroPresupuestoTexto, exportar: exportarPresupuestos,
+              nuevo: () => nuevoPresupuestoCon(), ver: verPresupuesto, editar: abrirEdicionPresupuesto, duplicar: duplicarPresupuesto, pdf: abrirPdfPresupuesto, whatsapp: enviarWhatsAppPresupuesto,
+              vender: (p) => abrirVentaDesdePresupuesto(p), verVenta: (mov) => abrirPreviewVentaDocumento(mov), remitoR: (p) => abrirRemitoRDesdePresupuesto(p, p?.estado === 'pendiente_entrega'), cambiarEstado: cambiarEstadoPresupuesto, eliminar: eliminarPresupuesto,
+              nuevoCombo: iniciarNuevoCombo, editarCombo: abrirComboGuardadoEnEditor, duplicarCombo, pdfCombo: (combo) => ejecutarConCarga('Generando PDF…', () => abrirComboGuardadoParaPdf(combo)), comboAPresupuesto, venderCombo: abrirVentaDesdeCombo, eliminarCombo,
+              terminarEntrega: (p) => abrirRemitoRDesdePresupuesto(p, true), verFaltante: (presupuesto, entrega) => setPendienteEntregaPreview({ presupuesto, entrega }), pdfFaltante: (p, entrega) => ejecutarConCarga('Generando PDF…', () => descargarPdfEntregaParcialPresupuesto(p, entrega)), cuentaCliente: cuentaClientePresupuesto
+            }}
+          />
         )}
 
         {/* --- VISTA: FLYER STUDIO --- */}
@@ -41826,24 +41945,13 @@ function obtenerCategoriaProducto(producto) {
 
         
 
-        {/* --- VISTA: COMBOS (Admin + Cajero con permiso) --- */}
-        {vista === 'combos' && puedeUsarCombos && (
+        {/* --- EDITOR DE COMBOS (pestaña de Presupuestos) --- */}
+        {vista === 'presupuestos' && puedeUsarCombos && comboEditorActivo && (presupuestosSubvista === 'combos' || !puedeVerPresupuestos) && (
           <div className="sf-module-combos sf-trk sf-bud sf-cmb h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
             <div className="sf-trk-bar sf-screen-header shrink-0">
-              <div className="sf-trk-title"><span className="sf-trk-ico"><FileText size={16} /></span><h2>Presupuesto Combo{comboEditorActivo ? (comboEditandoId ? ' · Editando' : ' · Nuevo') : ''}</h2></div>
-              {!comboEditorActivo ? (
-                <div className="sf-bud-tools">
-                  <div className="sf-trk-search">
-                    <Search size={15} />
-                    <input type="text" placeholder="Buscar combo por título" value={busquedaCombosGuardados} onChange={(e) => setBusquedaCombosGuardados(e.target.value)} />
-                    {busquedaCombosGuardados.trim() && <button type="button" className="sf-trk-clear" onClick={() => setBusquedaCombosGuardados('')} aria-label="Limpiar búsqueda"><X size={14} /></button>}
-                  </div>
-                  <button type="button" className="sf-bud-new" onClick={iniciarNuevoCombo}><FilePlus2 size={15} /> Crear combo</button>
-                </div>
-              ) : null}
+              <div className="sf-trk-title"><span className="sf-trk-ico"><FileText size={16} /></span><h2>{comboEditandoId ? 'Editar combo' : 'Nuevo combo'}</h2></div>
             </div>
 
-            {comboEditorActivo ? (
               <form className="sf-bq sf-cmb-page flex-1 min-h-0 overflow-auto" onSubmit={(e) => { e.preventDefault(); guardarCombo(); }}>
                 <div className="sf-bq-top sf-cmb-top">
                   <div className="sf-bq-field">
@@ -41875,9 +41983,9 @@ function obtenerCategoriaProducto(producto) {
                     ) : productosComboSeleccionados.map((p) => (
                       <div key={p.id} className="sf-bq-row sf-cmb-cols">
                         <span className="sf-cmb-thumb">{p.imagen ? <img src={p.imagen} alt="" /> : <ImageIcon size={14} />}</span>
-                        <span className="sf-cmb-name"><strong title={p.descripcion}>{p.descripcion}</strong>{p.detalles && <em title={p.detalles}>{p.detalles}</em>}</span>
-                        <input className="sf-r" type="text" inputMode="decimal" value={comboCantidades[p.id] ?? p.cantidadCombo} onChange={(e) => actualizarCantidadCombo(p.id, e.target.value.replace(',', '.'))} aria-label="Cantidad" />
-                        <input className="sf-r" type="text" inputMode="decimal" value={comboPrecios[p.id] ?? p.precioCombo} onChange={(e) => actualizarPrecioCombo(p.id, e.target.value.replace(',', '.'))} aria-label="Precio unitario" />
+                        <span className="sf-cmb-name"><strong title={p.descripcion}>{p.descripcion}</strong>{p.sinProducto && <em>Ya no está en el inventario</em>}{p.detalles && <em title={p.detalles}>{p.detalles}</em>}</span>
+                        <NumeroPuntoVenta className="sf-r" valor={comboCantidades[p.id] ?? p.cantidadCombo} unidad={p.unidad} onCambio={(v) => actualizarCantidadCombo(p.id, v)} aria-label="Cantidad" />
+                        <NumeroPuntoVenta className="sf-r" valor={comboPrecios[p.id] ?? p.precioCombo} onCambio={(v) => actualizarPrecioCombo(p.id, v)} aria-label="Precio unitario" />
                         <strong className="sf-bq-c-total">{formatearDinero((parseNumeroPresupuesto(comboPrecios[p.id] ?? p.precioCombo)) * (parseNumeroBasico(comboCantidades[p.id] ?? p.cantidadCombo) || 1))}</strong>
                         <button type="button" className="sf-icon-btn sf-icon-btn-danger" onClick={() => toggleProductoCombo(p.id)} title="Quitar del combo"><Trash2 size={15} /></button>
                       </div>
@@ -41905,65 +42013,6 @@ function obtenerCategoriaProducto(producto) {
                   <button type="submit" className="sf-bud-new" disabled={guardandoCombo}><Save size={15} /> {guardandoCombo ? 'Guardando…' : (comboEditandoId ? 'Actualizar combo' : 'Guardar combo')}</button>
                 </div>
               </form>
-            ) : (
-              <div className="sf-trk-panel flex flex-1 min-h-0 flex-col overflow-hidden">
-                <div className="sf-trk-panel-head shrink-0">
-                  <h3>Combos guardados</h3>
-                  <span>{combosVisualizados.length}</span>
-                  <em className="sf-bud-hint">Abrí, modificá y reutilizá tus combos</em>
-                </div>
-                {combosVisualizados.length === 0 ? (
-                  <div className="sf-trk-empty"><FileText size={26} /><p>{combos.length ? 'No hay coincidencias para esa búsqueda.' : 'Aún no hay combos guardados.'}</p></div>
-                ) : (
-                  <div className="sf-trk-scroll flex-1 min-h-0 overflow-auto">
-                    <table className="sf-trk-table">
-                      <thead>
-                        <tr>
-                          <th>Título</th><th>Actualizado</th><th className="sf-r">Ítems</th><th>Precio en PDF</th><th className="sf-r">Total</th>{esAdminActual && <th className="sf-r">Ganancia</th>}<th className="sf-r"></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {combosVisualizados.map((combo) => {
-                          const resumenGanancia = resumenGananciaCombosMap[combo.id] || { ganancia: 0, margen: 0 };
-                          const visible = Boolean(combosGananciaVisible[combo.id]);
-                          return (
-                            <tr key={combo.id} className="sf-trk-row" onClick={() => abrirComboGuardadoEnEditor(combo)}>
-                              <td className="sf-trk-main"><span title={combo.titulo}>{combo.titulo || 'Combo Especial'}</span></td>
-                              <td className="sf-nowrap sf-muted">{formatearFecha(combo.fechaActualizacion || combo.fechaCreacion || Date.now())}</td>
-                              <td className="sf-r sf-muted">{Array.isArray(combo.items) ? combo.items.length : 0}</td>
-                              <td onClick={(e) => e.stopPropagation()}>
-                                <button type="button" onClick={() => mostrarDetalleModoPrecioCombo(combo)} className={`sf-bud-state sf-bud-state-btn ${combo.mostrarPrecioPorItem !== false ? 'is-enviado' : 'is-borrador'}`} title="Ver detalle del modo de precio">
-                                  {combo.mostrarPrecioPorItem !== false ? 'Por ítem' : 'Solo total'}
-                                </button>
-                              </td>
-                              <td className="sf-r sf-trk-amount">{formatearDinero(Number(combo.total || 0) || (Array.isArray(combo.items) ? combo.items.reduce((acc, item) => acc + ((parseNumeroPresupuesto(item?.precio) || 0) * (parseNumeroPresupuesto(item?.cantidad) || 1)), 0) : 0))}</td>
-                              {esAdminActual && (
-                                <td className="sf-r sf-nowrap" onClick={(e) => e.stopPropagation()}>
-<div className="sf-row-actions">
-                                  <span className={`sf-bud-profit ${resumenGanancia.ganancia < 0 ? 'is-neg' : ''}`}>{visible ? `${formatearDinero(resumenGanancia.ganancia)} (${resumenGanancia.margen.toFixed(1)}%)` : '••••'}</span>
-                                  <button type="button" className="sf-icon-btn" onClick={() => setCombosGananciaVisible((prev) => ({ ...prev, [combo.id]: !prev[combo.id] }))} title={visible ? 'Ocultar ganancia' : 'Mostrar ganancia'}>{visible ? <EyeOff size={15} /> : <Eye size={15} />}</button>
-                                  <button type="button" className="sf-icon-btn" onClick={() => mostrarDetalleGananciaCombo(combo)} title="Ver detalle de la ganancia"><AlertCircle size={15} /></button>
-                                </div>
-</td>
-                              )}
-                              <td className="sf-r sf-bud-actions" onClick={(e) => e.stopPropagation()}>
-<div className="sf-row-actions">
-                                <span hidden className="sf-solo-menu"><button type="button" onClick={() => abrirVentaDesdeCombo(combo)}>Convertir en venta</button></span>
-                                <button type="button" className="sf-icon-btn" onClick={() => abrirComboGuardadoEnEditor(combo)} title="Editar combo"><Edit2 size={15} /></button>
-                                <button type="button" className="sf-icon-btn" onClick={() => duplicarCombo(combo)} title="Duplicar combo"><Copy size={15} /></button>
-                                <button type="button" className="sf-icon-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => abrirComboGuardadoParaPdf(combo))} title="Ver PDF"><Printer size={15} /></button>
-                                <button type="button" className="sf-icon-btn sf-icon-btn-danger" onClick={() => eliminarCombo(combo.id)} title="Eliminar combo"><Trash2 size={15} /></button>
-                              </div>
-</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         )}
 
@@ -47571,110 +47620,27 @@ function obtenerCategoriaProducto(producto) {
       )}
 
       {/* MODAL: OPCIONES DE PRESUPUESTO (AL HACER CLIC EN LA LISTA) */}
-      {modalActivo === 'opciones_presupuesto' && presupuestoSeleccionado && (
-        <Modal titulo="Opciones de Presupuesto" onClose={() => { setModalActivo(null); setPresupuestoSeleccionado(null); setIncluirImagenesPdf(false); setIncluirLogoMarcaPresupuestoPdf(true); setSoloPreciosPorItemPresupuestoPdf(false); }} customWidth="max-w-sm">
-           <div className="text-center mb-6 bg-slate-50 border border-slate-100 rounded-2xl py-4 px-3">
-              <p className="text-[11px] font-black text-slate-500 uppercase tracking-wider mb-1">Cliente / Empresa</p>
-              <p className="text-lg font-black text-slate-900 leading-tight">{presupuestoSeleccionado.clienteNombre}</p>
-              <p className="text-2xl font-black text-teal-600 mt-1">{formatearDinero(presupuestoSeleccionado.total)}</p>
-           </div>
-
-           <div className="space-y-4">
-              <div>
-                <p className="text-[11px] font-black text-slate-500 uppercase tracking-wider mb-2">Cambiar estado</p>
-                <div className="grid grid-cols-2 gap-2">
-                  <button onClick={() => cambiarEstadoPresupuesto(presupuestoSeleccionado.id, 'aprobado')} className="h-9 inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-black text-[11px] uppercase tracking-wider transition-colors"><CheckCircle size={14}/> Aprobado</button>
-                  <button onClick={() => cambiarEstadoPresupuesto(presupuestoSeleccionado.id, 'rechazado')} className="h-9 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 font-black text-[11px] uppercase tracking-wider transition-colors"><XCircle size={14}/> Rechazado</button>
-                  <button onClick={() => cambiarEstadoPresupuesto(presupuestoSeleccionado.id, 'enviado')} className="col-span-2 h-9 inline-flex items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 font-black text-[11px] uppercase tracking-wider transition-colors">Marcar como enviado</button>
-                </div>
-              </div>
-
-              <div className="border-t border-slate-100 pt-4 space-y-1.5">
-                {esAdminActual && <button
-                  onClick={() => abrirAnalizadorCostosPresupuesto(presupuestoSeleccionado)}
-                  className="w-full flex items-center gap-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2.5 transition-colors text-left"
-                >
-                  <span className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center bg-slate-100 text-slate-600"><BarChart2 size={16}/></span>
-                  <span className="font-black text-[11px] uppercase tracking-wider text-slate-700">Analizar costos</span>
-                </button>}
-                <button
-                  onClick={() => abrirVentaDesdePresupuesto(presupuestoSeleccionado)}
-                  className="w-full flex items-center gap-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2.5 transition-colors text-left"
-                >
-                  <span className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center bg-teal-50 text-teal-600"><Wallet size={16}/></span>
-                  <span className="font-black text-[11px] uppercase tracking-wider text-slate-700">Convertir en venta</span>
-                </button>
-                <button
-                  onClick={() => abrirPedidoCompraDesdePresupuesto(presupuestoSeleccionado)}
-                  className="w-full flex items-center gap-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2.5 transition-colors text-left"
-                >
-                  <span className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center bg-teal-50 text-teal-600"><FileSpreadsheet size={16}/></span>
-                  <span className="font-black text-[11px] uppercase tracking-wider text-slate-700">Convertir en pedido</span>
-                </button>
-                <button
-                  onClick={() => abrirRemitoRDesdePresupuesto(presupuestoSeleccionado, false)}
-                  className="w-full flex items-center gap-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2.5 transition-colors text-left"
-                >
-                  <span className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center bg-amber-50 text-amber-600"><FileText size={16}/></span>
-                  <span className="font-black text-[11px] uppercase tracking-wider text-slate-700">Generar remito R</span>
-                </button>
-                <button
-                  onClick={() => ejecutarConCarga('Preparando la descarga…', () => descargarPedidosProveedorPresupuesto(presupuestoSeleccionado))}
-                  className="w-full flex items-center gap-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2.5 transition-colors text-left"
-                >
-                  <span className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-50 text-indigo-600"><Download size={16}/></span>
-                  <span className="font-black text-[11px] uppercase tracking-wider text-slate-700">Pedidos por proveedor</span>
-                </button>
-                <button
-                  onClick={() => enviarWhatsAppPresupuesto(presupuestoSeleccionado)}
-                  className="w-full flex items-center gap-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2.5 transition-colors text-left"
-                >
-                  <span className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center bg-emerald-50 text-emerald-600"><Send size={16}/></span>
-                  <span className="font-black text-[11px] uppercase tracking-wider text-slate-700">Enviar por WhatsApp</span>
-                </button>
-                <label className="w-full flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 cursor-pointer">
-                  <input type="checkbox" checked={incluirImagenesPdf} onChange={(e) => setIncluirImagenesPdf(e.target.checked)} className="w-4 h-4 text-slate-700 rounded border-slate-300 focus:ring-slate-500" />
-                  <span className="text-[11px] font-black text-slate-600 uppercase tracking-wide">Incluir imágenes de productos en PDF</span>
-                </label>
-                {incluirImagenesPdf && (
-                  <label className="w-full flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 cursor-pointer">
-                    <input type="checkbox" checked={incluirLogoMarcaPresupuestoPdf} onChange={(e) => setIncluirLogoMarcaPresupuestoPdf(e.target.checked)} className="w-4 h-4 text-amber-600 rounded border-amber-300 focus:ring-amber-500" />
-                    <span className="text-[11px] font-black text-amber-800 uppercase tracking-wide">Incluir logo de marca sobre la foto</span>
-                  </label>
-                )}
-                <label className="w-full flex items-center gap-2 bg-teal-50 border border-teal-200 rounded-lg px-3 py-2 cursor-pointer">
-                  <input type="checkbox" checked={soloPreciosPorItemPresupuestoPdf} onChange={(e) => setSoloPreciosPorItemPresupuestoPdf(e.target.checked)} className="w-4 h-4 text-teal-600 rounded border-teal-300 focus:ring-teal-500" />
-                  <span className="text-[11px] font-black text-teal-800 uppercase tracking-wide">Mostrar solo precios por item</span>
-                </label>
-                <button onClick={() => {
-                  setPresupuestoAImprimir({
-                    ...presupuestoSeleccionado,
-                    empresaNombre: textoSeguroTrim(presupuestoSeleccionado?.empresaNombre, textoSeguroTrim(configuracion?.nombre, NOMBRE_EMPRESA_FALLBACK)),
-                    empresaLogo: textoSeguroTrim(presupuestoSeleccionado?.empresaLogo, textoSeguroTrim(logoEmpresaRender, textoSeguroTrim(configuracion?.logo, ''))),
-                    soloPreciosPorItem: Boolean(soloPreciosPorItemPresupuestoPdf)
-                  });
-                  setModalActivo('imprimir_presupuesto');
-                }} className="w-full inline-flex items-center justify-center gap-2 h-10 rounded-lg bg-slate-800 hover:bg-black text-white font-black text-[12px] uppercase tracking-wider transition-colors"><Printer size={16}/> Ver PDF / imprimir</button>
-              </div>
-
-              <div className="border-t border-slate-100 pt-4 flex gap-2">
-                <button onClick={() => {
-                  setFormPresupuesto({
-                    ...presupuestoSeleccionado,
-                    esNuevoCliente: false,
-                    busquedaCliente: presupuestoSeleccionado.clienteNombre || '',
-                    descuentoGeneral: presupuestoSeleccionado.descuentoGeneral ?? '',
-                    aplicaFleteCosto: Boolean(presupuestoSeleccionado.aplicaFleteCosto),
-                    fletePorcentaje: presupuestoSeleccionado.fletePorcentaje ?? '',
-                    items: (presupuestoSeleccionado.items || []).map((item) => ({ ...item, descuento: item?.descuento ?? 0 }))
-                  });
-                  setModalActivo('nuevo_presupuesto');
-                }} className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 font-black text-[11px] uppercase tracking-wider transition-colors"><Edit2 size={14}/> Editar</button>
-                <button onClick={() => eliminarPresupuesto(presupuestoSeleccionado.id)} className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50 font-black text-[11px] uppercase tracking-wider transition-colors"><Trash2 size={14}/> Borrar</button>
-              </div>
-           </div>
-        </Modal>
-      )}
+      {modalActivo === 'opciones_presupuesto' && presupuestoSeleccionado && (() => {
+        const p = (presupuestos || []).find((x) => x.id === presupuestoSeleccionado.id) || presupuestoSeleccionado;
+        return (
+          <Modal titulo={`Presupuesto ${obtenerNumeroPresupuestoTexto(p)}`} onClose={() => { setModalActivo(null); setPresupuestoSeleccionado(null); }} customWidth="max-w-4xl" modalVariant="sf-sin-aviso">
+            <FichaPresupuesto
+              p={p}
+              estado={estadoRealPresupuesto(p)}
+              venta={ventaPorPresupuesto.get(p.id)}
+              resumen={calcularResumenPresupuesto(p.items || [], p.descuentoGeneral)}
+              ganancia={resumenGananciaPresupuestosMap[p.id]}
+              esAdmin={esAdminActual}
+              puedeVender={puedeVerVentas}
+              acciones={{
+                cambiarEstado: cambiarEstadoPresupuesto, duplicar: duplicarPresupuesto, remitoR: (x) => abrirRemitoRDesdePresupuesto(x, x?.estado === 'pendiente_entrega'), pedido: abrirPedidoCompraDesdePresupuesto,
+                pedidosProveedor: (x) => ejecutarConCarga('Preparando la descarga…', () => descargarPedidosProveedorPresupuesto(x)), costos: abrirAnalizadorCostosPresupuesto, eliminar: eliminarPresupuesto,
+                whatsapp: enviarWhatsAppPresupuesto, pdf: abrirPdfPresupuesto, editar: abrirEdicionPresupuesto, vender: (x) => abrirVentaDesdePresupuesto(x), verVenta: (mov) => abrirPreviewVentaDocumento(mov)
+              }}
+            />
+          </Modal>
+        );
+      })()}
 
       {modalActivo === 'analizador_costos_presupuesto' && analizadorCostosPresupuesto && (
         <Modal
@@ -47893,7 +47859,7 @@ function obtenerCategoriaProducto(producto) {
               </div>
               <div className="sf-bq-field sf-bq-disc">
                 <label>Descuento general (%)</label>
-                <input type="text" inputMode="decimal" value={formPresupuesto.descuentoGeneral || ''} onChange={(e) => setFormPresupuesto({ ...formPresupuesto, descuentoGeneral: e.target.value.replace(',', '.') })} placeholder="0" />
+                <NumeroPuntoVenta unidad="kg" maximo={100} valor={Number(formPresupuesto.descuentoGeneral) ? formPresupuesto.descuentoGeneral : ''} onCambio={(v) => setFormPresupuesto({ ...formPresupuesto, descuentoGeneral: v })} placeholder="0" />
                 <small>Descuento actual: -{formatearDinero(resumenPresupuestoActual.descuentoGeneralMonto)}</small>
               </div>
               {esAdminActual && (
@@ -47901,7 +47867,7 @@ function obtenerCategoriaProducto(producto) {
                   <label>Flete interno al costo (%)</label>
                   <div className="sf-bq-flete-row">
                     <label className="sf-bq-switch"><input type="checkbox" checked={Boolean(formPresupuesto.aplicaFleteCosto)} onChange={(e) => setFormPresupuesto({ ...formPresupuesto, aplicaFleteCosto: e.target.checked })} /><span>Aplicar</span></label>
-                    <input type="text" inputMode="decimal" disabled={!formPresupuesto.aplicaFleteCosto} value={formPresupuesto.fletePorcentaje || ''} onChange={(e) => setFormPresupuesto({ ...formPresupuesto, fletePorcentaje: e.target.value.replace(',', '.') })} placeholder="0" />
+                    <NumeroPuntoVenta unidad="kg" disabled={!formPresupuesto.aplicaFleteCosto} valor={Number(formPresupuesto.fletePorcentaje) ? formPresupuesto.fletePorcentaje : ''} onCambio={(v) => setFormPresupuesto({ ...formPresupuesto, fletePorcentaje: v })} placeholder="0" />
                   </div>
                   <small>Solo afecta tu costo y ganancia, no el precio del cliente.</small>
                 </div>
@@ -47967,12 +47933,12 @@ function obtenerCategoriaProducto(producto) {
                     <button type="button" className="sf-icon-btn sf-bq-c-stock" onClick={() => { setItemIndexParaStock(index); setItemIdPuntoVentaParaStock(''); setProductosStockSeleccionados([]); setBusquedaStockModal(''); setModalActivo('seleccionar_stock'); }} title="Buscar en stock"><Search size={15} /></button>
                     <input className="sf-bq-c-cod" type="text" placeholder="Cód." value={item.codigo} onChange={(e) => handleItemChange(index, 'codigo', e.target.value)} onKeyDown={(e) => { if (e.key !== 'Enter') return; e.preventDefault(); aplicarProductoInventarioEnItemPresupuesto(index, e.currentTarget.value); }} />
                     <input className="sf-bq-c-desc" type="text" required placeholder="Detalle del producto" value={item.descripcion} onChange={(e) => handleItemChange(index, 'descripcion', e.target.value)} />
-                    <input className="sf-bq-c-cant sf-r" type="text" inputMode="decimal" required value={item.cantidad} onChange={(e) => handleItemChange(index, 'cantidad', e.target.value.replace(',', '.'))} aria-label="Cantidad" />
+                    <NumeroPuntoVenta className="sf-bq-c-cant sf-r" required valor={item.cantidad} unidad={item.unidad} onCambio={(v) => handleItemChange(index, 'cantidad', v)} aria-label="Cantidad" />
                     <SelectSF className="sf-bq-c-uni" value={item.unidad} onChange={(e) => handleItemChange(index, 'unidad', e.target.value)} aria-label="Unidad">
                       <option value="unid">Unid.</option><option value="mts">Metros</option><option value="lts">Litros</option><option value="kg">Kilos</option><option value="cm">Cm</option>
                     </SelectSF>
-                    <input className="sf-bq-c-precio sf-r" type="text" inputMode="decimal" required value={item.precio} onChange={(e) => handleItemChange(index, 'precio', e.target.value.replace(',', '.'))} aria-label="Precio" />
-                    <input className="sf-bq-c-dto sf-r" type="text" inputMode="decimal" value={item.descuento ?? 0} onChange={(e) => handleItemChange(index, 'descuento', e.target.value.replace(',', '.'))} aria-label="Descuento %" />
+                    <NumeroPuntoVenta className="sf-bq-c-precio sf-r" required valor={item.precio} onCambio={(v) => handleItemChange(index, 'precio', v)} aria-label="Precio" />
+                    <NumeroPuntoVenta className="sf-bq-c-dto sf-r" unidad="kg" maximo={100} vacio="0" valor={item.descuento ?? 0} onCambio={(v) => handleItemChange(index, 'descuento', v === '' ? 0 : v)} aria-label="Descuento %" />
                     {esAdminActual && <span className={`sf-bq-c-mg ${margenLinea === null ? '' : (margenLinea < 0 ? 'is-neg' : 'is-pos')}`} title={margenLinea === null ? 'Sin costo cargado' : `Costo ${formatearDinero(costoLinea)}`}>{margenLinea === null ? '—' : `${margenLinea.toFixed(0)}%`}</span>}
                     <strong className="sf-bq-c-total">{formatearDinero(calcularTotalItemPresupuesto(item))}</strong>
                     <span className="sf-bq-c-act">
