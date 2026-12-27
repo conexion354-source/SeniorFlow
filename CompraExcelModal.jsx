@@ -6,7 +6,7 @@ import {
   filasCompraImportada, obtenerValorCompraImportada, numeroCompraImportada, esFilaTotalCompra
 } from './compra-importacion.js';
 
-export default function CompraExcelModal({ libro, onClose, onImportar, reconocer = null }) {
+export default function CompraExcelModal({ libro, destino = 'compra', onClose, onImportar, reconocer = null }) {
   // Renglones que la persona marcó como producto nuevo aunque se hayan reconocido.
   const [nuevos, setNuevos] = useState(() => new Set());
   // Sugerencias aceptadas a mano: renglón → producto.
@@ -89,14 +89,14 @@ export default function CompraExcelModal({ libro, onClose, onImportar, reconocer
   };
 
   return (
-    <div className="fixed inset-0 z-[125] flex items-center justify-center bg-slate-950/60 p-2 sm:p-4" role="dialog" aria-modal="true" aria-label="Importar compra desde Excel">
+    <div className="fixed inset-0 z-[125] flex items-center justify-center bg-slate-950/60 p-2 sm:p-4" role="dialog" aria-modal="true" aria-label={`Importar ${destino} desde Excel`}>
       <div className="flex max-h-[96dvh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2"><FileSpreadsheet size={22} className="shrink-0 text-emerald-700" /><div className="min-w-0"><h2 className="font-black text-slate-900">Cargar compra desde Excel</h2><p className="truncate text-xs text-slate-500">{libro.nombreArchivo}</p></div></div>
+          <div className="flex min-w-0 items-center gap-2"><FileSpreadsheet size={22} className="shrink-0 text-emerald-700" /><div className="min-w-0"><h2 className="font-black text-slate-900">Cargar {destino} desde Excel</h2><p className="truncate text-xs text-slate-500">{libro.nombreArchivo}</p></div></div>
           <button type="button" onClick={onClose} aria-label="Cerrar importación" className="rounded-lg p-2 hover:bg-slate-100"><X size={20} /></button>
         </div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-sm">
-          <p className="rounded-lg border border-blue-200 bg-blue-50 p-2 text-xs text-blue-900">Elegí la hoja y la fila de encabezados, indicá qué columna del archivo corresponde a cada dato (código, descripción, cantidad, unidad, costo sin IVA, costo con IVA…) y revisá los renglones. No se modifica la compra hasta que pulses «Agregar a la compra».</p>
+          <p className="rounded-lg border border-blue-200 bg-blue-50 p-2 text-xs text-blue-900">Elegí la hoja y la fila de encabezados, indicá qué columna del archivo corresponde a cada dato (código, descripción, cantidad, unidad, costo sin IVA, costo con IVA…) y revisá los renglones. No se modifica {destino === 'pedido' ? 'el pedido hasta que pulses «Agregar al pedido»' : 'la compra hasta que pulses «Agregar a la compra»'}.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-xs font-bold text-slate-700">Hoja
               <SelectSF value={indiceHoja} onChange={(e) => cambiarHoja(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2">
@@ -138,9 +138,9 @@ export default function CompraExcelModal({ libro, onClose, onImportar, reconocer
             {paginas > 1 && <div className="mt-2 flex items-center justify-end gap-3 text-xs font-bold"><button type="button" disabled={pagina === 0} onClick={() => setPagina((actual) => Math.max(0, actual - 1))} className="rounded border border-slate-300 px-2 py-1 disabled:opacity-40">Anterior</button><span>Página {Math.min(pagina, paginas - 1) + 1} de {paginas}</span><button type="button" disabled={pagina >= paginas - 1} onClick={() => setPagina((actual) => Math.min(paginas - 1, actual + 1))} className="rounded border border-slate-300 px-2 py-1 disabled:opacity-40">Siguiente</button></div>}
           </div>
           {errores.length > 0 && <p className="rounded-lg bg-red-50 p-2 text-xs font-bold text-red-700">Hay {errores.length} renglón(es) seleccionados con datos inválidos. Corregí el mapeo o destildalos.</p>}
-          {sinPrecio > 0 && <p className="rounded-lg bg-amber-50 p-2 text-xs font-bold text-amber-800">{sinPrecio} renglón(es) sin precio. Podés agregarlos, pero tendrás que completar esos precios antes de guardar la compra.</p>}
+          {sinPrecio > 0 && <p className="rounded-lg bg-amber-50 p-2 text-xs font-bold text-amber-800">{sinPrecio} renglón(es) sin precio. Podés agregarlos, pero tendrás que completar esos precios antes de guardar {destino === 'pedido' ? 'el pedido' : 'la compra'}.</p>}
         </div>
-        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-200 bg-white p-3"><button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 font-bold text-slate-700">Cancelar</button><button type="button" onClick={importar} disabled={mapeo.descripcion === '' || columnasRepetidas || !seleccionadas.length || errores.length > 0} className="rounded-lg bg-emerald-700 px-4 py-2 font-bold text-white disabled:opacity-40">Agregar {seleccionadas.length} a la compra</button></div>
+        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-200 bg-white p-3"><button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 font-bold text-slate-700">Cancelar</button><button type="button" onClick={importar} disabled={mapeo.descripcion === '' || columnasRepetidas || !seleccionadas.length || errores.length > 0} className="rounded-lg bg-emerald-700 px-4 py-2 font-bold text-white disabled:opacity-40">Agregar {seleccionadas.length} {destino === 'pedido' ? 'al pedido' : 'a la compra'}</button></div>
       </div>
     </div>
   );
