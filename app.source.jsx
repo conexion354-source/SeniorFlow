@@ -19,7 +19,7 @@ import { obtenerCostoUnitarioConfirmadoCompra } from './compra-precios.js';
 import CompraExcelModal from './CompraExcelModal.jsx';
 import SelectSF from './select-sf.jsx';
 import { CampoNumeroSF, CampoDescuentosSF, ESTILOS_PRODUCTO } from './producto-ui.jsx';
-import { PasosPedido, PiePedido, CuerpoPedido, ESTILOS_PEDIDO } from './pedido-ui.jsx';
+import { PasosPedido, PiePedido, ESTILOS_PEDIDO } from './pedido-ui.jsx';
 import { leerArchivoCompraExcel, interpretarFactura, unirLecturas, completarCabecera, inclinacionCabecera, limpiarFoto, leerQrArca, acordarNumero } from './compra-importacion.js';
 import { precioUnitarioNetoVenta, precioFinalDesdeNetoVenta, tasaIvaVenta } from './venta-precios.mjs';
 import { COMPANY_RUNTIME_CONFIG } from './company-runtime-config.js';
@@ -242,7 +242,9 @@ const aplicarApariencia = (preferencias = APARIENCIA_DEFAULT, colorEmpresa = 'az
     '--sfw-accent-rgb': [1, 3, 5].map((i) => parseInt(base.slice(i, i + 2), 16)).join(', '),
     '--sfw-sel': sel[2] || mezclarColor(base, '#ffffff', 0.8),
     '--sfw-sel-suave': mezclarColor(sel[2] || mezclarColor(base, '#ffffff', 0.8), '#ffffff', 0.65),
-    '--sfw-sel-barra': sel[3] || base
+    '--sfw-sel-barra': sel[3] || base,
+    '--sfw-accent-oscuro': mezclarColor(base, '#0a1420', 0.62),
+    '--sfw-accent-tinte': mezclarColor(base, '#ffffff', 0.8)
   }).forEach(([clave, valor]) => raiz.style.setProperty(clave, valor));
 };
 // Mientras se arma una imagen o un PDF desde la pantalla, el tema oscuro deja
@@ -1695,6 +1697,17 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-320',
+    fecha: '2026-12-27',
+    titulo: 'Pedidos como la carga de compras y colores de Apariencia',
+    cambios: [
+      'La ventana de pedidos ahora es igual a la de cargar compra: una fila por producto y más productos a la vista.',
+      'El estado del pedido se ve con los pasos Borrador, Enviado y Recibida, junto a los datos del pedido.',
+      'Las ventanas de producto, proveedores y pedidos usan el estilo del sistema y el color elegido en Apariencia.',
+      'Proveedores del producto: tarjeta más compacta, unidad de compra alineada y descuentos y gastos en la misma fila.'
+    ]
+  },
   {
     version: '2026.12.22-319',
     fecha: '2026-12-27',
@@ -5405,10 +5418,10 @@ const SelectorUnidadCompra = ({ valor = '', opciones = [], onChange, placeholder
   }, [abierto]);
   const actual = opciones.find((o) => o.valor === valor);
   return (
-    <div ref={refContenedor} className="relative">
+    <div ref={refContenedor} className="relative sf-unidad-compra">
       <button type="button" onClick={() => setAbierto((v) => !v)} className="w-full h-[38px] px-2 rounded-md border border-gray-200 bg-white font-bold text-left flex items-center justify-between gap-2">
         <span className={actual && actual.valor ? '' : 'text-gray-400'}>{actual && actual.valor ? actual.etiqueta : placeholder}</span>
-        <span className="text-gray-400 text-[10px]">▼</span>
+        <ChevronDown size={16} className="shrink-0 text-gray-500" aria-hidden="true" />
       </button>
       {abierto && (
         <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto rounded-md border border-gray-200 bg-white shadow-lg py-1" style={{ zIndex: 95 }}>
@@ -34828,6 +34841,17 @@ function obtenerCategoriaProducto(producto) {
       return normalizarItemPedidoCompra({ ...nuevo, costoFacturaBruto: nuevo.costoPesos });
     }));
   };
+  const resumenVentanaPedido = () => {
+    const items = itemsPedidoCompra || [];
+    const filas = construirFilasPedidoCompra(itemsDeOrden(items));
+    const neto = filas.reduce((acc, f) => acc + Number(f.subtotal || 0), 0);
+    const iva = ivaDeFilasPedido(filas, 21) + ivaDeFilasPedido(filas, 10.5);
+    const extras = sumarImpuestosCompra(leerImpuestosCompra(impuestosCompra)) + Math.max(0, parseNumeroConSigno(pedidoCompraFlete)) + (pedidoCompraEditandoId ? parseNumeroConSigno(pedidoCompraAjusteMonto) : 0);
+    const unidades = items.reduce((acc, item) => acc + (parseNumeroPresupuesto(item.cantidad) || 0), 0);
+    return { items: items.length, unidades, neto, iva, extras, total: Math.round((neto + iva + extras) * 100) / 100 };
+  };
+  const pasoPedidoActual = pedidoCompraEstado === 'recibido' ? 2 : (pedidoCompraEstado === 'enviado' ? 1 : 0);
+
   const recibirPedidoActual = async () => {
     const guardado = await guardarPedidoCompra({ estado: 'enviado', sinAviso: true });
     if (guardado?.pedido) abrirCargaCompraDesdePedido(guardado.pedido);
@@ -46987,124 +47011,45 @@ function obtenerCategoriaProducto(producto) {
         </Modal>
       )}
 
-      {modalActivo === 'pedido_compra' && !compraDirectaActiva && (() => {
-        const items = itemsPedidoCompra || [];
-        const filas = items.map((item) => {
-          const calculada = construirFilasPedidoCompra(itemsDeOrden([item]))[0];
-          const producto = obtenerProductoParaPedidoCompra(item);
-          const bulto = Number(item.factorCompra) > 1 ? { factor: Number(item.factorCompra), unidad: item.unidad } : obtenerEquivalenciaCompra(producto, item.proveedor || proveedorCompraSeleccionado || '');
-          const unidadBulto = bulto.factor > 1 ? bulto.unidad : item.unidad;
-          const unidades = [{ valor: 'unid', nombre: 'Unidades' }, { valor: 'mts', nombre: 'Metros' }, { valor: 'lts', nombre: 'Litros' }];
-          if (unidadBulto && !['unid', 'mts', 'lts'].includes(unidadBulto)) unidades.push({ valor: unidadBulto, nombre: bulto.factor > 1 ? `${unidadBulto} x${formatearCantidad(bulto.factor)}` : unidadBulto });
-          const tieneBase = String(item?.costoBaseCompraPesos ?? '').trim() !== '';
-          return {
-            id: item.id, descripcion: item.descripcion || '', codigo: item.codigo || '', codigoProveedor: item.codigoProveedor || '', proveedor: item.proveedor || '',
-            cantidad: item.cantidad ?? '', unidad: item.unidad || 'unid', unidades,
-            costo: tieneBase ? item.costoBaseCompraPesos : (item.costoPesos ?? ''), descuento: item.descuento ?? '', iva: String(item.iva ?? ''),
-            descuentoProveedor: tieneBase ? obtenerDescuentoProveedorParaPedidoCompra(item?.proveedor || '') : 0,
-            subtotal: calculada?.subtotal || 0, unidadesPedidas: parseNumeroPresupuesto(item.cantidad) || 0
-          };
-        });
-        const filasCalculo = construirFilasPedidoCompra(itemsDeOrden(items));
-        const neto = filas.reduce((acc, f) => acc + f.subtotal, 0);
-        const iva = ivaDeFilasPedido(filasCalculo, 21) + ivaDeFilasPedido(filasCalculo, 10.5);
-        const extras = sumarImpuestosCompra(leerImpuestosCompra(impuestosCompra)) + Math.max(0, parseNumeroConSigno(pedidoCompraFlete)) + (pedidoCompraEditandoId ? parseNumeroConSigno(pedidoCompraAjusteMonto) : 0);
-        const guardadoActual = pedidoCompraEditandoId ? (pedidosCompra || []).find((p) => p.id === pedidoCompraEditandoId) || null : null;
-        const paso = pedidoCompraEstado === 'recibido' ? 2 : (pedidoCompraEstado === 'enviado' ? 1 : 0);
-        const numero = guardadoActual ? textoSeguroTrim(guardadoActual.numero, '000000') : generarNumeroPedidoCompra();
-        const fechaEnviado = guardadoActual?.envio?.fechaEnviado;
-        const aviso = paso === 1 ? (
-          <div className="sf-ped-aviso"><span><strong>{esFechaInputValida(fechaEnviado) ? `Enviado el ${formatearFechaInputLocal(fechaEnviado)}.` : 'Enviado.'}</strong> Cuando llegue la mercadería, tocá «Recibir mercadería».</span></div>
-        ) : paso === 2 && !guardadoActual?.stockActualizado ? (
-          <div className="sf-ped-aviso es-alerta">
-            <span><strong>Figura recibida pero no sumó stock.</strong> Volvela a «Enviado» y tocá «Recibir mercadería». Si ya corregiste el stock a mano, dejala así.</span>
-            <button type="button" className="sf-ped-btn" onClick={() => setPedidoCompraEstado('enviado')}>Volver a Enviado</button>
-          </div>
-        ) : null;
-        const menuPdf = (
-          
-                  <div className="sf-pu-pdf">
-                    <button type="button" className="sf-pu-pdf-trigger" aria-expanded={Boolean(mostrarConfigPdfPedidoCompra)} onClick={() => setMostrarConfigPdfPedidoCompra((visible) => !visible)}>
-                      <Download size={14} /> PDF <ChevronDown size={14} />
-                    </button>
-                    {mostrarConfigPdfPedidoCompra && (
-                      <>
-                        <div className="sf-pu-pdf-backdrop" onClick={() => setMostrarConfigPdfPedidoCompra(false)} />
-                        <div className="sf-pu-pdf-flyout" role="dialog" aria-label="Opciones del PDF">
-                          <p className="sf-pu-pdf-title">Opciones del PDF</p>
-                          <label className="sf-pu-switch"><span>Incluir imágenes</span><input type="checkbox" checked={incluirImagenPedidoCompraPdf} onChange={(e) => setIncluirImagenPedidoCompraPdf(e.target.checked)} /></label>
-                          <label className="sf-pu-switch"><span>Precio unitario</span><input type="checkbox" checked={mostrarPrecioUnitarioPedidoCompraPdf} onChange={(e) => setMostrarPrecioUnitarioPedidoCompraPdf(e.target.checked)} /></label>
-                          <label className="sf-pu-switch"><span>Subtotales</span><input type="checkbox" checked={mostrarSubtotalPedidoCompraPdf} onChange={(e) => setMostrarSubtotalPedidoCompraPdf(e.target.checked)} /></label>
-                          <label className="sf-pu-switch"><span>Total final</span><input type="checkbox" checked={mostrarTotalPedidoCompraPdf} onChange={(e) => setMostrarTotalPedidoCompraPdf(e.target.checked)} /></label>
-                          <div className="sf-pu-pdf-actions">
-                            <button type="button" onClick={descargarPedidoCompraPorProveedor} disabled={!itemsPedidoCompra.length}>Por proveedor</button>
-                            <button type="button" className="is-primary" onClick={descargarPedidoCompraActual} disabled={!itemsPedidoCompra.length}>Descargar pedido</button>
-                          </div>
-                        </div>
-                      </>
-                    )}
-                  </div>
-        );
-        const salir = async () => { if (await cerrarVentanaPedido()) setModalActivo(null); };
-        return (
-          <Modal
-            titulo={pedidoCompraEditandoId ? `Pedido PC-${numero}` : `Nuevo pedido PC-${numero}`}
-            onClose={salir}
-            customWidth="max-w-7xl"
-            modalVariant="sf-ped-ventana"
-            footer={<PiePedido items={items.length} unidades={formatearCantidad(filas.reduce((acc, f) => acc + f.unidadesPedidas, 0))} neto={neto} iva={iva} extras={extras} total={Math.round((neto + iva + extras) * 100) / 100} paso={paso} guardando={guardandoPedidoCompra} formato={formatearDinero}
-              onCerrar={salir} onGuardar={() => guardarPedidoCompra()} onEnviar={() => guardarPedidoCompra({ estado: 'enviado' })} onRecibir={recibirPedidoActual} />}
-          >
-            <style>{ESTILOS_PEDIDO}</style>
-            <div onPointerDownCapture={recordarPedido} onKeyDownCapture={recordarPedido} onFocusCapture={recordarPedido}>
-              <input ref={archivoExcelCompraRef} type="file" accept=".xlsx,.xls,.xlsm,.csv" className="hidden" onChange={(e) => abrirArchivosCompra(e.target.files)} aria-label="Seleccionar Excel del proveedor" />
-              <CuerpoPedido
-                SelectSF={SelectSF} paso={paso} aviso={aviso} menuPdf={menuPdf} formato={formatearDinero}
-                proveedor={proveedoresDelPedido().length > 1 ? '' : proveedorCompraSeleccionado} proveedores={proveedoresInventario} variosProveedores={proveedoresDelPedido().length > 1} onProveedor={cambiarProveedorDelPedido}
-                fecha={pedidoCompraFechaPedido} onFecha={setPedidoCompraFechaPedido}
-                transporte={pedidoCompraTransporte} transportes={transportesPedidoSugeridos} onTransporte={setPedidoCompraTransporte}
-                filas={filas} onCampo={actualizarCampoItemPedidoCompra} onCantidad={actualizarCantidadPedidoCompra} onQuitar={eliminarItemPedidoCompra}
-                onBuscar={() => { recordarPedido(); setBusquedaSelectorInventarioPedidoCompra(''); setSelectorInventarioPedidoCompraAbierto(true); }}
-                onManual={agregarItemManualPedidoCompra} onExcel={() => archivoExcelCompraRef.current?.click()} leyendoExcel={leyendoExcelCompra}
-                onVaciar={async () => { if (await confirmarSistema('Se quitan todos los productos del pedido.', { tipo: 'warning', titulo: 'Vaciar pedido', textoAceptar: 'Vaciar' })) setItemsPedidoCompra([]); }}
-                descGral={descGralCompra} onDescGral={cambiarDescGralCompra}
-                notas={pedidoCompraNotas} onNotas={setPedidoCompraNotas}
-              />
-            </div>
-          </Modal>
-        );
-      })()}
-
-      {modalActivo === 'pedido_compra' && compraDirectaActiva && (
+      {modalActivo === 'pedido_compra' && (
         <Modal
-          titulo={pedidoOrigenRecepcion ? 'Cargar compra desde pedido' : (compraDirectaActiva ? (pedidoCompraEditandoId ? 'Corregir compra' : 'Cargar compra directa') : (pedidoCompraEditandoId ? 'Editar pedido' : 'Nuevo pedido de compra'))}
+          titulo={pedidoOrigenRecepcion ? 'Cargar compra desde pedido' : (compraDirectaActiva ? (pedidoCompraEditandoId ? 'Corregir compra' : 'Cargar compra directa') : (pedidoCompraEditandoId ? 'Pedido' : 'Nuevo pedido'))}
           onClose={async () => { if (!(await cerrarVentanaPedido())) return; setCompraDirectaActiva(false); setSelectorInventarioPedidoCompraAbierto(false); setLibroImportacionCompra(null); setAnticiposVincularCompra([]); setPedidoOrigenRecepcion(null); setGananciaNuevosMapaConfirmado(null); setVistaPreviaGananciaNuevos(null); setGananciaNuevosParaTodos(''); setCompraDirectaSinIva(false); setModalActivo(null); }}
-          customWidth={compraDirectaActiva ? 'max-w-[1480px]' : 'max-w-7xl'}
-          modalVariant="sf-purchase-modal"
-          footer={compraDirectaActiva ? null : (
-            <PieVentanaSF>
-              <button type="button" onClick={() => guardarPedidoCompra()} disabled={!itemsPedidoCompra.length || guardandoPedidoCompra} className="sf-bud-new">{guardandoPedidoCompra ? 'Guardando…' : 'Guardar pedido'}</button>
-            </PieVentanaSF>
-          )}
+          customWidth="max-w-[1480px]"
+          modalVariant={compraDirectaActiva ? 'sf-purchase-modal' : 'sf-purchase-modal sf-ped-ventana-compra'}
+          footer={compraDirectaActiva ? null : (() => {
+            const r = resumenVentanaPedido();
+            return (
+              <PiePedido items={r.items} unidades={formatearCantidad(r.unidades)} neto={r.neto} iva={r.iva} extras={r.extras} total={r.total} paso={pasoPedidoActual} guardando={guardandoPedidoCompra} formato={formatearDinero}
+                onCerrar={async () => { if (await cerrarVentanaPedido()) setModalActivo(null); }} onGuardar={() => guardarPedidoCompra()} onEnviar={() => guardarPedidoCompra({ estado: 'enviado' })} onRecibir={recibirPedidoActual} />
+            );
+          })()}
         >
           <div className="sf-purchase-workspace space-y-3 min-h-0 overflow-visible flex flex-col min-w-0" onPointerDownCapture={recordarPedido} onKeyDownCapture={recordarPedido} onFocusCapture={recordarPedido}>
-            {(pedidoOrigenRecepcion || (pedidoCompraEditandoId && !compraEsNotaCredito)) && (<><style>{ESTILOS_PEDIDO}</style><PasosPedido paso={2} /></>)}
+            <style>{ESTILOS_PEDIDO}</style>
+            {compraDirectaActiva && (pedidoOrigenRecepcion || (pedidoCompraEditandoId && !compraEsNotaCredito)) && <PasosPedido paso={2} />}
+            {!compraDirectaActiva && pasoPedidoActual === 1 && (() => {
+              const fechaEnviado = (pedidosCompra || []).find((p) => p.id === pedidoCompraEditandoId)?.envio?.fechaEnviado;
+              return <div className="sf-ped-aviso"><span><strong>{esFechaInputValida(fechaEnviado) ? `Enviado el ${formatearFechaInputLocal(fechaEnviado)}.` : 'Enviado.'}</strong> Cuando llegue la mercadería, tocá «Recibir mercadería».</span></div>;
+            })()}
+            {!compraDirectaActiva && pasoPedidoActual === 2 && !(pedidosCompra || []).find((p) => p.id === pedidoCompraEditandoId)?.stockActualizado && (
+              <div className="sf-ped-aviso es-alerta">
+                <span><strong>Figura recibido pero no sumó stock.</strong> Volvelo a «Enviado» y tocá «Recibir mercadería». Si ya corregiste el stock a mano, dejalo así.</span>
+                <button type="button" className="sf-ped-btn" onClick={() => setPedidoCompraEstado('enviado')}>Volver a Enviado</button>
+              </div>
+            )}
             <div className="sf-purchase-details sf-pu">
               <div className={`sf-pu-card ${compraDirectaActiva ? 'is-direct' : 'is-order'}`}>
                 <div className="sf-pu-grid sf-pu-top">
                   <div className="sf-pu-field sf-pu-f-num"><label>{compraDirectaActiva ? 'Compra' : 'Pedido'}</label><div className="sf-pu-number">
                     <span>PC-{pedidoCompraEditandoId ? textoSeguroTrim((pedidosCompra || []).find((p) => p.id === pedidoCompraEditandoId)?.numero, '000000') : generarNumeroPedidoCompra()}</span>
                   </div></div>
-                  <div className="sf-pu-field sf-pu-f-prov"><label>Proveedor</label><SelectSF value={proveedorCompraSeleccionado} onChange={(e) => setProveedorCompraSeleccionado(e.target.value)} className="w-full px-2 py-1.5 rounded-lg border border-emerald-200 bg-white text-[11px] font-black text-emerald-800">
-                    <option value="">Seleccionar proveedor</option>
+                  <div className="sf-pu-field sf-pu-f-prov"><label>Proveedor{compraDirectaActiva ? '' : ' *'}</label><SelectSF value={!compraDirectaActiva && proveedoresDelPedido().length > 1 ? '' : proveedorCompraSeleccionado} onChange={(e) => (compraDirectaActiva ? setProveedorCompraSeleccionado(e.target.value) : cambiarProveedorDelPedido(e.target.value))} className="w-full px-2 py-1.5 rounded-lg border border-emerald-200 bg-white text-[11px] font-black text-emerald-800">
+                    <option value="">{!compraDirectaActiva && proveedoresDelPedido().length > 1 ? 'Varios proveedores' : 'Seleccionar proveedor'}</option>
                     {proveedoresInventario.map((proveedor) => <option key={`pedido-cabecera-proveedor-${proveedor}`} value={proveedor}>{proveedor}</option>)}
                   </SelectSF></div>
                   {!compraDirectaActiva && (
-                    <div className="sf-pu-field sf-pu-f-est"><label>Estado</label><SelectSF value={pedidoCompraEstado} onChange={(e) => setPedidoCompraEstado(e.target.value)} className="w-full px-2 py-1.5 rounded-lg border border-emerald-200 bg-white text-[11px] font-black text-emerald-800">
-                      <option value="guardado">Guardado (sin terminar)</option>
-                      <option value="enviado">Enviado</option>
-                      {pedidoCompraEditandoId && <option value="recibido">Recibido</option>}
-                    </SelectSF></div>
+                    <div className="sf-pu-field sf-pu-f-est"><label>Estado</label><PasosPedido paso={pasoPedidoActual} /></div>
                   )}
                 </div>
                 <div className="sf-pu-grid sf-pu-dates">
@@ -47133,7 +47078,33 @@ function obtenerCategoriaProducto(producto) {
                     </datalist>
                   </div>
                 </div>
-                {(compraDirectaActiva || Boolean(pedidoCompraEditandoId)) && (
+                {!compraDirectaActiva && (
+                  <>
+                    <div className="sf-pu-field sf-pu-f-notas"><label>Notas para el proveedor (salen en el PDF)</label><input value={pedidoCompraNotas} onChange={(e) => setPedidoCompraNotas(e.target.value)} placeholder="Opcional" /></div>
+<div className="sf-pu-pdf">
+                    <button type="button" className="sf-pu-pdf-trigger" aria-expanded={Boolean(mostrarConfigPdfPedidoCompra)} onClick={() => setMostrarConfigPdfPedidoCompra((visible) => !visible)}>
+                      <Download size={14} /> PDF <ChevronDown size={14} />
+                    </button>
+                    {mostrarConfigPdfPedidoCompra && (
+                      <>
+                        <div className="sf-pu-pdf-backdrop" onClick={() => setMostrarConfigPdfPedidoCompra(false)} />
+                        <div className="sf-pu-pdf-flyout" role="dialog" aria-label="Opciones del PDF">
+                          <p className="sf-pu-pdf-title">Opciones del PDF</p>
+                          <label className="sf-pu-switch"><span>Incluir imágenes</span><input type="checkbox" checked={incluirImagenPedidoCompraPdf} onChange={(e) => setIncluirImagenPedidoCompraPdf(e.target.checked)} /></label>
+                          <label className="sf-pu-switch"><span>Precio unitario</span><input type="checkbox" checked={mostrarPrecioUnitarioPedidoCompraPdf} onChange={(e) => setMostrarPrecioUnitarioPedidoCompraPdf(e.target.checked)} /></label>
+                          <label className="sf-pu-switch"><span>Subtotales</span><input type="checkbox" checked={mostrarSubtotalPedidoCompraPdf} onChange={(e) => setMostrarSubtotalPedidoCompraPdf(e.target.checked)} /></label>
+                          <label className="sf-pu-switch"><span>Total final</span><input type="checkbox" checked={mostrarTotalPedidoCompraPdf} onChange={(e) => setMostrarTotalPedidoCompraPdf(e.target.checked)} /></label>
+                          <div className="sf-pu-pdf-actions">
+                            <button type="button" onClick={descargarPedidoCompraPorProveedor} disabled={!itemsPedidoCompra.length}>Por proveedor</button>
+                            <button type="button" className="is-primary" onClick={descargarPedidoCompraActual} disabled={!itemsPedidoCompra.length}>Descargar pedido</button>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  </>
+                )}
+                {compraDirectaActiva && (
                   <div className="sf-pu-grid sf-pu-doc">
                     {compraDirectaActiva && <div className="sf-pu-field">
                       <label>Forma de pago</label>
@@ -47325,7 +47296,7 @@ function obtenerCategoriaProducto(producto) {
                       <span>Cod. prov.</span>
                       <span className="text-center">{pedidoOrigenRecepcion ? 'Recibida' : 'Cant.'}</span>
                       <span>Unidad</span>
-                      <span className="text-right">Costo</span>
+                      <span className="text-right">{compraDirectaActiva ? 'Costo' : 'Costo sin IVA'}</span>
                       <span className="text-right">Desc. %</span>
                       <span className="text-center">IVA</span>
                       <span className="text-right">Subtotal</span>
@@ -47417,7 +47388,7 @@ function obtenerCategoriaProducto(producto) {
                               <div>
                                 <label className="lg:hidden block text-[8px] font-black text-slate-500 uppercase tracking-wider mb-0.5">Costo remito</label>
                                 <NumeroPuntoVenta
-                                  valor={item.costoFacturaBruto ?? item.costoPesos ?? ''}
+                                  valor={compraDirectaActiva ? (item.costoFacturaBruto ?? item.costoPesos ?? '') : (costoBaseCompra !== null ? item.costoBaseCompraPesos : (item.costoPesos ?? ''))}
                                   aria-label="Costo"
                                   onCambio={(v) => actualizarCampoItemPedidoCompra(item.id, 'costoPesos', v)}
                                   className="w-full h-8 px-2 border border-slate-200 rounded-lg bg-white text-right text-[11px] font-bold outline-none focus:ring-2 focus:ring-emerald-500"
@@ -47438,7 +47409,7 @@ function obtenerCategoriaProducto(producto) {
                               </div>
                               <div>
                                 <label className="lg:hidden block text-[8px] font-black text-slate-500 uppercase tracking-wider mb-0.5">IVA</label>
-                                <SelectSF value={item.iva || ''} onChange={(e) => aplicarIvaItemPedidoCompra(item.id, e.target.value)} title={modoIvaCompra === 'mas_iva' ? 'El Costo es neto: el IVA elegido se suma en el subtotal.' : 'El Costo lleva el IVA incluido: el IVA elegido se resta para el costo neto del producto.'} className="w-full h-8 px-1 border border-slate-200 rounded-lg bg-white text-[10px] font-bold">
+                                <SelectSF value={item.iva || ''} onChange={(e) => (compraDirectaActiva ? aplicarIvaItemPedidoCompra(item.id, e.target.value) : actualizarCampoItemPedidoCompra(item.id, 'iva', e.target.value))} title={modoIvaCompra === 'mas_iva' ? 'El Costo es neto: el IVA elegido se suma en el subtotal.' : 'El Costo lleva el IVA incluido: el IVA elegido se resta para el costo neto del producto.'} className="w-full h-8 px-1 border border-slate-200 rounded-lg bg-white text-[10px] font-bold">
                                   <option value="">No</option><option value="21">21%</option><option value="10.5">10,5%</option><option value="exento">Exento</option>
                                 </SelectSF>
                               </div>
@@ -48028,27 +47999,24 @@ function obtenerCategoriaProducto(producto) {
                           return (
                             <article key={costo.id || index} className={`sf-np-fichaprov ${enUso ? 'es-enuso' : ''}`}>
                               <div className="sf-np-entre">
-                                <div>
-                                  <h4>{costo.proveedor || 'Sin proveedor'}</h4>
+                                <div className="min-w-0">
+                                  <h4>{costo.proveedor || 'Sin proveedor'}
+                                    {enUso && <span className="sf-np-marca es-enuso">En uso</span>}
+                                    {masBarato !== null && neto === masBarato && <span className="sf-np-marca es-barato">Más barato</span>}
+                                  </h4>
                                   <p className="sf-np-ayuda">{[costo.codigoProveedor ? `Código ${costo.codigoProveedor}` : '', legado ? 'Compra confirmada' : (condicion?.nombre || 'Contado'), hace].filter(Boolean).join(' · ')}</p>
-                                </div>
-                                <div className="shrink-0">
-                                  {enUso && <span className="sf-np-marca es-enuso">En uso</span>}
-                                  {masBarato !== null && neto === masBarato && <span className="sf-np-marca es-barato">Más barato</span>}
-                                </div>
-                              </div>
-                              <div className="sf-np-entre">
-                                <div className="sf-np-ayuda">
+                                <p className="sf-np-ayuda">
                                   Lista {lista > 0 ? (compra.factor > 1 ? `${formatearDinero(listaCompra)} por ${compra.unidad.toLowerCase()} de ${formatearCantidad(compra.factor)}` : formatearDinero(lista)) : '—'}{abreviarMonedaCosto(costo.moneda) ? ` ${abreviarMonedaCosto(costo.moneda)}` : ''}
                                   {!legado && descuento > 0 ? ` · descuento ${formatearPorcentaje(descuento)} %` : ''}
                                   {!legado && gastos > 0 ? ` · gastos ${formatearPorcentaje(gastos)} %` : ''}
                                   {Math.abs(diferencia) >= 0.01 && <><br /><b>{formatearDinero(Math.abs(diferencia))} {diferencia < 0 ? 'menos' : 'más'} que el que está en uso</b></>}
+                                </p>
                                 </div>
                                 <div className="sf-np-neto"><span className="sf-np-ayuda">Costo neto sin IVA</span><strong>{neto > 0 ? formatearDinero(neto) : '—'}</strong></div>
                               </div>
-                              <div className="flex gap-2">
-                                <button type="button" className="sf-np-btn" onClick={() => abrirEditorProveedorProducto(index)}>Editar</button>
-                                <button type="button" className="sf-np-btn es-quitar" onClick={() => { setProveedorProductoEditor(null); eliminarCostoProveedorProducto(index); }}>Quitar</button>
+                              <div className="sf-np-acciones">
+                                <button type="button" className="sf-np-btn es-chico" onClick={() => abrirEditorProveedorProducto(index)}>Editar</button>
+                                <button type="button" className="sf-np-btn es-chico es-quitar" onClick={() => { setProveedorProductoEditor(null); eliminarCostoProveedorProducto(index); }}>Quitar</button>
                               </div>
                             </article>
                           );
@@ -48167,19 +48135,17 @@ function obtenerCategoriaProducto(producto) {
                         </div>
                       )}
                     </div>
-                    <div>
-                      <div className="flex items-center justify-between">
+                    <div className="sf-np-fila">
+                      <label className="block sf-np-campo">
                         <span className="sf-prov-editor-label text-[10px] font-bold text-gray-500 uppercase">Descuentos (%)</span>
-                        {ed.overrideDesc && <button type="button" onClick={() => cambiarEd({ overrideDesc: false, descuentos: condEd?.descuentos || ['', '', '', '', ''] })} className="text-[10px] font-black text-indigo-700 underline">Usar los de la condición</button>}
-                      </div>
-                      <CampoDescuentosSF valores={descEd} onValores={(v) => cambiarEd({ overrideDesc: true, descuentos: v })} placeholder="Ej.: 20 + 5" aria-label="Descuentos en cascada" className={`mt-1 w-full px-2 py-2 rounded-md border font-bold ${ed.overrideDesc ? 'border-amber-400 bg-amber-50' : 'border-gray-200'}`} />
-                    </div>
-                    <div className="grid grid-cols-2 gap-3 items-end">
+                        <CampoDescuentosSF valores={descEd} onValores={(v) => cambiarEd({ overrideDesc: true, descuentos: v })} placeholder="Ej.: 20 + 5" aria-label="Descuentos en cascada" className={`w-full px-2 py-2 rounded-md border font-bold ${ed.overrideDesc ? 'border-amber-400 bg-amber-50' : 'border-gray-200'}`} />
+                        {ed.overrideDesc && <button type="button" onClick={() => cambiarEd({ overrideDesc: false, descuentos: condEd?.descuentos || ['', '', '', '', ''] })} className="sf-prov-usar">Usar los de la condición</button>}
+                      </label>
                       <label className="block sf-np-campo">
                         <span className="sf-prov-editor-label text-[10px] font-bold text-gray-500 uppercase">Gastos / flete (%)</span>
                         <input value={gastosEd ?? ''} inputMode="decimal" placeholder="0" onChange={(e) => cambiarEd({ overrideGastos: true, gastos: e.target.value.replace(',', '.') })} className={`w-full px-2 py-2 rounded-md border font-bold text-right ${ed.overrideGastos ? 'border-amber-400 bg-amber-50' : 'border-gray-200'}`} />
+                        {ed.overrideGastos && <button type="button" onClick={() => cambiarEd({ overrideGastos: false, gastos: condEd?.gastos ?? '' })} className="sf-prov-usar">Usar el de la condición</button>}
                       </label>
-                      {ed.overrideGastos ? <button type="button" onClick={() => cambiarEd({ overrideGastos: false, gastos: condEd?.gastos ?? '' })} className="text-[10px] font-black text-indigo-700 underline text-left">Usar el de la condición</button> : <span />}
                     </div>
                     <div className="sf-prov-editor-total rounded-lg bg-indigo-50 border border-indigo-100 p-3 text-xs">
                       <div className="flex justify-between gap-3">
