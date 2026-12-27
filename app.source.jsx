@@ -53,16 +53,16 @@ const leerNumeroEscrito = (texto = '') => {
   return negativo ? `-${t}` : t;
 };
 
-const mostrarNumero = (valor, decimales) => {
+const mostrarNumero = (valor, decimales, maxDecimales = 4) => {
   const texto = String(valor ?? '').trim();
   if (!texto) return '';
   const numero = Number(texto);
   if (!Number.isFinite(numero)) return texto;
-  return numero.toLocaleString('es-AR', { minimumFractionDigits: decimales, maximumFractionDigits: 4, useGrouping: 'always' });
+  return numero.toLocaleString('es-AR', { minimumFractionDigits: decimales, maximumFractionDigits: Math.max(decimales, maxDecimales), useGrouping: 'always' });
 };
 
 // Muestra 1.500,00 cuando no se está escribiendo; mientras se escribe no toca el texto.
-const CampoNumeroSF = ({ value, onValor, onSalir, decimales = 0, ...resto }) => {
+const CampoNumeroSF = ({ value, onValor, onSalir, decimales = 0, maxDecimales = 4, ...resto }) => {
   const [escrito, setEscrito] = useState(null);
   const campoRef = useRef(null);
   const seleccionarRef = useRef(false);
@@ -80,7 +80,7 @@ const CampoNumeroSF = ({ value, onValor, onSalir, decimales = 0, ...resto }) => 
       {...resto}
       type="text"
       inputMode="decimal"
-      value={escrito !== null ? enEdicion : mostrarNumero(actual, decimales)}
+      value={escrito !== null ? enEdicion : mostrarNumero(actual, decimales, maxDecimales)}
       ref={campoRef}
       onFocus={() => { seleccionarRef.current = true; setEscrito(actual.replace('.', ',')); }}
       onMouseUp={(e) => e.preventDefault()}
@@ -148,17 +148,22 @@ ${P_PRODUCTO_SF} .sf-np :is(input, select, textarea):focus { border-color: var(-
 .sf-np-plegar small { font-size: 13px; font-weight: 400; color: var(--sfw-text-2); }
 .sf-np-plegar b { font-size: 13px; color: var(--sfw-accent); flex: none; }
 .sf-np-plegado { padding-bottom: 12px; }
-.sf-np-precio { width: 310px; flex: none; position: sticky; top: 16px; background: var(--sfw-accent-oscuro, #0d2f52); color: #fff; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
-${P_PRODUCTO_SF} .sf-np .sf-np-precio .sf-np-campo > span { color: var(--sfw-accent-tinte, #cfe0f3) !important; }
-${P_PRODUCTO_SF} .sf-np.sf-np.sf-np .sf-np-precio .sf-np-grande input { height: 62px !important; font-size: 30px !important; font-weight: 700 !important; border: 0 !important; }
-.sf-np-ganas { background: #e3f4e8; color: #14532d; border-radius: 10px; padding: 12px 14px; }
-.sf-np-ganas.es-perdida { background: #fde8e8; color: #8a1c1c; }
-.sf-np-ganas span { display: block; font-size: 12px; font-weight: 600; }
-.sf-np-ganas strong { font-size: 26px; font-weight: 700; }
-.sf-np-desglose { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid rgba(255,255,255,.22); padding-top: 12px; font-size: 13px; }
+.sf-np-precio { width: 300px; flex: none; position: sticky; top: 12px; background: #fff; color: var(--sfw-text); border: 1px solid var(--sfw-border); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; }
+${P_PRODUCTO_SF} .sf-np.sf-np.sf-np .sf-np-precio .sf-np-grande input { height: 48px !important; min-height: 48px !important; font-size: 26px !important; font-weight: 600 !important; text-align: right; }
+.sf-np-ganas { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #f1faf1; border-radius: 4px; padding: 8px 10px; }
+.sf-np-ganas.es-perdida { background: #fdf3f4; }
+.sf-np-ganas span { display: flex; flex-direction: column; font-size: 12px; color: var(--sfw-text-2); }
+.sf-np-ganas small { font-size: 12px; color: var(--sfw-text-2); }
+.sf-np-ganas strong { font-size: 20px; font-weight: 600; color: #0e700e; white-space: nowrap; }
+.sf-np-ganas.es-perdida strong { color: var(--sfw-danger, #c42b1c); }
+.sf-np-desglose { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--sfw-border); padding-top: 10px; font-size: 13px; }
 .sf-np-desglose div { display: flex; justify-content: space-between; gap: 10px; }
-.sf-np-desglose span { color: var(--sfw-accent-tinte, #cfe0f3); }
-.sf-np-letras { font-size: 11px; color: var(--sfw-accent-tinte, #cfe0f3); margin: -8px 0 0; }
+.sf-np-desglose div:last-child { font-weight: 600; }
+.sf-np-desglose span { color: var(--sfw-text-2); }
+.sf-np-desglose div:last-child span { color: var(--sfw-text); }
+.sf-np-desglose b { font-weight: inherit; }
+.sf-np-letras { font-size: 11px; color: var(--sfw-text-2); margin: 0; text-transform: lowercase; }
+.sf-np-letras::first-letter { text-transform: uppercase; }
 .sf-np-pie { position: sticky; bottom: 0; z-index: 6; margin-top: auto; display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 12px 16px; background: #fff; border-top: 1px solid var(--sfw-border); }
 .sf-np-pie p { flex: 1; margin: 0; font-size: 12px; color: var(--sfw-text-2); }
 .sf-np-btn { min-height: 42px; padding: 0 18px; border-radius: 8px; border: 1px solid var(--sfw-border-strong); background: #fff; color: var(--sfw-text); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
@@ -206,18 +211,17 @@ ${P_PRODUCTO_SF} .sf-modal-body:has(.sf-np) { background: var(--sfw-bg) !importa
 .sf-np-datos { gap: 10px; }
 ${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card { border: 1px solid var(--sfw-border) !important; border-radius: 8px !important; padding: 12px 14px !important; gap: 10px; box-shadow: none !important; }
 ${P_PRODUCTO_SF} .sf-np.sf-np h3.sf-np-titulo { font-size: 14px !important; font-weight: 600 !important; color: var(--sfw-text) !important; }
-${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-campo:not(.sf-np-precio *) > span { font-size: 12px !important; font-weight: 400 !important; color: var(--sfw-text-2) !important; }
+${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-campo > span { font-size: 12px !important; font-weight: 400 !important; color: var(--sfw-text-2) !important; }
 .sf-np-campo { gap: 4px; }
-${P_PRODUCTO_SF} .sf-np.sf-np :is(input:not([type=checkbox]):not([type=file]), select, textarea):not(.sf-np-precio *),
+${P_PRODUCTO_SF} .sf-np.sf-np :is(input:not([type=checkbox]):not([type=file]), select, textarea),
 ${P_PRODUCTO_SF} .sf-np.sf-np .sf-unidad-compra > button {
   height: 32px !important; min-height: 32px !important; padding: 0 10px !important;
   border: 1px solid var(--sfw-border-strong) !important; border-bottom-color: #8a8a8a !important; border-radius: 4px !important;
   background-color: #fff !important; box-shadow: none !important; color: var(--sfw-text) !important;
   font-size: 14px !important; font-weight: 400 !important; }
-${P_PRODUCTO_SF} .sf-np.sf-np textarea:not(.sf-np-precio *) { height: 64px !important; padding: 6px 10px !important; }
-${P_PRODUCTO_SF} .sf-np.sf-np :is(input, select, textarea):not(.sf-np-precio *):focus { border-color: var(--sfw-border-strong) !important; border-bottom: 2px solid var(--sfw-accent) !important; box-shadow: none !important; }
-${P_PRODUCTO_SF} .sf-np.sf-np input:disabled:not(.sf-np-precio *) { background-color: #f5f5f5 !important; color: var(--sfw-text-2) !important; }
-${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-precio :is(input, select) { border-radius: 8px !important; }
+${P_PRODUCTO_SF} .sf-np.sf-np textarea { height: 64px !important; padding: 6px 10px !important; }
+${P_PRODUCTO_SF} .sf-np.sf-np :is(input, select, textarea):focus { border-color: var(--sfw-border-strong) !important; border-bottom: 2px solid var(--sfw-accent) !important; box-shadow: none !important; }
+${P_PRODUCTO_SF} .sf-np.sf-np input:disabled { background-color: #f5f5f5 !important; color: var(--sfw-text-2) !important; }
 .sf-np .sf-np-mas { width: 32px; height: 32px; border: 1px solid var(--sfw-border-strong); border-radius: 4px; color: var(--sfw-text); }
 .sf-np .sf-np-mas:hover { background: #f5f5f5; }
 .sf-np .sf-np-btn { min-height: 32px; padding: 0 14px; border-radius: 4px; border: 1px solid var(--sfw-border-strong); font-size: 14px; font-weight: 400; color: var(--sfw-text); }
@@ -256,11 +260,62 @@ ${P_PRODUCTO_SF} .sf-np.sf-np .sf-prov-editor .sf-prov-editor-total { border-rad
 ${P_PRODUCTO_SF} .sf-np.sf-np .sf-prov-editor :is(button.sf-prov-editor-guardar, button.sf-prov-editor-cancelar) { height: 32px !important; min-height: 32px !important; border-radius: 4px !important; font-size: 14px !important; }
 .sf-np .sf-prov-usar { color: var(--sfw-accent); font-weight: 400; }
 
+/* Pestañas de la ventana de producto */
+${P_PRODUCTO_SF} .sf-modal-body:has(> .sf-np) { display: flex !important; flex-direction: column !important; }
+${P_PRODUCTO_SF} .sf-modal-body > form.sf-np { flex: 1 0 auto; }
+${P_PRODUCTO_SF} .sf-modal-panel:has(> .sf-modal-body > .sf-np) { display: flex !important; flex-direction: column !important; }
+${P_PRODUCTO_SF} .sf-modal-panel > .sf-modal-body:has(> .sf-np) { flex: 1 1 auto !important; }
+${P_PRODUCTO_SF} .sf-np.sf-np .sf-product-components .relative > input { padding-left: 34px !important; }
+.sf-np .sf-np-provtab .sf-np-prov-cuerpo:not(:has(.sf-prov-editor)) { flex-direction: column; }
+.sf-np .sf-np-provtab .sf-np-prov-cuerpo:not(:has(.sf-prov-editor)) .sf-np-prov-lista { width: auto; }
+.sf-np .sf-np-provtab .sf-np-prov-cuerpo:not(:has(.sf-prov-editor)) .sf-np-prov-alta { background: none; border: 0; padding: 0; align-self: flex-start; }
+.sf-np .sf-np-provtab .sf-np-prov-cuerpo:has(.sf-prov-editor) .sf-np-prov-lista { width: 340px; }
+${P_PRODUCTO_SF} .sf-np .sf-np-pestanas { display: flex; gap: 4px; padding: 0 12px; overflow-x: auto; background: #fff; border-bottom: 1px solid var(--sfw-border); position: sticky; top: 0; z-index: 8; }
+${P_PRODUCTO_SF} .sf-np button.sf-np-pestana { position: relative; flex: none; white-space: nowrap; height: auto !important; min-height: 0 !important; padding: 10px 12px 11px !important; border: 0 !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; font-size: 14px !important; font-weight: 400 !important; color: var(--sfw-text-2) !important; text-transform: none !important; letter-spacing: 0 !important; }
+${P_PRODUCTO_SF} .sf-np button.sf-np-pestana:hover { color: var(--sfw-text) !important; }
+${P_PRODUCTO_SF} .sf-np button.sf-np-pestana[aria-selected="true"] { font-weight: 600 !important; color: var(--sfw-text) !important; }
+${P_PRODUCTO_SF} .sf-np button.sf-np-pestana[aria-selected="true"]::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 16px; height: 3px; margin-left: -8px; border-radius: 2px; background: var(--sfw-accent); }
+.sf-np-tab { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sf-np-tab[hidden] { display: none !important; }
+.sf-np .sf-np-link { border: 0; background: none; padding: 0; font: inherit; color: var(--sfw-accent); text-decoration: underline; cursor: pointer; }
+.sf-np-fotos { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.sf-np-foto { margin: 0; width: 180px; display: flex; flex-direction: column; gap: 2px; }
+.sf-np-foto-marco { position: relative; width: 180px; height: 150px; box-sizing: border-box; border: 1px solid var(--sfw-border); border-radius: 4px; background: #fafafa; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.sf-np-foto-marco img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.sf-np-foto-marca { position: absolute; left: 6px; bottom: 6px; font-size: 11px; background: var(--sfw-accent); color: #fff; border-radius: 4px; padding: 1px 6px; }
+.sf-np-foto figcaption { display: flex; justify-content: space-between; gap: 2px; margin: 0 -6px; }
+.sf-np .sf-np-foto figcaption .sf-np-btn.es-chico { padding: 0 6px; font-size: 12px; white-space: nowrap; }
+.sf-np-foto-agregar { flex: 1 1 220px; min-width: 0; height: 150px; box-sizing: border-box; border: 1px dashed var(--sfw-border-strong); border-radius: 4px; padding: 10px 12px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 6px; }
+.sf-np-foto-agregar.es-encima, .sf-np-logo-marco.es-encima { border-color: var(--sfw-accent); background: var(--sfw-accent-soft); }
+.sf-np-foto-agregar .sf-np-btn, .sf-np-logo .sf-np-btn { cursor: pointer; }
+${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-logo { flex-direction: row; align-items: center; gap: 14px; flex-wrap: wrap; }
+.sf-np-logo-marco { width: 200px; height: 72px; flex: none; box-sizing: border-box; border: 1px solid var(--sfw-border); border-radius: 4px; background: #fafafa; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.sf-np-logo-marco img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.sf-np-logo-texto { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sf-np-provtab { display: block; }
+.sf-np .sf-np-provtab .sf-np-prov-panel { width: auto; height: auto; background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; display: block; }
+.sf-np .sf-np-provtab .sf-np-prov-cabeza { display: none; }
+.sf-np .sf-np-provtab .sf-np-prov-cuerpo { padding: 0; gap: 12px; align-items: flex-start; }
+.sf-np .sf-np-provtab .sf-np-prov-lista { flex: none; width: 320px; overflow: visible; }
+.sf-np .sf-np-provtab .sf-np-prov-alta { flex: 1; width: auto; overflow: visible; }
+/* Producto compuesto con el estilo del sistema */
+${P_PRODUCTO_SF} .sf-np .sf-product-components { background: #fff !important; border: 1px solid var(--sfw-border) !important; border-radius: 8px !important; padding: 12px 14px !important; }
+${P_PRODUCTO_SF} .sf-np .sf-product-components :is(p, label, th, span, td) { text-transform: none !important; letter-spacing: 0 !important; }
+${P_PRODUCTO_SF} .sf-np .sf-product-components p.text-sm { font-size: 14px !important; font-weight: 600 !important; color: var(--sfw-text) !important; }
+${P_PRODUCTO_SF} .sf-np .sf-product-components :is(p, label)[class*="fuchsia"] { color: var(--sfw-text-2) !important; font-weight: 400 !important; }
+${P_PRODUCTO_SF} .sf-np .sf-product-components [class*="border-fuchsia"] { border-color: var(--sfw-border) !important; }
+${P_PRODUCTO_SF} .sf-np .sf-product-components [class*="bg-fuchsia"] { background: #fafafa !important; }
+${P_PRODUCTO_SF} .sf-np .sf-product-components [class*="text-fuchsia"] { color: var(--sfw-text) !important; }
+${P_PRODUCTO_SF} .sf-np .sf-product-components button[class*="text-fuchsia"] { color: var(--sfw-accent) !important; }
+
 @media (max-width: 900px) {
   .sf-np-cuerpo { display: contents; }
   .sf-np-datos { padding: 10px 10px 0; }
   .sf-np-precio { width: auto; position: sticky; bottom: 66px; top: auto; z-index: 5; border-radius: 0; margin-top: 10px; padding: 8px 12px; flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
-  .sf-np-precio .sf-np-desglose, .sf-np-precio .sf-np-letras { display: none; }
+  .sf-np-precio .sf-np-desglose, .sf-np-precio .sf-np-letras, .sf-np-precio > .sf-np-titulo { display: none; }
+  .sf-np-precio { border-width: 1px 0 0; }
+  .sf-np-provtab .sf-np-prov-cuerpo { flex-direction: column; }
+  .sf-np .sf-np-provtab .sf-np-prov-lista { width: auto; }
   .sf-np-precio > .sf-np-campo { flex: 1 1 100%; gap: 2px; }
   .sf-np-precio > .sf-np-grande { flex: 1 1 55%; }
   ${P_PRODUCTO_SF} .sf-np.sf-np.sf-np .sf-np-precio .sf-np-grande input { height: 44px !important; font-size: 22px !important; }
@@ -2103,6 +2158,19 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-321',
+    fecha: '2026-12-27',
+    titulo: 'Ventana de producto con pestañas',
+    cambios: [
+      'Nuevo y editar producto (versión de PC): pestañas General, Proveedores e Imagen de producto. Ya no hay secciones que se despliegan.',
+      'El precio de venta va en un panel blanco con la ganancia por unidad y el porcentaje sobre el costo.',
+      'Se ven las dos fotos del producto, con «Usar como principal» y «Quitar». Subir una foto ya no abre solo la cámara.',
+      'El logo de marca se achica al cargarlo, para que no agrande el producto.',
+      'El costo neto se muestra con 2 decimales y dice de qué proveedor viene. «Se vende por» pasó a Stock y códigos.',
+      'La app del celular no cambia.'
+    ]
+  },
   {
     version: '2026.12.22-320',
     fecha: '2026-12-27',
@@ -12228,6 +12296,7 @@ function AppInterna() {
   const [fotosProductoAbiertas, setFotosProductoAbiertas] = useState(false);
   const [detallesProductoAbiertos, setDetallesProductoAbiertos] = useState(false);
   const [verProveedoresProducto, setVerProveedoresProducto] = useState(false);
+  const [pestanaProducto, setPestanaProducto] = useState('general');
   const fotoInicialProductoRef = useRef(null);
   const seguirCargandoProductoRef = useRef(false);
   const mantenerPrecioAlCargarCostoRef = useRef(false);
@@ -12235,7 +12304,7 @@ function AppInterna() {
   useEffect(() => {
     if (modalActivo === 'nuevo_producto' || modalActivo === 'scanner_codigo') return;
     fotoInicialProductoRef.current = null;
-    setFotosProductoAbiertas(false); setDetallesProductoAbiertos(false); setVerProveedoresProducto(false);
+    setFotosProductoAbiertas(false); setDetallesProductoAbiertos(false); setVerProveedoresProducto(false); setPestanaProducto('general');
   }, [modalActivo]);
   const [productoAEditar, setProductoAEditar] = useState(null);
   const [modoFormularioProducto, setModoFormularioProducto] = useState('nuevo');
@@ -27948,14 +28017,35 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     };
   }, [modalActivo]);
 
+  // El logo se guarda dentro del producto: se achica a 600×300 como máximo para no agrandar el documento.
+  const achicarLogoMarca = (dataUrl = '') => new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const escala = Math.min(1, 600 / (img.naturalWidth || 1), 300 / (img.naturalHeight || 1));
+      if (escala >= 1 && dataUrl.length < 200000) { resolve(dataUrl); return; }
+      try {
+        const lienzo = document.createElement('canvas');
+        lienzo.width = Math.max(1, Math.round(img.naturalWidth * escala));
+        lienzo.height = Math.max(1, Math.round(img.naturalHeight * escala));
+        lienzo.getContext('2d').drawImage(img, 0, 0, lienzo.width, lienzo.height);
+        let achicado = lienzo.toDataURL('image/png');
+        // Un PNG muy cargado se pasa a WebP, que también conserva la transparencia.
+        if (achicado.length > 200000) { const webp = lienzo.toDataURL('image/webp', 0.9); if (webp.startsWith('data:image/webp') && webp.length < achicado.length) achicado = webp; }
+        resolve(achicado.length < dataUrl.length ? achicado : dataUrl);
+      } catch (error) { resolve(dataUrl); }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
   const procesarLogoMarcaProducto = (e) => {
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const dataUrl = event?.target?.result || '';
       if (!dataUrl) return;
-      setFormProducto((prev) => ({ ...prev, logoMarca: dataUrl }));
+      const logo = await achicarLogoMarca(dataUrl);
+      setFormProducto((prev) => ({ ...prev, logoMarca: logo }));
     };
     reader.readAsDataURL(file);
   };
@@ -30399,6 +30489,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       const sinCeros = (valor) => normalizarCodigoParaComparar(valor || '').replace(/^0+(?=\d+$)/, '');
       const duplicadoInterno = cambioCodigoInterno ? (productos || []).find((p) => {
         if (esProductoEditando(p)) return false;
+        if (MODO_MOVIL) return [p?.codigo, p?.codigoInterno].some((valor) => normalizarCodigoParaComparar(valor || '') === codigoInternoNormalizado);
         return [p?.codigo, p?.codigoInterno, p?.codigoBarras].some((valor) => valor && sinCeros(valor) === sinCeros(codigoInternoFinal));
       }) : null;
       if (duplicadoInterno) {
@@ -30414,6 +30505,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       if (codigoBarrasNormalizado && cambioCodigoBarras) {
         const duplicadoBarras = (productos || []).find((p) => {
           if (esProductoEditando(p)) return false;
+          if (MODO_MOVIL) return normalizarCodigoParaComparar(p?.codigoBarras || '') === codigoBarrasNormalizado
+            || (p?.codigoTipoPrincipal === 'barra' && normalizarCodigoParaComparar(p?.codigo || '') === codigoBarrasNormalizado);
           return [p?.codigoBarras, p?.codigo, p?.codigoInterno].some((valor) => valor && sinCeros(valor) === sinCeros(codigoBarrasFinal));
         });
         if (duplicadoBarras) {
@@ -30425,12 +30518,12 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         }
       }
 
-      if (!esProductoCompuesto && parseNumeroBasico(formProducto.cantidad) < 0 && (!productoAEditar || parseNumeroBasico(formProducto.cantidad) !== parseNumeroBasico(productoAEditar.cantidad))) {
+      if (!MODO_MOVIL && !esProductoCompuesto && parseNumeroBasico(formProducto.cantidad) < 0 && (!productoAEditar || parseNumeroBasico(formProducto.cantidad) !== parseNumeroBasico(productoAEditar.cantidad))) {
         await notificarSistema('El stock no puede ser negativo.', { tipo: 'warning', titulo: 'Revisá el stock' });
         return;
       }
       const claveNombre = normalizarTextoBusqueda(descripcionFinal);
-      if (!productoAEditar || claveNombre !== normalizarTextoBusqueda(productoAEditar.descripcion || '')) {
+      if (!MODO_MOVIL && (!productoAEditar || claveNombre !== normalizarTextoBusqueda(productoAEditar.descripcion || ''))) {
         const mismoNombre = (productos || []).find((p) => !esProductoEditando(p) && normalizarTextoBusqueda(p?.descripcion || '') === claveNombre);
         if (mismoNombre && !(await confirmarSistema(`Ya hay un producto llamado «${mismoNombre.descripcion}» (código ${mismoNombre.codigoInterno || mismoNombre.codigo || 'sin código'}). ¿Guardar igual?`, { titulo: 'Nombre repetido', textoAceptar: 'Guardar igual' }))) return;
       }
@@ -30706,7 +30799,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         fotoInicialProductoRef.current = firmaFormularioProducto(crearFormularioProducto());
         setModoFormularioProducto('nuevo');
         setFormProducto(crearFormularioProducto());
-        setFotosProductoAbiertas(false); setDetallesProductoAbiertos(false);
+        setFotosProductoAbiertas(false); setDetallesProductoAbiertos(false); setPestanaProducto('general');
         await notificarSistema(`«${descripcionFinal}» quedó guardado. Podés cargar el siguiente.`, { tipo: 'success', titulo: 'Producto guardado' });
         formularioProductoRef.current?.querySelector('[data-np-descripcion]')?.focus();
         return productoGuardadoId;
@@ -48006,10 +48099,20 @@ function obtenerCategoriaProducto(producto) {
           customWidth="max-w-[1180px]"
           modalVariant={modoFormularioProducto === 'duplicado' ? 'sf-product-duplicate-modal' : (productoAEditar ? 'sf-product-edit-modal' : 'sf-product-new-modal')}
         >
-          <form ref={formularioProductoRef} onSubmit={guardarProducto} noValidate className="sf-np" onFocusCapture={recordarFormularioProducto} onPointerDownCapture={recordarFormularioProducto} onKeyDownCapture={recordarFormularioProducto} onDragEnterCapture={recordarFormularioProducto}>
+          <form ref={formularioProductoRef} onSubmit={(e) => { setPestanaProducto('general'); return guardarProducto(e); }} noValidate className="sf-np" onFocusCapture={recordarFormularioProducto} onPointerDownCapture={recordarFormularioProducto} onKeyDownCapture={recordarFormularioProducto} onDragEnterCapture={recordarFormularioProducto}>
             <style>{ESTILOS_PRODUCTO}</style>
+            {(() => {
+              const cantidadProveedores = (formProducto.proveedoresCostos || []).filter((c) => c.proveedor || parseNumeroBasico(c.costo) > 0).length;
+              const pestanas = [['general', 'General'], !formProducto.esProductoCompuesto && ['proveedores', `Proveedores${cantidadProveedores ? ` (${cantidadProveedores})` : ''}`], ['imagen', 'Imagen de producto']].filter(Boolean);
+              return (
+                <div className="sf-np-pestanas" role="tablist" aria-label="Secciones del producto">
+                  {pestanas.map(([id, nombre]) => <button key={id} type="button" role="tab" aria-selected={pestanaProducto === id} className="sf-np-pestana" onClick={() => setPestanaProducto(id)}>{nombre}</button>)}
+                </div>
+              );
+            })()}
             <div className="sf-np-cuerpo">
               <div className="sf-np-datos">
+                <div className="sf-np-tab" hidden={pestanaProducto !== 'general'}>
                 <section className="sf-np-card">
                   <h3 className="sf-np-titulo">Producto</h3>
                   <label className="sf-np-campo"><span>Descripción *</span><input data-np-descripcion type="text" autoFocus={!productoAEditar && !MODO_MOVIL} value={formProducto.descripcion} onChange={(e) => actualizarFormProducto({ descripcion: e.target.value })} /></label>
@@ -48118,14 +48221,14 @@ function obtenerCategoriaProducto(producto) {
                 {!formProducto.esProductoCompuesto && (
                 <section className="sf-np-card">
                   <h3 className="sf-np-titulo">Costo y ganancia</h3>
-                  <div className="sf-np-fila" style={{ '--cols': 5 }}>
+                  <div className="sf-np-fila" style={{ '--cols': 4 }}>
                     <label className="sf-np-campo"><span>Moneda</span>
                       <SelectSF value={formProducto.monedaCosto || 'ARS'} disabled={usaPromedioCostosFormulario} onChange={(e) => actualizarMonedaCostoProducto(e.target.value)}>
                         <option value="ARS">Pesos</option><option value="USD_BNA">Dólar oficial</option><option value="USD_BLUE">Dólar blue</option>
                       </SelectSF>
                     </label>
                     <label className="sf-np-campo" onFocus={() => { mantenerPrecioAlCargarCostoRef.current = !(parseNumeroBasico(formProducto.costo) > 0) && parseNumeroBasico(formProducto.precio) > 0; }}><span>{['USD_BNA', 'USD_BLUE'].includes(formProducto.monedaCosto) ? 'Costo US$' : 'Costo neto $'}</span>
-                      <CampoNumeroSF data-np-costo value={String(formProducto.costo ?? '')} decimales={2} placeholder="Opcional"
+                      <CampoNumeroSF data-np-costo value={String(formProducto.costo ?? '')} decimales={2} maxDecimales={2} placeholder="Opcional"
                         disabled={usaPromedioCostosFormulario || (formProducto.proveedoresCostos || []).some((c) => parseNumeroBasico(c.costo) > 0)}
                         onValor={(val) => setFormProducto((prev) => {
                           // Si el precio ya estaba puesto y todavía no había costo, se respeta el precio y se calcula la ganancia.
@@ -48144,12 +48247,15 @@ function obtenerCategoriaProducto(producto) {
                         <option value="sin_iva">Sin IVA</option><option value="exento">Exento</option><option value="10.5">10,5%</option><option value="21">21%</option>
                       </SelectSF>
                     </label>
-                    <label className="sf-np-campo"><span>Unidad</span>
-                      <SelectSF value={formProducto.unidad} onChange={(e) => setFormProducto({ ...formProducto, unidad: e.target.value })}>
-                        <option value="unid">Unidad</option><option value="mts">Metros</option><option value="lts">Litros</option><option value="kg">Kilos</option><option value="cm">Cm</option>
-                      </SelectSF>
-                    </label>
+
                   </div>
+                  {(() => {
+                    const conCosto = (formProducto.proveedoresCostos || []).filter((c) => c.proveedor && parseNumeroBasico(c.costo) > 0);
+                    if (!conCosto.length) return null;
+                    if (usaPromedioCostosFormulario) return <p className="sf-np-ayuda">El costo es el promedio de los proveedores. Para cambiarlo, <button type="button" className="sf-np-link" onClick={() => setPestanaProducto('proveedores')}>abrí Proveedores</button>.</p>;
+                    const vigente = elegirProveedorVigente(conCosto);
+                    return <p className="sf-np-ayuda">El costo viene del proveedor en uso{vigente?.proveedor ? <>, <b>{vigente.proveedor}</b></> : ''}. Para cambiarlo, <button type="button" className="sf-np-link" onClick={() => setPestanaProducto('proveedores')}>abrí Proveedores</button>.</p>;
+                  })()}
                   {['USD_BNA', 'USD_BLUE'].includes(formProducto.monedaCosto) && (
                     <p className="sf-np-ayuda">
                       {formProducto.monedaCosto === 'USD_BNA'
@@ -48163,7 +48269,16 @@ function obtenerCategoriaProducto(producto) {
 
                 <section className="sf-np-card">
                   <h3 className="sf-np-titulo">Stock y códigos</h3>
-                  <div className="sf-np-fila" style={{ '--cols': 4 }}>
+                  <div className="sf-np-fila" style={{ '--cols': 3 }}>
+                    <label className="sf-np-campo"><span>Se vende por</span>
+                      <SelectSF value={formProducto.unidad} onChange={(e) => setFormProducto({ ...formProducto, unidad: e.target.value })}>
+                        <option value="unid">Unidad</option><option value="mts">Metros</option><option value="lts">Litros</option><option value="kg">Kilos</option><option value="cm">Cm</option>
+                      </SelectSF>
+                    </label>
+                    <label className="sf-np-campo"><span>{productoAEditar ? 'Stock actual' : 'Stock inicial'}</span><CampoNumeroSF data-np-stock value={String(formProducto.cantidad ?? '')} placeholder="Opcional" onValor={(val) => actualizarFormProducto({ cantidad: val })} /></label>
+                    <label className="sf-np-campo"><span>Avisar con stock de</span><CampoNumeroSF data-np-minimo value={String(formProducto.stockMinimo ?? '')} placeholder="Sin alerta" onValor={(val) => actualizarFormProducto({ stockMinimo: val })} /></label>
+                  </div>
+                  <div className="sf-np-fila" style={{ '--cols': 2 }}>
                     <div className="sf-np-campo">
                       <span>Código de barras</span>
                       <div className="sf-np-conboton">
@@ -48175,196 +48290,69 @@ function obtenerCategoriaProducto(producto) {
                       </div>
                     </div>
                     <label className="sf-np-campo"><span>Código interno</span><input type="text" value={formProducto.codigoInterno || ''} placeholder="Automático" onChange={(e) => actualizarFormProducto({ codigoInterno: e.target.value })} /></label>
-                    <label className="sf-np-campo"><span>{productoAEditar ? 'Stock actual' : 'Stock inicial'}</span><CampoNumeroSF data-np-stock value={String(formProducto.cantidad ?? '')} placeholder="Opcional" onValor={(val) => actualizarFormProducto({ cantidad: val })} /></label>
-                    <label className="sf-np-campo"><span>Avisar con stock de</span><CampoNumeroSF data-np-minimo value={String(formProducto.stockMinimo ?? '')} placeholder="Sin alerta" onValor={(val) => actualizarFormProducto({ stockMinimo: val })} /></label>
                   </div>
                 </section>
 
-                <section className="sf-np-card sf-np-plegables">
-                  {!formProducto.esProductoCompuesto && (() => {
-                    const filas = (formProducto.proveedoresCostos || []).filter((c) => c.proveedor || parseNumeroBasico(c.costo) > 0);
-                    const vigente = elegirProveedorVigente(filas);
+                </div>
+                <div className="sf-np-tab" hidden={pestanaProducto !== 'imagen'}>
+                  {(() => {
+                    const imagenes = obtenerImagenesProducto(formProducto);
+                    const principal = formProducto.imagen || imagenes[0] || '';
                     return (
-                      <button type="button" className="sf-np-plegar" onClick={() => setVerProveedoresProducto(true)}>
-                        <span>Proveedores <small>· {filas.length === 0 ? 'todavía no agregaste ninguno' : `${filas.length === 1 ? '1 cargado' : `${filas.length} cargados`}${vigente?.proveedor ? ` · en uso: ${vigente.proveedor} (${formatearDinero(convertirCostoProveedorAPesos(vigente, formProducto))})` : ''}`}</small></span>
-                        <b>{filas.length ? 'Ver' : 'Agregar'}</b>
-                      </button>
+                      <section className="sf-np-card">
+                        <div className="sf-np-entre"><h3 className="sf-np-titulo">Fotos del producto</h3><span className="sf-np-ayuda">Hasta 2 fotos. La principal sale en ventas, el catálogo y las ofertas.</span></div>
+                        <div className="sf-np-fotos"
+                          onDragOver={(e) => { e.preventDefault(); setProductoImagenArrastrando(true); }}
+                          onDragLeave={(e) => { e.preventDefault(); setProductoImagenArrastrando(false); }}
+                          onDrop={manejarDropImagenProducto}>
+                          {imagenes.map((imagen) => (
+                            <figure key={imagen} className="sf-np-foto">
+                              <div className="sf-np-foto-marco"><img src={imagen} alt={imagen === principal ? 'Foto principal' : 'Segunda foto'} />{imagen === principal && <span className="sf-np-foto-marca">Principal</span>}</div>
+                              <figcaption>
+                                {imagen !== principal ? <button type="button" className="sf-np-btn es-chico" onClick={() => definirImagenPrincipalProducto(imagen)}>Usar como principal</button> : <span />}
+                                <button type="button" className="sf-np-btn es-chico es-quitar" onClick={() => quitarImagenProductoGaleria(imagen)}>Quitar</button>
+                              </figcaption>
+                            </figure>
+                          ))}
+                          {imagenes.length < 2 && (
+                            <div className={`sf-np-foto-agregar ${productoImagenArrastrando ? 'es-encima' : ''}`}>
+                              <span className="sf-np-ayuda">{productoImagenArrastrando ? 'Soltá la imagen acá' : 'Arrastrá una foto o elegí:'}</span>
+                              <label className="sf-np-btn"><Upload size={15} /> Subir desde el equipo<input type="file" accept="image/*" multiple className="hidden" onChange={procesarImagenProducto} /></label>
+                              <button type="button" className="sf-np-btn" onClick={buscarImagenProductoEnGoogle}><Search size={15} /> Buscar en la web</button>
+                              {puedePegarImagenProducto && <button type="button" className="sf-np-btn" onClick={pegarImagenDesdePortapapelesProducto}><Copy size={15} /> Pegar imagen</button>}
+                            </div>
+                          )}
+                        </div>
+                      </section>
                     );
                   })()}
-                  <button type="button" className="sf-np-plegar" aria-expanded={fotosProductoAbiertas} onClick={() => setFotosProductoAbiertas((v) => !v)}>
-                    <span>Foto y logo de marca <small>· {formProducto.imagen ? 'con foto' : 'opcional'}</small></span>
-                    <b>{fotosProductoAbiertas ? 'Cerrar' : 'Abrir'}</b>
-                  </button>
-                  {fotosProductoAbiertas && (
-                    <div className="sf-np-plegado">
-            <div className="sf-product-images">
-                            <div className="sf-img-grid">
-                <div className="sf-img-card">
-                  <div className="sf-img-card-head">
-                    <span className="sf-img-card-title">Imagen del producto</span>
-                    {obtenerImagenesProducto(formProducto).length > 0 && (
-                      <button type="button" onClick={() => setFormProducto((prev) => ({ ...prev, imagen: '', imagenes: [] }))} className="sf-img-clear">
-                        Quitar
-                      </button>
-                    )}
-                  </div>
-                  <div
-                    onDragOver={(e) => { e.preventDefault(); setProductoImagenArrastrando(true); }}
-                    onDragLeave={(e) => { e.preventDefault(); setProductoImagenArrastrando(false); }}
-                    onDrop={manejarDropImagenProducto}
-                    className={`sf-img-dropzone ${productoImagenArrastrando ? 'is-over' : ''} ${formProducto.imagen ? 'has-image' : ''}`}
-                  >
-                    {obtenerImagenesProducto(formProducto).length > 0 ? (() => {
-                      const imagenSlot = obtenerImagenesProducto(formProducto)[0] || '';
-                      return (
-                        <div className="sf-img-preview">
-                          <button type="button" onClick={() => definirImagenPrincipalProducto(imagenSlot)} className="sf-img-preview-btn" title="Usar como principal">
-                            <img src={imagenSlot} alt="Imagen del producto" />
-                          </button>
-                          <span className="sf-img-badge">Principal</span>
-                          <button type="button" onClick={() => quitarImagenProductoGaleria(imagenSlot)} className="sf-img-remove" title="Quitar imagen" aria-label="Quitar imagen">
-                            <X size={13} />
-                          </button>
+                  {(() => {
+                    const marcaElegida = marcasMapPorNombre.get(normalizarTextoBusqueda(formProducto.marca || ''));
+                    const esDeLaMarca = Boolean(formProducto.logoMarca) && textoSeguroTrim(marcaElegida?.logo, '') === formProducto.logoMarca;
+                    const texto = esDeLaMarca ? `Es el logo de la marca ${marcaElegida?.nombre || formProducto.marca}.`
+                      : formProducto.logoMarca ? 'Este logo es solo de este producto.'
+                        : textoSeguroTrim(formProducto.marca, '') ? `La marca ${formProducto.marca} no tiene logo cargado. Podés subir uno para este producto.`
+                          : 'Al elegir la marca en General se usa su logo, si tiene. También podés subir uno para este producto.';
+                    return (
+                      <section className="sf-np-card sf-np-logo">
+                        <div className={`sf-np-logo-marco ${logoMarcaArrastrando ? 'es-encima' : ''}`}
+                          onDragOver={(e) => { e.preventDefault(); setLogoMarcaArrastrando(true); }}
+                          onDragLeave={(e) => { e.preventDefault(); setLogoMarcaArrastrando(false); }}
+                          onDrop={manejarDropLogoMarcaProducto}>
+                          {formProducto.logoMarca ? <img src={formProducto.logoMarca} alt="Logo de marca" /> : <span className="sf-np-ayuda">Sin logo</span>}
                         </div>
-                      );
-                    })() : (
-                      <label className="sf-img-empty">
-                        {productoImagenArrastrando ? <Download size={22} /> : <ImageIcon size={22} />}
-                        <span>{productoImagenArrastrando ? 'Soltá la imagen aquí' : 'Arrastrá una imagen o hacé clic'}</span>
-                        <input type="file" accept="image/*" capture="environment" className="hidden" onChange={procesarImagenProducto} />
-                      </label>
-                    )}
-                  </div>
-                  <div className="sf-img-actions">
-                    <label className="sf-img-action">
-                      <Upload size={14} />
-                      <span>{formProducto.imagen ? 'Cambiar' : 'Subir archivo'}</span>
-                      <input type="file" accept="image/*" capture="environment" className="hidden" onChange={procesarImagenProducto} />
-                    </label>
-                    <button type="button" onClick={buscarImagenProductoEnGoogle} className="sf-img-action">
-                      <Search size={14} />
-                      <span>Buscar en la web</span>
-                    </button>
-                    {puedePegarImagenProducto && (
-                      <button type="button" onClick={pegarImagenDesdePortapapelesProducto} className="sf-img-action">
-                        <Copy size={14} />
-                        <span>Pegar imagen</span>
-                      </button>
-                    )}
-                  </div>
+                        <div className="sf-np-logo-texto"><h3 className="sf-np-titulo">Logo de marca</h3><p className="sf-np-ayuda">{texto}</p></div>
+                        <label className="sf-np-btn"><Upload size={15} /> {formProducto.logoMarca ? 'Cambiar logo' : 'Subir logo'}<input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={procesarLogoMarcaProducto} /></label>
+                        {formProducto.logoMarca && <button type="button" className="sf-np-btn es-quitar" onClick={() => setFormProducto((prev) => ({ ...prev, logoMarca: '' }))}>Quitar</button>}
+                      </section>
+                    );
+                  })()}
+                  <section className="sf-np-card">
+                    <h3 className="sf-np-titulo">Detalles para ofertas</h3>
+                    <label className="sf-np-campo"><span>Texto que acompaña al producto en flyers y ofertas (opcional)</span><textarea className="sf-np-texto" aria-label="Detalles para ofertas" value={formProducto.detalles || ''} onChange={(e) => actualizarFormProducto({ detalles: e.target.value })} /></label>
+                  </section>
                 </div>
-
-                <div className="sf-img-card">
-                  <div className="sf-img-card-head">
-                    <span className="sf-img-card-title">Logo de marca <em>(Opcional)</em></span>
-                    {formProducto.logoMarca && (
-                      <button type="button" onClick={() => setFormProducto((prev) => ({ ...prev, logoMarca: '' }))} className="sf-img-clear">
-                        Quitar
-                      </button>
-                    )}
-                  </div>
-                  <div
-                    onDragOver={(e) => { e.preventDefault(); setLogoMarcaArrastrando(true); }}
-                    onDragLeave={(e) => { e.preventDefault(); setLogoMarcaArrastrando(false); }}
-                    onDrop={manejarDropLogoMarcaProducto}
-                    className={`sf-img-dropzone sf-img-dropzone-logo ${logoMarcaArrastrando ? 'is-over' : ''} ${formProducto.logoMarca ? 'has-image' : ''}`}
-                  >
-                    {formProducto.logoMarca ? (
-                      <div className="sf-img-preview sf-img-preview-logo">
-                        <img src={formProducto.logoMarca} alt="Logo de marca" />
-                      </div>
-                    ) : (
-                      <label className="sf-img-empty">
-                        <ImageIcon size={22} />
-                        <span>{logoMarcaArrastrando ? 'Soltá el logo aquí' : 'Arrastrá el logo o hacé clic'}</span>
-                        <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={procesarLogoMarcaProducto} />
-                      </label>
-                    )}
-                  </div>
-                  <div className="sf-img-actions">
-                    <label className="sf-img-action">
-                      <Upload size={14} />
-                      <span>{formProducto.logoMarca ? 'Cambiar logo' : 'Subir logo'}</span>
-                      <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={procesarLogoMarcaProducto} />
-                    </label>
-                  </div>
-                  <p className="sf-img-hint">Recomendado: PNG transparente 600×240&nbsp;px.</p>
-                </div>
-              </div>
-            </div>
-                    </div>
-                  )}
-                  <button type="button" className="sf-np-plegar" aria-expanded={detallesProductoAbiertos} onClick={() => setDetallesProductoAbiertos((v) => !v)}>
-                    <span>Detalles para ofertas <small>· {(formProducto.detalles || '').trim() ? 'con texto' : 'opcional'}</small></span>
-                    <b>{detallesProductoAbiertos ? 'Cerrar' : 'Abrir'}</b>
-                  </button>
-                  {detallesProductoAbiertos && (
-                    <div className="sf-np-plegado"><textarea className="sf-np-texto" aria-label="Detalles para ofertas" value={formProducto.detalles || ''} onChange={(e) => actualizarFormProducto({ detalles: e.target.value })} /></div>
-                  )}
-                </section>
-              </div>
-
-              <aside className="sf-np-precio" aria-label="Precio de venta">
-                {(() => {
-                  const compuesto = Boolean(formProducto.esProductoCompuesto);
-                  const precio = compuesto ? calcularPrecioCompuestoFormulario(formProducto) : (parseNumeroBasico(formProducto.precio) || 0);
-                  const iva = parseNumeroBasico(formProducto.iva) || 0;
-                  const neto = precio / (1 + iva / 100);
-                  const costoConIva = compuesto ? calcularCostoCompuestoFormulario(formProducto) : (obtenerCostoBaseCalculoFormulario(formProducto) || 0);
-                  const costoSinIva = costoConIva / (1 + iva / 100);
-                  const ganas = neto - costoSinIva;
-                  const redondear = () => setFormProducto((prev) => {
-                    const actual = parseNumeroBasico(prev.precio);
-                    const modo = prev.redondeoPrecio || 'ninguno';
-                    if (modo === 'ninguno' || !(actual > 0)) return prev;
-                    const redondeado = redondearPrecioProducto(actual, modo);
-                    if (redondeado === actual) return prev;
-                    const sig = recalcularFormularioProducto({ ...prev, precio: String(redondeado) }, 'precio');
-                    saltarRecalculoPrecioRef.current = true;
-                    return sig;
-                  });
-                  return (
-                    <>
-                      <label className="sf-np-campo sf-np-grande"><span>Precio final de venta *</span>
-                        <CampoNumeroSF data-np-precio decimales={2} placeholder="0,00" disabled={compuesto} onSalir={redondear}
-                          value={compuesto ? String(precio || '') : String(formProducto.precio ?? '')}
-                          onValor={(val) => setFormProducto((prev) => { const sig = recalcularFormularioProducto({ ...prev, precio: val }, 'precio'); saltarRecalculoPrecioRef.current = sig.precio !== prev.precio || sig.ganancia !== prev.ganancia; return sig; })} />
-                      </label>
-                      {!compuesto && (
-                        <label className="sf-np-campo"><span>Redondear</span>
-                          <SelectSF value={formProducto.redondeoPrecio || 'ninguno'} onChange={(e) => { const modo = e.target.value; setFormProducto((prev) => { const siguiente = { ...prev, redondeoPrecio: modo }; if ((prev.ganancia ?? '').toString().trim() !== '' && costoConIva > 0) return recalcularFormularioProducto(siguiente, 'ganancia'); const actual = parseNumeroBasico(prev.precio); return modo !== 'ninguno' && actual > 0 ? { ...siguiente, precio: String(redondearPrecioProducto(actual, modo)) } : siguiente; }); }}>
-                            <option value="ninguno">Sin redondear</option><option value="cien">A la centena</option><option value="mil">Al mil</option>
-                          </SelectSF>
-                        </label>
-                      )}
-                      {costoSinIva > 0 && precio > 0 && (
-                        <div className={`sf-np-ganas ${ganas < 0 ? 'es-perdida' : ''}`}><span>{ganas < 0 ? 'Perdés por unidad' : 'Ganás por unidad'}</span><strong>{formatearDinero(Math.abs(ganas))}</strong></div>
-                      )}
-                      <div className="sf-np-desglose">
-                        <div><span>Costo</span><b>{formatearDinero(costoSinIva)}</b></div>
-                        <div><span>Precio sin IVA</span><b>{formatearDinero(neto)}</b></div>
-                        <div><span>IVA {iva} %</span><b>{formatearDinero(precio - neto)}</b></div>
-                        <div><span>Total</span><b>{formatearDinero(precio)}</b></div>
-                      </div>
-                      {precio > 0 && <p className="sf-np-letras">{numeroALetras(precio)}</p>}
-                    </>
-                  );
-                })()}
-              </aside>
-            </div>
-
-            <div className="sf-np-pie">
-              <p>{modoFormularioProducto === 'duplicado' ? 'Es una copia: el producto original no se modifica.' : '* Datos obligatorios'}</p>
-              <button type="button" className="sf-np-btn es-secundario" onClick={cerrarVentanaProducto}>Cancelar</button>
-              {!productoAEditar && (
-                <button type="button" className="sf-np-btn es-borde es-secundario" disabled={guardandoProducto} onClick={() => { seguirCargandoProductoRef.current = true; formularioProductoRef.current?.requestSubmit(); }}>Guardar y cargar otro</button>
-              )}
-              <button type="submit" disabled={guardandoProducto} className="sf-np-btn es-principal">
-                {guardandoProducto ? 'Guardando...' : (modoFormularioProducto === 'duplicado' ? 'Crear producto duplicado' : (productoAEditar ? 'Guardar cambios' : 'Guardar producto'))}
-              </button>
-            </div>
-
-            {verProveedoresProducto && !formProducto.esProductoCompuesto && (() => {
+            {!formProducto.esProductoCompuesto && (() => {
               const filas = (formProducto.proveedoresCostos || [])
                 .map((costo, index) => ({ costo, index, neto: convertirCostoProveedorAPesos(costo, formProducto) }))
                 .filter(({ costo }) => costo.proveedor || parseNumeroBasico(costo.costo) > 0);
@@ -48372,9 +48360,9 @@ function obtenerCategoriaProducto(producto) {
               const netoVigente = vigente ? convertirCostoProveedorAPesos(vigente, formProducto) : 0;
               const conPrecio = filas.filter((f) => f.neto > 0);
               const masBarato = conPrecio.length > 1 ? Math.min(...conPrecio.map((f) => f.neto)) : null;
-              const volver = () => { setProveedorProductoEditor(null); setVerProveedoresProducto(false); };
+              const volver = () => { setProveedorProductoEditor(null); setPestanaProducto('general'); };
               return (
-                <div className="sf-np-prov fixed inset-0" onKeyDown={(e) => {
+                <div className="sf-np-tab sf-np-provtab" hidden={pestanaProducto !== 'proveedores'} onKeyDown={(e) => {
                   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (proveedorProductoEditor) setProveedorProductoEditor(null); else volver(); return; }
                   // Enter dentro de esta pantalla no debe guardar el producto.
                   if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); if (proveedorProductoEditor) guardarEditorProveedorProducto(); }
@@ -48584,6 +48572,69 @@ function obtenerCategoriaProducto(producto) {
                 </div>
               );
             })()}
+              </div>
+
+              <aside className="sf-np-precio" aria-label="Precio de venta">
+                {(() => {
+                  const compuesto = Boolean(formProducto.esProductoCompuesto);
+                  const precio = compuesto ? calcularPrecioCompuestoFormulario(formProducto) : (parseNumeroBasico(formProducto.precio) || 0);
+                  const iva = parseNumeroBasico(formProducto.iva) || 0;
+                  const neto = precio / (1 + iva / 100);
+                  const costoConIva = compuesto ? calcularCostoCompuestoFormulario(formProducto) : (obtenerCostoBaseCalculoFormulario(formProducto) || 0);
+                  const costoSinIva = costoConIva / (1 + iva / 100);
+                  const ganas = neto - costoSinIva;
+                  const redondear = () => setFormProducto((prev) => {
+                    const actual = parseNumeroBasico(prev.precio);
+                    const modo = prev.redondeoPrecio || 'ninguno';
+                    if (modo === 'ninguno' || !(actual > 0)) return prev;
+                    const redondeado = redondearPrecioProducto(actual, modo);
+                    if (redondeado === actual) return prev;
+                    const sig = recalcularFormularioProducto({ ...prev, precio: String(redondeado) }, 'precio');
+                    saltarRecalculoPrecioRef.current = true;
+                    return sig;
+                  });
+                  return (
+                    <>
+                      <h3 className="sf-np-titulo">Precio de venta</h3>
+                      <label className="sf-np-campo sf-np-grande"><span>Precio final *</span>
+                        <CampoNumeroSF data-np-precio decimales={2} placeholder="0,00" disabled={compuesto} onSalir={redondear}
+                          value={compuesto ? String(precio || '') : String(formProducto.precio ?? '')}
+                          onValor={(val) => setFormProducto((prev) => { const sig = recalcularFormularioProducto({ ...prev, precio: val }, 'precio'); saltarRecalculoPrecioRef.current = sig.precio !== prev.precio || sig.ganancia !== prev.ganancia; return sig; })} />
+                      </label>
+                      {!compuesto && (
+                        <label className="sf-np-campo"><span>Redondear</span>
+                          <SelectSF value={formProducto.redondeoPrecio || 'ninguno'} onChange={(e) => { const modo = e.target.value; setFormProducto((prev) => { const siguiente = { ...prev, redondeoPrecio: modo }; if ((prev.ganancia ?? '').toString().trim() !== '' && costoConIva > 0) return recalcularFormularioProducto(siguiente, 'ganancia'); const actual = parseNumeroBasico(prev.precio); return modo !== 'ninguno' && actual > 0 ? { ...siguiente, precio: String(redondearPrecioProducto(actual, modo)) } : siguiente; }); }}>
+                            <option value="ninguno">Sin redondear</option><option value="cien">A la centena</option><option value="mil">Al mil</option>
+                          </SelectSF>
+                        </label>
+                      )}
+                      {costoSinIva > 0 && precio > 0 && (
+                        <div className={`sf-np-ganas ${ganas < 0 ? 'es-perdida' : ''}`}><span>{ganas < 0 ? 'Perdés por unidad' : 'Ganás por unidad'}<small>{formatearPorcentaje(Math.abs(ganas) / costoSinIva * 100)} % {ganas < 0 ? 'menos que el costo' : 'sobre el costo'}</small></span><strong>{formatearDinero(Math.abs(ganas))}</strong></div>
+                      )}
+                      <div className="sf-np-desglose">
+                        <div><span>Costo</span><b>{formatearDinero(costoSinIva)}</b></div>
+                        <div><span>Precio sin IVA</span><b>{formatearDinero(neto)}</b></div>
+                        <div><span>IVA {iva} %</span><b>{formatearDinero(precio - neto)}</b></div>
+                        <div><span>Total</span><b>{formatearDinero(precio)}</b></div>
+                      </div>
+                      {precio > 0 && <p className="sf-np-letras">{numeroALetras(precio)}</p>}
+                    </>
+                  );
+                })()}
+              </aside>
+            </div>
+
+            <div className="sf-np-pie">
+              <p>{modoFormularioProducto === 'duplicado' ? 'Es una copia: el producto original no se modifica.' : '* Datos obligatorios'}</p>
+              <button type="button" className="sf-np-btn es-secundario" onClick={cerrarVentanaProducto}>Cancelar</button>
+              {!productoAEditar && (
+                <button type="button" className="sf-np-btn es-borde es-secundario" disabled={guardandoProducto} onClick={() => { seguirCargandoProductoRef.current = true; formularioProductoRef.current?.requestSubmit(); }}>Guardar y cargar otro</button>
+              )}
+              <button type="submit" disabled={guardandoProducto} className="sf-np-btn es-principal">
+                {guardandoProducto ? 'Guardando...' : (modoFormularioProducto === 'duplicado' ? 'Crear producto duplicado' : (productoAEditar ? 'Guardar cambios' : 'Guardar producto'))}
+              </button>
+            </div>
+
 
             {selectorTaxonomiaProducto && (() => {
               const esCategoria = selectorTaxonomiaProducto === 'categoria';
