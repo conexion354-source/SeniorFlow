@@ -207,7 +207,7 @@ ${P_PRODUCTO_SF} .sf-np .sf-unidad-compra > button > span.text-gray-400 { color:
 /* Estilo del sistema (Windows 11). La tarjeta azul del precio queda como está. */
 ${P_PRODUCTO_SF} .sf-modal-body:has(.sf-np) { background: var(--sfw-bg) !important; }
 .sf-np { color: var(--sfw-text); font-family: var(--sfw-font); }
-.sf-np-cuerpo { gap: 12px; padding: 12px; }
+.sf-np-cuerpo { gap: 12px; padding: 12px; flex: 1 0 auto; }
 .sf-np-datos { gap: 10px; }
 ${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card { border: 1px solid var(--sfw-border) !important; border-radius: 8px !important; padding: 12px 14px !important; gap: 10px; box-shadow: none !important; }
 ${P_PRODUCTO_SF} .sf-np.sf-np h3.sf-np-titulo { font-size: 14px !important; font-weight: 600 !important; color: var(--sfw-text) !important; }
@@ -298,6 +298,48 @@ ${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-logo { flex-direction: row; alig
 .sf-np .sf-np-provtab .sf-np-prov-cuerpo { padding: 0; gap: 12px; align-items: flex-start; }
 .sf-np .sf-np-provtab .sf-np-prov-lista { flex: none; width: 320px; overflow: visible; }
 .sf-np .sf-np-provtab .sf-np-prov-alta { flex: 1; width: auto; overflow: visible; }
+/* Pestaña Proveedores: lista a todo el ancho y editor debajo */
+.sf-np-datos { align-self: stretch; display: flex; flex-direction: column; }
+.sf-np-provtab:not([hidden]) { flex: 1 1 auto; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.sf-np-prov-barra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sf-np-prov-barra > p { flex: 1 1 260px; margin: 0; }
+.sf-np .sf-np-btn.es-sutil { border-color: transparent; background: transparent; color: var(--sfw-accent); }
+.sf-np .sf-np-btn.es-sutil:hover:not(:disabled) { background: #f1f4f7; }
+${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-prov-tabla { flex: 1 1 auto; padding: 0 !important; gap: 0; overflow: auto; min-height: 120px; }
+${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-prov-tabla.con-editor { flex: 0 0 auto; }
+.sf-np-prov-fila { display: grid; grid-template-columns: minmax(170px, 2fr) minmax(80px, 1fr) 110px 62px 62px 130px 118px; gap: 10px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--sfw-border); font-size: 13px; }
+.sf-np-prov-fila:last-child { border-bottom: 0; }
+.sf-np-prov-fila.es-titulos { position: sticky; top: 0; z-index: 1; background: #fafafa; font-size: 12px; font-weight: 600; color: var(--sfw-text-2); padding-top: 7px; padding-bottom: 7px; }
+.sf-np-prov-fila .es-num { text-align: right; }
+.sf-np-prov-fila.es-enuso { box-shadow: inset 3px 0 0 var(--sfw-accent); }
+.sf-np-prov-fila.es-editando { background: var(--sfw-accent-soft); }
+.sf-np-prov-nombre { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
+.sf-np-prov-nombre strong { font-size: 14px; font-weight: 600; }
+.sf-np-prov-nombre small, .sf-np-prov-neto small { flex-basis: 100%; font-size: 12px; color: var(--sfw-text-2); }
+.sf-np-prov-nombre .sf-np-marca { border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 400; }
+.sf-np-prov-neto { display: flex; flex-direction: column; }
+.sf-np-prov-neto b { font-size: 14px; font-weight: 600; }
+.sf-np-prov-acciones { display: flex; justify-content: flex-end; gap: 2px; }
+.sf-np-prov-vacio { margin: 0; padding: 24px 14px; }
+${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-editor { gap: 10px; }
+${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-editor .sf-prov-editor-titulo { margin: 0; font-size: 14px !important; font-weight: 600 !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--sfw-text) !important; }
+.sf-np-prov-grilla { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 12px; align-items: start; }
+.sf-np-prov-grilla .es-doble { grid-column: span 2; }
+.sf-np-prov-etiqueta { display: flex !important; justify-content: space-between; align-items: baseline; gap: 6px; }
+${P_PRODUCTO_SF} .sf-np .sf-np-prov-etiqueta .sf-prov-usar { font-size: 12px !important; line-height: 16px !important; height: 16px !important; min-height: 0 !important; padding: 0 !important; }
+.sf-np-prov-etiqueta { line-height: 16px; height: 16px; }
+.sf-np-prov-grilla .es-ancho { grid-column: 1 / -1; }
+${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-prov-grilla :is(input, select).es-propio { background-color: #fff8e6 !important; }
+.sf-np-prov-pie { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-prov-pie .sf-prov-editor-total { flex: 1 1 280px; margin: 0 4px 0 0 !important; padding: 7px 12px !important; border: 0 !important; border-radius: 4px !important; background: #f5f5f5 !important; font-size: 13px !important; }
+${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-prov-pie .sf-prov-editor-total :is(span, b) { font-size: 13px !important; color: var(--sfw-text) !important; text-transform: none !important; letter-spacing: 0 !important; }
+${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-prov-pie .sf-prov-editor-total b { font-weight: 600 !important; }
+@media (max-width: 900px) {
+  .sf-np-prov-fila { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sf-np-prov-fila.es-titulos { display: none; }
+  .sf-np-prov-nombre { grid-column: 1 / -1; }
+  .sf-np-prov-grilla { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 /* Producto compuesto con el estilo del sistema */
 ${P_PRODUCTO_SF} .sf-np .sf-product-components { background: #fff !important; border: 1px solid var(--sfw-border) !important; border-radius: 8px !important; padding: 12px 14px !important; }
 ${P_PRODUCTO_SF} .sf-np .sf-product-components :is(p, label, th, span, td) { text-transform: none !important; letter-spacing: 0 !important; }
@@ -2158,6 +2200,19 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-322',
+    fecha: '2026-12-28',
+    titulo: 'Proveedores del producto más claros',
+    cambios: [
+      'La pestaña Proveedores muestra una tabla a todo el ancho, con el editor debajo al agregar o editar.',
+      'Mientras editás un proveedor no se puede quitar ni editar otro, así los datos no van al proveedor equivocado.',
+      'Quitar un proveedor pide confirmación.',
+      'El IVA del precio de lista se elige en un solo desplegable.',
+      'Al agregar, solo aparecen los proveedores que el producto todavía no tiene.',
+      'La app del celular no cambia.'
+    ]
+  },
   {
     version: '2026.12.22-321',
     fecha: '2026-12-27',
@@ -48360,23 +48415,29 @@ function obtenerCategoriaProducto(producto) {
               const netoVigente = vigente ? convertirCostoProveedorAPesos(vigente, formProducto) : 0;
               const conPrecio = filas.filter((f) => f.neto > 0);
               const masBarato = conPrecio.length > 1 ? Math.min(...conPrecio.map((f) => f.neto)) : null;
+              const editando = proveedorProductoEditor;
               const volver = () => { setProveedorProductoEditor(null); setPestanaProducto('general'); };
+              const quitarProveedor = async (costo, index) => {
+                const ok = await confirmarSistema(`Se quita ${costo.proveedor || 'este proveedor'} de este producto. Se aplica cuando guardes el producto.`, { tipo: 'warning', titulo: '¿Quitar proveedor?', textoAceptar: 'Quitar', textoCancelar: 'Cancelar' });
+                if (ok) eliminarCostoProveedorProducto(index);
+              };
               return (
                 <div className="sf-np-tab sf-np-provtab" hidden={pestanaProducto !== 'proveedores'} onKeyDown={(e) => {
                   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (proveedorProductoEditor) setProveedorProductoEditor(null); else volver(); return; }
                   // Enter dentro de esta pantalla no debe guardar el producto.
                   if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); if (proveedorProductoEditor) guardarEditorProveedorProducto(); }
                 }}>
-                  <div className="sf-np-prov-panel" role="dialog" aria-label="Proveedores del producto">
-                    <div className="sf-np-prov-cabeza">
-                      <div><strong>Proveedores</strong><span>{formProducto.descripcion || 'Producto sin nombre'}</span></div>
-                      <button type="button" className="sf-np-btn es-borde" onClick={volver}>Volver al producto</button>
+                  <div className="sf-np-prov-barra">
+                    <p className="sf-np-ayuda">El precio se calcula con el costo <b>actualizado más recientemente</b>.</p>
+                    <button type="button" className="sf-np-btn es-sutil" title="Cierra este producto y abre la lista de proveedores" onClick={async () => { if (!(await puedeSalirDelProducto())) return; setModalActivo(null); setVista('proveedores'); }}><Users size={15} /> Lista de proveedores</button>
+                    {!editando && <button type="button" className="sf-np-btn es-principal" onClick={agregarCostoProveedorProducto}><Plus size={15} /> Agregar proveedor</button>}
+                  </div>
+                  <div className={`sf-np-card sf-np-prov-tabla ${editando ? 'con-editor' : ''}`} role="table" aria-label="Proveedores del producto">
+                    <div className="sf-np-prov-fila es-titulos" role="row">
+                      <span role="columnheader">Proveedor</span><span role="columnheader">Condición</span><span role="columnheader" className="es-num">Lista</span><span role="columnheader" className="es-num">Desc.</span><span role="columnheader" className="es-num">Gastos</span><span role="columnheader" className="es-num">Costo neto sin IVA</span><span role="columnheader"><span className="sr-only">Acciones</span></span>
                     </div>
-                    <div className="sf-np-prov-cuerpo">
-                      <div className="sf-np-prov-lista">
-                        <p className="sf-np-ayuda">El precio se calcula con el costo <b>actualizado más recientemente</b>.</p>
-                        {filas.length === 0 && <div className="sf-np-fichaprov"><p className="sf-np-ayuda">Todavía no agregaste proveedores.</p></div>}
-                        {filas.map(({ costo, index, neto }) => {
+                    {filas.length === 0 && <p className="sf-np-ayuda sf-np-prov-vacio">Este producto todavía no tiene proveedores. Tocá «Agregar proveedor» para cargar el primero.</p>}
+                    {filas.map(({ costo, index, neto }) => {
                           const enUso = Boolean(vigente) && vigente.id === costo.id;
                           const maestro = obtenerProveedorMaestroPorNombre(costo.proveedor || '');
                           const condiciones = normalizarCondicionesCompra(maestro);
@@ -48390,37 +48451,32 @@ function obtenerCategoriaProducto(producto) {
                           const dias = textoSeguroTrim(costo.actualizado, '') ? obtenerDiasDesdeFecha(costo.actualizado) : null;
                           const hace = dias === null ? '' : (dias <= 0 ? 'actualizado hoy' : (dias === 1 ? 'actualizado hace 1 día' : `actualizado hace ${dias} días`));
                           const diferencia = !enUso && neto > 0 && netoVigente > 0 ? neto - netoVigente : 0;
+                          const esEditado = Boolean(editando) && editando.index === index;
                           return (
-                            <article key={costo.id || index} className={`sf-np-fichaprov ${enUso ? 'es-enuso' : ''}`}>
-                              <div className="sf-np-entre">
-                                <div className="min-w-0">
-                                  <h4>{costo.proveedor || 'Sin proveedor'}
-                                    {enUso && <span className="sf-np-marca es-enuso">En uso</span>}
-                                    {masBarato !== null && neto === masBarato && <span className="sf-np-marca es-barato">Más barato</span>}
-                                  </h4>
-                                  <p className="sf-np-ayuda">{[costo.codigoProveedor ? `Código ${costo.codigoProveedor}` : '', legado ? 'Compra confirmada' : (condicion?.nombre || 'Contado'), hace].filter(Boolean).join(' · ')}</p>
-                                <p className="sf-np-ayuda">
-                                  Lista {lista > 0 ? (compra.factor > 1 ? `${formatearDinero(listaCompra)} por ${compra.unidad.toLowerCase()} de ${formatearCantidad(compra.factor)}` : formatearDinero(lista)) : '—'}{abreviarMonedaCosto(costo.moneda) ? ` ${abreviarMonedaCosto(costo.moneda)}` : ''}
-                                  {!legado && descuento > 0 ? ` · descuento ${formatearPorcentaje(descuento)} %` : ''}
-                                  {!legado && gastos > 0 ? ` · gastos ${formatearPorcentaje(gastos)} %` : ''}
-                                  {Math.abs(diferencia) >= 0.01 && <><br /><b>{formatearDinero(Math.abs(diferencia))} {diferencia < 0 ? 'menos' : 'más'} que el que está en uso</b></>}
-                                </p>
-                                </div>
-                                <div className="sf-np-neto"><span className="sf-np-ayuda">Costo neto sin IVA</span><strong>{neto > 0 ? formatearDinero(neto) : '—'}</strong></div>
+                            <div key={costo.id || index} role="row" className={`sf-np-prov-fila ${enUso ? 'es-enuso' : ''} ${esEditado ? 'es-editando' : ''}`}>
+                              <div role="cell" className="sf-np-prov-nombre">
+                                <strong>{costo.proveedor || 'Sin proveedor'}</strong>
+                                {enUso && <span className="sf-np-marca es-enuso">En uso</span>}
+                                {masBarato !== null && neto === masBarato && <span className="sf-np-marca es-barato">Más barato</span>}
+                                <small>{[costo.codigoProveedor ? `Código ${costo.codigoProveedor}` : '', hace].filter(Boolean).join(' · ')}</small>
                               </div>
-                              <div className="sf-np-acciones">
-                                <button type="button" className="sf-np-btn es-chico" onClick={() => abrirEditorProveedorProducto(index)}>Editar</button>
-                                <button type="button" className="sf-np-btn es-chico es-quitar" onClick={() => { setProveedorProductoEditor(null); eliminarCostoProveedorProducto(index); }}>Quitar</button>
-                              </div>
-                            </article>
+                              <span role="cell">{legado ? 'Compra confirmada' : (condicion?.nombre || 'Contado')}</span>
+                              <span role="cell" className="es-num">{lista > 0 ? (compra.factor > 1 ? `${formatearDinero(listaCompra)} x ${formatearCantidad(compra.factor)}` : formatearDinero(lista)) : '—'}{abreviarMonedaCosto(costo.moneda) ? ` ${abreviarMonedaCosto(costo.moneda)}` : ''}</span>
+                              <span role="cell" className="es-num">{!legado && descuento > 0 ? `${formatearPorcentaje(descuento)} %` : '—'}</span>
+                              <span role="cell" className="es-num">{!legado && gastos > 0 ? `${formatearPorcentaje(gastos)} %` : '—'}</span>
+                              <span role="cell" className="es-num sf-np-prov-neto"><b>{neto > 0 ? formatearDinero(neto) : '—'}</b>{Math.abs(diferencia) >= 0.01 && <small>{formatearDinero(Math.abs(diferencia))} {diferencia < 0 ? 'menos' : 'más'} que el en uso</small>}</span>
+                              <span role="cell" className="sf-np-prov-acciones">
+                                {esEditado ? <span className="sf-np-ayuda">Editando</span> : !editando && (
+                                  <>
+                                    <button type="button" className="sf-np-btn es-chico" onClick={() => abrirEditorProveedorProducto(index)}>Editar</button>
+                                    <button type="button" className="sf-np-btn es-chico es-quitar" onClick={() => quitarProveedor(costo, index)}>Quitar</button>
+                                  </>
+                                )}
+                              </span>
+                            </div>
                           );
-                        })}
-                        <button type="button" className="sf-np-btn" onClick={async () => { if (!(await puedeSalirDelProducto())) return; setModalActivo(null); setVista('proveedores'); }}><Users size={15} /> Administrar la lista de proveedores</button>
-                      </div>
-                      <div className="sf-np-prov-alta">
-                        {!proveedorProductoEditor && (
-                          <button type="button" className="sf-np-btn es-principal" onClick={agregarCostoProveedorProducto}><Plus size={15} /> Agregar proveedor</button>
-                        )}
+                    })}
+                  </div>
             {proveedorProductoEditor && (() => {
               const ed = proveedorProductoEditor;
               const maestroEd = obtenerProveedorMaestroPorNombre(ed.proveedor || '');
@@ -48447,63 +48503,68 @@ function obtenerCategoriaProducto(producto) {
               const netoPesosEd = netoEd * (cotizacionEd || 0);
               const etiquetaMonedaEd = monedaEd === 'USD_BNA' ? 'DL O' : (monedaEd === 'USD_BLUE' ? 'DL B' : 'Pesos');
               const cambiarEd = (cambios) => setProveedorProductoEditor((prev) => ({ ...prev, ...cambios, ...(Object.keys(cambios).some((k) => ['proveedor', 'condicionCompra', 'descuentos', 'gastos', 'overrideDesc', 'overrideGastos'].includes(k)) ? { esCompra: false } : {}) }));
+              const otrosProveedores = new Set((formProducto.proveedoresCostos || []).filter((c, i) => i !== ed.index && c?.proveedor).map((c) => normalizarClaveProveedorFlexible(c.proveedor)));
+              const proveedoresElegibles = proveedoresInventario.filter((nombre) => !otrosProveedores.has(normalizarClaveProveedorFlexible(nombre)));
               return (
-                <div className="sf-np-editor sf-prov-editor space-y-4">
-                    <h4 className="sf-prov-editor-titulo text-sm font-black uppercase tracking-wide text-gray-800">{ed.index < 0 ? 'Agregar proveedor al producto' : 'Editar proveedor del producto'}</h4>
-                    <div className="grid grid-cols-2 gap-3">
-                      <label className="block sf-np-campo">
-                        <span className="sf-prov-editor-label text-[10px] font-bold text-gray-500 uppercase">Proveedor</span>
+                <div className="sf-np-card sf-np-editor sf-prov-editor">
+                    <h4 className="sf-prov-editor-titulo">{ed.index < 0 ? 'Agregar proveedor' : `Editar ${ed.proveedor || 'proveedor'}`}</h4>
+                    <div className="sf-np-prov-grilla">
+                      <label className="sf-np-campo es-doble">
+                        <span className="sf-prov-editor-label">Proveedor</span>
                         <SelectSF value={ed.proveedor || ''} onChange={(e) => {
                           const m = obtenerProveedorMaestroPorNombre(e.target.value);
                           const cs = normalizarCondicionesCompra(m);
                           cambiarEd({ proveedor: e.target.value, condicionCompra: cs[0]?.nombre || 'Contado', descuentos: cs[0]?.descuentos || ['', '', '', '', ''], gastos: cs[0]?.gastos ?? '', overrideDesc: false, overrideGastos: false, conIva: Boolean(m?.preciosConIva) });
-                        }} className="w-full px-2 py-2 rounded-md border border-gray-200 font-bold">
-                          <option value="">Seleccionar proveedor</option>
-                          {proveedoresInventario.map((provNombre) => <option key={`ed-prov-${provNombre}`} value={provNombre}>{provNombre}</option>)}
+                        }}>
+                          <option value="">Elegí un proveedor</option>
+                          {proveedoresElegibles.map((provNombre) => <option key={`ed-prov-${provNombre}`} value={provNombre}>{provNombre}</option>)}
                         </SelectSF>
                       </label>
-                      <label className="block sf-np-campo">
-                        <span className="sf-prov-editor-label text-[10px] font-bold text-gray-500 uppercase">Código del proveedor</span>
-                        <input value={ed.codigoProveedor || ''} onChange={(e) => cambiarEd({ codigoProveedor: e.target.value })} className="w-full px-2 py-2 rounded-md border border-gray-200 font-bold" placeholder="Código" />
+                      <label className="sf-np-campo">
+                        <span className="sf-prov-editor-label">Código del proveedor</span>
+                        <input value={ed.codigoProveedor || ''} onChange={(e) => cambiarEd({ codigoProveedor: e.target.value })} placeholder="Opcional" />
                       </label>
-                      <label className="block sf-np-campo">
-                        <span className="sf-prov-editor-label text-[10px] font-bold text-gray-500 uppercase">Condición de compra</span>
+                      <label className="sf-np-campo">
+                        <span className="sf-prov-editor-label">Condición de compra</span>
                         <SelectSF value={condEd?.nombre || ''} onChange={(e) => {
                           const c = condsEd.find((x) => x.nombre === e.target.value);
                           cambiarEd({ condicionCompra: e.target.value, descuentos: c?.descuentos || ['', '', '', '', ''], gastos: c?.gastos ?? '', overrideDesc: false, overrideGastos: false });
-                        }} className="w-full px-2 py-2 rounded-md border border-gray-200 font-bold">
+                        }}>
                           {condsEd.map((c) => <option key={`ed-cond-${c.id}`} value={c.nombre}>{c.nombre}</option>)}
                         </SelectSF>
                       </label>
-                      <label className="block sf-np-campo">
-                        <span className="sf-prov-editor-label text-[10px] font-bold text-gray-500 uppercase">Moneda</span>
-                        <SelectSF value={ed.moneda || 'ARS'} onChange={(e) => cambiarEd({ moneda: e.target.value })} className="w-full px-2 py-2 rounded-md border border-gray-200 font-bold">
+                      <label className="sf-np-campo">
+                        <span className="sf-prov-editor-label">{factorEquivalenciaEd > 1 ? `Precio de lista por ${nombreUnidadCompraEd.toLowerCase()}` : 'Precio de lista'}</span>
+                        <CampoNumeroSF value={String(ed.lista ?? '')} decimales={2} onValor={(v) => cambiarEd({ lista: v })} className="text-right" placeholder="0,00" aria-label="Precio de lista" />
+                      </label>
+                      {!ed.esCompra ? (
+                        <label className="sf-np-campo">
+                          <span className="sf-prov-editor-label">IVA del precio de lista</span>
+                          <SelectSF value={ed.listaConIva ? (ed.ivaLista || '21') : 'no'} onChange={(e) => cambiarEd(e.target.value === 'no' ? { listaConIva: false } : { listaConIva: true, ivaLista: e.target.value })}>
+                            <option value="no">Sin IVA (neto)</option>
+                            <option value="21">Incluye IVA 21%</option>
+                            <option value="10.5">Incluye IVA 10,5%</option>
+                          </SelectSF>
+                        </label>
+                      ) : <div className="sf-np-campo"><span className="sf-prov-editor-label">IVA del precio de lista</span><p className="sf-np-ayuda">Costo de una compra confirmada, sin IVA.</p></div>}
+                      <label className="sf-np-campo">
+                        <span className="sf-prov-editor-label">Moneda</span>
+                        <SelectSF value={ed.moneda || 'ARS'} onChange={(e) => cambiarEd({ moneda: e.target.value })}>
                           <option value="ARS">Pesos</option>
                           <option value="USD_BNA">Dólar oficial</option>
                           <option value="USD_BLUE">Dólar blue</option>
                         </SelectSF>
                       </label>
-                      <label className="block col-span-2 sf-np-campo">
-                        <span className="sf-prov-editor-label text-[10px] font-bold text-gray-500 uppercase">{factorEquivalenciaEd > 1 ? `Lista del proveedor por ${nombreUnidadCompraEd.toLowerCase()} (sin descuento)` : 'Lista del proveedor (sin descuento)'}</span>
-                        <div className="flex items-stretch gap-2">
-                          <CampoNumeroSF value={String(ed.lista ?? '')} decimales={2} onValor={(v) => cambiarEd({ lista: v })} className="flex-1 min-w-0 px-2 py-2 rounded-md border border-gray-200 font-black text-right" placeholder="0,00" aria-label="Precio de lista" />
-                          {!ed.esCompra && (
-                            <div className="sf-prov-editor-ivatoggle shrink-0 inline-flex items-center gap-2 rounded-md border border-gray-200 px-3">
-                              <label className="sf-piv-switch">
-                                <input type="checkbox" checked={Boolean(ed.listaConIva)} onChange={(e) => cambiarEd({ listaConIva: e.target.checked })} />
-                                <span className="sf-piv-slider" />
-                              </label>
-                              <SelectSF value={ed.ivaLista || '21'} disabled={!ed.listaConIva} onChange={(e) => cambiarEd({ ivaLista: e.target.value })} className="sf-piv-select">
-                                <option value="21">IVA 21%</option>
-                                <option value="10.5">IVA 10,5%</option>
-                              </SelectSF>
-                            </div>
-                          )}
-                        </div>
+                      <label className="sf-np-campo">
+                        <span className="sf-prov-editor-label sf-np-prov-etiqueta">Descuentos (%){ed.overrideDesc && <button type="button" title="Usar los descuentos de la condición de compra" onClick={(e) => { e.preventDefault(); cambiarEd({ overrideDesc: false, descuentos: condEd?.descuentos || ['', '', '', '', ''] }); }} className="sf-prov-usar">Restablecer</button>}</span>
+                        <CampoDescuentosSF valores={descEd} onValores={(v) => cambiarEd({ overrideDesc: true, descuentos: v })} placeholder="Ej.: 20 + 5" aria-label="Descuentos en cascada" className={ed.overrideDesc ? 'es-propio' : ''} />
                       </label>
-                      <div className="col-span-2 grid grid-cols-2 gap-3">
-                        <div className="block sf-np-campo">
-                          <span className="sf-prov-editor-label block mb-1 text-[10px] font-bold text-gray-500 uppercase leading-none">Unidad de compra</span>
+                      <label className="sf-np-campo">
+                        <span className="sf-prov-editor-label sf-np-prov-etiqueta">Gastos / flete (%){ed.overrideGastos && <button type="button" title="Usar el gasto de la condición de compra" onClick={(e) => { e.preventDefault(); cambiarEd({ overrideGastos: false, gastos: condEd?.gastos ?? '' }); }} className="sf-prov-usar">Restablecer</button>}</span>
+                        <input value={gastosEd ?? ''} inputMode="decimal" placeholder="0" onChange={(e) => cambiarEd({ overrideGastos: true, gastos: e.target.value.replace(',', '.') })} className={`text-right ${ed.overrideGastos ? 'es-propio' : ''}`} />
+                      </label>
+                      <div className="sf-np-campo">
+                        <span className="sf-prov-editor-label">Unidad de compra</span>
                           <SelectorUnidadCompra
                             valor={esOtraUnidadCompraEd ? '__otra' : unidadCompraEd}
                             placeholder="Sin unidad de compra"
@@ -48514,33 +48575,19 @@ function obtenerCategoriaProducto(producto) {
                             }}
                           />
                           {esOtraUnidadCompraEd && <input value={unidadCompraEd} onChange={(e) => cambiarEd({ unidadCompra: e.target.value })} placeholder="Escribí la unidad" className="mt-1 w-full px-2 py-2 rounded-md border border-gray-200 font-bold" />}
-                        </div>
-                        <div className="block sf-np-campo">
-                          <span className="sf-prov-editor-label block mb-1 text-[10px] font-bold text-gray-500 uppercase leading-none">Trae cuántos {etiquetaUnidadVentaPlural(formProducto.unidad)}</span>
-                          <CampoNumeroSF value={String(unidadesPorCompraEd ?? '')} onValor={(nuevo) => {
-                            cambiarEd({ unidadesPorCompra: nuevo });
-                          }} placeholder="Ej: 100" className="w-full h-[38px] px-2 rounded-md border border-gray-200 font-bold" />
-                        </div>
+                      </div>
+                      <div className="sf-np-campo">
+                        <span className="sf-prov-editor-label">Trae cuántos {etiquetaUnidadVentaPlural(formProducto.unidad)}</span>
+                        <CampoNumeroSF value={String(unidadesPorCompraEd ?? '')} onValor={(nuevo) => cambiarEd({ unidadesPorCompra: nuevo })} placeholder="Ej.: 100" aria-label="Unidades por compra" />
                       </div>
                       {listaQuedoPorUnidad && (
-                        <div className="sf-prov-aviso col-span-2">
+                        <div className="sf-prov-aviso es-ancho">
                           <span>{formatearDinero(parseNumeroBasico(ed.lista))} era el precio por {unidadVentaEd}. Escribí arriba el precio por {nombreUnidadCompraEd.toLowerCase()}.</span>
                           <button type="button" onClick={() => cambiarEd({ lista: String(Number((parseNumeroBasico(ed.lista) * factorEquivalenciaEd).toFixed(2))) })}>Poner {formatearDinero(parseNumeroBasico(ed.lista) * factorEquivalenciaEd)}</button>
                         </div>
                       )}
                     </div>
-                    <div className="sf-np-fila">
-                      <label className="block sf-np-campo">
-                        <span className="sf-prov-editor-label text-[10px] font-bold text-gray-500 uppercase">Descuentos (%)</span>
-                        <CampoDescuentosSF valores={descEd} onValores={(v) => cambiarEd({ overrideDesc: true, descuentos: v })} placeholder="Ej.: 20 + 5" aria-label="Descuentos en cascada" className={`w-full px-2 py-2 rounded-md border font-bold ${ed.overrideDesc ? 'border-amber-400 bg-amber-50' : 'border-gray-200'}`} />
-                        {ed.overrideDesc && <button type="button" onClick={() => cambiarEd({ overrideDesc: false, descuentos: condEd?.descuentos || ['', '', '', '', ''] })} className="sf-prov-usar">Usar los de la condición</button>}
-                      </label>
-                      <label className="block sf-np-campo">
-                        <span className="sf-prov-editor-label text-[10px] font-bold text-gray-500 uppercase">Gastos / flete (%)</span>
-                        <input value={gastosEd ?? ''} inputMode="decimal" placeholder="0" onChange={(e) => cambiarEd({ overrideGastos: true, gastos: e.target.value.replace(',', '.') })} className={`w-full px-2 py-2 rounded-md border font-bold text-right ${ed.overrideGastos ? 'border-amber-400 bg-amber-50' : 'border-gray-200'}`} />
-                        {ed.overrideGastos && <button type="button" onClick={() => cambiarEd({ overrideGastos: false, gastos: condEd?.gastos ?? '' })} className="sf-prov-usar">Usar el de la condición</button>}
-                      </label>
-                    </div>
+                    <div className="sf-np-prov-pie">
                     <div className="sf-prov-editor-total rounded-lg bg-indigo-50 border border-indigo-100 p-3 text-xs">
                       <div className="flex justify-between gap-3">
                         <span className="sf-prov-editor-total-label">Costo neto sin IVA{factorEquivalenciaEd > 1 ? ` por ${unidadVentaEd}` : ''}{esDolarEd ? ` (${etiquetaMonedaEd})` : ''}</span>
@@ -48559,16 +48606,12 @@ function obtenerCategoriaProducto(producto) {
                         </div>
                       )}
                     </div>
-                    <div className="flex justify-end gap-2">
-                      <button type="button" onClick={() => setProveedorProductoEditor(null)} className="sf-prov-editor-cancelar px-3 py-2 rounded-lg border border-gray-200 text-sm font-bold text-gray-700">Cancelar</button>
-                      <button type="button" onClick={guardarEditorProveedorProducto} className="sf-prov-editor-guardar px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-black">Guardar proveedor</button>
+                      <button type="button" onClick={() => setProveedorProductoEditor(null)} className="sf-np-btn">Cancelar</button>
+                      <button type="button" onClick={guardarEditorProveedorProducto} className="sf-np-btn es-principal">Guardar proveedor</button>
                     </div>
                 </div>
               );
             })()}
-                      </div>
-                    </div>
-                  </div>
                 </div>
               );
             })()}
