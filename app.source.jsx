@@ -307,7 +307,7 @@ ${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-logo { flex-direction: row; alig
 .sf-np .sf-np-btn.es-sutil:hover:not(:disabled) { background: #f1f4f7; }
 ${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-prov-tabla { flex: 1 1 auto; padding: 0 !important; gap: 0; overflow: auto; min-height: 120px; }
 ${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-prov-tabla.con-editor { flex: 0 1 auto; max-height: 152px; min-height: 72px; }
-.sf-np-prov-fila { display: grid; grid-template-columns: minmax(180px, 1fr) 78px 96px 48px 52px 150px 104px; gap: 10px; align-items: center; min-height: 38px; padding: 3px 14px; border-bottom: 1px solid var(--sfw-border); font-size: 13px; box-sizing: border-box; }
+.sf-np-prov-fila { display: grid; grid-template-columns: minmax(180px, 1fr) 78px 96px 48px 52px 150px var(--sf-np-acc, 118px); gap: 10px; align-items: center; min-height: 38px; padding: 3px 14px; border-bottom: 1px solid var(--sfw-border); font-size: 13px; box-sizing: border-box; }
 .sf-np-prov-fila:last-child { border-bottom: 0; }
 .sf-np-prov-fila.es-titulos { position: sticky; top: 0; z-index: 1; background: #fafafa; font-size: 12px; font-weight: 600; color: var(--sfw-text-2); padding-top: 7px; padding-bottom: 7px; }
 .sf-np-prov-fila .es-num { text-align: right; }
@@ -323,7 +323,12 @@ ${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-prov-tabla.con-editor { flex: 0 
 .sf-np-prov-nombre .sf-np-marca { border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 400; }
 .sf-np-prov-neto { display: flex; flex-direction: row; justify-content: flex-end; align-items: baseline; gap: 6px; white-space: nowrap; }
 .sf-np-prov-neto b { font-size: 14px; font-weight: 600; }
-.sf-np-prov-acciones { display: flex; justify-content: flex-end; gap: 2px; }
+.sf-np-prov-acciones { display: flex; justify-content: flex-end; gap: 4px; white-space: nowrap; }
+.sf-np-prov-acciones .sf-np-btn { white-space: nowrap; flex: none; }
+@media screen and (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  html.sf-sin-botones .sf-np-prov-fila { --sf-np-acc: 0px; column-gap: 10px; }
+  html.sf-sin-botones .sf-np-prov-acciones { display: none; }
+}
 .sf-np-prov-vacio { margin: 0; padding: 24px 14px; }
 ${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-editor { gap: 8px; padding-top: 10px !important; padding-bottom: 10px !important; flex: none; }
 ${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-editor .sf-prov-editor-titulo { margin: 0; font-size: 14px !important; font-weight: 600 !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--sfw-text) !important; }
@@ -945,9 +950,14 @@ const MenuOrdenSF = ({ columna, opciones, orden, direccion, onElegir }) => {
 };
 // Acciones de una fila, leídas de sus propios botones: el clic derecho y el
 // doble clic nunca hacen algo que el usuario no tenga permitido en la fila.
+// Filas que no son de tabla (listas, tarjetas, renglones de un formulario)
+// se marcan con data-sf-fila, y sus botones con data-sf-acciones.
+const SELECTOR_FILA_SF = '.sf-app-shell tbody tr, .sf-app-shell [data-sf-fila]';
 const accionesDeFila = (fila) => {
   const vistos = new Set();
-  return Array.from(fila.querySelectorAll('button')).filter((b) => !b.disabled && !b.getAttribute('aria-haspopup') && !b.closest('summary')).map((b) => {
+  const marcadas = Array.from(fila.querySelectorAll('[data-sf-acciones]')).filter((caja) => caja.closest('[data-sf-fila], tbody tr') === fila);
+  const botones = marcadas.length ? marcadas.flatMap((caja) => (caja.matches('button') ? [caja] : Array.from(caja.querySelectorAll('button')))) : Array.from(fila.querySelectorAll('button'));
+  return botones.filter((b) => !b.disabled && !b.getAttribute('aria-haspopup') && !b.closest('summary')).map((b) => {
     const texto = (b.innerText || b.textContent || '').replace(/\s+/g, ' ').trim();
     return { boton: b, texto: (texto.length > 2 && texto.length < 40 && !/^[\d$.,%\s-]+$/.test(texto) ? texto : (b.title || b.getAttribute('aria-label') || '')).trim(), icono: b.querySelector('svg')?.outerHTML || '' };
   }).filter((a) => a.texto && !vistos.has(a.texto.toLowerCase()) && vistos.add(a.texto.toLowerCase()));
@@ -964,7 +974,7 @@ const accionPrincipalDeFila = (acciones = []) => {
 };
 const filaDeTabla = (destino) => {
   if (!(destino instanceof Element) || destino.closest('button, summary, label, input, textarea, select, a[href], .print-a4-sheet, .print-modal-root, .sf-ap-muestra')) return null;
-  return destino.closest('.sf-app-shell tbody tr');
+  return destino.closest(SELECTOR_FILA_SF);
 };
 const DobleClicTablas = () => {
   useEffect(() => {
@@ -1006,11 +1016,14 @@ const MenuClicDerechoTablas = () => {
         campo.focus({ preventScroll: true });
         // En los campos numéricos el navegador no informa la selección.
         const haySeleccion = campo.type !== 'password' && (campo.selectionStart === null || campo.selectionStart !== campo.selectionEnd);
-        setMenu({ n: Date.now(), lugar: lugarMenuEnPuntero(e), campo, haySeleccion });
+        // En un renglón de formulario, además de cortar y pegar van las acciones del renglón.
+        const filaCampo = campo.closest('[data-sf-fila], .sf-app-shell tbody tr');
+        const accionesCampo = filaCampo && filaCampo.querySelector('[data-sf-acciones]') ? accionesDeFila(filaCampo) : [];
+        setMenu({ n: Date.now(), lugar: lugarMenuEnPuntero(e), campo, haySeleccion, acciones: accionesCampo });
         return;
       }
       if (e.target.closest('select, a[href], .print-a4-sheet, .print-modal-root')) return;
-      const fila = e.target.closest('.sf-app-shell tbody tr');
+      const fila = e.target.closest(SELECTOR_FILA_SF);
       if (!fila) return;
       const acciones = accionesDeFila(fila);
       const principal = accionPrincipalDeFila(acciones);
@@ -1037,6 +1050,12 @@ const MenuClicDerechoTablas = () => {
             <button type="button" role="menuitem" disabled={!menu.haySeleccion} onClick={() => ejecutar('copy')}>Copiar</button>
             {editable && <button type="button" role="menuitem" onClick={pegar}>Pegar</button>}
             <button type="button" role="menuitem" disabled={!campo.value} onClick={() => { campo.focus({ preventScroll: true }); campo.select(); }}>Seleccionar todo</button>
+            {(menu.acciones || []).length > 0 && <hr className="sf-w-menu-sep" />}
+            {(menu.acciones || []).map((a) => (
+              <button key={`fila-${a.texto}`} type="button" role="menuitem" className={/eliminar|borrar|anular|quitar/i.test(a.texto) ? 'is-peligro' : ''} onMouseDown={(ev) => ev.preventDefault()} onClick={() => { if (a.boton.isConnected) a.boton.click(); }}>
+                <span className="sf-w-menu-ico" aria-hidden="true" dangerouslySetInnerHTML={{ __html: a.icono }} />{a.texto}
+              </button>
+            ))}
           </>
         )}
       </ListaMenuSF>
@@ -2204,6 +2223,21 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-325',
+    fecha: '2026-12-28',
+    titulo: 'Varias razones sociales y botones de fila ocultos en todo el sistema',
+    cambios: [
+      'En Ajustes → Facturación ARCA se pueden cargar otras razones sociales, cada una con su CUIT, condición, punto de venta y servidor de facturación.',
+      'Al facturar se elige con cuál razón social («Factura con»). Elegir Factura C pasa sola a la monotributista, y al revés.',
+      'Las notas de crédito y débito salen siempre de la misma razón social que la factura original.',
+      'Antes de facturar con otra razón social se confirma que el servidor tenga su certificado: nunca se emite a nombre de otra empresa.',
+      'El PDF de la factura muestra la razón social, CUIT, condición y domicilio de quien la emitió.',
+      'Con «Botones de cada fila: ocultos» en Apariencia, tampoco aparecen en listas y renglones que no son tablas (proveedores del producto, fotos, líneas del presupuesto, combos y adjuntos). Se usan con clic derecho o doble clic.',
+      'En un renglón de formulario, el clic derecho sobre un campo suma las acciones del renglón debajo de Cortar, Copiar y Pegar.',
+      'Los botones Editar y Quitar de los proveedores del producto ya no se parten en dos líneas.'
+    ]
+  },
   {
     version: '2026.12.22-324',
     fecha: '2026-12-28',
@@ -4489,7 +4523,7 @@ const OPCIONES_FACTURA_CUENTA_CORRIENTE = [
   { value: 'factura_b', label: 'Factura B' }
 ];
 const obtenerEtiquetaFactura = (tipo = 'factura_b') => (
-  tipo === 'nota_credito' ? 'Nota de crédito' : (OPCIONES_FACTURA_CUENTA_CORRIENTE.find((op) => op.value === tipo)?.label || 'Factura B')
+  tipo === 'nota_credito' ? 'Nota de crédito' : tipo === 'factura_c' ? 'Factura C' : (OPCIONES_FACTURA_CUENTA_CORRIENTE.find((op) => op.value === tipo)?.label || 'Factura B')
 );
 const normalizarReferenciaFacturaExterna = (detalles = {}) => {
   const factura = detalles?.facturaExterna || detalles?.recibo?.facturaExterna || {};
@@ -4558,8 +4592,99 @@ const normalizarConfigArca = (config = {}) => {
     condicionIva: base.condicionIva === 'monotributo' ? 'monotributo' : 'responsable_inscripto',
     puntoVenta: String(base.puntoVenta ?? '').replace(/\D/g, ''),
     ingresosBrutos: String(base.ingresosBrutos || '').trim(),
-    inicioActividades: /^\d{4}-\d{2}-\d{2}$/.test(String(base.inicioActividades || '')) ? String(base.inicioActividades) : ''
+    inicioActividades: /^\d{4}-\d{2}-\d{2}$/.test(String(base.inicioActividades || '')) ? String(base.inicioActividades) : '',
+    nombreRazon: String(base.nombreRazon || '').trim(),
+    razonesExtra: (Array.isArray(base.razonesExtra) ? base.razonesExtra : []).map(normalizarRazonExtraArca).filter((r) => r.id),
+    razonPorDefecto: String(base.razonPorDefecto || RAZON_ARCA_PRINCIPAL)
   };
+};
+// ---------- Varias razones sociales ----------
+// La principal son los datos de siempre de Ajustes → Facturación ARCA. Las
+// demás tienen su propio CUIT, condición, punto de venta y, si hace falta,
+// su propio servidor de facturación (el certificado de ARCA es por CUIT).
+const RAZON_ARCA_PRINCIPAL = 'principal';
+function normalizarUrlServidorArca(valor) {
+  const url = String(valor || '').trim().replace(/\/+$/, '');
+  return /^https?:\/\/(localhost|127\.0\.0\.1):8790$/i.test(url) ? '' : url;
+}
+function normalizarRazonExtraArca(r = {}) {
+  return {
+    id: String(r?.id || '').trim(),
+    nombre: String(r?.nombre || '').trim(),
+    cuit: String(r?.cuit || '').replace(/\D/g, ''),
+    condicionIva: r?.condicionIva === 'responsable_inscripto' ? 'responsable_inscripto' : 'monotributo',
+    puntoVenta: String(r?.puntoVenta ?? '').replace(/\D/g, ''),
+    ingresosBrutos: String(r?.ingresosBrutos || '').trim(),
+    inicioActividades: /^\d{4}-\d{2}-\d{2}$/.test(String(r?.inicioActividades || '')) ? String(r.inicioActividades) : '',
+    domicilio: String(r?.domicilio || '').trim(),
+    servidorUrl: normalizarUrlServidorArca(r?.servidorUrl)
+  };
+}
+const listaRazonesArca = (configuracion = {}) => {
+  const c = normalizarConfigArca(configuracion);
+  return [
+    { id: RAZON_ARCA_PRINCIPAL, principal: true, nombre: c.nombreRazon || textoSeguroTrim(configuracion?.nombre, '') || 'Razón social principal', cuit: c.cuit, condicionIva: c.condicionIva, puntoVenta: c.puntoVenta, ingresosBrutos: c.ingresosBrutos, inicioActividades: c.inicioActividades, domicilio: '', servidorUrl: c.servidorUrl },
+    ...c.razonesExtra.map((r) => ({ ...r, principal: false, nombre: r.nombre || `CUIT ${r.cuit || 'sin cargar'}`, servidorUrl: r.servidorUrl || c.servidorUrl }))
+  ];
+};
+const hayVariasRazonesArca = (configuracion = {}) => normalizarConfigArca(configuracion).razonesExtra.length > 0;
+// Configuración para facturar con una razón social. Sin id: la de por defecto.
+const configArcaRazon = (configuracion = {}, id = '') => {
+  const c = normalizarConfigArca(configuracion);
+  const lista = listaRazonesArca(configuracion);
+  const r = lista.find((x) => x.id === (id || c.razonPorDefecto)) || lista[0];
+  return {
+    ...c,
+    cuit: r.cuit,
+    condicionIva: r.condicionIva,
+    puntoVenta: r.puntoVenta,
+    ingresosBrutos: r.ingresosBrutos,
+    inicioActividades: r.inicioActividades,
+    servidorUrl: r.servidorUrl,
+    razonSocialId: r.id,
+    razonSocialNombre: r.nombre,
+    domicilioEmisor: r.domicilio,
+    esPrincipal: Boolean(r.principal),
+    razonNoEncontrada: Boolean(id) && !lista.some((x) => x.id === id)
+  };
+};
+// Con qué razón social se emitió un comprobante (para su nota de crédito o débito).
+const idRazonDeComprobanteArca = (configuracion = {}, arca = null) => {
+  if (arca?.razonSocialId) return String(arca.razonSocialId);
+  const cuit = String(arca?.cuitEmisor || '').replace(/\D/g, '');
+  const lista = listaRazonesArca(configuracion);
+  return (cuit && lista.find((r) => r.cuit === cuit)?.id) || RAZON_ARCA_PRINCIPAL;
+};
+// Datos del emisor que quedan guardados en el comprobante: el PDF sale igual
+// aunque después se cambien los ajustes.
+const datosEmisorArca = (cfg = {}) => ({
+  cuitEmisor: cfg.cuit,
+  razonSocialId: cfg.razonSocialId || RAZON_ARCA_PRINCIPAL,
+  razonSocialNombre: cfg.razonSocialNombre || '',
+  condicionIvaEmisor: cfg.condicionIva || '',
+  ingresosBrutosEmisor: cfg.ingresosBrutos || '',
+  inicioActividadesEmisor: cfg.inicioActividades || '',
+  domicilioEmisor: cfg.domicilioEmisor || ''
+});
+// Antes de facturar con otra razón social se confirma que el servidor de
+// facturación tenga el certificado de ese CUIT: si no, ARCA emitiría la
+// factura a nombre del CUIT del certificado.
+const verificacionesServidorArca = new Map();
+const verificarServidorRazonArca = async (cfg = {}) => {
+  if (cfg.razonNoEncontrada) throw new Error('La razón social elegida ya no está cargada en Ajustes → Facturación ARCA.');
+  if (cfg.esPrincipal) return;
+  if (String(cfg.cuit || '').length !== 11) throw new Error(`Falta el CUIT de «${cfg.razonSocialNombre}» en Ajustes → Facturación ARCA.`);
+  if (!cfg.puntoVenta) throw new Error(`Falta el punto de venta de «${cfg.razonSocialNombre}» en Ajustes → Facturación ARCA.`);
+  const clave = `${cfg.servidorUrl}|${cfg.cuit}`;
+  if (Date.now() - (verificacionesServidorArca.get(clave) || 0) < 10 * 60 * 1000) return;
+  const respuesta = await promesaConTimeout(fetch(`${cfg.servidorUrl}/arca/estado?cuit=${cfg.cuit}`, { headers: await encabezadosArca(cfg.servidorUrl) }), 30000, 'ARCA no respondió a tiempo.');
+  const datos = await respuesta.json().catch(() => ({}));
+  if (!respuesta.ok || !datos?.ok) throw new Error(datos?.error || `El servidor de facturación respondió ${respuesta.status}.`);
+  const cuitServidor = String(datos.cuit || '').replace(/\D/g, '');
+  if (cuitServidor !== cfg.cuit) {
+    throw new Error(`El servidor de facturación${cfg.servidorUrl ? ` (${cfg.servidorUrl})` : ''} tiene el certificado del CUIT ${cuitServidor || 'desconocido'}, no el de «${cfg.razonSocialNombre}» (${cfg.cuit}). Para no emitir a nombre de otra empresa, no se facturó. Cargá el servidor de esta razón social en Ajustes → Facturación ARCA.`);
+  }
+  verificacionesServidorArca.set(clave, Date.now());
 };
 const claveCondicionFiscalCliente = (cliente = null) => {
   const texto = normalizarTextoBusqueda(cliente?.condicionFiscal || cliente?.condicionIva || cliente?.condicion_iva || cliente?.situacionFiscal || cliente?.iva || '');
@@ -5548,7 +5673,7 @@ const CONFIG_DEFAULT = {
   pagoDetalle: '',
   tarjetasPlanes: [],
   // Facturación electrónica ARCA (servidor local server/arca).
-  facturacionArca: { activa: false, servidorUrl: '', cuit: '', condicionIva: 'responsable_inscripto', puntoVenta: '', ingresosBrutos: '', inicioActividades: '' },
+  facturacionArca: { activa: false, servidorUrl: '', cuit: '', condicionIva: 'responsable_inscripto', puntoVenta: '', ingresosBrutos: '', inicioActividades: '', nombreRazon: '', razonesExtra: [], razonPorDefecto: 'principal' },
   redondearVentasHaciaArriba: false,
   recargoMoraPorcentaje: 0,
   recargosAutomaticosActivos: false,
@@ -5690,11 +5815,11 @@ const VentanaServicioVenta = ({ productos, precioDe, inicial = null, onGuardar, 
           <h3><span>Este trabajo incluye</span>{lineas.length > 0 && <b>{formatearDinero(enProductos)}</b>}</h3>
           <div className="sf-sv-lineas">
             {!lineas.length ? <p>Tocá los productos de la izquierda para sumarlos. También podés cobrar solo la mano de obra.</p> : lineas.map((l) => { const falta = (parseNumeroBasico(l.cantidad) || 0) - stockDe(l.productoId); return (
-              <div key={l.productoId}>
+              <div key={l.productoId} data-sf-fila="">
                 <span title={l.descripcion}><b>{l.descripcion}</b><small className={falta > 0 ? 'is-falta' : ''}>{falta > 0 ? `Stock ${formatearCantidad(stockDe(l.productoId))}, faltan ${formatearCantidad(falta)}` : `${formatearDinero(l.precio)} c/u`}</small></span>
                 <div className="sf-sv-cant"><button type="button" aria-label="Uno menos" disabled={!((parseNumeroBasico(l.cantidad) || 0) > 1)} onClick={() => cambiar(l.productoId, String((parseNumeroBasico(l.cantidad) || 0) - 1))}>−</button><NumeroPuntoVenta valor={l.cantidad} unidad={l.unidad} aria-label={`Cantidad de ${l.descripcion}`} onCambio={(v) => cambiar(l.productoId, v)} /><button type="button" aria-label="Uno más" onClick={() => cambiar(l.productoId, String((parseNumeroBasico(l.cantidad) || 0) + 1))}>+</button></div>
                 <strong>{formatearDinero(l.precio * (parseNumeroBasico(l.cantidad) || 0))}</strong>
-                <button type="button" className="sf-w-icono" title="Quitar" aria-label={`Quitar ${l.descripcion}`} onClick={() => setLineas((prev) => prev.filter((x) => x.productoId !== l.productoId))}><Trash2 size={15} /></button>
+                <button type="button" className="sf-w-icono" data-sf-acciones="" title="Quitar" aria-label={`Quitar ${l.descripcion}`} onClick={() => setLineas((prev) => prev.filter((x) => x.productoId !== l.productoId))}><Trash2 size={15} /></button>
               </div>
             ); })}
           </div>
@@ -12120,6 +12245,7 @@ function AppInterna() {
   // Resultado visible de "Probar conexión" con ARCA: el cartel se va solo y no
   // deja ver qué contestó el servidor.
   const [pruebaArca, setPruebaArca] = useState({ estado: 'inicial' });
+  const [pruebaRazonArca, setPruebaRazonArca] = useState({});
   const [seccionesConfiguracionAbiertas, setSeccionesConfiguracionAbiertas] = useState({
     negocio: true,
     cobro: true,
@@ -17978,11 +18104,31 @@ function AppInterna() {
   // Al cambiar de cliente, la condición frente al IVA vuelve a la de su ficha.
   useEffect(() => { setCondicionIvaVenta(''); }, [formPuntoVenta.clienteId]);
   const condicionIvaVentaEfectiva = condicionIvaVenta || claveCondicionFiscalCliente(clienteSeleccionadoPuntoVenta);
+  // ---- Razón social con la que se factura la venta ----
+  const razonesVentaPv = normalizarConfigArca(configuracion).activa ? listaRazonesArca(configuracion) : [];
+  const razonVentaPv = configArcaRazon(configuracion, textoSeguroTrim(formPuntoVenta.razonSocialArca, ''));
+  const razonParaTipoVenta = (prev, tipo) => {
+    if (razonesVentaPv.length < 2 || !['factura_a', 'factura_b', 'factura_c'].includes(tipo)) return {};
+    const actual = configArcaRazon(configuracion, textoSeguroTrim(prev.razonSocialArca, ''));
+    const buscaMono = tipo === 'factura_c';
+    if ((actual.condicionIva === 'monotributo') === buscaMono) return {};
+    const otra = razonesVentaPv.find((r) => (r.condicionIva === 'monotributo') === buscaMono);
+    return otra ? { razonSocialArca: otra.id } : {};
+  };
+  const cambiarRazonSocialVenta = (id) => setFormPuntoVenta((prev) => {
+    const elegida = configArcaRazon(configuracion, id);
+    let tipo = prev.tipoComprobante;
+    if (elegida.condicionIva === 'monotributo' && ['factura_a', 'factura_b'].includes(tipo)) tipo = 'factura_c';
+    if (elegida.condicionIva !== 'monotributo' && tipo === 'factura_c') tipo = condicionRecibeFacturaA(condicionIvaVentaEfectiva) ? 'factura_a' : 'factura_b';
+    if (tipo === prev.tipoComprobante || prev.numeroComprobanteManual) return { ...prev, razonSocialArca: id, tipoComprobante: tipo };
+    return { ...prev, razonSocialArca: id, tipoComprobante: tipo, numeroComprobante: obtenerSiguienteNumeroComprobanteVenta(tipo, prev.idMovimiento || '') };
+  });
   const cambiarCondicionIvaVenta = (condicion) => {
     setCondicionIvaVenta(condicion);
     // Si es Factura A o B, se pasa sola a la letra que corresponde según ARCA.
     setFormPuntoVenta((prev) => {
       if (!['factura_a', 'factura_b'].includes(prev.tipoComprobante)) return prev;
+      if (configArcaRazon(configuracion, textoSeguroTrim(prev.razonSocialArca, '')).condicionIva === 'monotributo' && hayVariasRazonesArca(configuracion)) return prev;
       const nuevoTipo = condicionRecibeFacturaA(condicion) ? 'factura_a' : 'factura_b';
       if (nuevoTipo === prev.tipoComprobante) return prev;
       return prev.numeroComprobanteManual
@@ -20221,7 +20367,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         return;
       }
     }
-    const configArca = normalizarConfigArca(configuracion);
+    let configArca = configArcaRazon(configuracion, textoSeguroTrim(formPuntoVenta.razonSocialArca, ''));
     let ivaArcaPorItem = null;
     const arcaAnterior = movimientoOriginal?.detallesPago?.arca || null;
     let arcaComprobante = arcaAnterior;
@@ -20240,14 +20386,16 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       const notaOrigenIdArca = devolucionOrigenId || textoSeguroTrim(formPuntoVenta.notaDebitoOrigenId, '');
       const origenArca = notaOrigenIdArca ? ((movimientos || []).find((mov) => mov?.id === notaOrigenIdArca)?.detallesPago?.arca || null) : null;
       const esNota = tipoComp === 'nota_credito' || tipoComp === 'nota_debito';
+      // La nota sale siempre de la misma razón social que la factura original.
+      if (esNota && origenArca) configArca = configArcaRazon(configuracion, idRazonDeComprobanteArca(configuracion, origenArca));
       let letra = LETRA_FACTURA_ARCA[tipoComp] || '';
       if (esNota) {
         letra = origenArca?.tipo ? String(origenArca.tipo).slice(-1)
           : (configArca.condicionIva === 'monotributo' ? 'C' : (condicionRecibeFacturaA(condicionCliente) ? 'A' : 'B'));
       }
       const errorArca = (() => {
-        if (configArca.condicionIva === 'monotributo' && letra !== 'C') return 'La empresa está configurada como monotributista: solo puede emitir comprobantes C.';
-        if (configArca.condicionIva === 'responsable_inscripto' && letra === 'C') return 'La empresa es Responsable Inscripto: no emite comprobantes C. Elegí Factura A o B.';
+        if (configArca.condicionIva === 'monotributo' && letra !== 'C') return `${configArca.esPrincipal ? 'La empresa está configurada' : `«${configArca.razonSocialNombre}» está configurada`} como monotributista: solo puede emitir comprobantes C.`;
+        if (configArca.condicionIva === 'responsable_inscripto' && letra === 'C') return `${configArca.esPrincipal ? 'La empresa es' : `«${configArca.razonSocialNombre}» es`} Responsable Inscripto: no emite comprobantes C. Elegí Factura A o B.`;
         if (letra === 'A' && documentoArca.docTipo !== 'CUIT') return 'Para Factura A el cliente tiene que tener cargado su CUIT (11 dígitos) en el documento.';
         if (letra === 'A' && !condicionRecibeFacturaA(condicionCliente)) return `La condición frente al IVA del cliente es «${ETIQUETAS_CONDICION_FISCAL[condicionCliente] || 'Consumidor Final'}»: le corresponde Factura B, no A.`;
         if (letra === 'B' && condicionRecibeFacturaA(condicionCliente)) return `La condición frente al IVA del cliente es «${ETIQUETAS_CONDICION_FISCAL[condicionCliente]}»: ARCA exige Factura A (con CUIT), no B.`;
@@ -20293,11 +20441,13 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         : Array.from(porAlicuota.entries()).map(([alicuota, bruto]) => ({ alicuota, neto: Number((bruto / (1 + Number(alicuota) / 100)).toFixed(2)) }));
       const tipoArca = esNota ? `${tipoComp === 'nota_credito' ? 'NC' : 'ND'}_${letra}` : letra;
       try {
+        await verificarServidorRazonArca(configArca);
         const respuesta = await promesaConTimeout(seguirOperacionUsuario(fetch(`${configArca.servidorUrl}/arca/factura`, {
           method: 'POST',
           headers: await encabezadosArca(configArca.servidorUrl, { 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             tipo: tipoArca,
+            ...(configArca.esPrincipal ? {} : { cuit: configArca.cuit }),
             puntoVenta: Number(configArca.puntoVenta || 0) || undefined,
             docTipo: documentoArca.docTipo,
             docNro: documentoArca.docNro,
@@ -20328,7 +20478,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
           exento: letra === 'C' ? 0 : Number(exento.toFixed(2)),
           qrUrl: datos.qrUrl,
           qrImagen,
-          cuitEmisor: configArca.cuit,
+          ...datosEmisorArca(configArca),
           docTipo: documentoArca.docTipo,
           docNro: documentoArca.docNro,
           condicionReceptor: condicionCliente,
@@ -21748,15 +21898,23 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     })();
     const emisorDocFiscal = (() => {
       if (!clienteDocFiscal) return null;
-      const configArcaDoc = normalizarConfigArca(configuracion);
+      // Comprobantes con los datos del emisor guardados (varias razones sociales):
+      // salen con esos datos. Los anteriores, con los de Ajustes, como siempre.
+      const guardado = Boolean(arcaDocHtml?.razonSocialId);
+      const otraRazon = guardado && arcaDocHtml.razonSocialId !== RAZON_ARCA_PRINCIPAL;
+      const configArcaDoc = guardado
+        ? { cuit: arcaDocHtml.cuitEmisor, condicionIva: arcaDocHtml.condicionIvaEmisor, ingresosBrutos: arcaDocHtml.ingresosBrutosEmisor || '', inicioActividades: arcaDocHtml.inicioActividadesEmisor || '' }
+        : normalizarConfigArca(configuracion);
       const cuitEmisor = formatearCuitDoc(arcaDocHtml?.cuitEmisor || configArcaDoc.cuit);
       const lineas = [];
+      if (otraRazon && arcaDocHtml.razonSocialNombre) lineas.push(`Razón social: ${arcaDocHtml.razonSocialNombre}`);
       if (cuitEmisor) lineas.push(`CUIT ${cuitEmisor}`);
       lineas.push(configArcaDoc.condicionIva === 'monotributo' ? 'Responsable Monotributo' : (configArcaDoc.condicionIva === 'iva_exento' ? 'IVA Exento' : 'IVA Responsable Inscripto'));
       const extras = [];
       if (configArcaDoc.ingresosBrutos) extras.push(`IIBB: ${configArcaDoc.ingresosBrutos}`);
       if (configArcaDoc.inicioActividades) { const [a, m, d] = configArcaDoc.inicioActividades.split('-'); extras.push(`Inicio de actividades: ${d}/${m}/${a}`); }
       if (extras.length) lineas.push(extras.join(' · '));
+      if (otraRazon && arcaDocHtml.domicilioEmisor) lineas.push(`Domicilio: ${arcaDocHtml.domicilioEmisor}`);
       return lineas;
     })();
     // Factura A (y sus notas): el total muestra el IVA discriminado.
@@ -25034,7 +25192,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
   };
 
   const abrirFacturacionCuenta = (cliente = null, remitos = [], remitoUnicoId = '') => {
-    const tipoFactura = obtenerTipoFacturaSugeridaCliente(cliente);
+    // Con varias razones sociales, la letra sale de la que se usa por defecto.
+    const tipoFactura = hayVariasRazonesArca(configuracion) && configArcaRazon(configuracion).condicionIva === 'monotributo' ? 'factura_c' : obtenerTipoFacturaSugeridaCliente(cliente);
     setClienteSeleccionado(cliente);
     setFacturacionCuentaCorriente({ clienteId: cliente.id, remitoUnicoId });
     setFormFacturaCuentaCorriente({
@@ -25123,7 +25282,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       let arcaNc = null;
       let numeroNc = obtenerSiguienteNumeroFacturaEmitida('nota_credito');
       if (factura?.arca?.cae) {
-        const configArcaNc = normalizarConfigArca(configuracion);
+        // La nota de crédito sale de la misma razón social que la factura.
+        const configArcaNc = configArcaRazon(configuracion, idRazonDeComprobanteArca(configuracion, factura.arca));
         if (!configArcaNc.activa) {
           await notificarSistema('La factura tiene CAE de ARCA: para anularla hay que activar la facturación ARCA en Ajustes.', { tipo: 'warning', titulo: 'Facturación ARCA' });
           return;
@@ -25134,11 +25294,13 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
           ? [{ alicuota: '0', neto: Number(Number(origen.total || factura.total || 0).toFixed(2)) }]
           : (origen.lineasIva || []).map((l) => ({ alicuota: String(l.alicuota), neto: Number(l.neto || 0) }));
         try {
+          await verificarServidorRazonArca(configArcaNc);
           const respuesta = await promesaConTimeout(seguirOperacionUsuario(fetch(`${configArcaNc.servidorUrl}/arca/factura`, {
             method: 'POST',
             headers: await encabezadosArca(configArcaNc.servidorUrl, { 'Content-Type': 'application/json' }),
             body: JSON.stringify({
               tipo: `NC_${letraNc}`,
+              ...(configArcaNc.esPrincipal ? {} : { cuit: configArcaNc.cuit }),
               puntoVenta: Number(configArcaNc.puntoVenta || 0) || undefined,
               docTipo: origen.docTipo,
               docNro: origen.docNro,
@@ -25157,7 +25319,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
             numero: datos.numero, numeroFormateado: datos.numeroFormateado, fecha: datos.fecha, cae: datos.cae,
             caeVencimiento: datos.caeVencimiento, netoGravado: datos.netoGravado, iva: datos.iva, total: datos.total,
             lineasIva: origen.lineasIva || [], exento: origen.exento || 0, qrUrl: datos.qrUrl, qrImagen,
-            cuitEmisor: origen.cuitEmisor || configArcaNc.cuit, docTipo: origen.docTipo, docNro: origen.docNro,
+            ...datosEmisorArca(configArcaNc), cuitEmisor: origen.cuitEmisor || configArcaNc.cuit, docTipo: origen.docTipo, docNro: origen.docNro,
             condicionReceptor: origen.condicionReceptor,
             asociado: { tipo: origen.tipo, numeroFormateado: origen.numeroFormateado }
           };
@@ -25460,14 +25622,14 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
 
       // ---------- Factura electrónica ARCA (CAE) ----------
       let arcaFactura = null;
-      const configArcaCc = normalizarConfigArca(configuracion);
+      const configArcaCc = configArcaRazon(configuracion, textoSeguroTrim(formFac.razonSocialArca, ''));
       if (configArcaCc.activa && ['factura_a', 'factura_b', 'factura_c'].includes(tipoFactura)) {
         const condicionCliente = claveCondicionFiscalCliente(clienteSeleccionado);
         const documentoArca = documentoClienteArca(clienteSeleccionado);
         const letra = LETRA_FACTURA_ARCA[tipoFactura] || '';
         const errorArca = (() => {
-          if (configArcaCc.condicionIva === 'monotributo' && letra !== 'C') return 'La empresa está configurada como monotributista: solo puede emitir Factura C.';
-          if (configArcaCc.condicionIva === 'responsable_inscripto' && letra === 'C') return 'La empresa es Responsable Inscripto: no emite Factura C. Elegí Factura A o B.';
+          if (configArcaCc.condicionIva === 'monotributo' && letra !== 'C') return `${configArcaCc.esPrincipal ? 'La empresa está configurada' : `«${configArcaCc.razonSocialNombre}» está configurada`} como monotributista: solo puede emitir Factura C.`;
+          if (configArcaCc.condicionIva === 'responsable_inscripto' && letra === 'C') return `${configArcaCc.esPrincipal ? 'La empresa es' : `«${configArcaCc.razonSocialNombre}» es`} Responsable Inscripto: no emite Factura C. Elegí Factura A o B.`;
           if (letra === 'A' && documentoArca.docTipo !== 'CUIT') return 'Para Factura A el cliente tiene que tener cargado su CUIT (11 dígitos). Completalo en la ficha del cliente (podés usar «Buscar en ARCA»).';
           if (letra === 'A' && !condicionRecibeFacturaA(condicionCliente)) return `La condición frente al IVA del cliente es «${ETIQUETAS_CONDICION_FISCAL[condicionCliente] || 'Consumidor Final'}»: le corresponde Factura B, no A.`;
           if (letra === 'B' && condicionRecibeFacturaA(condicionCliente)) return `La condición frente al IVA del cliente es «${ETIQUETAS_CONDICION_FISCAL[condicionCliente]}»: ARCA exige Factura A (con CUIT), no B.`;
@@ -25516,11 +25678,13 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         reserva = await reservarRemitosParaFacturar(remitosSeleccionados);
         if (!reserva) return;
         try {
+          await verificarServidorRazonArca(configArcaCc);
           const respuesta = await promesaConTimeout(seguirOperacionUsuario(fetch(`${configArcaCc.servidorUrl}/arca/factura`, {
             method: 'POST',
             headers: await encabezadosArca(configArcaCc.servidorUrl, { 'Content-Type': 'application/json' }),
             body: JSON.stringify({
               tipo: letra,
+              ...(configArcaCc.esPrincipal ? {} : { cuit: configArcaCc.cuit }),
               puntoVenta: Number(configArcaCc.puntoVenta || 0) || undefined,
               docTipo: documentoArca.docTipo,
               docNro: documentoArca.docNro,
@@ -25551,7 +25715,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
             exento: letra === 'C' ? 0 : Number(exento.toFixed(2)),
             qrUrl: datos.qrUrl,
             qrImagen,
-            cuitEmisor: configArcaCc.cuit,
+            ...datosEmisorArca(configArcaCc),
             docTipo: documentoArca.docTipo,
             docNro: documentoArca.docNro,
             condicionReceptor: condicionCliente
@@ -25705,8 +25869,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       setFormFacturaCuentaCorriente(crearFormularioFacturaCuentaCorrienteVacio());
       if (!MODO_MOVIL) await notificarSistema(
         textoSeguroTrim(formFac.metodoPago, 'pendiente') === 'pendiente'
-          ? `Factura ${obtenerEtiquetaFactura(tipoFactura)} N° ${numeroFactura}${arcaFactura ? ` autorizada por ARCA (CAE ${arcaFactura.cae})` : ''} generada para ${remitosSeleccionados.length} remito(s).`
-          : `Factura ${obtenerEtiquetaFactura(tipoFactura)} N° ${numeroFactura} y cobro registrados correctamente.`,
+          ? `${obtenerEtiquetaFactura(tipoFactura)} N° ${numeroFactura}${arcaFactura ? ` autorizada por ARCA (CAE ${arcaFactura.cae})` : ''} generada para ${remitosSeleccionados.length} remito(s).`
+          : `${obtenerEtiquetaFactura(tipoFactura)} N° ${numeroFactura} y cobro registrados correctamente.`,
         {
           tipo: 'success',
           titulo: 'Factura guardada'
@@ -39222,9 +39386,9 @@ function obtenerCategoriaProducto(producto) {
       {(formData.detallesPago?.adjuntos || []).length > 0 && (
         <div className="grid grid-cols-1 gap-1.5">
           {(formData.detallesPago.adjuntos || []).map((adj, index) => (
-            <div key={`adj-cheque-${index}`} className="flex items-center justify-between gap-2 rounded-lg border border-blue-100 bg-white px-2 py-1.5">
+            <div key={`adj-cheque-${index}`} data-sf-fila="" className="flex items-center justify-between gap-2 rounded-lg border border-blue-100 bg-white px-2 py-1.5">
               <span className="truncate text-[11px] font-bold text-slate-700">{adj?.nombre || 'Foto cheque'}</span>
-              <button type="button" onClick={() => quitarAdjuntoChequeFormData(index)} className="text-[10px] font-black uppercase text-red-600">Quitar</button>
+              <button type="button" data-sf-acciones="" onClick={() => quitarAdjuntoChequeFormData(index)} className="text-[10px] font-black uppercase text-red-600">Quitar</button>
             </div>
           ))}
         </div>
@@ -40041,7 +40205,7 @@ function obtenerCategoriaProducto(producto) {
           datos={{ usuario: usuarioActualSeguro.nombre, empresa: textoSeguroTrim(configuracion?.nombre, ''), productos, movimientos, stockBajo: puedeVerStockBajo ? productosStockBajo : [], clientes: verCuentas ? clientesVisiblesSegunAcceso : [], estados: estadoCuentaClientes, ventas: puedeVerVentas ? movimientosPuntoVenta : [], facturas: puedeVerVentas ? (facturasEmitidas || []) : [], presupuestos, avisos: puedeVerNotificaciones ? notificacionesSistema : [],
             caja: { movimientos: puedeVerCaja ? [...movimientos, ...renglonesFacturasCaja].filter((m) => m?.fecha && obtenerFechaInputLocal(new Date(m.fecha)) === obtenerFechaInputLocal()).sort((a, b) => new Date(b.fecha) - new Date(a.fecha)) : [], abierta: cajaSegura.estado === 'abierta', efectivo: saldoActual, inicial: cajaSegura.efectivoInicial, desde: cajaSegura.fechaApertura, ventas: totales.ventas, gastos: totales.gastos, pagosProveedores: totales.pagosProveedores, otrosIngresos: totales.otrosIngresos } }}
           venta={{ form: formPuntoVenta, total: totalCobroPuntoVentaVisible, contado: totalFormularioPuntoVenta, recibido: efectivoRecibidoPuntoVenta, vuelto: Math.max(0, recibidoEfectivoPuntoVentaNumero - totalCobroPuntoVentaVisible), planes: esTarjetaPuntoVenta ? planesTarjetaActivos : [], alias: textoSeguroTrim(configuracion?.pagoAlias, ''), apertura: formData.efectivo }}
-          arca={(() => { const c = normalizarConfigArca(configuracion); return { activa: c.activa, enNube: /^https:/i.test(c.servidorUrl), monotributo: c.condicionIva === 'monotributo', cuit: c.cuit, puntoVenta: c.puntoVenta, condicion: condicionIvaVentaEfectiva }; })()}
+          arca={(() => { const c = configArcaRazon(configuracion); return { activa: c.activa, enNube: /^https:/i.test(c.servidorUrl), monotributo: c.condicionIva === 'monotributo', cuit: c.cuit, puntoVenta: c.puntoVenta, condicion: condicionIvaVentaEfectiva }; })()}
           facturacion={{ cliente: clienteSeleccionado?.id || '', abierta: facturacionCuentaCorriente?.clienteId || '', form: formFacturaCuentaCorriente, ...(() => {
             if (!facturacionCuentaCorriente) return { remitos: [], recargos: 0, total: 0, hechos: [] };
             const seleccion = seleccionConConceptos();
@@ -40302,7 +40466,7 @@ function obtenerCategoriaProducto(producto) {
             eliminarCompra: (id) => eliminarPedidoCompraGuardado((pedidosCompra || []).find((x) => x.id === id) || null),
             facturarIniciar: (cliente) => {
               abrirFacturacionVariosCliente(cliente);
-              const letra = normalizarConfigArca(configuracion).condicionIva === 'monotributo' ? 'factura_c' : condicionRecibeFacturaA(claveCondicionFiscalCliente(cliente)) ? 'factura_a' : 'factura_b';
+              const letra = configArcaRazon(configuracion).condicionIva === 'monotributo' ? 'factura_c' : condicionRecibeFacturaA(claveCondicionFiscalCliente(cliente)) ? 'factura_a' : 'factura_b';
               setFormFacturaCuentaCorriente((prev) => ({ ...prev, tipoComprobante: letra }));
             },
             facturarCerrar: () => { setFacturacionCuentaCorriente(null); setFormFacturaCuentaCorriente(crearFormularioFacturaCuentaCorrienteVacio()); setClienteSeleccionado(null); setModalActivo(null); },
@@ -42532,7 +42696,7 @@ function obtenerCategoriaProducto(producto) {
                   {(estado.anticiposSinVincular || []).length > 0 && (
                     <div className="sf-pr-anticipos shrink-0">
                       <p><b>Anticipos sin usar: {formatearDinero(estado.totalAnticiposSinVincular || 0)}.</b> Ya salieron de la caja. Se descuentan de la deuda cuando los vinculás al cargar la compra.</p>
-                      <ul>{estado.anticiposSinVincular.map((pago) => <li key={pago.id}><span>{formatearFecha(pago.fecha)} · {formatearDinero(parseNumeroBasico(pago.monto))}{pago.numeroComprobante ? ` · ${pago.numeroComprobante}` : ''}</span><button type="button" className="sf-ch-enlace" onClick={() => abrirEdicionPagoProveedor(pago)}>Editar</button></li>)}</ul>
+                      <ul>{estado.anticiposSinVincular.map((pago) => <li key={pago.id} data-sf-fila=""><span>{formatearFecha(pago.fecha)} · {formatearDinero(parseNumeroBasico(pago.monto))}{pago.numeroComprobante ? ` · ${pago.numeroComprobante}` : ''}</span><span data-sf-acciones=""><button type="button" className="sf-ch-enlace" onClick={() => abrirEdicionPagoProveedor(pago)}>Editar</button></span></li>)}</ul>
                     </div>
                   )}
                   <div className="sf-trk-panel sf-ch-lista flex-1 min-h-0">
@@ -43582,13 +43746,13 @@ function obtenerCategoriaProducto(producto) {
                     {productosComboSeleccionados.length === 0 ? (
                       <div className="sf-bq-empty"><ClipboardList size={26} /><p>Todavía no seleccionaste productos.</p><small>Usá “Agregar productos” para armar el combo.</small></div>
                     ) : productosComboSeleccionados.map((p) => (
-                      <div key={p.id} className="sf-bq-row sf-cmb-cols">
+                      <div key={p.id} className="sf-bq-row sf-cmb-cols" data-sf-fila="">
                         <span className="sf-cmb-thumb">{p.imagen ? <img src={p.imagen} alt="" /> : <ImageIcon size={14} />}</span>
                         <span className="sf-cmb-name"><strong title={p.descripcion}>{p.descripcion}</strong>{p.sinProducto && <em>Ya no está en el inventario</em>}{p.detalles && <em title={p.detalles}>{p.detalles}</em>}</span>
                         <NumeroPuntoVenta className="sf-r" valor={comboCantidades[p.id] ?? p.cantidadCombo} unidad={p.unidad} onCambio={(v) => actualizarCantidadCombo(p.id, v)} aria-label="Cantidad" />
                         <NumeroPuntoVenta className="sf-r" valor={comboPrecios[p.id] ?? p.precioCombo} onCambio={(v) => actualizarPrecioCombo(p.id, v)} aria-label="Precio unitario" />
                         <strong className="sf-bq-c-total">{formatearDinero((parseNumeroPresupuesto(comboPrecios[p.id] ?? p.precioCombo)) * (parseNumeroBasico(comboCantidades[p.id] ?? p.cantidadCombo) || 1))}</strong>
-                        <button type="button" className="sf-icon-btn sf-icon-btn-danger" onClick={() => toggleProductoCombo(p.id)} title="Quitar del combo"><Trash2 size={15} /></button>
+                        <button type="button" data-sf-acciones="" className="sf-icon-btn sf-icon-btn-danger" onClick={() => toggleProductoCombo(p.id)} title="Quitar del combo"><Trash2 size={15} /></button>
                       </div>
                     ))}
                   </div>
@@ -45214,6 +45378,36 @@ function obtenerCategoriaProducto(producto) {
                 const arcaCrudo = { ...CONFIG_DEFAULT.facturacionArca, ...(configuracion?.facturacionArca || {}) };
                 const cambiarArca = (campo, valor) => setConfiguracion((prev) => ({ ...prev, facturacionArca: { ...CONFIG_DEFAULT.facturacionArca, ...(prev?.facturacionArca || {}), [campo]: valor } }));
                 const servidorVisible = /:8790\/?$/.test(String(arcaCrudo.servidorUrl || '')) ? '' : arcaCrudo.servidorUrl;
+                // Otras razones sociales: se editan tal cual se escriben y se limpian al guardar.
+                const extrasCrudas = Array.isArray(arcaCrudo.razonesExtra) ? arcaCrudo.razonesExtra : [];
+                const cambiarExtra = (id, campo, valor) => cambiarArca('razonesExtra', extrasCrudas.map((r) => (r.id === id ? { ...r, [campo]: valor } : r)));
+                const agregarExtra = () => cambiarArca('razonesExtra', [...extrasCrudas, { id: `rs${Date.now().toString(36)}`, nombre: '', cuit: '', condicionIva: 'monotributo', puntoVenta: '', ingresosBrutos: '', inicioActividades: '', domicilio: '', servidorUrl: '' }]);
+                const quitarExtra = async (r) => {
+                  const ok = await confirmarSistema(`Se quita «${r.nombre || `CUIT ${r.cuit || 'sin cargar'}`}» de las razones sociales. Las facturas que ya emitió no cambian, pero no se van a poder anular con nota de crédito desde el sistema mientras no esté cargada.`, { titulo: 'Quitar razón social', textoAceptar: 'Quitar' });
+                  if (!ok) return;
+                  setConfiguracion((prev) => {
+                    const base = { ...CONFIG_DEFAULT.facturacionArca, ...(prev?.facturacionArca || {}) };
+                    return { ...prev, facturacionArca: { ...base, razonesExtra: (base.razonesExtra || []).filter((x) => x.id !== r.id), razonPorDefecto: base.razonPorDefecto === r.id ? RAZON_ARCA_PRINCIPAL : base.razonPorDefecto } };
+                  });
+                };
+                const razonesTodas = listaRazonesArca(configuracion);
+                const probarRazon = async (r) => {
+                  const cfg = configArcaRazon(configuracion, r.id);
+                  setPruebaRazonArca((prev) => ({ ...prev, [r.id]: { estado: 'probando' } }));
+                  try {
+                    const respuesta = await promesaConTimeout(fetch(`${cfg.servidorUrl}/arca/estado?cuit=${cfg.cuit}`, { headers: await encabezadosArca(cfg.servidorUrl) }), 30000, 'ARCA no respondió a tiempo.');
+                    const datos = await respuesta.json().catch(() => ({}));
+                    if (!respuesta.ok || !datos?.ok) throw new Error(datos?.error || `El servidor respondió ${respuesta.status}.`);
+                    const cuitServidor = String(datos.cuit || '').replace(/\D/g, '');
+                    const puntos = (datos.puntosDeVenta || []).map((x) => String(x?.numero ?? ''));
+                    const avisos = [];
+                    if (cuitServidor !== cfg.cuit) avisos.push(`El servidor tiene el certificado del CUIT ${cuitServidor || 'desconocido'}, no del ${cfg.cuit || '(sin cargar)'}. Con esta razón social no se va a poder facturar hasta cargar su servidor.`);
+                    else if (cfg.puntoVenta && !puntos.some((n) => Number(n) === Number(cfg.puntoVenta))) avisos.push(`El punto de venta ${cfg.puntoVenta} no figura entre los habilitados (${puntos.join(', ') || 'ninguno'}).`);
+                    setPruebaRazonArca((prev) => ({ ...prev, [r.id]: { estado: avisos.length ? 'error' : 'ok', mensaje: avisos.length ? avisos.join(' ') : `Conexión correcta. CUIT ${cuitServidor}, punto de venta ${cfg.puntoVenta} habilitado (${datos.ambiente === 'produccion' ? 'producción' : 'homologación'}). Ya se puede facturar con esta razón social.` } }));
+                  } catch (error) {
+                    setPruebaRazonArca((prev) => ({ ...prev, [r.id]: { estado: 'error', mensaje: /Failed to fetch|NetworkError|Load failed/i.test(String(error?.message || '')) ? `No se pudo conectar con el servidor de facturación${cfg.servidorUrl ? ` (${cfg.servidorUrl})` : ''}.` : textoSeguroTrim(error?.message, 'Error desconocido.') } }));
+                  }
+                };
                 const probarConexion = async () => {
                             const inicio = Date.now();
                             setPruebaArca({ estado: 'probando' });
@@ -45253,7 +45447,8 @@ function obtenerCategoriaProducto(producto) {
                         <InterruptorAjuste etiqueta="Facturación electrónica" editando={editandoConfiguracion} activo={arca.activa} onCambio={(v) => cambiarArca('activa', v)} />
                       </FilaAjuste>
                     </GrupoAjuste>
-                    <GrupoAjuste titulo="Datos fiscales">
+                    <GrupoAjuste titulo={extrasCrudas.length ? 'Razón social principal' : 'Datos fiscales'}>
+                      <FilaAjuste icono={Users} titulo="Razón social" detalle="Como figura en ARCA. Vacío: el nombre del negocio."><CampoAjuste editando={editandoConfiguracion} etiqueta="Razón social" valor={arcaCrudo.nombreRazon || ''} vacio={textoSeguroTrim(configuracion?.nombre, 'Sin cargar')} onCambio={(v) => cambiarArca('nombreRazon', v)} /></FilaAjuste>
                       <FilaAjuste icono={Building2} titulo="CUIT"><CampoAjuste editando={editandoConfiguracion} etiqueta="CUIT" valor={arcaCrudo.cuit} onCambio={(v) => cambiarArca('cuit', v)} inputMode="numeric" placeholder="20123456789" /></FilaAjuste>
                       <FilaAjuste icono={FileText} titulo="Condición frente al IVA">
                         {editandoConfiguracion ? (
@@ -45309,6 +45504,54 @@ function obtenerCategoriaProducto(producto) {
                           </div>
                         )}
                     </GrupoAjuste>
+                    <GrupoAjuste titulo="Otras razones sociales">
+                      <FilaAjuste icono={Building2} titulo="Facturar con más de una razón social" detalle={extrasCrudas.length ? 'Al facturar se elige con cuál. Las notas de crédito salen siempre de la misma razón social que la factura.' : 'Por ejemplo, una segunda empresa monotributista. Cada una necesita su propio CUIT y punto de venta en ARCA.'}>
+                        {editandoConfiguracion ? <button type="button" className="sf-aj-btn" onClick={agregarExtra}><Plus size={15} /> Agregar razón social</button> : <span className="sf-aj-valor">{extrasCrudas.length ? `${extrasCrudas.length + 1} razones sociales` : 'Solo la principal'}</span>}
+                      </FilaAjuste>
+                      {extrasCrudas.length > 0 && (
+                        <FilaAjuste icono={CheckCircle} titulo="Facturar por defecto con" detalle="La que aparece elegida al abrir una factura. Se puede cambiar en cada factura.">
+                          {editandoConfiguracion ? (
+                            <SelectSF value={arca.razonPorDefecto} onChange={(e) => cambiarArca('razonPorDefecto', e.target.value)} className="sf-aj-select">
+                              {razonesTodas.map((r) => <option key={`rs-def-${r.id}`} value={r.id}>{r.nombre}</option>)}
+                            </SelectSF>
+                          ) : <span className="sf-aj-valor">{(razonesTodas.find((r) => r.id === arca.razonPorDefecto) || razonesTodas[0]).nombre}</span>}
+                        </FilaAjuste>
+                      )}
+                    </GrupoAjuste>
+                    {extrasCrudas.map((r, i) => {
+                      const prueba = pruebaRazonArca[r.id] || null;
+                      return (
+                        <GrupoAjuste key={r.id} titulo={`Razón social ${i + 2}${r.nombre ? `: ${r.nombre}` : ''}`}>
+                          <FilaAjuste icono={Users} titulo="Razón social" detalle="Como figura en ARCA."><CampoAjuste editando={editandoConfiguracion} etiqueta="Razón social" valor={r.nombre || ''} onCambio={(v) => cambiarExtra(r.id, 'nombre', v)} /></FilaAjuste>
+                          <FilaAjuste icono={Building2} titulo="CUIT"><CampoAjuste editando={editandoConfiguracion} etiqueta="CUIT" valor={r.cuit || ''} onCambio={(v) => cambiarExtra(r.id, 'cuit', v)} inputMode="numeric" placeholder="27123456789" /></FilaAjuste>
+                          <FilaAjuste icono={FileText} titulo="Condición frente al IVA">
+                            {editandoConfiguracion ? (
+                              <SelectSF value={r.condicionIva === 'responsable_inscripto' ? 'responsable_inscripto' : 'monotributo'} onChange={(e) => cambiarExtra(r.id, 'condicionIva', e.target.value)} className="sf-aj-select">
+                                <option value="monotributo">Monotributista (Factura C)</option>
+                                <option value="responsable_inscripto">Responsable Inscripto (Factura A y B)</option>
+                              </SelectSF>
+                            ) : <span className="sf-aj-valor">{r.condicionIva === 'responsable_inscripto' ? 'Responsable Inscripto (Factura A y B)' : 'Monotributista (Factura C)'}</span>}
+                          </FilaAjuste>
+                          <FilaAjuste icono={Monitor} titulo="Punto de venta" detalle="El de esta razón social, habilitado para web services."><CampoAjuste editando={editandoConfiguracion} etiqueta="Punto de venta" valor={r.puntoVenta || ''} onCambio={(v) => cambiarExtra(r.id, 'puntoVenta', v)} inputMode="numeric" placeholder="1" /></FilaAjuste>
+                          <FilaAjuste icono={ClipboardList} titulo="Ingresos Brutos"><CampoAjuste editando={editandoConfiguracion} etiqueta="Ingresos Brutos" valor={r.ingresosBrutos || ''} onCambio={(v) => cambiarExtra(r.id, 'ingresosBrutos', v)} /></FilaAjuste>
+                          <FilaAjuste icono={Calendar} titulo="Inicio de actividades"><CampoAjuste editando={editandoConfiguracion} etiqueta="Inicio de actividades" tipo="date" valor={r.inicioActividades || ''} mostrar={r.inicioActividades ? formatearFecha(`${r.inicioActividades}T12:00:00`) : ''} onCambio={(v) => cambiarExtra(r.id, 'inicioActividades', v)} /></FilaAjuste>
+                          <FilaAjuste icono={MapPin} titulo="Domicilio comercial" detalle="Sale en el PDF de sus facturas."><CampoAjuste editando={editandoConfiguracion} etiqueta="Domicilio comercial" valor={r.domicilio || ''} onCambio={(v) => cambiarExtra(r.id, 'domicilio', v)} /></FilaAjuste>
+                          <FilaAjuste icono={Globe} titulo="Servidor de facturación" detalle="El que tiene el certificado de este CUIT. Vacío: el mismo de la principal."><CampoAjuste editando={editandoConfiguracion} etiqueta="Servidor de facturación" valor={r.servidorUrl || ''} vacio="El mismo de la principal" onCambio={(v) => cambiarExtra(r.id, 'servidorUrl', v)} placeholder="https://…" /></FilaAjuste>
+                          {editandoConfiguracion ? (
+                            <FilaAjuste icono={Trash2} titulo="Quitar esta razón social" detalle="Las facturas que ya emitió no cambian.">
+                              <button type="button" className="sf-aj-btn is-peligro" onClick={() => quitarExtra(r)}>Quitar</button>
+                            </FilaAjuste>
+                          ) : (
+                            <FilaAjuste icono={RefreshCw} titulo="Probar conexión" detalle="Confirma que el servidor tenga el certificado de este CUIT y el punto de venta habilitado.">
+                              <button type="button" className="sf-aj-btn" disabled={prueba?.estado === 'probando'} onClick={() => probarRazon(r)}>{prueba?.estado === 'probando' && <Loader2 size={15} className="animate-spin" />}{prueba?.estado === 'probando' ? 'Probando…' : 'Probar'}</button>
+                            </FilaAjuste>
+                          )}
+                          {prueba && prueba.estado !== 'probando' && (
+                            <div className={`sf-aj-prueba is-${prueba.estado}`}><p className={`text-xs font-bold ${prueba.estado === 'ok' ? 'text-emerald-800' : 'text-red-700'}`}>{prueba.mensaje}</p></div>
+                          )}
+                        </GrupoAjuste>
+                      );
+                    })}
                   </>
                 );
               })()}
@@ -45895,7 +46138,7 @@ function obtenerCategoriaProducto(producto) {
               {(formProveedor.condicionesCompra || []).map((cond, idx) => {
                 const descs = cond.descuentos || [];
                 return (
-                  <div key={cond.id || idx} style={{ marginBottom: 10, padding: 10, border: '1px solid #e5e7eb', borderRadius: 8 }}>
+                  <div key={cond.id || idx} data-sf-fila="" style={{ marginBottom: 10, padding: 10, border: '1px solid #e5e7eb', borderRadius: 8 }}>
                     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(120px,1.4fr) repeat(5, minmax(52px,0.7fr)) minmax(64px,0.8fr) auto', gap: 8, alignItems: 'end' }}>
                       <label className="sf-cf-field">
                         <span>Condición</span>
@@ -45911,7 +46154,7 @@ function obtenerCategoriaProducto(producto) {
                         <span>Gastos %</span>
                         <input type="text" inputMode="decimal" className="sf-cf-num" value={cond.gastos ?? ''} placeholder="0" onChange={(e) => cambiarCondicionProveedor(idx, { gastos: e.target.value.replace(',', '.') })} />
                       </label>
-                      <button type="button" className="sf-bud-btn" onClick={() => quitarCondicionProveedor(idx)} title="Quitar condición" aria-label="Quitar condición"><Trash2 size={15} /></button>
+                      <button type="button" data-sf-acciones="" className="sf-bud-btn" onClick={() => quitarCondicionProveedor(idx)} title="Quitar condición" aria-label="Quitar condición"><Trash2 size={15} /></button>
                     </div>
                     <p className="sf-cf-hint" style={{ marginTop: 6 }}>
                       Efectivo: {porcentajeDescuentoCascada(descs)} % de descuento · Ejemplo con lista $1.000: costo final {formatearDinero(costoCondicionCompra(1000, cond))}
@@ -46252,13 +46495,14 @@ function obtenerCategoriaProducto(producto) {
               {(formPagoProveedor.adjuntos || []).length > 0 && (
                 <div className="mt-3 space-y-2">
                   {formPagoProveedor.adjuntos.map((adj, idx) => (
-                    <div key={`${adj.nombre}-${idx}`} className="flex items-center justify-between gap-2 bg-white border border-emerald-100 rounded-xl px-3 py-2">
+                    <div key={`${adj.nombre}-${idx}`} data-sf-fila="" className="flex items-center justify-between gap-2 bg-white border border-emerald-100 rounded-xl px-3 py-2">
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-gray-800 truncate">{adj.nombre || `Adjunto ${idx + 1}`}</p>
                         <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{adj.tipo || 'archivo'}</p>
                       </div>
                       <button
                         type="button"
+                        data-sf-acciones=""
                         onClick={() => quitarAdjuntoPagoProveedor(idx)}
                         className="p-1.5 rounded-lg text-red-600 hover:bg-red-50"
                         title="Quitar adjunto"
@@ -47983,7 +48227,7 @@ function obtenerCategoriaProducto(producto) {
                         // costo neto que se guarda en el producto (construirFilasPedidoCompra).
                         const subtotal = cantidad * costo * (1 - (descuento / 100));
                         return (
-                          <div key={`pedido-item-${item.id}`} className="px-2.5 py-2 hover:bg-emerald-50/40 transition-colors">
+                          <div key={`pedido-item-${item.id}`} data-sf-fila="" className="px-2.5 py-2 hover:bg-emerald-50/40 transition-colors">
                             <div className="sf-pu-row grid grid-cols-1 lg:grid gap-1 items-center">
                               <div>
                                 <label className="lg:hidden block text-[8px] font-black text-slate-500 uppercase tracking-wider mb-0.5">Código</label>
@@ -48075,7 +48319,7 @@ function obtenerCategoriaProducto(producto) {
                               <div className="h-8 bg-white border border-emerald-100 rounded-lg px-2 flex items-center justify-end overflow-hidden">
                                 <span className="text-xs font-black text-emerald-800 whitespace-nowrap overflow-hidden text-ellipsis" title={formatearDinero(subtotal)}>{formatearDinero(subtotal)}</span>
                               </div>
-                              <button type="button" onClick={() => eliminarItemPedidoCompra(item.id)} className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50 shadow-sm" title="Quitar item" aria-label="Quitar item">
+                              <button type="button" data-sf-acciones="" onClick={() => eliminarItemPedidoCompra(item.id)} className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50 shadow-sm" title="Quitar item" aria-label="Quitar item">
                                 <Trash2 size={15} />
                               </button>
                             </div>
@@ -48466,9 +48710,9 @@ function obtenerCategoriaProducto(producto) {
                           onDragLeave={(e) => { e.preventDefault(); setProductoImagenArrastrando(false); }}
                           onDrop={manejarDropImagenProducto}>
                           {imagenes.map((imagen) => (
-                            <figure key={imagen} className="sf-np-foto">
+                            <figure key={imagen} className="sf-np-foto" data-sf-fila="">
                               <div className="sf-np-foto-marco"><img src={imagen} alt={imagen === principal ? 'Foto principal' : 'Segunda foto'} />{imagen === principal && <span className="sf-np-foto-marca">Principal</span>}</div>
-                              <figcaption>
+                              <figcaption data-sf-acciones="">
                                 {imagen !== principal ? <button type="button" className="sf-np-btn es-chico" onClick={() => definirImagenPrincipalProducto(imagen)}>Usar como principal</button> : <span />}
                                 <button type="button" className="sf-np-btn es-chico es-quitar" onClick={() => quitarImagenProductoGaleria(imagen)}>Quitar</button>
                               </figcaption>
@@ -48558,7 +48802,7 @@ function obtenerCategoriaProducto(producto) {
                           const diferencia = !enUso && neto > 0 && netoVigente > 0 ? neto - netoVigente : 0;
                           const esEditado = Boolean(editando) && editando.index === index;
                           return (
-                            <div key={costo.id || index} role="row" className={`sf-np-prov-fila ${enUso ? 'es-enuso' : ''} ${esEditado ? 'es-editando' : ''}`}>
+                            <div key={costo.id || index} role="row" data-sf-fila="" className={`sf-np-prov-fila ${enUso ? 'es-enuso' : ''} ${esEditado ? 'es-editando' : ''}`}>
                               <div role="cell" className="sf-np-prov-nombre" title={[costo.proveedor, costo.codigoProveedor ? `Código ${costo.codigoProveedor}` : '', hace].filter(Boolean).join(' · ')}>
                                 <strong>{costo.proveedor || 'Sin proveedor'}</strong>
                                 {enUso && <span className="sf-np-marca es-enuso">En uso</span>}
@@ -48570,7 +48814,7 @@ function obtenerCategoriaProducto(producto) {
                               <span role="cell" className="es-num">{!legado && descuento > 0 ? `${formatearPorcentaje(descuento)} %` : '—'}</span>
                               <span role="cell" className="es-num">{!legado && gastos > 0 ? `${formatearPorcentaje(gastos)} %` : '—'}</span>
                               <span role="cell" className="es-num sf-np-prov-neto" title={Math.abs(diferencia) >= 0.01 ? `${formatearDinero(Math.abs(diferencia))} ${diferencia < 0 ? 'menos' : 'más'} que el que está en uso` : undefined}><b>{neto > 0 ? formatearDinero(neto) : '—'}</b>{Math.abs(diferencia) >= 0.01 && <small className={diferencia < 0 ? 'es-menos' : ''}>{diferencia < 0 ? '−' : '+'} {formatearDinero(Math.abs(diferencia))}</small>}</span>
-                              <span role="cell" className="sf-np-prov-acciones">
+                              <span role="cell" className="sf-np-prov-acciones" data-sf-acciones="">
                                 {esEditado ? <span className="sf-np-ayuda">Editando</span> : !editando && (
                                   <>
                                     <button type="button" className="sf-np-btn es-chico" onClick={() => abrirEditorProveedorProducto(index)}>Editar</button>
@@ -48859,7 +49103,7 @@ function obtenerCategoriaProducto(producto) {
                                 <span className="sf-tax-mark" aria-hidden="true">{seleccionado ? '✓' : ''}</span>
                                 <span className="sf-tax-name">{item}</span>
                               </button>
-                              <div className="sf-tax-actions">
+                              <div className="sf-tax-actions" data-sf-acciones="">
                                 <button type="button" onClick={() => esCategoria ? iniciarEdicionCategoria(item) : iniciarEdicionMarca(item)} disabled={isBusy || Boolean(gestionTaxonomiaBusy)} title="Renombrar"><Edit2 size={13} /></button>
                                 <button type="button" onClick={() => esCategoria ? eliminarCategoriaInventario(item) : eliminarMarcaInventario(item)} disabled={isBusy || Boolean(gestionTaxonomiaBusy)} title="Eliminar" className="is-danger"><Trash2 size={13} /></button>
                               </div>
@@ -49316,7 +49560,7 @@ function obtenerCategoriaProducto(producto) {
                   const costoLinea = esAdminActual ? obtenerCostoProductoPorItem(item) : 0;
                   const margenLinea = precioNetoLinea > 0 && costoLinea > 0 ? ((precioNetoLinea - costoLinea) / precioNetoLinea) * 100 : null;
                   return (
-                  <div key={item.id ?? index} className={`sf-bq-row ${margenLinea !== null && margenLinea < 0 ? 'is-loss' : ''}`}>
+                  <div key={item.id ?? index} data-sf-fila="" className={`sf-bq-row ${margenLinea !== null && margenLinea < 0 ? 'is-loss' : ''}`}>
                     <button type="button" className="sf-icon-btn sf-bq-c-stock" onClick={() => { setItemIndexParaStock(index); setItemIdPuntoVentaParaStock(''); setProductosStockSeleccionados([]); setBusquedaStockModal(''); setModalActivo('seleccionar_stock'); }} title="Buscar en stock"><Search size={15} /></button>
                     <input className="sf-bq-c-cod" type="text" placeholder="Cód." value={item.codigo} onChange={(e) => handleItemChange(index, 'codigo', e.target.value)} onKeyDown={(e) => { if (e.key !== 'Enter') return; e.preventDefault(); aplicarProductoInventarioEnItemPresupuesto(index, e.currentTarget.value); }} />
                     <input className="sf-bq-c-desc" type="text" required placeholder="Detalle del producto" value={item.descripcion} onChange={(e) => handleItemChange(index, 'descripcion', e.target.value)} />
@@ -49328,7 +49572,7 @@ function obtenerCategoriaProducto(producto) {
                     <NumeroPuntoVenta className="sf-bq-c-dto sf-r" unidad="kg" maximo={100} vacio="0" valor={item.descuento ?? 0} onCambio={(v) => handleItemChange(index, 'descuento', v === '' ? 0 : v)} aria-label="Descuento %" />
                     {esAdminActual && <span className={`sf-bq-c-mg ${margenLinea === null ? '' : (margenLinea < 0 ? 'is-neg' : 'is-pos')}`} title={margenLinea === null ? 'Sin costo cargado' : `Costo ${formatearDinero(costoLinea)}`}>{margenLinea === null ? '—' : `${margenLinea.toFixed(0)}%`}</span>}
                     <strong className="sf-bq-c-total">{formatearDinero(calcularTotalItemPresupuesto(item))}</strong>
-                    <span className="sf-bq-c-act">
+                    <span className="sf-bq-c-act" data-sf-acciones="">
                       <button type="button" className="sf-icon-btn" disabled={index === 0} onClick={() => moverItemPresupuesto(index, -1)} title="Subir línea" aria-label="Subir línea">↑</button>
                       <button type="button" className="sf-icon-btn" disabled={index === formPresupuesto.items.length - 1} onClick={() => moverItemPresupuesto(index, 1)} title="Bajar línea" aria-label="Bajar línea">↓</button>
                       <button type="button" className="sf-icon-btn" onClick={() => duplicarItemPresupuesto(index)} title="Duplicar línea" aria-label="Duplicar línea"><Copy size={14} /></button>
@@ -50221,7 +50465,7 @@ function obtenerCategoriaProducto(producto) {
                         const ver = () => abrirPreviewVentaDocumento(construirMovimientoDesdeFacturaEmitida(factura), { clienteIdRetorno: clienteSeleccionado?.id });
                         return (
                           <tr key={`fact-cli-${factura.id}`} onClick={ver}>
-                            <td><b>{obtenerEtiquetaFactura(textoSeguroTrim(factura?.tipoComprobante, 'factura_b'))} N° {factura?.numeroFactura || '-'}</b>{(remitosTexto || factura?.arca?.cae) && <small>{[factura?.arca?.cae ? 'Con CAE de ARCA' : '', remitosTexto ? `Remitos: ${remitosTexto}` : ''].filter(Boolean).join(' · ')}</small>}</td>
+                            <td><b>{obtenerEtiquetaFactura(textoSeguroTrim(factura?.tipoComprobante, 'factura_b'))} N° {factura?.numeroFactura || '-'}</b>{(remitosTexto || factura?.arca?.cae) && <small>{[factura?.arca?.cae ? 'Con CAE de ARCA' : '', factura?.arca?.razonSocialId && factura.arca.razonSocialId !== RAZON_ARCA_PRINCIPAL ? `Emitida por ${factura.arca.razonSocialNombre || `CUIT ${factura.arca.cuitEmisor}`}` : '', remitosTexto ? `Remitos: ${remitosTexto}` : ''].filter(Boolean).join(' · ')}</small>}</td>
                             <td className="is-corta">{formatearFecha(factura?.fechaFactura || factura?.fechaCreacion)}</td>
                             <td className={factura?.anulada ? 'is-anulada' : ''}>{estado}{detalleEstado && <small>{detalleEstado}</small>}</td>
                             <td className="is-num"><b>{formatearDinero(Number(factura?.total || 0))}</b></td>
@@ -50298,6 +50542,8 @@ function obtenerCategoriaProducto(producto) {
               return { seleccion: { ...(prev.seleccion || {}), [movId]: delRemito } };
             });
             const tipoSugerido = obtenerTipoFacturaSugeridaCliente(clienteSeleccionado);
+            const razonesFactura = normalizarConfigArca(configuracion).activa ? listaRazonesArca(configuracion) : [];
+            const razonFactura = configArcaRazon(configuracion, textoSeguroTrim(form.razonSocialArca, ''));
             return (
               <form onSubmit={guardarFacturaCuentaCorriente} className="sf-fac">
                 <div className="sf-fac-head">
@@ -50452,10 +50698,21 @@ function obtenerCategoriaProducto(producto) {
                   <aside className="sf-fac-panel sf-fac-datos">
                     <h4>Datos de la factura</h4>
                     <div className="sf-fac-grid">
+                      {razonesFactura.length > 1 && (
+                        <label className="sf-fac-razon"><span>Factura con</span>
+                          <SelectSF value={razonFactura.razonSocialId} onChange={(e) => {
+                            const elegida = configArcaRazon(configuracion, e.target.value);
+                            const tipo = elegida.condicionIva === 'monotributo' ? 'factura_c' : (form.tipoComprobante === 'factura_c' ? tipoSugerido : form.tipoComprobante);
+                            setForm({ razonSocialArca: e.target.value, tipoComprobante: tipo, numeroFactura: obtenerSiguienteNumeroFacturaEmitida(tipo) });
+                          }}>
+                            {razonesFactura.map((r) => <option key={`razon-fac-${r.id}`} value={r.id}>{r.nombre} · {r.condicionIva === 'monotributo' ? 'Monotributo' : 'Resp. Inscripto'}</option>)}
+                          </SelectSF>
+                        </label>
+                      )}
                       <label><span>Fecha</span><input type="date" value={form.fechaFactura} onChange={(e) => setForm({ fechaFactura: e.target.value })} /></label>
                       <label><span>Tipo</span>
                         <SelectSF value={form.tipoComprobante} onChange={(e) => setForm({ tipoComprobante: e.target.value, numeroFactura: obtenerSiguienteNumeroFacturaEmitida(e.target.value) })}>
-                          {OPCIONES_FACTURA_CUENTA_CORRIENTE.map((op) => <option key={`tipo-factura-${op.value}`} value={op.value}>{op.label}{op.value === tipoSugerido ? ' (sugerida)' : ''}</option>)}
+                          {(razonesFactura.length > 1 && razonFactura.condicionIva === 'monotributo' ? [{ value: 'factura_c', label: 'Factura C' }] : OPCIONES_FACTURA_CUENTA_CORRIENTE).map((op) => <option key={`tipo-factura-${op.value}`} value={op.value}>{op.label}{op.value === tipoSugerido ? ' (sugerida)' : ''}</option>)}
                         </SelectSF>
                       </label>
                       <label><span>Número</span><input type="text" value={form.numeroFactura} placeholder="000001" onChange={(e) => setForm({ numeroFactura: e.target.value })} /></label>
@@ -50491,7 +50748,7 @@ function obtenerCategoriaProducto(producto) {
                         <div className="sf-fac-adj">
                           <label className="sf-bud-btn">Adjuntar comprobante<input type="file" accept="image/*,.pdf" multiple hidden onChange={(e) => manejarAdjuntosFacturaCuentaCorriente(e.target.files)} /></label>
                           {(form.adjuntos || []).map((adj, index) => (
-                            <span key={`adj-factura-${index}`}>{textoSeguroTrim(adj?.nombre, 'Adjunto')} <button type="button" title="Quitar adjunto" aria-label="Quitar adjunto" onClick={() => quitarAdjuntoFacturaCuentaCorriente(index)}><Trash2 size={13} /></button></span>
+                            <span key={`adj-factura-${index}`} data-sf-fila="">{textoSeguroTrim(adj?.nombre, 'Adjunto')} <button type="button" data-sf-acciones="" title="Quitar adjunto" aria-label="Quitar adjunto" onClick={() => quitarAdjuntoFacturaCuentaCorriente(index)}><Trash2 size={13} /></button></span>
                           ))}
                         </div>
                       </>
@@ -50734,7 +50991,7 @@ function obtenerCategoriaProducto(producto) {
                     const porcentaje = Number(recargo?.detallesPago?.porcentaje || 0);
                     const origen = recargo?.detallesPago?.origenRecargo === 'automatico' ? 'Automático' : 'Manual';
                     return (
-                      <div key={`recargo-admin-${recargo.id}`} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div key={`recargo-admin-${recargo.id}`} data-sf-fila="" className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="min-w-0">
                           <p className="text-xs font-black text-orange-700 uppercase tracking-wider">
                             {origen} • {porcentaje}%
@@ -50744,7 +51001,7 @@ function obtenerCategoriaProducto(producto) {
                             {formatearFecha(recargo.fecha)} {formatearHora(recargo.fecha)} • Pendiente {formatearDinero(pendienteRecargo)}
                           </p>
                         </div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5" data-sf-acciones="">
                           <button
                             type="button"
                             onClick={() => ajustarPorcentajeRecargoCliente(recargo)}
@@ -51107,11 +51364,14 @@ function obtenerCategoriaProducto(producto) {
                   disabled={Boolean(formPuntoVenta.devolucionOrigenId || formPuntoVenta.notaDebitoOrigenId)}
                   onChange={(e) => setFormPuntoVenta((prev) => {
                     const nuevoTipo = e.target.value;
+                    // Con varias razones sociales, la letra elige la empresa que puede emitirla.
+                    const razon = razonParaTipoVenta(prev, nuevoTipo);
                     if (prev.numeroComprobanteManual) {
-                      return { ...prev, tipoComprobante: nuevoTipo };
+                      return { ...prev, tipoComprobante: nuevoTipo, ...razon };
                     }
                     return {
                       ...prev,
+                      ...razon,
                       tipoComprobante: nuevoTipo,
                       numeroComprobante: obtenerSiguienteNumeroComprobanteVenta(nuevoTipo, prev.idMovimiento || '')
                     };
@@ -51120,6 +51380,14 @@ function obtenerCategoriaProducto(producto) {
                   {OPCIONES_COMPROBANTE_VENTA.map((op) => <option key={`pv-comp-${op.value}`} value={op.value}>{op.label}</option>)}
                 </SelectSF>
               </div>
+              {razonesVentaPv.length > 1 && ['factura_a', 'factura_b', 'factura_c'].includes(formPuntoVenta.tipoComprobante) && !formPuntoVenta.idMovimiento && (
+                <div className="sf-pvw-f sf-pvw-razon">
+                  <label>Factura con</label>
+                  <SelectSF value={razonVentaPv.razonSocialId} onChange={(e) => cambiarRazonSocialVenta(e.target.value)}>
+                    {razonesVentaPv.map((r) => <option key={`pv-razon-${r.id}`} value={r.id}>{r.nombre} · {r.condicionIva === 'monotributo' ? 'Monotributo' : 'Resp. Inscripto'}</option>)}
+                  </SelectSF>
+                </div>
+              )}
               <div className="sf-pvw-f">
                 <label>N° de comprobante</label>
                 <input type="text" value={!formPuntoVenta.idMovimiento && normalizarConfigArca(configuracion).activa && TIPOS_COMPROBANTE_ARCA.includes(formPuntoVenta.tipoComprobante) && !esDevolucionInterna(formPuntoVenta.tipoComprobante, formPuntoVenta.devolucionOrigenId, formPuntoVenta.devolucionOrigenTipo) ? 'Lo asigna ARCA' : numeroVistaPuntoVenta} readOnly title="El número se toma al guardar la venta" />
@@ -51557,9 +51825,9 @@ function obtenerCategoriaProducto(producto) {
                     <span>Foto del cheque (frente y dorso)</span>
                     <div>
                       {(formPuntoVenta.cheque?.adjuntos || []).map((adj, index) => (
-                        <figure key={`chq-foto-${index}`}>
+                        <figure key={`chq-foto-${index}`} data-sf-fila="">
                           <img src={adj.dataUrl} alt={adj.nombre || 'Cheque'} />
-                          <button type="button" aria-label="Quitar foto" onClick={() => actualizarChequeVenta({ adjuntos: (formPuntoVenta.cheque?.adjuntos || []).filter((_, i) => i !== index) })}><X size={12} /></button>
+                          <button type="button" data-sf-acciones="" aria-label="Quitar foto" onClick={() => actualizarChequeVenta({ adjuntos: (formPuntoVenta.cheque?.adjuntos || []).filter((_, i) => i !== index) })}><X size={12} /></button>
                         </figure>
                       ))}
                       {(formPuntoVenta.cheque?.adjuntos || []).length < 2 && (
