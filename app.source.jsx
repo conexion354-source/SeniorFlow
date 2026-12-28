@@ -840,7 +840,7 @@ const EncabezadoSF = ({ titulo, pestanas = null, children }) => (
 );
 const TotalesSF = ({ items = [] }) => (
   <div className="sf-w-totales">
-    {items.map((it) => <div key={it.etiqueta}><span>{it.etiqueta}</span><strong className={it.tono ? `is-${it.tono}` : ''}>{it.valor}</strong>{it.nota && <small>{it.nota}</small>}</div>)}
+    {items.map((it) => <div key={it.etiqueta}><span>{it.etiqueta}</span><strong className={it.tono ? `is-${it.tono}` : ''}>{it.valor}</strong>{[].concat(it.nota || []).filter(Boolean).map((nota) => <small key={nota}>{nota}</small>)}</div>)}
   </div>
 );
 // Lista flotante que usan los menús de fila, el clic derecho y el menú lateral
@@ -2200,6 +2200,17 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-323',
+    fecha: '2026-12-28',
+    titulo: 'Ventas, usuarios y facturas en el celular',
+    cambios: [
+      'Ventas: «Total vendido» muestra lo vendido sin restar devoluciones, con el neto debajo. «A cuenta corriente» muestra lo vendido, lo devuelto y el neto.',
+      'Ventana de usuarios nueva, sin tener que bajar: datos y rol a la izquierda, módulos en tres columnas. Lo que trae cada rol aparece marcado como «Incluido».',
+      '«Ver totales y tarjetas de resumen» ahora oculta los totales en todas las pantallas, también en Ventas, Presupuestos y Pedidos. Cajeros y vendedores no los ven salvo que se marque.',
+      'App del celular: en la cuenta de un cliente aparecen sus facturas A y B de ARCA y se pueden abrir.'
+    ]
+  },
   {
     version: '2026.12.22-322',
     fecha: '2026-12-28',
@@ -4696,99 +4707,164 @@ const PERMISOS_USUARIO_OPCIONES = [
   { key: 'puedeVerRastreo', label: 'Rastreo', description: 'Acceso al rastreo de comprobantes y cheques.' },
   { key: 'puedeVerVariacionPrecios', label: 'Variación de precio', description: 'Acceso al historial y ranking de variaciones.' }
   ,{ key: 'puedeVerVendedores', label: 'Vendedores', description: 'Administrar vendedores, comisiones y retiros.' }
-  ,{ key: 'puedeVerResumenes', label: 'Tarjetas de ventas', description: 'Ver tarjetas de ventas diarias/mensuales en Caja, Ventas y Cuentas corrientes.' }
+  ,{ key: 'puedeVerResumenes', label: 'Ver totales y tarjetas de resumen', description: 'Total vendido, cobrado, saldos generales de cuentas corrientes y montos de presupuestos y pedidos. Desmarcado, no los ve en ninguna pantalla.' }
 ];
 
 const PERMISOS_USUARIO_GRUPOS = [
   { id: 'ventas', titulo: 'Ventas y clientes', claves: ['puedeVerVentas', 'puedeVerClientes', 'puedeVerCuentasCorrientes', 'puedeVerClientesEspeciales', 'puedeCargarCuentaHistorica', 'puedeVerPresupuestos', 'puedeUsarCombos', 'puedeUsarFlyer'] },
   { id: 'stock', titulo: 'Compras y stock', claves: ['puedeVerCompras', 'puedeVerProveedores', 'puedeVerInventario', 'puedeVerStockBajo', 'puedeUsarModificacionMasiva', 'puedeVerVariacionPrecios', 'puedeVerComparativa'] },
-  { id: 'control', titulo: 'Caja y control', claves: ['puedeVerCaja', 'puedeVerReportes', 'puedeVerRastreo', 'puedeVerVendedores', 'puedeVerNotificaciones', 'puedeVerResumenes', 'puedeVerSugerencias'] }
+  { id: 'control', titulo: 'Caja y control', claves: ['puedeVerCaja', 'puedeVerReportes', 'puedeVerRastreo', 'puedeVerVendedores', 'puedeVerNotificaciones', 'puedeVerSugerencias'] }
 ];
 const PERMISOS_USUARIO_ROLES = [
-  { id: 'cajero', titulo: 'Cajero', texto: 'Opera caja y ventas. Ves solo los módulos que marques.' },
-  { id: 'vendedor', titulo: 'Vendedor', texto: 'Vende y atiende clientes. Podés sumar módulos extra.' },
-  { id: 'admin', titulo: 'Administrador', texto: 'Acceso total a todos los módulos y a la configuración.' }
+  { id: 'cajero', titulo: 'Cajero', texto: 'Caja, ventas, clientes y cuentas corrientes.' },
+  { id: 'vendedor', titulo: 'Vendedor', texto: 'Ventas, clientes y cuentas corrientes.' },
+  { id: 'admin', titulo: 'Administrador', texto: 'Todo, incluida la configuración.' }
 ];
+// Módulos que cada rol ya trae (ver usuarioPuedeVerModulo): se muestran marcados y fijos.
+const PERMISOS_INCLUIDOS_POR_ROL = {
+  cajero: ['puedeVerCaja', 'puedeVerVentas', 'puedeVerClientes', 'puedeVerCuentasCorrientes'],
+  vendedor: ['puedeVerVentas', 'puedeVerClientes', 'puedeVerCuentasCorrientes']
+};
+const ESTILOS_USUARIO = `
+html body .sf-app-shell .sf-modal-panel.sf-usr-modal { max-width: 1120px !important; width: min(1120px, calc(100% - 24px)) !important; }
+html body .sf-app-shell .sf-modal-body:has(> form.sf-usr2) { padding: 0 !important; }
+.sf-usr2 { display: flex; flex-direction: column; color: var(--sfw-text); font-size: 14px; }
+.sf-usr2-cuerpo { display: flex; min-height: 0; background: var(--sfw-bg); }
+.sf-usr2-izq { width: 330px; flex: none; box-sizing: border-box; padding: 16px; display: flex; flex-direction: column; gap: 12px; background: #fff; border-right: 1px solid var(--sfw-border); }
+.sf-usr2-der { flex: 1; min-width: 0; box-sizing: border-box; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.sf-usr2 label.sf-usr2-campo { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 12px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-usr2 .sf-usr2-campo input { width: 100%; height: 32px; min-height: 32px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--sfw-border-strong); border-bottom-color: #8a8a8a; border-radius: 4px; background: #fff; color: var(--sfw-text); font-size: 14px; box-shadow: none; }
+html body .sf-app-shell .sf-usr2 .sf-usr2-campo input:focus { border-bottom: 2px solid var(--sfw-accent); outline: none; }
+.sf-usr2-dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.sf-usr2-clave { position: relative; }
+.sf-usr2-clave input { padding-right: 36px !important; }
+html body .sf-app-shell .sf-usr2-clave button { position: absolute; right: 2px; top: 2px; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--sfw-text-2); display: flex; align-items: center; justify-content: center; }
+.sf-usr2 h3, .sf-usr2 legend { margin: 0; padding: 0; font-size: 14px; font-weight: 600; color: var(--sfw-text); }
+.sf-usr2 fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.sf-usr2 fieldset legend { margin-bottom: 6px; }
+.sf-usr2-rol { display: flex; gap: 10px; align-items: flex-start; padding: 7px 8px; border-radius: 4px; cursor: pointer; margin: 0; }
+.sf-usr2-rol.is-on { background: var(--sfw-accent-soft); }
+.sf-usr2-rol:hover:not(.is-on) { background: #f5f5f5; }
+.sf-usr2-rol span, .sf-usr2-chk span.sf-usr2-txt { display: flex; flex-direction: column; gap: 1px; }
+.sf-usr2-rol b { font-size: 14px; font-weight: 600; }
+.sf-usr2 small { font-size: 12px; color: var(--sfw-text-2); line-height: 16px; }
+.sf-usr2 input[type=radio], .sf-usr2 input[type=checkbox] { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--sfw-accent); }
+.sf-usr2-info { border-top: 1px solid var(--sfw-border); padding-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.sf-usr2-chk { display: flex; align-items: flex-start; gap: 8px; min-height: 28px; margin: 0; font-size: 13px; color: var(--sfw-text); cursor: pointer; }
+.sf-usr2-chk.is-fijo { cursor: default; }
+.sf-usr2-chk em { margin-left: auto; font-style: normal; font-size: 11px; color: var(--sfw-text-2); }
+.sf-usr2-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sf-usr2-cab > span { font-size: 12px; color: var(--sfw-text-2); flex: 1; }
+html body .sf-app-shell .sf-usr2 .sf-usr2-link { height: 28px; min-height: 0; padding: 0 8px; border: 0; border-radius: 4px; background: none; color: var(--sfw-accent); font-size: 13px; font-weight: 400; }
+html body .sf-app-shell .sf-usr2 .sf-usr2-link:hover { background: #f1f4f7; }
+.sf-usr2-grupos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.sf-usr2-grupo { background: #fff; border: 1px solid var(--sfw-border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 0; }
+.sf-usr2-grupo header { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+.sf-usr2-grupo h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.sf-usr2-grupo .sf-usr2-chk { align-items: center; }
+.sf-usr2-grupo .sf-usr2-chk input { margin: 0; }
+.sf-usr2-aviso { margin: 0; padding: 8px 12px; border-radius: 4px; background: var(--sfw-accent-soft); border: 1px solid rgba(var(--sfw-accent-rgb), .25); font-size: 13px; }
+.sf-usr2-pie { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--sfw-border); background: #fff; }
+html body .sf-app-shell .sf-usr2-pie button { height: 32px; min-height: 32px; padding: 0 16px; border-radius: 4px; font-size: 14px; border: 1px solid var(--sfw-border-strong); background: #fff; color: var(--sfw-text); }
+html body .sf-app-shell .sf-usr2-pie button.is-principal { border-color: var(--sfw-accent); background: var(--sfw-accent); color: #fff; font-weight: 600; }
+@media (max-width: 900px) {
+  .sf-usr2-cuerpo { flex-direction: column; }
+  .sf-usr2-izq { width: auto; border-right: 0; border-bottom: 1px solid var(--sfw-border); }
+  .sf-usr2-grupos { grid-template-columns: minmax(0, 1fr); }
+}
+`;
 const FormularioUsuario = ({ form, setForm, editando, onSubmit, onCancel }) => {
   const [verClave, setVerClave] = useState(false);
   const mapaPermisos = Object.fromEntries(PERMISOS_USUARIO_OPCIONES.map((p) => [p.key, p]));
   const esAdmin = form.rol === 'admin';
-  const totalPermisos = PERMISOS_USUARIO_OPCIONES.length;
-  const activos = PERMISOS_USUARIO_OPCIONES.filter((p) => form[p.key]).length;
-  const marcarClaves = (claves, valor) => {
+  const incluidos = PERMISOS_INCLUIDOS_POR_ROL[form.rol] || [];
+  const claves = PERMISOS_USUARIO_GRUPOS.flatMap((g) => g.claves);
+  const marcado = (k) => esAdmin || incluidos.includes(k) || Boolean(form[k]);
+  const activos = claves.filter(marcado).length;
+  const marcarClaves = (lista, valor) => {
     const cambios = {};
-    claves.forEach((k) => { cambios[k] = valor; });
+    lista.forEach((k) => { if (!incluidos.includes(k)) cambios[k] = valor; });
     setForm({ ...form, ...cambios });
   };
   return (
-    <form onSubmit={onSubmit} className="sf-usr">
-      <div className="sf-usr-grid">
-        <label className="sf-usr-field sf-usr-span">
-          <span>Nombre completo</span>
-          <input type="text" required value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} placeholder="Ej: Juan Pérez" />
-        </label>
-        <label className="sf-usr-field">
-          <span>Usuario</span>
-          <input type="text" required autoCapitalize="off" autoCorrect="off" autoComplete="off" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} placeholder="Ej: jperez" />
-        </label>
-        <label className="sf-usr-field">
-          <span>Contraseña</span>
-          <div className="sf-usr-pass">
-            <input type={verClave ? 'text' : 'password'} required autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Contraseña de acceso" />
-            <button type="button" onClick={() => setVerClave((v) => !v)} title={verClave ? 'Ocultar contraseña' : 'Mostrar contraseña'}>{verClave ? <EyeOff size={16} /> : <Eye size={16} />}</button>
+    <form onSubmit={onSubmit} className="sf-usr2">
+      <style>{ESTILOS_USUARIO}</style>
+      <div className="sf-usr2-cuerpo">
+        <section className="sf-usr2-izq" aria-label="Datos y rol">
+          <label className="sf-usr2-campo">Nombre completo
+            <input type="text" required value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} placeholder="Ej.: Juan Pérez" />
+          </label>
+          <div className="sf-usr2-dos">
+            <label className="sf-usr2-campo">Usuario
+              <input type="text" required autoCapitalize="off" autoCorrect="off" autoComplete="off" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} placeholder="Ej.: jperez" />
+            </label>
+            <label className="sf-usr2-campo">Contraseña
+              <span className="sf-usr2-clave">
+                <input type={verClave ? 'text' : 'password'} required autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Contraseña" />
+                <button type="button" onClick={() => setVerClave((v) => !v)} aria-label={verClave ? 'Ocultar contraseña' : 'Mostrar contraseña'} title={verClave ? 'Ocultar contraseña' : 'Mostrar contraseña'}>{verClave ? <EyeOff size={16} /> : <Eye size={16} />}</button>
+              </span>
+            </label>
           </div>
-        </label>
-      </div>
-
-      <div className="sf-usr-sec">Nivel de acceso</div>
-      <div className="sf-usr-roles">
-        {PERMISOS_USUARIO_ROLES.map((rol) => (
-          <button key={rol.id} type="button" onClick={() => setForm({ ...form, rol: rol.id })} className={`sf-usr-role ${form.rol === rol.id ? 'is-on' : ''}`}>
-            <strong>{rol.titulo}</strong>
-            <small>{rol.texto}</small>
-          </button>
-        ))}
-      </div>
-
-      {esAdmin ? (
-        <div className="sf-usr-admin"><ShieldCheck size={18} /> Los administradores acceden a todos los módulos. No hace falta elegir permisos.</div>
-      ) : (
-        <>
-          <div className="sf-usr-sec sf-usr-sec-row">
-            <span>Módulos habilitados <em>{activos} de {totalPermisos}</em></span>
-            <span className="sf-usr-bulk">
-              <button type="button" onClick={() => marcarClaves(PERMISOS_USUARIO_OPCIONES.map((p) => p.key), true)}>Marcar todos</button>
-              <button type="button" onClick={() => marcarClaves(PERMISOS_USUARIO_OPCIONES.map((p) => p.key), false)}>Quitar todos</button>
-            </span>
+          <fieldset>
+            <legend>Rol</legend>
+            {PERMISOS_USUARIO_ROLES.map((rol) => (
+              <label key={rol.id} className={`sf-usr2-rol ${form.rol === rol.id ? 'is-on' : ''}`}>
+                <input type="radio" name="sf-usr-rol" checked={form.rol === rol.id} onChange={() => setForm({ ...form, rol: rol.id })} />
+                <span><b>{rol.titulo}</b><small>{rol.texto}</small></span>
+              </label>
+            ))}
+          </fieldset>
+          <div className="sf-usr2-info">
+            <h3>Información del negocio</h3>
+            {esAdmin ? <small>Los administradores ven todos los totales.</small> : (
+              <label className="sf-usr2-chk">
+                <input type="checkbox" checked={Boolean(form.puedeVerResumenes)} onChange={(e) => setForm({ ...form, puedeVerResumenes: e.target.checked })} />
+                <span className="sf-usr2-txt"><span>{mapaPermisos.puedeVerResumenes.label}</span><small>{mapaPermisos.puedeVerResumenes.description}</small></span>
+              </label>
+            )}
           </div>
-          <div className="sf-usr-groups">
+        </section>
+        <section className="sf-usr2-der" aria-label="Módulos">
+          <div className="sf-usr2-cab">
+            <h3>Módulos que puede usar</h3>
+            <span>{esAdmin ? 'Todos' : `${activos} de ${claves.length}`}</span>
+            {!esAdmin && <>
+              <button type="button" className="sf-usr2-link" onClick={() => marcarClaves(claves, true)}>Marcar todos</button>
+              <button type="button" className="sf-usr2-link" onClick={() => marcarClaves(claves, false)}>Quitar todos</button>
+            </>}
+          </div>
+          {esAdmin && <p className="sf-usr2-aviso">Los administradores usan todos los módulos y la configuración. No hace falta marcar nada.</p>}
+          <div className="sf-usr2-grupos">
             {PERMISOS_USUARIO_GRUPOS.map((grupo) => {
-              const marcados = grupo.claves.filter((k) => form[k]).length;
-              const todos = marcados === grupo.claves.length;
+              const cuantos = grupo.claves.filter(marcado).length;
+              const libres = grupo.claves.filter((k) => !incluidos.includes(k));
+              const todos = libres.every((k) => form[k]);
               return (
-                <section key={grupo.id} className="sf-usr-group">
+                <section key={grupo.id} className="sf-usr2-grupo">
                   <header>
-                    <h4>{grupo.titulo} <em>{marcados}/{grupo.claves.length}</em></h4>
-                    <button type="button" onClick={() => marcarClaves(grupo.claves, !todos)}>{todos ? 'Quitar' : 'Marcar'} grupo</button>
+                    <h4>{grupo.titulo}</h4>
+                    {esAdmin ? <small>Todos</small> : <button type="button" className="sf-usr2-link" title={todos ? 'Quitar los de este grupo' : 'Marcar los de este grupo'} onClick={() => marcarClaves(grupo.claves, !todos)}>{cuantos} de {grupo.claves.length}</button>}
                   </header>
-                  <div className="sf-usr-perms">
-                    {grupo.claves.map((k) => mapaPermisos[k]).filter(Boolean).map((permiso) => (
-                      <label key={permiso.key} className={`sf-usr-perm ${form[permiso.key] ? 'is-on' : ''}`}>
-                        <input type="checkbox" checked={Boolean(form[permiso.key])} onChange={(e) => setForm({ ...form, [permiso.key]: e.target.checked })} />
-                        <span><b>{permiso.label}</b><small>{permiso.description}</small></span>
+                  {grupo.claves.map((k) => mapaPermisos[k]).filter(Boolean).map((permiso) => {
+                    const fijo = esAdmin || incluidos.includes(permiso.key);
+                    return (
+                      <label key={permiso.key} className={`sf-usr2-chk ${fijo ? 'is-fijo' : ''}`} title={permiso.description}>
+                        <input type="checkbox" checked={marcado(permiso.key)} disabled={fijo} onChange={(e) => setForm({ ...form, [permiso.key]: e.target.checked })} />
+                        <span>{permiso.label}</span>
+                        {fijo && !esAdmin && <em>Incluido</em>}
                       </label>
-                    ))}
-                  </div>
+                    );
+                  })}
                 </section>
               );
             })}
           </div>
-        </>
-      )}
-
-      <div className="sf-usr-foot">
-        <button type="button" className="sf-usr-cancel" onClick={onCancel}>Cancelar</button>
-        <button type="submit" className="sf-usr-save">{editando ? 'Guardar cambios' : 'Crear usuario'}</button>
+          {!esAdmin && <small>Los marcados como «Incluido» vienen con el rol. Pasá el mouse sobre un módulo para ver qué permite.</small>}
+        </section>
+      </div>
+      <div className="sf-usr2-pie">
+        <button type="button" onClick={onCancel}>Cancelar</button>
+        <button type="submit" className="is-principal">{editando ? 'Guardar cambios' : 'Crear usuario'}</button>
       </div>
     </form>
   );
@@ -8760,7 +8836,7 @@ const desglosarVentasPorMetodo = (movimientos = []) => {
 // Panel de Ventas: período, resumen y listado de comprobantes.
 const TIPOS_FILTRO_VENTAS = [['', 'Todos los comprobantes'], ['remito_x', 'Remito X'], ['factura', 'Facturas'], ['nota_credito', 'Notas de crédito'], ['nota_debito', 'Notas de débito'], ['remito_r', 'Remito R'], ['cuenta', 'Facturas de cuenta corriente']];
 const FILTROS_VENTAS_VACIOS = { texto: '', tipo: '', metodo: '', vendedor: '' };
-const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, onPeriodo, paginacion, onPaginacion, foco, puedeVendedores, puedeEliminar, acciones }) => {
+const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, onPeriodo, paginacion, onPaginacion, foco, puedeVendedores, puedeEliminar, verTotales = true, acciones }) => {
   const [filtros, setFiltros] = useState(FILTROS_VENTAS_VACIOS);
   const [orden, setOrden] = useState({ campo: 'fecha', asc: false });
   const [libre, setLibre] = useState(false);
@@ -8822,9 +8898,14 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
     const total = quecuentan.reduce((acc, x) => acc + x.monto, 0);
     const devoluciones = quecuentan.filter((x) => x.monto < 0);
     const vendidas = quecuentan.filter((x) => x.monto > 0);
-    const cuenta = quecuentan.filter((x) => x.metodo === 'cuenta_corriente').reduce((acc, x) => acc + x.monto, 0);
+    const enCuenta = quecuentan.filter((x) => x.metodo === 'cuenta_corriente');
+    const cuenta = enCuenta.reduce((acc, x) => acc + x.monto, 0);
+    // Lo vendido se muestra sin restar devoluciones; las notas de crédito van aparte.
+    const bruto = vendidas.reduce((acc, x) => acc + x.monto, 0);
+    const cuentaVendido = enCuenta.filter((x) => x.monto > 0).reduce((acc, x) => acc + x.monto, 0);
+    const cuentaDevuelto = enCuenta.filter((x) => x.monto < 0).reduce((acc, x) => acc - x.monto, 0);
     const cheques = quecuentan.filter((x) => ['cheque', 'echeq'].includes(x.metodo)).reduce((acc, x) => acc + x.monto, 0);
-    return { total, cuenta, cobrado: total - cuenta, cheques, cantidad: quecuentan.length, devuelto: devoluciones.reduce((acc, x) => acc - x.monto, 0), devoluciones: devoluciones.length, promedio: vendidas.length ? vendidas.reduce((acc, x) => acc + x.monto, 0) / vendidas.length : 0, vendidas: vendidas.length };
+    return { total, bruto, cuenta, cuentaVendido, cuentaDevuelto, cobrado: total - cuenta, cheques, cantidad: quecuentan.length, devuelto: devoluciones.reduce((acc, x) => acc - x.monto, 0), devoluciones: devoluciones.length, promedio: vendidas.length ? vendidas.reduce((acc, x) => acc + x.monto, 0) / vendidas.length : 0, vendidas: vendidas.length };
   };
   const t = useMemo(() => totales(delPeriodo), [delPeriodo]);
   const metodos = useMemo(() => desglosarVentasPorMetodo(delPeriodo.filter((x) => x.suma).map((x) => x.mov)), [delPeriodo]);
@@ -8836,11 +8917,11 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
       antes = [dia(restar(dias, a)), dia(restar(1, a))]; nombre = dias === 1 ? 'el día anterior' : `${dias} días anteriores`;
     }
     if (!antes) return '';
-    const previo = totales(entre(todas, antes[0], antes[1])).total;
+    const previo = totales(entre(todas, antes[0], antes[1])).bruto;
     // Contra un día completo el porcentaje de hoy engaña hasta el cierre.
-    const cambio = rango?.id !== 'hoy' && previo > 0.009 ? Math.round(((t.total - previo) / previo) * 100) : null;
+    const cambio = rango?.id !== 'hoy' && previo > 0.009 ? Math.round(((t.bruto - previo) / previo) * 100) : null;
     return `${cambio === null || Math.abs(cambio) > 999 ? '' : `${cambio > 0 ? '+' : ''}${cambio}% · `}${nombre[0].toUpperCase()}${nombre.slice(1)}: ${formatearDinero(previo)}`;
-  }, [todas, t.total, rango?.id, ini, fin]);
+  }, [todas, t.bruto, rango?.id, ini, fin]);
 
   const vendedores = useMemo(() => [...new Map(delPeriodo.filter((x) => x.vendedor).map((x) => [x.vendedor, x.vendedorNombre]))].sort((a, b) => a[1].localeCompare(b[1], 'es')), [delPeriodo]);
   const conVendedor = puedeVendedores && vendedores.length > 0;
@@ -8898,13 +8979,13 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
           <button type="button" className="sf-w-btn is-primary" onClick={acciones.nueva}><Plus size={16} /> Nueva venta</button>
         </div>
       </header>
-      <TotalesSF items={[
-        { etiqueta: 'Total vendido', valor: formatearDinero(t.total), nota: anterior },
+      {verTotales && <TotalesSF items={[
+        { etiqueta: 'Total vendido', valor: formatearDinero(t.bruto), nota: [t.devuelto > 0.009 ? `Neto: ${formatearDinero(t.total)}` : '', anterior] },
         { etiqueta: 'Cobrado', valor: formatearDinero(t.cobrado), nota: Math.abs(t.cheques) > 0.009 ? `Incluye ${formatearDinero(t.cheques)} en cheques` : '' },
-        { etiqueta: 'A cuenta corriente', valor: formatearDinero(t.cuenta) },
+        { etiqueta: 'A cuenta corriente', valor: formatearDinero(t.cuentaVendido), nota: t.cuentaDevuelto > 0.009 ? [`Devuelto: ${formatearDinero(t.cuentaDevuelto)}`, `Neto: ${formatearDinero(t.cuenta)}`] : '' },
         { etiqueta: 'Devoluciones', valor: formatearDinero(t.devuelto), tono: t.devuelto > 0.009 ? 'rojo' : '', nota: t.devoluciones ? `${t.devoluciones} ${t.devoluciones === 1 ? 'nota' : 'notas'} de crédito` : '' },
         { etiqueta: 'Ticket promedio', valor: formatearDinero(t.promedio), nota: t.vendidas ? `${t.vendidas} ${t.vendidas === 1 ? 'venta' : 'ventas'}` : '' }
-      ]} />
+      ]} />}
       <section className="sf-w-panel is-lista">
         <div className="sf-w-barra">
           <label className="sf-w-buscar"><Search size={16} /><input type="text" placeholder="Buscar por cliente, número o importe" aria-label="Buscar comprobante" value={filtros.texto} onChange={(e) => filtrar({ texto: e.target.value })} />{filtros.texto && <button type="button" className="sf-v-limpiar" aria-label="Borrar la búsqueda" onClick={() => filtrar({ texto: '' })}><X size={14} /></button>}</label>
@@ -8969,7 +9050,7 @@ const DIAS_SIN_RESPUESTA = 7;
 const diasEsperaPresupuesto = (p) => { const t = new Date(p?.fechaEnviado || p?.fecha || '').getTime(); return Number.isFinite(t) ? Math.floor((Date.now() - t) / 86400000) : 0; };
 const resumenItemsTexto = (items) => { const lista = (Array.isArray(items) ? items : []).map((x) => textoSeguroTrim(x?.descripcion, '')).filter(Boolean); return lista.length > 1 ? `${lista[0]} y ${lista.length - 1} más` : lista[0] || 'Sin productos'; };
 const totalCombo = (c) => Number(c?.total || 0) || (Array.isArray(c?.items) ? c.items : []).reduce((acc, x) => acc + (parseNumeroBasico(x?.precio) || 0) * (parseNumeroBasico(x?.cantidad) || 1), 0);
-const PanelPresupuestos = ({ pestana, onPestana, presupuestos, combos, entregas, ventas, ganancias, gananciasCombo, puedePresupuestos, puedeCombos, puedeVender, esAdmin, acciones }) => {
+const PanelPresupuestos = ({ pestana, onPestana, presupuestos, combos, entregas, ventas, ganancias, gananciasCombo, puedePresupuestos, puedeCombos, puedeVender, esAdmin, verTotales = true, acciones }) => {
   const [filtros, setFiltros] = useState(FILTROS_PRESUPUESTOS_VACIOS);
   const [textoCombos, setTextoCombos] = useState('');
   const [orden, setOrden] = useState({ campo: 'fecha', asc: false });
@@ -9036,12 +9117,12 @@ const PanelPresupuestos = ({ pestana, onPestana, presupuestos, combos, entregas,
       </EncabezadoSF>
 
       {actual === 'listado' && <>
-        <TotalesSF items={[
+        {verTotales && <TotalesSF items={[
           { etiqueta: 'Presupuestado', valor: formatearDinero(suma(delPeriodo)), nota: `${delPeriodo.length} ${delPeriodo.length === 1 ? 'presupuesto' : 'presupuestos'}` },
           { etiqueta: 'Esperando respuesta', valor: formatearDinero(suma(enviados)), nota: demorados ? `${demorados} ${demorados === 1 ? 'lleva' : 'llevan'} más de ${DIAS_SIN_RESPUESTA} días` : `${enviados.length} ${enviados.length === 1 ? 'enviado' : 'enviados'}` },
           { etiqueta: 'Aprobado, falta vender', valor: formatearDinero(suma(de('aprobado'))), nota: `${de('aprobado').length} ${de('aprobado').length === 1 ? 'presupuesto' : 'presupuestos'}` },
           { etiqueta: 'Vendido o entregado', valor: formatearDinero(suma(cerrados)), nota: ofrecidos > 0 ? `${cerrados.length} de ${ofrecidos} ofrecidos (${Math.round((cerrados.length / ofrecidos) * 100)}%)` : '' }
-        ]} />
+        ]} />}
         <section className="sf-w-panel is-lista">
           <div className="sf-w-barra">
             {buscador(filtros.texto, (texto) => filtrar({ texto }), 'Buscar por cliente, número o producto')}
@@ -11594,6 +11675,11 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
       const hoy = obtenerFechaInputLocal();
       const facturaDe = (id) => datos.facturas.find((f) => f && !f.anulada && !f.esNotaCredito && Array.isArray(f.remitoIds) && f.remitoIds.includes(id));
       const conFactura = (m) => { const f = facturaDe(m.id); return `${formatearFecha(m.fecha)}${f ? ` · Facturado N° ${f.numeroFactura || '-'}` : ''}`; };
+      // Facturas A/B y notas de crédito de ARCA del cliente: son documentos aparte de los remitos.
+      const nombreCliente = normalizarTextoBusqueda(c.nombre || '');
+      const facturasCliente = (datos.facturas || []).filter((f) => f && (f.clienteId ? f.clienteId === c.id : (nombreCliente && normalizarTextoBusqueda(f.clienteNombre || '') === nombreCliente)))
+        .sort((a, b) => new Date(b.fechaCreacion || b.fechaFactura || 0) - new Date(a.fechaCreacion || a.fechaFactura || 0));
+      const tituloFactura = (f) => `${obtenerEtiquetaFactura(textoSeguroTrim(f.tipoComprobante, 'factura_b'))} ${f.numeroFactura || ''}`.trim();
       // Igual que en la computadora: se ve todo lo que tenga comprobante, no solo lo del punto de venta.
       const documentoDe = (m) => (m.tipo === 'cobro' ? 'recibo' : m.tipo === 'venta' && (m?.detallesPago?.tipoComprobante || ['punto_venta', 'remito_r'].includes(m?.detallesPago?.origen) || (m?.detallesPago?.items || []).length) ? 'venta' : '');
       // La deuda viene recortada a lo pendiente: el comprobante se arma con el movimiento entero.
@@ -11612,6 +11698,10 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               {aumentos.map((a) => { const t = pendientes.find((y) => y.id === a.cargoOrigenId); return <div key={a.cargoOrigenId} className="sf-m-fila"><span className="sf-m-fila-txt"><span>{t ? nombreMov(t) : a.cargoDescripcion}</span><small>{a.items.length === 1 ? a.items[0].descripcion : `${a.items.length} productos aumentaron`}</small><small className="is-mal">+ {formatearDinero(a.monto)}</small></span>{puede.admin && <button type="button" className="sf-m-texto" onClick={() => eliminar(() => acciones.preciosActualizar(a.cargoOrigenId, c))}>Actualizar</button>}</div>; })}
             </div>{puede.admin ? aumentos.length > 1 && <button type="button" className="sf-m-btn is-suave" onClick={() => eliminar(() => acciones.preciosActualizar('', c))}><RefreshCw size={20} /> Actualizar los {aumentos.length} (+ {formatearDinero(aumentos.reduce((acc, a) => acc + a.monto, 0))})</button> : <p className="sf-m-pie">Los puede aplicar un administrador.</p>}</section>}
             {pendientes.length > 0 && <section><h2>Sin pagar</h2><div className="sf-m-tarjeta">{pendientes.map((t) => <FilaMovil key={t.id} titulo={nombreMov(t)} detalle={conFactura(t)} importe={formatearDinero(t.pendiente)} nota={esFechaInputValida(t.fechaVencimiento) ? (t.fechaVencimiento < hoy ? 'Vencido' : `Vence el ${formatearFechaInputLocal(t.fechaVencimiento)}`) : ''} tono={esFechaInputValida(t.fechaVencimiento) && t.fechaVencimiento < hoy ? 'mal' : ''} conFlecha onClick={verDocumento(t)} alMantener={alMantener(() => menuMovimiento(acciones.movimiento(t.id) || t, { titulo: nombreMov(t), detalle: `Resta ${formatearDinero(t.pendiente)}`, ver: verDocumento(t) || null, cliente: c, aumento: aumentoDe(t.id) }))} />)}</div></section>}
+            {facturasCliente.length > 0 && <section><h2>Facturas</h2><div className="sf-m-tarjeta">{facturasCliente.slice(0, 40).map((f) => {
+              const resta = f.esNotaCredito === true || f.tipoComprobante === 'nota_credito';
+              return <FilaMovil key={f.id} titulo={tituloFactura(f)} detalle={`${formatearFecha(f.fechaCreacion || f.fechaFactura)}${f.anulada ? ' · Anulada' : ''}${f.arca?.cae ? ' · ARCA' : ''}`} importe={`${resta ? '− ' : ''}${formatearDinero(Number(f.total || 0))}`} nota="Ver factura" tono="link" onClick={() => abrirDocumento('factura', f, tituloFactura(f))} />;
+            })}</div></section>}
             {movimientos.length > 0 && <section><h2>Movimientos</h2><div className="sf-m-tarjeta">{movimientos.map((m) => {
               const abre = documentoDe(m);
               return <FilaMovil key={m.id} quieta titulo={nombreMov(m)} detalle={conFactura(m)} importe={`${m.tipo === 'cobro' ? '− ' : ''}${formatearDinero(Number(m.monto || 0))}`} nota={abre ? (abre === 'recibo' ? 'Ver recibo' : 'Ver comprobante') : ''} tono={abre ? 'link' : ''} onClick={verDocumento(m)} alMantener={alMantener(() => menuMovimiento(acciones.movimiento(m.id) || m, { titulo: nombreMov(m), detalle: `${formatearFecha(m.fecha)} · ${formatearDinero(Number(m.monto || 0))}`, ver: verDocumento(m) || null, cliente: c, aumento: aumentoDe(m.id) }))} />;
@@ -24685,7 +24775,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       const redondear = (n) => Math.round(Number(n || 0) * 100) / 100;
       const resumen = filtrado
         ? [['Total de lo filtrado', sumaLista]]
-        : [['Total vendido', totales.total], ['Cobrado', totales.cobrado], ['A cuenta corriente', totales.cuenta], ['Devoluciones', totales.devuelto], ['Ticket promedio', totales.promedio]];
+        : [['Total vendido', totales.bruto], ['Devoluciones', totales.devuelto], ['Neto vendido', totales.total], ['Cobrado', totales.cobrado], ['A cuenta corriente', totales.cuentaVendido], ['Devuelto a cuenta corriente', totales.cuentaDevuelto], ['Cuenta corriente neta', totales.cuenta], ['Ticket promedio', totales.promedio]].filter(([etiqueta]) => totales.cuentaDevuelto > 0.009 || !['Devuelto a cuenta corriente', 'Cuenta corriente neta'].includes(etiqueta));
       if (tipo === 'excel') {
         const libro = XLSX.utils.book_new();
         const hoja = XLSX.utils.aoa_to_sheet([['Fecha', 'Hora', 'Comprobante', 'Número', 'Cliente', 'Vendedor', 'Forma de pago', 'Estado', 'Total', 'Suma al total'], ...filas.map((x) => [formatearFecha(x.fecha), x.fecha.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false }), x.comprobante, x.numero, x.cliente, x.vendedor, x.pago, x.estado, redondear(x.total), x.suma ? 'Sí' : 'No'])]);
@@ -40673,6 +40763,7 @@ function obtenerCategoriaProducto(producto) {
             onPaginacion={(cambios) => setPaginacionListados((prev) => ({ ...prev, ventas: { ...prev.ventas, ...cambios } }))}
             foco={ventaEnFoco}
             puedeVendedores={puedeVerVendedores}
+            verTotales={usuarioPuedeVerResumenes()}
             puedeEliminar={usuarioTieneRolAdministrador(usuarioActual)}
             acciones={{
               nueva: () => abrirPuntoVenta(), devoluciones: () => setModalActivo('devoluciones'), remitoR: abrirRemitoRManual, exportar: exportarVentas,
@@ -42082,7 +42173,7 @@ function obtenerCategoriaProducto(producto) {
               </div>
             </div>
 
-            <div className="sf-ord-kpis">
+            {usuarioPuedeVerResumenes() && <div className="sf-ord-kpis">
               <div className="sf-ord-kpi">
                 <span>Pedidos</span>
                 <strong>{resumenPedidosCompra.cantidad}</strong>
@@ -42099,7 +42190,7 @@ function obtenerCategoriaProducto(producto) {
                 <span>Falta pagar</span>
                 <strong>{formatearDineroCompacto(resumenPedidosCompra.faltaPagar)}</strong>
               </div>
-            </div>
+            </div>}
 
             <div className="sf-ord-card">
               {pedidosCompraVisualizados.length === 0 ? (
@@ -43414,6 +43505,7 @@ function obtenerCategoriaProducto(producto) {
             puedeCombos={puedeUsarCombos}
             puedeVender={puedeVerVentas}
             esAdmin={esAdminActual}
+            verTotales={usuarioPuedeVerResumenes()}
             acciones={{
               estado: estadoRealPresupuesto, numero: obtenerNumeroPresupuestoTexto, exportar: exportarPresupuestos,
               nuevo: () => nuevoPresupuestoCon(), ver: verPresupuesto, editar: abrirEdicionPresupuesto, duplicar: duplicarPresupuesto, pdf: abrirPdfPresupuesto, whatsapp: enviarWhatsAppPresupuesto,
@@ -45444,7 +45536,7 @@ function obtenerCategoriaProducto(producto) {
               <TotalesSF items={[
                 { etiqueta: 'Ventas', valor: ventas.length },
                 { etiqueta: 'Unidades vendidas', valor: formatearCantidad(neto('cantidad')) },
-                { etiqueta: 'Importe vendido', valor: formatearDinero(neto('importe')) },
+                ...(usuarioPuedeVerResumenes() ? [{ etiqueta: 'Importe vendido', valor: formatearDinero(neto('importe')) }] : []),
                 { etiqueta: 'Última venta', valor: ventas[0]?.fecha ? formatearFecha(ventas[0].fecha) : '—' }
               ]} />
               <section className="sf-w-panel">
@@ -49584,8 +49676,8 @@ function obtenerCategoriaProducto(producto) {
 
       {modalActivo === 'usuario_form' && (
         <Modal
-          titulo={usuarioAEditar ? 'Editar Usuario' : 'Nuevo Usuario'}
-          customWidth="max-w-3xl"
+          titulo={usuarioAEditar ? 'Editar usuario' : 'Nuevo usuario'}
+          customWidth="max-w-6xl"
           extraClases="sf-usr-modal"
           onClose={() => {
             setModalActivo(null);
