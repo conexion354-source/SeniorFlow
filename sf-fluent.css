@@ -6003,6 +6003,7 @@ html.sf-m-activa body { position: fixed; inset: 0; width: 100%; }
 .sf-m .is-mal { color: #b42318; }
 .sf-m .is-aviso { color: #8a5200; }
 .sf-m small.is-link { color: var(--m-azul); }
+.sf-m small.is-ok { color: #067647; font-weight: 700; }
 .sf-m-flecha { flex: none; color: #6b7686; }
 .sf-m-foto { flex: none; width: 48px; height: 48px; border-radius: 10px; overflow: hidden; background: #eef3f9; color: #4a6485; display: flex; align-items: center; justify-content: center; font-size: 15px; }
 .sf-m-foto img { width: 100%; height: 100%; object-fit: contain; background: #fff; }

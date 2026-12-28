@@ -2224,6 +2224,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-326',
+    fecha: '2026-12-28',
+    titulo: 'Celular: elegir con qué razón social facturar',
+    cambios: [
+      'En el celular, Más → Facturación ARCA muestra las razones sociales y se elige con cuál factura ese celular. La elección queda guardada en el equipo.',
+      'Al facturar remitos desde el celular se ve con qué razón social sale, y la letra se acomoda sola (Factura C para la monotributista).',
+      '«Probar conexión» en el celular prueba el servidor de la razón social elegida.'
+    ]
+  },
+  {
     version: '2026.12.22-325',
     fecha: '2026-12-28',
     titulo: 'Varias razones sociales y botones de fila ocultos en todo el sistema',
@@ -11508,6 +11518,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
           {cab('Facturar varios')}
           <div className="sf-m-cont">
             {avisoArca()}
+            {arca.activa && (arca.razones || []).length > 1 && <p className="sf-m-pie">Factura con <b>{arca.razonNombre}</b>. Se cambia en Más → Facturación ARCA.</p>}
             <div className="sf-m-seg is-clara" style={{ gridTemplateColumns: `repeat(${opcionesFactura.length}, 1fr)` }}>{opcionesFactura.map((clave) => <button key={clave} type="button" aria-pressed={tipo === clave} onClick={() => acciones.facturarCambiar({ tipoComprobante: clave })}>{NOMBRE_FACTURA[clave]}</button>)}</div>
             {!arcaLejos && <DatosFiscalesMovil cliente={c} nombre={c.nombre} tipo={tipo} condicion={condicion} conArca={arca.activa} consultar={acciones.padron} onCondicion={async (valor) => { await acciones.clienteCondicion(c, valor); acciones.facturarCambiar({ tipoComprobante: arca.monotributo ? 'factura_c' : condicionRecibeFacturaA(valor) ? 'factura_a' : 'factura_b' }); }} onPersona={async (persona) => { const nuevo = await acciones.fiscalGuardar(persona, c.id); acciones.facturarCambiar({ tipoComprobante: arca.monotributo ? 'factura_c' : condicionRecibeFacturaA(claveCondicionFiscalCliente(nuevo)) ? 'factura_a' : 'factura_b' }); }} />}
             <section><h2>Remitos sin facturar</h2>
@@ -11589,6 +11600,10 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
       <>
         {cab('Facturación ARCA')}
         <div className="sf-m-cont">
+          {(arca.razones || []).length > 1 && <section><h2>Facturar con</h2>
+            <div className="sf-m-tarjeta">{arca.razones.map((r) => <FilaMovil key={r.id} titulo={r.nombre} detalle={r.monotributo ? 'Monotributo · Factura C' : 'Responsable Inscripto · Factura A y B'} nota={r.id === arca.razonId ? 'En uso' : ''} tono="ok" onClick={r.id === arca.razonId ? undefined : () => { acciones.arcaElegirRazon(r.id); setPruebaArca(null); }} />)}</div>
+            <p className="sf-m-pie">Vale solo para este celular. Las notas de crédito salen siempre de la razón social de la factura.</p>
+          </section>}
           {avisoArca()}
           {arca.activa && arca.enNube && <>
             {datosPares([['CUIT', arca.cuit || 'Sin cargar'], ['Condición', arca.monotributo ? 'Monotributo' : 'Responsable Inscripto'], ['Punto de venta', arca.puntoVenta || 'El de la nube']])}
@@ -12119,7 +12134,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
           <div className="sf-m-tarjeta">
             {puede.caja && <FilaMovil titulo="Caja" onClick={() => ir('caja')} />}
             {puede.comprobantes && <FilaMovil titulo="Comprobantes" onClick={() => ir('comprobantes')} />}
-            {puede.vender && <FilaMovil titulo="Facturación ARCA" detalle={arca.activa ? '' : 'Apagada'} onClick={() => ir('arca')} />}
+            {puede.vender && <FilaMovil titulo="Facturación ARCA" detalle={arca.activa ? ((arca.razones || []).length > 1 ? `Factura con ${arca.razonNombre}` : '') : 'Apagada'} onClick={() => ir('arca')} />}
             {puede.presupuestos && <FilaMovil titulo="Presupuestos" onClick={() => ir('presupuestos')} />}
             {puede.proveedores && <FilaMovil titulo="Proveedores" onClick={() => ir('proveedores')} />}
             {puede.compras && <FilaMovil titulo="Cargar una compra" detalle={compra.items.length ? 'Hay una sin terminar' : ''} onClick={() => empezarCompra()} />}
@@ -12246,6 +12261,9 @@ function AppInterna() {
   // deja ver qué contestó el servidor.
   const [pruebaArca, setPruebaArca] = useState({ estado: 'inicial' });
   const [pruebaRazonArca, setPruebaRazonArca] = useState({});
+  // Celular: razón social con la que factura este equipo (Más → Facturación ARCA).
+  const [razonArcaMovil, setRazonArcaMovil] = useState(() => { try { return localStorage.getItem('sf_movil_razon_arca') || ''; } catch (e) { return ''; } });
+  const idRazonArcaMovil = listaRazonesArca(configuracion).some((r) => r.id === razonArcaMovil) ? razonArcaMovil : '';
   const [seccionesConfiguracionAbiertas, setSeccionesConfiguracionAbiertas] = useState({
     negocio: true,
     cobro: true,
@@ -40205,7 +40223,7 @@ function obtenerCategoriaProducto(producto) {
           datos={{ usuario: usuarioActualSeguro.nombre, empresa: textoSeguroTrim(configuracion?.nombre, ''), productos, movimientos, stockBajo: puedeVerStockBajo ? productosStockBajo : [], clientes: verCuentas ? clientesVisiblesSegunAcceso : [], estados: estadoCuentaClientes, ventas: puedeVerVentas ? movimientosPuntoVenta : [], facturas: puedeVerVentas ? (facturasEmitidas || []) : [], presupuestos, avisos: puedeVerNotificaciones ? notificacionesSistema : [],
             caja: { movimientos: puedeVerCaja ? [...movimientos, ...renglonesFacturasCaja].filter((m) => m?.fecha && obtenerFechaInputLocal(new Date(m.fecha)) === obtenerFechaInputLocal()).sort((a, b) => new Date(b.fecha) - new Date(a.fecha)) : [], abierta: cajaSegura.estado === 'abierta', efectivo: saldoActual, inicial: cajaSegura.efectivoInicial, desde: cajaSegura.fechaApertura, ventas: totales.ventas, gastos: totales.gastos, pagosProveedores: totales.pagosProveedores, otrosIngresos: totales.otrosIngresos } }}
           venta={{ form: formPuntoVenta, total: totalCobroPuntoVentaVisible, contado: totalFormularioPuntoVenta, recibido: efectivoRecibidoPuntoVenta, vuelto: Math.max(0, recibidoEfectivoPuntoVentaNumero - totalCobroPuntoVentaVisible), planes: esTarjetaPuntoVenta ? planesTarjetaActivos : [], alias: textoSeguroTrim(configuracion?.pagoAlias, ''), apertura: formData.efectivo }}
-          arca={(() => { const c = configArcaRazon(configuracion); return { activa: c.activa, enNube: /^https:/i.test(c.servidorUrl), monotributo: c.condicionIva === 'monotributo', cuit: c.cuit, puntoVenta: c.puntoVenta, condicion: condicionIvaVentaEfectiva }; })()}
+          arca={(() => { const c = configArcaRazon(configuracion, idRazonArcaMovil); return { activa: c.activa, enNube: /^https:/i.test(c.servidorUrl), monotributo: c.condicionIva === 'monotributo', cuit: c.cuit, puntoVenta: c.puntoVenta, condicion: condicionIvaVentaEfectiva, razonId: c.razonSocialId, razonNombre: c.razonSocialNombre, razones: listaRazonesArca(configuracion).map((r) => ({ id: r.id, nombre: r.nombre, monotributo: r.condicionIva === 'monotributo' })) }; })()}
           facturacion={{ cliente: clienteSeleccionado?.id || '', abierta: facturacionCuentaCorriente?.clienteId || '', form: formFacturaCuentaCorriente, ...(() => {
             if (!facturacionCuentaCorriente) return { remitos: [], recargos: 0, total: 0, hechos: [] };
             const seleccion = seleccionConConceptos();
@@ -40466,8 +40484,13 @@ function obtenerCategoriaProducto(producto) {
             eliminarCompra: (id) => eliminarPedidoCompraGuardado((pedidosCompra || []).find((x) => x.id === id) || null),
             facturarIniciar: (cliente) => {
               abrirFacturacionVariosCliente(cliente);
-              const letra = configArcaRazon(configuracion).condicionIva === 'monotributo' ? 'factura_c' : condicionRecibeFacturaA(claveCondicionFiscalCliente(cliente)) ? 'factura_a' : 'factura_b';
-              setFormFacturaCuentaCorriente((prev) => ({ ...prev, tipoComprobante: letra }));
+              const letra = configArcaRazon(configuracion, idRazonArcaMovil).condicionIva === 'monotributo' ? 'factura_c' : condicionRecibeFacturaA(claveCondicionFiscalCliente(cliente)) ? 'factura_a' : 'factura_b';
+              setFormFacturaCuentaCorriente((prev) => ({ ...prev, tipoComprobante: letra, razonSocialArca: idRazonArcaMovil }));
+            },
+            arcaElegirRazon: (id) => {
+              const valor = id === RAZON_ARCA_PRINCIPAL && normalizarConfigArca(configuracion).razonPorDefecto === RAZON_ARCA_PRINCIPAL ? '' : String(id || '');
+              setRazonArcaMovil(valor);
+              try { if (valor) localStorage.setItem('sf_movil_razon_arca', valor); else localStorage.removeItem('sf_movil_razon_arca'); } catch (e) { /* sin almacenamiento */ }
             },
             facturarCerrar: () => { setFacturacionCuentaCorriente(null); setFormFacturaCuentaCorriente(crearFormularioFacturaCuentaCorrienteVacio()); setClienteSeleccionado(null); setModalActivo(null); },
             facturarCambiar: (cambios) => setFormFacturaCuentaCorriente((prev) => ({ ...prev, ...cambios })),
@@ -40477,10 +40500,11 @@ function obtenerCategoriaProducto(producto) {
             facturaAnular: emitirNotaCreditoFactura,
             notaIniciar: (mov, clase) => (clase === 'debito' ? abrirNotaDebitoDesdeFactura(mov) : abrirDevolucionDesdeComprobanteVenta(mov, { total: clase === 'total' })),
             arcaProbar: async () => {
-              const c = normalizarConfigArca(configuracion);
-              const respuesta = await promesaConTimeout(fetch(`${c.servidorUrl}/arca/estado`, { headers: await encabezadosArca(c.servidorUrl) }), 30000, 'ARCA no respondió a tiempo.');
+              const c = configArcaRazon(configuracion, idRazonArcaMovil);
+              const respuesta = await promesaConTimeout(fetch(`${c.servidorUrl}/arca/estado${c.esPrincipal ? '' : `?cuit=${c.cuit}`}`, { headers: await encabezadosArca(c.servidorUrl) }), 30000, 'ARCA no respondió a tiempo.');
               const datos = await respuesta.json().catch(() => ({}));
               if (!respuesta.ok || !datos?.ok) throw new Error(datos?.error || `El servidor respondió ${respuesta.status}.`);
+              if (!c.esPrincipal && String(datos.cuit || '').replace(/\D/g, '') !== c.cuit) throw new Error(`El servidor tiene el certificado de otro CUIT (${datos.cuit || 'desconocido'}), no el de ${c.razonSocialNombre}.`);
               return { produccion: datos.ambiente === 'produccion', puntos: (datos.puntosDeVenta || []).map((x) => x.numero).join(', ') };
             },
             cajaPreparar: prepararAperturaCaja,
