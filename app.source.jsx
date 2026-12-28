@@ -300,30 +300,34 @@ ${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-logo { flex-direction: row; alig
 .sf-np .sf-np-provtab .sf-np-prov-alta { flex: 1; width: auto; overflow: visible; }
 /* Pestaña Proveedores: lista a todo el ancho y editor debajo */
 .sf-np-datos { align-self: stretch; display: flex; flex-direction: column; }
-.sf-np-provtab:not([hidden]) { flex: 1 1 auto; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.sf-np-provtab:not([hidden]) { flex: 1 1 0; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 .sf-np-prov-barra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sf-np-prov-barra > p { flex: 1 1 260px; margin: 0; }
 .sf-np .sf-np-btn.es-sutil { border-color: transparent; background: transparent; color: var(--sfw-accent); }
 .sf-np .sf-np-btn.es-sutil:hover:not(:disabled) { background: #f1f4f7; }
 ${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-prov-tabla { flex: 1 1 auto; padding: 0 !important; gap: 0; overflow: auto; min-height: 120px; }
-${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-prov-tabla.con-editor { flex: 0 0 auto; }
-.sf-np-prov-fila { display: grid; grid-template-columns: minmax(170px, 2fr) minmax(80px, 1fr) 110px 62px 62px 130px 118px; gap: 10px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--sfw-border); font-size: 13px; }
+${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-prov-tabla.con-editor { flex: 0 1 auto; max-height: 152px; min-height: 72px; }
+.sf-np-prov-fila { display: grid; grid-template-columns: minmax(180px, 1fr) 78px 96px 48px 52px 150px 104px; gap: 10px; align-items: center; min-height: 38px; padding: 3px 14px; border-bottom: 1px solid var(--sfw-border); font-size: 13px; box-sizing: border-box; }
 .sf-np-prov-fila:last-child { border-bottom: 0; }
 .sf-np-prov-fila.es-titulos { position: sticky; top: 0; z-index: 1; background: #fafafa; font-size: 12px; font-weight: 600; color: var(--sfw-text-2); padding-top: 7px; padding-bottom: 7px; }
 .sf-np-prov-fila .es-num { text-align: right; }
 .sf-np-prov-fila.es-enuso { box-shadow: inset 3px 0 0 var(--sfw-accent); }
 .sf-np-prov-fila.es-editando { background: var(--sfw-accent-soft); }
-.sf-np-prov-nombre { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
+.sf-np-prov-nombre { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.sf-np-prov-nombre strong { flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; }
+.sf-np-prov-nombre .sf-np-marca { flex: none; }
+.sf-np-prov-nombre small { display: none; }
 .sf-np-prov-nombre strong { font-size: 14px; font-weight: 600; }
-.sf-np-prov-nombre small, .sf-np-prov-neto small { flex-basis: 100%; font-size: 12px; color: var(--sfw-text-2); }
+.sf-np-prov-nombre small, .sf-np-prov-neto small { font-size: 12px; color: var(--sfw-text-2); }
+.sf-np-prov-neto small.es-menos { color: #0e700e; }
 .sf-np-prov-nombre .sf-np-marca { border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 400; }
-.sf-np-prov-neto { display: flex; flex-direction: column; }
+.sf-np-prov-neto { display: flex; flex-direction: row; justify-content: flex-end; align-items: baseline; gap: 6px; white-space: nowrap; }
 .sf-np-prov-neto b { font-size: 14px; font-weight: 600; }
 .sf-np-prov-acciones { display: flex; justify-content: flex-end; gap: 2px; }
 .sf-np-prov-vacio { margin: 0; padding: 24px 14px; }
-${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-editor { gap: 10px; }
+${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-card.sf-np-editor { gap: 8px; padding-top: 10px !important; padding-bottom: 10px !important; flex: none; }
 ${P_PRODUCTO_SF} .sf-np.sf-np .sf-np-editor .sf-prov-editor-titulo { margin: 0; font-size: 14px !important; font-weight: 600 !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--sfw-text) !important; }
-.sf-np-prov-grilla { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 12px; align-items: start; }
+.sf-np-prov-grilla { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; align-items: start; }
 .sf-np-prov-grilla .es-doble { grid-column: span 2; }
 .sf-np-prov-etiqueta { display: flex !important; justify-content: space-between; align-items: baseline; gap: 6px; }
 ${P_PRODUCTO_SF} .sf-np .sf-np-prov-etiqueta .sf-prov-usar { font-size: 12px !important; line-height: 16px !important; height: 16px !important; min-height: 0 !important; padding: 0 !important; }
@@ -2200,6 +2204,15 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-324',
+    fecha: '2026-12-28',
+    titulo: 'Proveedores del producto más compactos',
+    cambios: [
+      'Cada proveedor ocupa una sola línea; el código y la fecha de actualización se ven al pasar el mouse por el nombre.',
+      'Con varios proveedores y el formulario abierto, la ventana mantiene su tamaño y la lista se desplaza por dentro.'
+    ]
+  },
   {
     version: '2026.12.22-323',
     fecha: '2026-12-28',
@@ -48546,7 +48559,7 @@ function obtenerCategoriaProducto(producto) {
                           const esEditado = Boolean(editando) && editando.index === index;
                           return (
                             <div key={costo.id || index} role="row" className={`sf-np-prov-fila ${enUso ? 'es-enuso' : ''} ${esEditado ? 'es-editando' : ''}`}>
-                              <div role="cell" className="sf-np-prov-nombre">
+                              <div role="cell" className="sf-np-prov-nombre" title={[costo.proveedor, costo.codigoProveedor ? `Código ${costo.codigoProveedor}` : '', hace].filter(Boolean).join(' · ')}>
                                 <strong>{costo.proveedor || 'Sin proveedor'}</strong>
                                 {enUso && <span className="sf-np-marca es-enuso">En uso</span>}
                                 {masBarato !== null && neto === masBarato && <span className="sf-np-marca es-barato">Más barato</span>}
@@ -48556,7 +48569,7 @@ function obtenerCategoriaProducto(producto) {
                               <span role="cell" className="es-num">{lista > 0 ? (compra.factor > 1 ? `${formatearDinero(listaCompra)} x ${formatearCantidad(compra.factor)}` : formatearDinero(lista)) : '—'}{abreviarMonedaCosto(costo.moneda) ? ` ${abreviarMonedaCosto(costo.moneda)}` : ''}</span>
                               <span role="cell" className="es-num">{!legado && descuento > 0 ? `${formatearPorcentaje(descuento)} %` : '—'}</span>
                               <span role="cell" className="es-num">{!legado && gastos > 0 ? `${formatearPorcentaje(gastos)} %` : '—'}</span>
-                              <span role="cell" className="es-num sf-np-prov-neto"><b>{neto > 0 ? formatearDinero(neto) : '—'}</b>{Math.abs(diferencia) >= 0.01 && <small>{formatearDinero(Math.abs(diferencia))} {diferencia < 0 ? 'menos' : 'más'} que el en uso</small>}</span>
+                              <span role="cell" className="es-num sf-np-prov-neto" title={Math.abs(diferencia) >= 0.01 ? `${formatearDinero(Math.abs(diferencia))} ${diferencia < 0 ? 'menos' : 'más'} que el que está en uso` : undefined}><b>{neto > 0 ? formatearDinero(neto) : '—'}</b>{Math.abs(diferencia) >= 0.01 && <small className={diferencia < 0 ? 'es-menos' : ''}>{diferencia < 0 ? '−' : '+'} {formatearDinero(Math.abs(diferencia))}</small>}</span>
                               <span role="cell" className="sf-np-prov-acciones">
                                 {esEditado ? <span className="sf-np-ayuda">Editando</span> : !editando && (
                                   <>
