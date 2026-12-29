@@ -1750,37 +1750,68 @@ const PDF_PRINT_BASE_CSS = `
     }
   }
 `;
-// ===== Encabezado común de documentos PDF (fondo blanco, ahorra tinta, logo de la empresa) =====
+// ===== Diseño común de documentos PDF (2026-12): franja de color arriba, logo,
+// datos en recuadros grises, tabla con encabezado gris y líneas finas, totales
+// a la derecha y pie fijo. Se agrega al final de cada documento HTML.
+const COLOR_ACENTO_PDF = '#0E7490';
+const COLOR_ACENTO_PDF_RGB = [14, 116, 144];
+// Los recibos van más sobrios: franja gris oscuro.
+const COLOR_ACENTO_PDF_RECIBO = '#374151';
+const COLOR_ACENTO_PDF_RECIBO_RGB = [55, 65, 81];
+const PDF_FUENTE_DOC = 'Inter, "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif';
 const PDF_ENCABEZADO_BASE_CSS = `
-  .pdfh { display:flex; justify-content:space-between; align-items:flex-start; gap:18px; padding:0 0 8px; margin:0 0 8px; border-bottom:2px solid #111827; background:#fff; }
-  .pdfh-brand { flex:1 1 58%; min-width:0; display:flex; align-items:center; gap:14px; }
-  .pdfh-brand .pdfh-lines { margin-top:0; flex:1 1 auto; min-width:0; }
-  .pdfh-logo { display:block; flex:0 0 auto; max-width:170px; max-height:54px; width:auto; height:auto; object-fit:contain; object-position:left center; }
-  .pdfh-name { font-size:22px; font-weight:900; text-transform:uppercase; color:#111827; line-height:1.1; margin:0; }
-  .pdfh-lines { margin-top:5px; font-size:9.5px; line-height:1.4; color:#374151; font-weight:500; overflow-wrap:anywhere; }
+  .pdfh { position:relative; display:flex; justify-content:space-between; align-items:flex-start; gap:18px; padding:16px 0 12px; margin:0 0 14px; border-bottom:1px solid #111827; background:#fff; }
+  .pdfh::before { content:''; position:absolute; top:0; left:0; right:0; height:4px; background:${COLOR_ACENTO_PDF}; }
+  .pdfh-brand { flex:1 1 52%; min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:8px; }
+  .pdfh-brand .pdfh-lines { margin-top:0; }
+  .pdfh-logo { display:block; flex:0 0 auto; max-width:190px; max-height:52px; width:auto; height:auto; object-fit:contain; object-position:left center; }
+  .pdfh-name { font-size:22px; font-weight:700; letter-spacing:-.01em; color:#111827; line-height:1.1; margin:0; }
+  .pdfh-lines { margin-top:4px; font-size:9.5px; line-height:1.5; color:#4B5563; font-weight:400; overflow-wrap:anywhere; }
   .pdfh-lines div { white-space:normal; }
-  .pdfh-doc { flex:0 1 auto; min-width:170px; max-width:44%; text-align:right; }
-  .pdfh-tipo { font-size:10px; font-weight:800; letter-spacing:1.4px; text-transform:uppercase; color:#4b5563; }
-  .pdfh-num { font-size:22px; font-weight:900; color:#111827; line-height:1.1; margin-top:2px; overflow-wrap:anywhere; }
-  .pdfh-doc .pdfh-lines { margin-top:6px; }
-  .pdf-thead { background:#e2e8f0 !important; color:#334155 !important; }
-  .pdf-thead th, .pdf-thead td { background:#e2e8f0 !important; color:#334155 !important; border-top:1.5px solid #cbd5e1; border-bottom:1.5px solid #cbd5e1; }
+  .pdfh-letra { position:absolute; left:50%; top:16px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:2px; }
+  .pdfh-letra b { width:46px; height:46px; border:1.5px solid #111827; border-radius:6px; display:flex; align-items:center; justify-content:center; font-size:28px; font-weight:700; line-height:1; }
+  .pdfh-letra span { font-size:7.5px; font-weight:600; color:#6B7280; text-align:center; max-width:90px; line-height:1.2; }
+  .pdfh-doc { flex:0 1 auto; min-width:170px; max-width:40%; text-align:right; }
+  .pdfh-tipo { font-size:9px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:#6B7280; }
+  .pdfh-num { font-size:21px; font-weight:700; letter-spacing:-.01em; color:#111827; line-height:1.15; margin-top:3px; overflow-wrap:anywhere; }
+  .pdfh-doc .pdfh-lines { margin-top:5px; }
+  .pdf-thead { background:#F3F4F6 !important; color:#4B5563 !important; }
+  .pdf-thead th, .pdf-thead td { background:#F3F4F6 !important; color:#4B5563 !important; border:0 !important; }
 `;
 const PDF_TABLAS_BLANCAS_CSS = `
-  table th { background:#fff !important; color:#111827 !important; border-top:1.5px solid #111827 !important; border-bottom:1.5px solid #111827 !important; }
+  body { font-family:${PDF_FUENTE_DOC} !important; color:#111827 !important; font-variant-numeric:tabular-nums; }
+  .sheet { border:0 !important; border-radius:0 !important; }
+  .page-ref-inline { font-size:8px !important; font-weight:600 !important; color:#9CA3AF !important; letter-spacing:.06em !important; }
+  table { border:0 !important; border-radius:0 !important; }
+  table th { background:#F3F4F6 !important; color:#4B5563 !important; border:0 !important; font-size:8.5px !important; font-weight:600 !important; letter-spacing:.06em !important; text-transform:uppercase; padding:7px 8px !important; }
+  table td { border:0 !important; border-bottom:1px solid #E5E7EB !important; padding:6px 8px !important; color:#111827; font-weight:400; }
   tbody tr:nth-child(even) td { background:#fff !important; }
-  .tot-box { background:#fff !important; border:1.5px solid #111827 !important; border-radius:6px !important; }
-  .tot-label, .tot-value { color:#111827 !important; }
-  .card, .metric { background:#fff !important; border-color:#d1d5db !important; border-radius:6px !important; }
+  td.subtotal { font-weight:600 !important; }
+  .cards { gap:10px !important; margin-bottom:14px !important; }
+  .card, .metric { background:#F6F7F9 !important; border:0 !important; border-radius:6px !important; padding:11px 13px !important; }
+  .label { font-size:8.5px !important; font-weight:600 !important; color:#6B7280 !important; letter-spacing:.08em !important; }
+  .v { font-size:14px !important; font-weight:600 !important; color:#111827 !important; }
+  .v-sm { font-size:10.5px !important; font-weight:400 !important; color:#374151 !important; line-height:1.45; }
   .metric b, .metric span { color:#111827 !important; }
+  .tot-wrap { margin-top:12px !important; }
+  .tot-box { min-width:250px !important; background:#fff !important; border:0 !important; border-radius:0 !important; padding:0 !important; display:grid; grid-template-columns:1fr auto; align-items:stretch; column-gap:0; text-align:right; }
+  .tot-box > div[style*="grid-template-columns"] { grid-column:1 / -1; border-bottom:0 !important; margin-bottom:0 !important; padding-bottom:6px !important; color:#4B5563 !important; font-size:10.5px !important; }
+  .tot-label { border-top:1.5px solid #111827; padding:8px 18px 3px 0; text-align:left; display:flex; align-items:flex-end; font-size:11px !important; font-weight:600 !important; text-transform:none !important; color:#111827 !important; }
+  .tot-value { border-top:1.5px solid #111827; padding-top:6px; font-size:20px !important; font-weight:700 !important; color:#111827 !important; }
+  .note { border:1px solid #E5E7EB !important; border-radius:6px !important; color:#4B5563 !important; font-size:10.5px !important; }
+  .mora-box { border:1px solid #E5E7EB !important; background:#F9FAFB !important; border-radius:6px !important; color:#374151 !important; }
+  .mora-title, .mora-total, .mora-note { color:#374151 !important; }
+  .foot, .foot-note { font-weight:400 !important; color:#9CA3AF !important; text-transform:none !important; letter-spacing:0 !important; }
+  .continuacion-tipo { font-weight:700 !important; }
 `;
 const PDF_ENCABEZADO_CSS = `${PDF_ENCABEZADO_BASE_CSS}${PDF_TABLAS_BLANCAS_CSS}`;
-const construirEncabezadoPdfHtml = ({ logo = '', empresa = '', lineasEmpresa = [], tipo = '', numero = '', lineasDoc = [], cors = false } = {}) => `
+const construirEncabezadoPdfHtml = ({ logo = '', empresa = '', lineasEmpresa = [], tipo = '', numero = '', lineasDoc = [], cors = false, letra = '', leyendaLetra = '' } = {}) => `
   <div class="pdfh">
     <div class="pdfh-brand">
       ${logo ? `<img src="${logo}" ${cors ? 'crossorigin="anonymous" ' : ''}alt="${empresa}" class="pdfh-logo" />` : `<div class="pdfh-name">${empresa}</div>`}
       <div class="pdfh-lines">${lineasEmpresa.filter(Boolean).map((linea) => `<div>${linea}</div>`).join('')}</div>
     </div>
+    ${letra ? `<div class="pdfh-letra"><b>${letra}</b>${leyendaLetra ? `<span>${leyendaLetra}</span>` : ''}</div>` : ''}
     <div class="pdfh-doc">
       <div class="pdfh-tipo">${tipo}</div>
       <div class="pdfh-num">${numero}</div>
@@ -1805,52 +1836,159 @@ const EncabezadoDocumentoPdf = ({ logo = '', nombre = '', contacto = [], tipo = 
   </div>
 );
 // Encabezado para PDFs armados con jsPDF: logo a la izquierda, datos del negocio al lado, tipo/número a la derecha y una línea fina. Ocupa de y=10 a y=33.
-const dibujarEncabezadoPdfDoc = (doc, { logo = '', empresa = '', lineasEmpresa = [], tipo = '', numero = '', lineasDoc = [], reglaY = 33 } = {}) => {
+const dibujarEncabezadoPdfDoc = (doc, { logo = '', empresa = '', lineasEmpresa = [], tipo = '', numero = '', lineasDoc = [], reglaY = 33, letra = '', leyendaLetra = '' } = {}) => {
+  // Mismo diseño que los comprobantes: franja de color arriba, logo y contacto
+  // a la izquierda, tipo y número a la derecha, línea fina debajo.
   const pageW = doc.internal.pageSize.getWidth();
   const x0 = 14;
   const x1 = pageW - 14;
-  const top = 10;
-  let textoX = x0;
-  doc.setFillColor(255, 255, 255);
+  const top = 11;
+  doc.setFillColor(...COLOR_ACENTO_PDF_RGB);
+  doc.rect(0, 0, pageW, 1.6, 'F');
+  let altoMarca = 0;
   if (logo) {
     try {
       const props = doc.getImageProperties(logo);
       const ratio = (props?.width || 1) / Math.max(props?.height || 1, 1);
-      let w = 46;
+      let w = 50;
       let h = w / Math.max(ratio, 0.01);
-      if (h > 17) { h = 17; w = h * ratio; }
-      doc.addImage(logo, /image\/jpe?g/i.test(logo) ? 'JPEG' : 'PNG', x0, top + (17 - h) / 2, w, h);
-      textoX = x0 + Math.max(w, 30) + 6;
+      if (h > 13) { h = 13; w = h * ratio; }
+      doc.addImage(logo, /image\/jpe?g/i.test(logo) ? 'JPEG' : 'PNG', x0, top - 1, w, h);
+      altoMarca = h;
     } catch (error) { /* logo opcional */ }
   }
-  doc.setTextColor(17, 24, 39);
-  if (!logo || textoX === x0) {
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
-    doc.text(String(empresa || 'MI NEGOCIO').toUpperCase(), x0, top + 6, { maxWidth: (x1 - x0) * 0.5 });
-    textoX = x0;
+  if (!altoMarca) {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(17, 24, 39);
+    doc.text(String(empresa || 'MI NEGOCIO'), x0, top + 5, { maxWidth: (x1 - x0) * 0.5 });
+    altoMarca = 7;
   }
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(7.6); doc.setTextColor(55, 65, 81);
-  const anchoTexto = Math.max(40, (x1 - 62) - textoX);
-  const lineas = lineasEmpresa.filter(Boolean).flatMap((linea) => doc.splitTextToSize(String(linea), anchoTexto)).slice(0, 4);
-  const yLineas = (!logo || textoX === x0) ? top + 11 : top + 3.5;
-  lineas.forEach((linea, i) => doc.text(linea, textoX, yLineas + i * 3.6));
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(75, 85, 99);
-  doc.text(String(tipo || '').toUpperCase(), x1, top + 3, { align: 'right' });
-  doc.setFontSize(14); doc.setTextColor(17, 24, 39);
-  doc.text(String(numero || ''), x1, top + 10, { align: 'right', maxWidth: 62 });
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(7.6); doc.setTextColor(55, 65, 81);
-  lineasDoc.filter(Boolean).slice(0, 3).forEach((linea, i) => doc.text(String(linea), x1, top + 15 + i * 3.6, { align: 'right', maxWidth: 62 }));
-  doc.setDrawColor(17, 24, 39); doc.setLineWidth(0.5);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(7.4); doc.setTextColor(75, 85, 99);
+  const anchoTexto = (x1 - x0) * 0.52;
+  const lineas = lineasEmpresa.filter(Boolean).flatMap((linea) => doc.splitTextToSize(String(linea), anchoTexto)).slice(0, 3);
+  const espacio = Math.max(0, reglaY - (top + altoMarca + 3));
+  const yLineas = top + altoMarca + Math.min(4.5, Math.max(2.8, espacio - lineas.length * 3.3 + 2));
+  lineas.forEach((linea, i) => { if (yLineas + i * 3.3 < reglaY - 1.2) doc.text(linea, x0, yLineas + i * 3.3); });
+  if (letra) {
+    const cx = pageW / 2;
+    doc.setDrawColor(17, 24, 39); doc.setLineWidth(0.4);
+    doc.roundedRect(cx - 6.5, top - 1, 13, 13, 1.5, 1.5, 'S');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.setTextColor(17, 24, 39);
+    doc.text(String(letra), cx, top + 8.2, { align: 'center' });
+    if (leyendaLetra) { doc.setFont('helvetica', 'bold'); doc.setFontSize(5.8); doc.setTextColor(107, 114, 128); doc.text(String(leyendaLetra), cx, top + 15.5, { align: 'center' }); }
+  }
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(107, 114, 128);
+  doc.text(String(tipo || '').toUpperCase(), x1, top + 1.5, { align: 'right', charSpace: 0.25 });
+  doc.setFontSize(15); doc.setTextColor(17, 24, 39);
+  doc.text(String(numero || ''), x1, top + 8.5, { align: 'right', maxWidth: 70 });
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(7.4); doc.setTextColor(75, 85, 99);
+  const yDoc = numero ? top + 13.5 : top + 6;
+  lineasDoc.filter(Boolean).slice(0, 3).forEach((linea, i) => doc.text(String(linea), x1, yDoc + i * 3.4, { align: 'right', maxWidth: 70 }));
+  doc.setDrawColor(17, 24, 39); doc.setLineWidth(0.3);
   doc.line(x0, reglaY, x1, reglaY);
   doc.setLineWidth(0.2);
-  doc.setTextColor(15, 23, 42);
+  doc.setTextColor(17, 24, 39);
 };
+// Tablas de todos los PDF: encabezado gris suave en mayúsculas, solo líneas
+// finas entre filas, sin rayado ni bordes verticales.
 const autoTable = (doc, opciones = {}) => {
   const hs = opciones?.headStyles || {};
+  const st = opciones?.styles || {};
+  const fs = opciones?.footStyles || {};
+  const parseOriginal = opciones?.didParseCell;
+  const tamanoBase = Number(st.fontSize) || 8;
   return autoTableBase(doc, {
     ...opciones,
-    headStyles: { ...hs, fillColor: [255, 255, 255], textColor: [17, 24, 39], fontStyle: 'bold', lineColor: [17, 24, 39], lineWidth: 0.2 }
+    theme: 'plain',
+    styles: { ...st, fontSize: Math.min(tamanoBase, 8.6), textColor: st.textColor || [17, 24, 39], lineColor: [229, 231, 235], lineWidth: { top: 0, right: 0, bottom: 0.2, left: 0 }, cellPadding: st.cellPadding ?? 2.4 },
+    headStyles: { ...hs, fillColor: [243, 244, 246], textColor: [75, 85, 99], fontStyle: 'bold', fontSize: Math.min(Number(hs.fontSize) || tamanoBase, 7.4), lineWidth: 0, cellPadding: hs.cellPadding ?? 2.6 },
+    footStyles: { ...fs, fillColor: [255, 255, 255], textColor: [17, 24, 39], fontStyle: 'bold', lineColor: [17, 24, 39], lineWidth: { top: 0.35, right: 0, bottom: 0, left: 0 } },
+    alternateRowStyles: {},
+    didParseCell: (data) => {
+      if (data.section === 'head') data.cell.text = (data.cell.text || []).map((t) => String(t).toUpperCase());
+      if (typeof parseOriginal === 'function') parseOriginal(data);
+    }
   });
+};
+// ---- Piezas comunes del diseño de PDF ----
+// Recuadro gris con columnas de datos: [{ etiqueta, valor, sub, grande, ancho }]. Devuelve dónde termina.
+const dibujarPanelDatosPdf = (doc, { y = 38, columnas = [], x0 = 14, x1 = 196 } = {}) => {
+  const anchoTotal = x1 - x0;
+  const pesos = columnas.map((c) => c.ancho || 1);
+  const sumaPesos = pesos.reduce((a, b) => a + b, 0) || 1;
+  let alto = 0;
+  const medidas = columnas.map((c, i) => {
+    const w = (anchoTotal - 10) * (pesos[i] / sumaPesos) - 4;
+    doc.setFont('helvetica', c.grande ? 'bold' : 'normal'); doc.setFontSize(c.grande ? 11.5 : 8.6);
+    const valor = doc.splitTextToSize(String(c.valor ?? '-') || '-', w).slice(0, 2);
+    doc.setFontSize(7.4);
+    const sub = c.sub ? doc.splitTextToSize(String(c.sub), w).slice(0, 2) : [];
+    const h = 5 + valor.length * (c.grande ? 5 : 4) + sub.length * 3.4;
+    alto = Math.max(alto, h);
+    return { w, valor, sub };
+  });
+  const altoPanel = alto + 7;
+  doc.setFillColor(246, 247, 249);
+  doc.roundedRect(x0, y, anchoTotal, altoPanel, 1.6, 1.6, 'F');
+  let x = x0 + 5;
+  columnas.forEach((c, i) => {
+    const m = medidas[i];
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(6.4); doc.setTextColor(107, 114, 128);
+    doc.text(String(c.etiqueta || '').toUpperCase(), x, y + 6, { charSpace: 0.2 });
+    doc.setFont('helvetica', c.grande ? 'bold' : 'normal'); doc.setFontSize(c.grande ? 11.5 : 8.6); doc.setTextColor(17, 24, 39);
+    const yValor = y + (c.grande ? 11.5 : 10.8);
+    doc.text(m.valor, x, yValor, { lineHeightFactor: 1.25 });
+    if (m.sub.length) { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.4); doc.setTextColor(75, 85, 99); doc.text(m.sub, x, yValor + m.valor.length * (c.grande ? 5 : 4) + 0.6, { lineHeightFactor: 1.25 }); }
+    x += (anchoTotal - 10) * (pesos[i] / sumaPesos);
+  });
+  doc.setTextColor(17, 24, 39);
+  return y + altoPanel;
+};
+// Columna de totales a la derecha: filas chicas y el total grande con una línea encima.
+const dibujarTotalesPdf = (doc, { y, filas = [], etiquetaTotal = 'Total', total = '', x1 = 196, ancho = 74 } = {}) => {
+  const x0 = x1 - ancho;
+  let cy = y;
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.6);
+  filas.forEach(([etiqueta, valor]) => {
+    doc.setTextColor(75, 85, 99); doc.text(String(etiqueta), x0, cy);
+    doc.setTextColor(17, 24, 39); doc.text(String(valor), x1, cy, { align: 'right' });
+    cy += 5;
+  });
+  cy += 0.5;
+  doc.setDrawColor(17, 24, 39); doc.setLineWidth(0.4); doc.line(x0, cy, x1, cy); doc.setLineWidth(0.2);
+  cy += 6.2;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(17, 24, 39); doc.text(String(etiquetaTotal), x0, cy);
+  doc.setFontSize(14); doc.text(String(total), x1, cy, { align: 'right' });
+  return cy + 4;
+};
+// Recuadro con borde fino, título chico y texto.
+const dibujarCajaTextoPdf = (doc, { x = 14, y, ancho = 182, titulo = '', texto = '' } = {}) => {
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
+  const lineas = doc.splitTextToSize(String(texto || ''), ancho - 10).slice(0, 8);
+  const alto = 11 + lineas.length * 3.8;
+  doc.setDrawColor(229, 231, 235); doc.setLineWidth(0.25);
+  doc.roundedRect(x, y, ancho, alto, 1.6, 1.6, 'S');
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(6.4); doc.setTextColor(107, 114, 128);
+  doc.text(String(titulo).toUpperCase(), x + 5, y + 6, { charSpace: 0.2 });
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(75, 85, 99);
+  doc.text(lineas, x + 5, y + 10.6, { lineHeightFactor: 1.3 });
+  doc.setLineWidth(0.2);
+  return y + alto;
+};
+// Pie de todas las páginas: línea fina, texto a la izquierda y «Página N de M».
+const dibujarPiePaginasPdf = (doc, textoIzquierda = '') => {
+  const total = doc.getNumberOfPages();
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  for (let i = 1; i <= total; i += 1) {
+    doc.setPage(i);
+    doc.setDrawColor(229, 231, 235); doc.setLineWidth(0.25);
+    doc.line(14, pageH - 12, pageW - 14, pageH - 12);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(156, 163, 175);
+    if (textoIzquierda) doc.text(String(textoIzquierda), 14, pageH - 7.5);
+    doc.text(`Página ${i} de ${total}`, pageW - 14, pageH - 7.5, { align: 'right' });
+  }
+  doc.setLineWidth(0.2);
+  doc.setTextColor(17, 24, 39);
 };
 const crearPdfA4 = (orientacion = 'portrait', opciones = {}) => {
   const doc = new jsPDF({
@@ -2223,6 +2361,21 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-328',
+    fecha: '2026-12-29',
+    titulo: 'PDF con diseño nuevo y recibos más profesionales',
+    cambios: [
+      'Todos los PDF comparten el mismo diseño: franja de color arriba, logo con los datos de contacto, tipo y número a la derecha y una línea fina debajo.',
+      'Facturas con CAE: recuadro de la letra (A, B o C) con su código en el centro del encabezado. El Remito X lleva una X con «No válido como factura».',
+      'Cliente y datos del comprobante en recuadros grises, sin todo en negrita. Ya no aparece «Emitido por: -» cuando no hay vendedor.',
+      'Tablas con encabezado gris suave y líneas finas, sin rayado. Totales a la derecha con el IVA desglosado y el total con una línea encima.',
+      'Pedido de compra: se quitó el espacio en blanco debajo del encabezado; proveedor, fecha y transporte en una franja; notas en un recuadro y número de página al pie.',
+      'Recibo de cobro rediseñado: «Recibimos de» con el importe en letras, recuadro con el importe, datos del pago según la forma (cheque: banco, número y fechas), comprobantes que cancela, saldo anterior, este pago y saldo actual, y línea para firma.',
+      'Recibo de pago a proveedor rediseñado con el mismo estilo: «Entregamos a», importe en letras, solo los datos del pago que tienen valor, notas y firma.',
+      'Presupuesto: cliente en recuadro gris y total con línea encima, sin la caja de borde grueso.'
+    ]
+  },
   {
     version: '2026.12.22-327',
     fecha: '2026-12-29',
@@ -22021,10 +22174,10 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         ? `Total: ${formatearDinero(arcaDocHtml.total)}`
         : `Neto gravado: ${formatearDinero(arcaDocHtml.netoGravado)} · IVA: ${formatearDinero(arcaDocHtml.iva)} · Total: ${formatearDinero(arcaDocHtml.total)}`;
       return `
-        <div style="display:flex;gap:12px;align-items:center;break-inside:avoid;border:1px solid #cbd5e1;border-radius:10px;padding:8px 10px;">
-          ${arcaDocHtml.qrImagen ? `<img src="${escHtmlArca(arcaDocHtml.qrImagen)}" alt="QR ARCA" style="width:92px;height:92px;flex:0 0 auto;" />` : ''}
-          <div style="font-size:11px;line-height:1.45;color:#0f172a;">
-            <div style="font-weight:900;font-size:12px;">Comprobante autorizado por ARCA · ${escHtmlArca(etiquetaComprobanteArca(arcaDocHtml))} ${escHtmlArca(arcaDocHtml.numeroFormateado)}</div>
+        <div style="display:flex;gap:14px;align-items:center;break-inside:avoid;border:1px solid #E5E7EB;border-radius:6px;padding:10px 12px;">
+          ${arcaDocHtml.qrImagen ? `<img src="${escHtmlArca(arcaDocHtml.qrImagen)}" alt="QR ARCA" style="width:84px;height:84px;flex:0 0 auto;" />` : ''}
+          <div style="font-size:10.5px;line-height:1.5;color:#4B5563;">
+            <div style="font-weight:600;font-size:11.5px;color:#111827;">Comprobante autorizado por ARCA · ${escHtmlArca(etiquetaComprobanteArca(arcaDocHtml))} ${escHtmlArca(arcaDocHtml.numeroFormateado)}</div>
             <div><b>CAE N°:</b> ${escHtmlArca(arcaDocHtml.cae)} · <b>Vto. CAE:</b> ${escHtmlArca(formatearFecha(arcaDocHtml.caeVencimiento))}</div>
             ${arcaDocHtml.cuitEmisor ? `<div><b>CUIT emisor:</b> ${escHtmlArca(arcaDocHtml.cuitEmisor)}</div>` : ''}
             <div>${importes}</div>
@@ -22226,7 +22379,11 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
                 logo: logoEmpresa, empresa,
                 lineasEmpresa: [direccion, telefono ? `WhatsApp: ${telefono}` : '', web, correo],
                 tipo: etiquetaComprobante, numero: numeroComp,
-                lineasDoc: [`Fecha: ${formatearFecha(mov?.fecha)} ${formatearHora(mov?.fecha)}`, `Forma de pago: ${metodo}`]
+                lineasDoc: [`Fecha: ${formatearFecha(mov?.fecha)} ${formatearHora(mov?.fecha)}`, `Forma de pago: ${metodo}`],
+                // Recuadro de la letra en el centro: el de ARCA con su código, o X en el remito.
+                ...(arcaDocHtml?.cae && /[ABC]$/.test(String(arcaDocHtml.tipo || ''))
+                  ? { letra: String(arcaDocHtml.tipo).slice(-1), leyendaLetra: arcaDocHtml.tipoCbte ? `COD. ${String(arcaDocHtml.tipoCbte).padStart(2, '0')}` : '' }
+                  : (detalles?.tipoComprobante === 'remito_x' ? { letra: 'X', leyendaLetra: 'No válido como factura' } : {}))
               })}
               <div class="cards">
                 <div class="card">
@@ -22240,7 +22397,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
                   <div class="label">${emisorDocFiscal ? 'Emisor' : 'Resumen'}</div>
                   <div class="v">${etiquetaComprobante}</div>
                   ${emisorDocFiscal ? emisorDocFiscal.map((linea) => `<div class="v-sm">${escDatoDoc(linea)}</div>`).join('') : ''}
-                  <div class="v-sm">Emitido por: ${textoSeguroTrim(mov?.usuario, '-')}</div>
+                  ${textoSeguroTrim(mov?.usuario, '') ? `<div class="v-sm">Atendió: ${escDatoDoc(textoSeguroTrim(mov?.usuario, ''))}</div>` : ''}
                 </div>
               </div>
             ` : `
@@ -28632,29 +28789,47 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         console.warn('No se pudo cargar el logo para la cuenta corriente de proveedor.', error);
       }
     }
-    dibujarEncabezadoDocumentoApp(docPdf, { tipo: 'Recibo de pago a proveedor', numero: '', lineasDoc: [`Emitido: ${formatearFecha(new Date())} ${formatearHora(new Date())}`] });
-
-    docPdf.setTextColor(15, 23, 42);
-    docPdf.setFont('helvetica', 'bold');
-    docPdf.setFontSize(12);
-    docPdf.text(nombreProveedor.toUpperCase(), 14, 42);
-    docPdf.setFont('helvetica', 'normal');
-    docPdf.setFontSize(8.5);
-    const proveedorInfo = [
-      proveedorDoc?.cuit ? `CUIT: ${proveedorDoc.cuit}` : '',
-      proveedorDoc?.telefono ? `Tel: ${proveedorDoc.telefono}` : '',
-      proveedorDoc?.email ? `Email: ${proveedorDoc.email}` : '',
-      proveedorDoc?.direccion ? `Dirección: ${proveedorDoc.direccion}` : ''
-    ].filter(Boolean).join('  |  ');
-    docPdf.text(proveedorInfo || 'Sin datos comerciales adicionales', 14, 49);
-
-    docPdf.setFont('helvetica', 'bold');
-    docPdf.setFontSize(10);
-    docPdf.text(`Monto pagado: ${formatearDinero(Number(pago?.monto || 0))}`, 14, 60);
-    docPdf.text(`Forma de pago: ${obtenerEtiquetaMetodoPago(pago?.metodoPago || 'transferencia')}`, 14, 67);
-    docPdf.text(`Comprobante: ${textoSeguroTrim(pago?.numeroComprobante, '-')}`, 110, 67);
-    docPdf.text(`Fecha de pago: ${formatearFecha(fechaPago)} ${formatearHora(fechaPago)}`, 110, 60);
-
+    // Recibo de pago a proveedor: mismo diseño sobrio que el recibo de cobro.
+    const numeroPagoPdf = textoSeguroTrim(pago?.numeroRecibo, textoSeguroTrim(pago?.numero, ''));
+    dibujarEncabezadoDocumentoApp(docPdf, { tipo: 'Recibo de pago a proveedor', numero: numeroPagoPdf ? `N° ${numeroPagoPdf}` : "", lineasDoc: [`${formatearFecha(fechaPago)} · ${formatearHora(fechaPago)}`, textoSeguroTrim(pago?.usuario, '') ? `Registró: ${textoSeguroTrim(pago.usuario, '')}` : ''] });
+    docPdf.setFillColor(...COLOR_ACENTO_PDF_RECIBO_RGB);
+    docPdf.rect(0, 0, 210, 1.6, 'F');
+    const montoPagoPdf = Number(pago?.monto || 0);
+    // «Entregamos a» con el importe en letras, y el importe en un recuadro.
+    docPdf.setFont('helvetica', 'bold'); docPdf.setFontSize(6.4); docPdf.setTextColor(107, 114, 128);
+    docPdf.text('ENTREGAMOS A', 14, 44, { charSpace: 0.2 });
+    docPdf.setFontSize(12.5); docPdf.setTextColor(17, 24, 39);
+    docPdf.text(docPdf.splitTextToSize(nombreProveedor, 118).slice(0, 2), 14, 51);
+    docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(7.8); docPdf.setTextColor(55, 65, 81);
+    const proveedorInfo = [proveedorDoc?.cuit ? `CUIT ${proveedorDoc.cuit}` : '', textoSeguroTrim(proveedorDoc?.direccion, ''), textoSeguroTrim(proveedorDoc?.telefono, '')].filter(Boolean).join(' · ');
+    if (proveedorInfo) docPdf.text(docPdf.splitTextToSize(proveedorInfo, 118).slice(0, 1), 14, 57);
+    docPdf.setFontSize(8.4);
+    docPdf.text(docPdf.splitTextToSize(`la suma de ${numeroALetras(montoPagoPdf).toLowerCase()}, en concepto de pago a cuenta corriente.`, 118).slice(0, 3), 14, proveedorInfo ? 63 : 58, { lineHeightFactor: 1.35 });
+    docPdf.setDrawColor(17, 24, 39); docPdf.setLineWidth(0.4);
+    docPdf.roundedRect(138, 40, 58, 26, 1.6, 1.6, 'S');
+    docPdf.setLineWidth(0.2);
+    docPdf.setFont('helvetica', 'bold'); docPdf.setFontSize(6.4); docPdf.setTextColor(107, 114, 128);
+    docPdf.text('IMPORTE PAGADO', 192, 49, { align: 'right', charSpace: 0.2 });
+    docPdf.setFontSize(15); docPdf.setTextColor(17, 24, 39);
+    docPdf.text(formatearDinero(montoPagoPdf), 192, 58, { align: 'right' });
+    // Datos del pago: solo los que tienen valor.
+    const metodoPagoPdf = obtenerEtiquetaMetodoPago(pago?.metodoPago || 'transferencia');
+    const datoPago = (etiqueta, valor) => (textoSeguroTrim(valor, '') && textoSeguroTrim(valor, '') !== '-' ? { etiqueta, valor: textoSeguroTrim(valor, '') } : null);
+    const columnasPagoPdf = [
+      { etiqueta: 'Forma de pago', valor: metodoPagoPdf },
+      datoPago(normalizarMetodoPago(pago?.metodoPago) === 'cheque' ? 'Cheque N°' : 'Comprobante', pago?.numeroComprobante),
+      datoPago('Banco / billetera', pago?.banco),
+      datoPago('Fecha de cobro', pago?.fechaCobro ? formatearFecha(`${pago.fechaCobro}T12:00:00`) : ''),
+      datoPago('Titular', pago?.emisor),
+      datoPago('Fecha de emisión', pago?.fechaEmision ? formatearFecha(`${pago.fechaEmision}T12:00:00`) : ''),
+      datoPago('Plazo', pago?.plazoDias ? `${parseNumeroBasico(pago.plazoDias) || 0} días` : '')
+    ].filter(Boolean);
+    let yDatosPago = 74;
+    for (let k = 0; k < columnasPagoPdf.length; k += 4) {
+      yDatosPago = dibujarPanelDatosPdf(docPdf, { y: yDatosPago, columnas: columnasPagoPdf.slice(k, k + 4).concat(Array(Math.max(0, 4 - columnasPagoPdf.slice(k, k + 4).length)).fill({ etiqueta: '', valor: ' ' })) }) + 2;
+    }
+    if (textoSeguroTrim(pago?.notas, '')) yDatosPago = dibujarCajaTextoPdf(docPdf, { y: yDatosPago + 2, titulo: 'Notas', texto: pago.notas }) + 2;
+    docPdf.lastAutoTable = { finalY: yDatosPago - 4 };
     const cargosPagoPdf = obtenerCargosProveedorDesdePedidos(nombreProveedor);
     const cargoPorIdPagoPdf = new Map(cargosPagoPdf.map((cargo) => [cargo?.pedidoId, cargo]));
     const etiquetaCargoPagoPdf = (pedidoCompraId = '', numeroFallback = '') => {
@@ -28673,27 +28848,6 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       ? aplicacionesPagoPdf.map((aplicacion) => `${aplicacion.comprobante || etiquetaCargoPagoPdf(aplicacion.pedidoCompraIdInterno || aplicacion.pedidoCompraId, aplicacion.pedidoCompraNumero)} · aplicado ${formatearDinero(Number(aplicacion.montoAplicado || 0))}`).join(' | ')
       : (pago?.pedidoCompraNumero ? `Pedido PC-${pago.pedidoCompraNumero}` : 'Pago general a la cuenta corriente');
 
-    const detallePago = [
-      ['Cheque / comprobante', textoSeguroTrim(pago?.numeroComprobante, '-') || '-'],
-      ['Banco / billetera', textoSeguroTrim(pago?.banco, '-') || '-'],
-      ['Emisor / titular', textoSeguroTrim(pago?.emisor, '-') || '-'],
-      ['Fecha emisión', pago?.fechaEmision ? formatearFecha(`${pago.fechaEmision}T12:00:00`) : '-'],
-      ['Fecha cobro', pago?.fechaCobro ? formatearFecha(`${pago.fechaCobro}T12:00:00`) : '-'],
-      ['Remito / aplicación', referenciaAplicacionPdf],
-      ['Plazo', pago?.plazoDias ? `${parseNumeroBasico(pago.plazoDias) || 0} días` : '-'],
-      ['Notas', textoSeguroTrim(pago?.notas, '-') || '-']
-    ];
-
-    autoTable(docPdf, {
-      startY: 74,
-      head: [['Dato', 'Detalle']],
-      body: detallePago,
-      styles: { fontSize: 8, cellPadding: 2 },
-      headStyles: { fillColor: [15, 23, 42], textColor: 255, fontStyle: 'bold' },
-      columnStyles: { 0: { cellWidth: 42, fontStyle: 'bold' } },
-      margin: { left: 14, right: 14 }
-    });
-
     const adjuntos = Array.isArray(pago?.adjuntos) ? pago.adjuntos : [];
     const tipoAdjunto = (adj) => textoSeguroTrim(adj?.tipo, '') || textoSeguroTrim(adj?.dataUrl, '').match(/^data:([^;,]+)/i)?.[1] || '';
     const esImagenAdjunto = (adj) => /^image\//i.test(tipoAdjunto(adj)) || /\.(png|jpe?g|gif|webp)$/i.test(textoSeguroTrim(adj?.nombre, ''));
@@ -28705,11 +28859,12 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       docPdf.setFont('helvetica', 'bold');
       docPdf.setFontSize(10);
       docPdf.setTextColor(15, 23, 42);
-      docPdf.text('DISTRIBUCIÓN DEL PAGO', 14, y);
-      y += 4;
+      docPdf.setFont('helvetica', 'bold'); docPdf.setFontSize(6.4); docPdf.setTextColor(107, 114, 128);
+      docPdf.text('COMPROBANTES QUE CANCELA', 14, y, { charSpace: 0.2 });
+      y += 2.5;
       autoTable(docPdf, {
         startY: y,
-        head: [['Orden', 'Remito / factura', 'Saldo anterior', 'Aplicado', 'Saldo posterior']],
+        head: [['N°', 'Remito / factura', 'Debía', 'Se aplica', 'Queda']],
         body: aplicacionesPagoPdf.map((aplicacion, index) => [
           String(aplicacion?.orden || index + 1),
           textoSeguroTrim(aplicacion?.comprobante, etiquetaCargoPagoPdf(aplicacion?.pedidoCompraIdInterno || aplicacion?.pedidoCompraId, aplicacion?.pedidoCompraNumero)),
@@ -28717,9 +28872,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
           formatearDinero(Number(aplicacion?.montoAplicado || 0)),
           formatearDinero(Number(aplicacion?.saldoDespues || 0))
         ]),
-        styles: { fontSize: 7.5, cellPadding: 1.7, overflow: 'linebreak' },
-        headStyles: { fillColor: [5, 150, 105], textColor: 255, fontStyle: 'bold' },
-        columnStyles: { 0: { halign: 'center', cellWidth: 14 }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } },
+        styles: { fontSize: 8.2, overflow: 'linebreak' },
+        columnStyles: { 0: { cellWidth: 12 }, 2: { halign: 'right' }, 3: { halign: 'right', fontStyle: 'bold' }, 4: { halign: 'right' } },
         margin: { left: 14, right: 14 }
       });
       y = (docPdf.lastAutoTable?.finalY || y) + 5;
@@ -28756,6 +28910,17 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       });
     }
 
+    // Firma y leyenda al pie de la hoja del recibo.
+    {
+      const yFirma = Math.max(y + 14, 250);
+      if (yFirma > 268) { docPdf.addPage(); }
+      const yF = yFirma > 268 ? 250 : yFirma;
+      docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(7.8); docPdf.setTextColor(75, 85, 99);
+      docPdf.text(docPdf.splitTextToSize('Constancia del pago registrado en la cuenta corriente del proveedor.', 92), 14, yF + 2, { lineHeightFactor: 1.35 });
+      docPdf.setDrawColor(17, 24, 39); docPdf.setLineWidth(0.3); docPdf.line(134, yF + 4, 196, yF + 4); docPdf.setLineWidth(0.2);
+      docPdf.setFontSize(7.2); docPdf.text('Firma y aclaración', 165, yF + 8.5, { align: 'center' });
+    }
+    const paginasReciboProveedor = docPdf.getNumberOfPages();
     if (adjuntosImagen.length) {
       docPdf.addPage();
       for (const [indiceAdjunto, adj] of adjuntosImagen.slice(0, 6).entries()) {
@@ -28782,6 +28947,18 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       }
     }
 
+    {
+      // Pie solo en las hojas del recibo (las de fotos adjuntas van limpias).
+      const total = docPdf.getNumberOfPages();
+      for (let pagina = 1; pagina <= paginasReciboProveedor; pagina += 1) {
+        docPdf.setPage(pagina);
+        docPdf.setDrawColor(229, 231, 235); docPdf.setLineWidth(0.25); docPdf.line(14, 285, 196, 285); docPdf.setLineWidth(0.2);
+        docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(7); docPdf.setTextColor(156, 163, 175);
+        docPdf.text(`${textoSeguroTrim(configuracion?.nombre, '')} · Pago a ${nombreProveedor}`.replace(/^ · /, ''), 14, 289.5);
+        docPdf.text(`Página ${pagina} de ${total}`, 196, 289.5, { align: 'right' });
+      }
+      docPdf.setPage(total);
+    }
     if (descargar) {
       guardarPdfConPreview(docPdf, `recibo_pago_proveedor_${normalizarTextoArchivo(nombreProveedor)}_${obtenerFechaInputLocal(fechaPago)}.pdf`);
     }
@@ -37085,27 +37262,18 @@ function obtenerCategoriaProducto(producto) {
 
     dibujarEncabezadoDocumentoApp(docPdf, { tipo: 'Pedido de compra', numero: tituloDocumento, lineasDoc: [`Emitido: ${formatearFecha(fechaEmision)} ${formatearHora(fechaEmision)}`] });
 
-    docPdf.setFillColor(255, 255, 255);
-    docPdf.setDrawColor(...borde);
-    docPdf.roundedRect(14, 56, 88, 28, 3, 3, 'FD');
-    docPdf.roundedRect(106, 56, 90, 28, 3, 3, 'FD');
-    docPdf.setFont('helvetica', 'bold');
-    docPdf.setFontSize(7.8);
-    docPdf.setTextColor(...verdeOscuro);
-    docPdf.text('PROVEEDOR', 20, 64);
-    docPdf.text('DATOS DEL PEDIDO', 112, 64);
-    docPdf.setTextColor(...azulOscuro);
-    docPdf.setFontSize(12);
-    docPdf.text(docPdf.splitTextToSize(proveedorPdf, 78).slice(0, 2), 20, 74);
-    docPdf.setFontSize(8.5);
-    const datosPedido = [
-      numeroPedidoTexto ? `Pedido: ${numeroPedidoTexto}` : '',
-      fechaPedidoTexto ? `Fecha pedido: ${formatearFechaInputLocal(fechaPedidoTexto) || fechaPedidoTexto}` : '',
-      transportePedido ? `Transporte: ${transportePedido}` : ''
-    ].filter(Boolean);
-    docPdf.text(datosPedido.length ? datosPedido.slice(0, 4) : ['Pedido listo para enviar'], 112, 72.5, { lineHeightFactor: 1.2 });
+    const proveedorRegistroPdf = (proveedores || []).find((p) => normalizarTextoBusqueda(p?.nombre || '') === normalizarTextoBusqueda(proveedorPdf)) || null;
+    const finDatosY = dibujarPanelDatosPdf(docPdf, {
+      y: 39,
+      columnas: [
+        { etiqueta: 'Proveedor', valor: proveedorPdf, grande: true, ancho: 2, sub: [proveedorRegistroPdf?.cuit ? `CUIT ${proveedorRegistroPdf.cuit}` : '', textoSeguroTrim(proveedorRegistroPdf?.direccion, '')].filter(Boolean).join(' · ') },
+        { etiqueta: 'Fecha del pedido', valor: fechaPedidoTexto ? (formatearFechaInputLocal(fechaPedidoTexto) || fechaPedidoTexto) : formatearFecha(fechaEmision) },
+        { etiqueta: transportePedido ? 'Transporte' : 'Productos', valor: transportePedido || String(filas.length) }
+      ]
+    });
+    void azulOscuro; void verdeOscuro; void borde;
 
-    const inicioTablaY = 90;
+    const inicioTablaY = finDatosY + 6;
 
     let imagenesPorFila = {};
     if (incluirImagenes) {
@@ -37120,8 +37288,8 @@ function obtenerCategoriaProducto(producto) {
     }
 
     const columnas = [];
-    if (incluirImagenes) columnas.push({ key: 'imagen', label: 'Img' });
-    columnas.push({ key: 'codigoProveedor', label: 'Cod. proveedor' });
+    if (incluirImagenes) columnas.push({ key: 'imagen', label: '' });
+    columnas.push({ key: 'codigoProveedor', label: 'Cód. proveedor' });
     columnas.push({ key: 'detalle', label: 'Detalle' });
     columnas.push({ key: 'cantidad', label: 'Cant.' });
     columnas.push({ key: 'unidad', label: 'Unidad' });
@@ -37142,13 +37310,13 @@ function obtenerCategoriaProducto(producto) {
       })
     ));
 
-    const margenTabla = 12;
+    const margenTabla = 14;
     const anchoTabla = 210 - (margenTabla * 2);
     const anchosFijos = {
-      imagen: incluirImagenes ? 14 : 0,
-      codigoProveedor: 26,
+      imagen: incluirImagenes ? 12 : 0,
+      codigoProveedor: 27,
       cantidad: 13,
-      unidad: 14,
+      unidad: 16,
       costoUnitario: mostrarPrecioUnitario ? 23 : 0,
       subtotal: mostrarSubtotal ? 23 : 0
     };
@@ -37178,9 +37346,7 @@ function obtenerCategoriaProducto(producto) {
       startY: inicioTablaY,
       head,
       body,
-      styles: { fontSize: 8, cellPadding: 2, overflow: 'linebreak', textColor: [15, 23, 42], lineColor: [226, 232, 240], lineWidth: 0.12 },
-      headStyles: { fillColor: [226, 232, 240], textColor: [51, 65, 85], fontStyle: 'bold', lineColor: [203, 213, 225], lineWidth: 0.12 },
-      alternateRowStyles: { fillColor: [248, 250, 252] },
+      styles: { fontSize: 8.2, cellPadding: 2.3, overflow: 'linebreak', minCellHeight: incluirImagenes ? 10 : 0, valign: 'middle' },
       columnStyles,
       didDrawCell: (data) => {
         if (!incluirImagenes) return;
@@ -37192,9 +37358,9 @@ function obtenerCategoriaProducto(producto) {
         const dataUrl = imagenesPorFila[fila.id];
         if (!dataUrl) return;
         try {
-          const pad = 1;
-          const size = Math.min(data.cell.width - (pad * 2), data.cell.height - (pad * 2));
-          docPdf.addImage(dataUrl, 'PNG', data.cell.x + pad, data.cell.y + pad, size, size, undefined, 'FAST');
+          const pad = 1.2;
+          const size = Math.min(data.cell.width - (pad * 2), data.cell.height - (pad * 2), 8);
+          docPdf.addImage(dataUrl, 'PNG', data.cell.x + pad, data.cell.y + (data.cell.height - size) / 2, size, size, undefined, 'FAST');
         } catch (error) {
           // Si falla una imagen individual continuamos el PDF sin romper la descarga.
         }
@@ -37221,47 +37387,30 @@ function obtenerCategoriaProducto(producto) {
         const calculado = subtotalNeto + (r.iva21 || 0) + (r.iva105 || 0) + sumarImpuestosCompra(r) + (r.flete || 0) + (r.ajuste || 0);
         total = Math.max(0, r.total > 0 ? r.total : calculado);
       }
-      if (cursorResumenY + (lineasResumen.length * 5.5) > 272) {
+      if (cursorResumenY + (lineasResumen.length * 5) + 14 > 278) {
         docPdf.addPage();
         cursorResumenY = 22;
       }
-      if (lineasResumen.length) {
-        docPdf.setFont('helvetica', 'normal');
-        docPdf.setFontSize(9.5);
-        docPdf.setTextColor(60, 70, 85);
-        lineasResumen.forEach(([etiqueta, valor]) => {
-          docPdf.text(`${etiqueta}: ${formatearDinero(valor)}`, margenTabla, cursorResumenY);
-          cursorResumenY += 5.5;
-        });
-        cursorResumenY += 1.5;
-      }
-      docPdf.setFont('helvetica', 'bold');
-      docPdf.setFontSize(12);
-      docPdf.setTextColor(...verdeOscuro);
-      docPdf.text(`${resumenImpuestos ? (resumenImpuestos.etiquetaTotal || 'Total de la compra') : 'Total estimado'}: ${formatearDinero(total)}`, margenTabla, cursorResumenY);
-      cursorResumenY += 10;
+      cursorResumenY = dibujarTotalesPdf(docPdf, {
+        y: cursorResumenY,
+        filas: lineasResumen.map(([etiqueta, valor]) => [etiqueta, formatearDinero(valor)]),
+        etiquetaTotal: resumenImpuestos ? (resumenImpuestos.etiquetaTotal || 'Total de la compra') : 'Total estimado',
+        total: formatearDinero(total)
+      }) + 6;
+    } else {
+      // Sin precios: se resume cuántos productos y unidades se piden.
+      const unidades = filas.reduce((acc, item) => acc + (Number(item.cantidad) || 0), 0);
+      cursorResumenY = dibujarTotalesPdf(docPdf, { y: cursorResumenY, filas: [['Productos', String(filas.length)]], etiquetaTotal: 'Unidades', total: formatearCantidad(unidades), ancho: 60 }) + 6;
     }
 
     if (notasPedido) {
-      const lineasAclaraciones = docPdf.splitTextToSize(notasPedido, 172).slice(0, 7);
-      const altoBloque = 10 + (lineasAclaraciones.length * 4.2);
-      const yBloque = 278 - altoBloque;
-      if (cursorResumenY > yBloque - 4) {
+      if (cursorResumenY > 250) {
         docPdf.addPage();
         cursorResumenY = 22;
       }
-      docPdf.setFillColor(255, 255, 255);
-      docPdf.setDrawColor(...borde);
-      docPdf.roundedRect(14, yBloque, 182, altoBloque, 3, 3, 'FD');
-      docPdf.setFont('helvetica', 'bold');
-      docPdf.setFontSize(7.8);
-      docPdf.setTextColor(...verdeOscuro);
-      docPdf.text('ACLARACIONES', 20, yBloque + 7);
-      docPdf.setFont('helvetica', 'normal');
-      docPdf.setFontSize(8);
-      docPdf.setTextColor(...azulOscuro);
-      docPdf.text(lineasAclaraciones, 20, yBloque + 13, { lineHeightFactor: 1.18 });
+      dibujarCajaTextoPdf(docPdf, { y: cursorResumenY, titulo: 'Notas para el proveedor', texto: notasPedido });
     }
+    dibujarPiePaginasPdf(docPdf, `${textoSeguroTrim(configuracion?.nombre, '')} · ${tituloDocumento}`.replace(/^ · /, ''));
     guardarPdfConPreview(docPdf, `${nombreArchivo}.pdf`);
     return true;
   };
@@ -39820,10 +39969,10 @@ function obtenerCategoriaProducto(producto) {
                       lineas={[`Fecha: ${formatearFecha(presupuestoAImprimir.fecha)}`, `Pág. ${pagina.pagina} de ${pagina.totalPaginas}`]}
                     />
 
-                    <div className="bg-white border border-gray-300 p-3 rounded-lg mb-4">
-                      <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Presupuestado a nombre de:</p>
-                      <p className="text-lg font-black text-gray-900 uppercase">{presupuestoAImprimir.clienteNombre}</p>
-                      {presupuestoAImprimir.whatsapp && <p className="text-xs font-bold text-gray-600 mt-0.5">Tel/WhatsApp: {presupuestoAImprimir.whatsapp}</p>}
+                    <div style={{ background: '#F6F7F9', borderRadius: 6, padding: '12px 14px', marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <p style={{ margin: 0, fontSize: 9.5, fontWeight: 600, letterSpacing: '.08em', textTransform: 'uppercase', color: '#6B7280' }}>Para</p>
+                      <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: '#111827' }}>{presupuestoAImprimir.clienteNombre}</p>
+                      {presupuestoAImprimir.whatsapp && <p style={{ margin: 0, fontSize: 11, color: '#374151' }}>Tel. / WhatsApp {presupuestoAImprimir.whatsapp}</p>}
                     </div>
                   </>
                 )}
@@ -39894,20 +40043,22 @@ function obtenerCategoriaProducto(producto) {
                     <div className="flex flex-col sm:flex-row justify-between items-start gap-4 mt-4 print:block">
                       <div className="w-full sm:w-1/2 sm:pr-6 print:w-full print:pr-0 print:mb-3">
                         {presupuestoAImprimir.notas && (
-                          <div><p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Observaciones / Detalles:</p><p className="text-[10px] text-gray-700 whitespace-pre-wrap border-l-4 border-gray-200 pl-3">{presupuestoAImprimir.notas}</p></div>
+                          <div style={{ border: '1px solid #E5E7EB', borderRadius: 6, padding: '10px 12px' }}><p style={{ margin: '0 0 4px', fontSize: 9.5, fontWeight: 600, letterSpacing: '.08em', textTransform: 'uppercase', color: '#6B7280' }}>Observaciones</p><p className="whitespace-pre-wrap" style={{ margin: 0, fontSize: 10.5, color: '#4B5563' }}>{presupuestoAImprimir.notas}</p></div>
                         )}
                       </div>
                       {!soloPreciosPorItemPresupuestoImpresion && <div className="w-full sm:w-1/2 flex sm:justify-end print:w-full print:justify-start">
-                        <div className="bg-gray-100 p-4 rounded-xl border-2 border-gray-800 w-full max-w-[330px] text-right print-no-break">
+                        <div className="w-full max-w-[300px] print-no-break" style={{ textAlign: 'right' }}>
                           {resumenPresupuestoImpresion.descuentoItems > 0 && (
-                            <p className="text-[9px] font-bold text-gray-500 uppercase mb-1">Descuento por Ítems: -{formatearDinero(resumenPresupuestoImpresion.descuentoItems)}</p>
+                            <p style={{ margin: '0 0 3px', fontSize: 11, color: '#4B5563', display: 'flex', justifyContent: 'space-between' }}><span>Descuento por ítems</span><span>− {formatearDinero(resumenPresupuestoImpresion.descuentoItems)}</span></p>
                           )}
                           {resumenPresupuestoImpresion.descuentoGeneralMonto > 0 && (
-                            <p className="text-[9px] font-bold text-gray-500 uppercase mb-1">Desc. General ({resumenPresupuestoImpresion.descuentoGeneralPct}%): -{formatearDinero(resumenPresupuestoImpresion.descuentoGeneralMonto)}</p>
+                            <p style={{ margin: '0 0 3px', fontSize: 11, color: '#4B5563', display: 'flex', justifyContent: 'space-between' }}><span>Descuento {resumenPresupuestoImpresion.descuentoGeneralPct}%</span><span>− {formatearDinero(resumenPresupuestoImpresion.descuentoGeneralMonto)}</span></p>
                           )}
-                          <p className="text-sm font-bold text-gray-600 uppercase tracking-widest mb-1">TOTAL PRESUPUESTO</p>
-                          <p className="text-3xl font-black text-gray-900 tracking-tight">{formatearDinero(resumenPresupuestoImpresion.total)}</p>
-                          <p className="text-[9px] font-bold text-gray-500 uppercase mt-1.5">{numeroALetras(resumenPresupuestoImpresion.total)}</p>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderTop: '1.5px solid #111827', marginTop: 6, paddingTop: 9 }}>
+                            <span style={{ fontSize: 12, fontWeight: 600, color: '#111827' }}>Total</span>
+                            <span style={{ fontSize: 22, fontWeight: 700, color: '#111827' }}>{formatearDinero(resumenPresupuestoImpresion.total)}</span>
+                          </div>
+                          <p style={{ margin: '4px 0 0', fontSize: 9.5, color: '#6B7280' }}>{numeroALetras(resumenPresupuestoImpresion.total)}</p>
                         </div>
                       </div>}
                     </div>
@@ -39970,6 +40121,22 @@ function obtenerCategoriaProducto(producto) {
             ] : []).concat(resumen.facturaExternaLabel
               ? [{ icono: FileText, label: 'Factura externa', valor: resumen.facturaExternaLabel }]
               : []);
+            const estiloEtiquetaRecibo = { fontSize: 9.5, fontWeight: 600, letterSpacing: '.08em', textTransform: 'uppercase', color: '#6B7280', margin: 0 };
+            const fechaCorta = (f) => (f ? formatearFecha(`${f}T12:00:00`) : '');
+            // Datos del pago: solo lo que corresponde a la forma de pago.
+            const datosPagoRecibo = [
+              { label: 'Forma de pago', valor: metodoLabel },
+              ...(resumen.esCheque ? [
+                { label: 'Banco', valor: resumen.banco || '-' },
+                { label: 'Cheque N°', valor: resumen.numeroCheque || '-' },
+                { label: 'Fecha de cobro', valor: fechaCorta(resumen.fechaCobro) || '-' },
+                { label: 'Librador', valor: resumen.emisor || '-', ancho: 2 },
+                { label: 'Fecha de emisión', valor: fechaCorta(resumen.fechaEmision) || '-', ancho: 2 }
+              ] : []),
+              { label: 'Aplicación', valor: resumen.tipoAbono === 'ticket' ? 'Un remito' : (resumen.tipoAbono === 'ticket_multi' ? 'Remitos elegidos' : 'A la deuda, de lo más antiguo a lo más nuevo'), ancho: resumen.esCheque ? 2 : 3 },
+              ...(resumen.facturaExternaLabel ? [{ label: 'Factura', valor: resumen.facturaExternaLabel, ancho: 2 }] : [])
+            ];
+            void metadatosRecibo; void estadoRecibo;
             const dimensionesHojaRecibo = {
               width: 'calc(210mm - 10mm)',
               maxWidth: 'calc(210mm - 10mm)',
@@ -40000,26 +40167,21 @@ function obtenerCategoriaProducto(producto) {
             })();
             const totalPaginasRecibo = paginasRecibo.length;
             const renderFilasTablaRecibo = (filasPagina = [], paginaIndex = 0) => (
-              filasPagina.length ? filasPagina.map((item, index) => (
-                <tr key={`${item.cargoId || 'fila'}-${paginaIndex}-${index}`}>
-                  <td className="px-2 py-2.5 whitespace-nowrap align-top border-b border-slate-200 tabular-nums">{formatearFecha(item.fechaRemito || resumen.fechaPago)}</td>
-                  <td className="px-2 py-2.5 whitespace-nowrap align-top border-b border-slate-200 tabular-nums">{textoSeguroTrim(item.numeroRemito, '-')}</td>
-                  <td className="px-2 py-2.5 align-top leading-snug break-words border-b border-slate-200">{facturaDeItemRecibo(item) || '-'}</td>
-                  <td className="px-2 py-2.5 align-top leading-snug break-words border-b border-slate-200">
-                    {item.descripcion || 'Remito pendiente'}
-                    {Number(item.pendienteDespues || 0) > 0.009 && (
-                      <span className="ml-2 inline-flex px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[9px] font-black uppercase">Parcial</span>
-                    )}
-                  </td>
-                  <td className="px-2 py-2.5 text-right whitespace-nowrap align-top border-b border-slate-200 tabular-nums">{formatearDinero(Number(item.pendienteAntes || 0))}</td>
-                  <td className="px-2 py-2.5 text-right whitespace-nowrap align-top border-b border-slate-200 tabular-nums font-bold" style={{ color: '#18794e' }}>{formatearDinero(Number(item.aplicado || 0))}</td>
-                  <td className="px-2 py-2.5 text-right whitespace-nowrap align-top border-b border-slate-200 tabular-nums" style={{ color: Number(item.pendienteDespues || 0) > 0.009 ? '#c2410c' : '#18794e', fontWeight: 700 }}>{formatearDinero(Number(item.pendienteDespues || 0))}</td>
-                </tr>
-              )) : (
+              filasPagina.length ? filasPagina.map((item, index) => {
+                const factura = facturaDeItemRecibo(item);
+                const comprobante = [textoSeguroTrim(item.numeroRemito, '') && textoSeguroTrim(item.numeroRemito, '') !== '-' ? `Remito X ${item.numeroRemito}` : (item.descripcion || 'Abono de cuenta corriente'), factura ? `· ${factura}` : ''].filter(Boolean).join(' ');
+                return (
+                  <tr key={`${item.cargoId || 'fila'}-${paginaIndex}-${index}`}>
+                    <td style={{ paddingLeft:10,paddingRight:10, paddingTop:8,paddingBottom:8, whiteSpace:'nowrap', verticalAlign:'top', fontVariantNumeric:'tabular-nums', borderBottom: '1px solid #E5E7EB' }}>{formatearFecha(item.fechaRemito || resumen.fechaPago)}</td>
+                    <td style={{ paddingLeft:10,paddingRight:10, paddingTop:8,paddingBottom:8, verticalAlign:'top', lineHeight:1.35, overflowWrap:'anywhere', borderBottom: '1px solid #E5E7EB' }}>{comprobante}{Number(item.pendienteDespues || 0) > 0.009 && <span style={{ marginLeft:6, fontSize:9.5, color: '#6B7280' }}>(parcial)</span>}</td>
+                    <td style={{ paddingLeft:10,paddingRight:10, paddingTop:8,paddingBottom:8, textAlign:'right', whiteSpace:'nowrap', verticalAlign:'top', fontVariantNumeric:'tabular-nums', borderBottom: '1px solid #E5E7EB' }}>{formatearDinero(Number(item.pendienteAntes || 0))}</td>
+                    <td style={{ paddingLeft:10,paddingRight:10, paddingTop:8,paddingBottom:8, textAlign:'right', whiteSpace:'nowrap', verticalAlign:'top', fontVariantNumeric:'tabular-nums', fontWeight:600, borderBottom: '1px solid #E5E7EB' }}>{formatearDinero(Number(item.aplicado || 0))}</td>
+                    <td style={{ paddingLeft:10,paddingRight:10, paddingTop:8,paddingBottom:8, textAlign:'right', whiteSpace:'nowrap', verticalAlign:'top', fontVariantNumeric:'tabular-nums', borderBottom: '1px solid #E5E7EB' }}>{formatearDinero(Math.max(0, Number(item.pendienteDespues || 0)))}</td>
+                  </tr>
+                );
+              }) : (
                 <tr>
-                  <td colSpan={7} className="px-3 py-8 text-center text-xs font-bold text-slate-500">
-                    Sin detalle aplicado para este recibo.
-                  </td>
+                  <td colSpan={5} style={{ paddingLeft:12,paddingRight:12, paddingTop:32,paddingBottom:32, textAlign:'center', fontSize:12, color: '#6B7280' }}>Sin detalle aplicado para este recibo.</td>
                 </tr>
               )
             );
@@ -40032,97 +40194,78 @@ function obtenerCategoriaProducto(producto) {
                       return (
                         <div
                           key={`recibo-pagina-${paginaIndex}`}
-                          className="recibo-a4-sheet bg-white overflow-hidden border border-slate-200 flex flex-col text-slate-900 px-[52px] pt-11"
-                          style={dimensionesHojaRecibo}
+                          className="recibo-a4-sheet bg-white overflow-hidden"
+                          style={{ ...dimensionesHojaRecibo, display: 'flex', flexDirection: 'column', position: 'relative', padding: '48px 52px 0', boxSizing: 'border-box', color: '#111827' }}
                         >
+                          {/* Diseño común de los PDF: franja arriba, logo, «Recibimos de», importe y datos del pago. */}
+                          <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 5, background: COLOR_ACENTO_PDF_RECIBO }} />
                           {esPrimeraPagina ? (
                             <>
-                              <div className="flex items-start justify-between gap-6">
-                                <div className="min-w-0">
+                              <div style={{ display:'flex', alignItems:'flex-start', justifyContent:'space-between', gap:24 }}>
+                                <div style={{ minWidth:0 }}>
                                   {logoRecibo
-                                    ? <img src={logoRecibo} alt="" crossOrigin="anonymous" className="h-[50px] max-w-[200px] object-contain object-left" />
-                                    : <p className="text-[24px] leading-none font-extrabold tracking-tight text-black">{textoSeguroTrim(configuracion?.nombre, NOMBRE_EMPRESA_FALLBACK)}</p>}
-                                  <div className="mt-2.5 grid gap-px text-[10.5px] leading-snug text-slate-600">
+                                    ? <img src={logoRecibo} alt="" crossOrigin="anonymous" className="h-[46px] max-w-[200px] object-contain object-left" />
+                                    : <p className="leading-none" style={{ fontSize:24, fontWeight:700, letterSpacing:'-0.01em', color: '#111827' }}>{textoSeguroTrim(configuracion?.nombre, NOMBRE_EMPRESA_FALLBACK)}</p>}
+                                  <div style={{ marginTop:10, display:'grid', gap:1, fontSize:10.5, lineHeight:1.35, color: '#4B5563' }}>
                                     {contactoNegocioRecibo.direccion ? <span>{contactoNegocioRecibo.direccion}</span> : null}
                                     <span>{[contactoNegocioRecibo.whatsapp, contactoNegocioRecibo.correo, contactoNegocioRecibo.web].filter(Boolean).join(' · ')}</span>
                                   </div>
                                 </div>
-                                <div className="text-right shrink-0">
-                                  <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Recibo de pago</p>
-                                  <p className="mt-1 text-[16px] font-bold tabular-nums">{resumen.numeroRecibo}</p>
-                                  <p className="mt-1 text-[10.5px] text-slate-600 tabular-nums">{formatearFecha(resumen.fechaPago)} · {formatearHora(resumen.fechaPago)} h · Emitido por {usuarioEmisorRecibo}</p>
+                                <div style={{ textAlign:'right', flexShrink:0 }}>
+                                  <p style={estiloEtiquetaRecibo}>Recibo de cobro</p>
+                                  <p style={{ marginTop:4, fontSize:22, fontWeight:700, fontVariantNumeric:'tabular-nums', letterSpacing:'-0.01em', color: '#111827' }}>N° {resumen.numeroRecibo}</p>
+                                  <p style={{ marginTop:4, fontSize:10.5, lineHeight:1.6, fontVariantNumeric:'tabular-nums', color: '#4B5563' }}>{formatearFecha(resumen.fechaPago)} · {formatearHora(resumen.fechaPago)}<br />Atendió: {usuarioEmisorRecibo}</p>
+                                </div>
+                              </div>
+                              <div style={{ height: 1, background: '#111827', margin: '22px 0 20px' }} />
+
+                              <div style={{ display:'flex', alignItems:'stretch', gap:16 }}>
+                                <div style={{ flex:1, minWidth:0, display:'flex', flexDirection:'column', gap:8, paddingTop:2,paddingBottom:2 }}>
+                                  <span style={estiloEtiquetaRecibo}>Recibimos de</span>
+                                  <span style={{ fontSize:17, fontWeight:600, lineHeight:1.2, overflowWrap:'anywhere', color: '#111827' }}>{resumen.clienteNombre}</span>
+                                  {(resumen.clienteDocumento || resumen.clienteWhatsapp) && <span style={{ fontSize:11, color: '#374151' }}>{[resumen.clienteDocumento ? `${String(resumen.clienteDocumento).replace(/\D/g, '').length === 11 ? 'CUIT' : 'DNI'} ${resumen.clienteDocumento}` : '', resumen.clienteWhatsapp ? `WhatsApp ${resumen.clienteWhatsapp}` : ''].filter(Boolean).join(' · ')}</span>}
+                                  <span style={{ fontSize:11.5, lineHeight:1.6, marginTop:4, color: '#374151' }}>la suma de <b style={{ fontWeight:600, color: '#111827' }}>{numeroALetras(resumen.montoCobro).toLowerCase()}</b>, en concepto de pago a cuenta corriente.</span>
+                                </div>
+                                <div style={{ width:220, flexShrink:0, display:'flex', flexDirection:'column', justifyContent:'center', alignItems:'flex-end', gap:4, borderRadius:6, paddingLeft:16,paddingRight:16, paddingTop:14,paddingBottom:14, border: '1.5px solid #111827' }}>
+                                  <span style={estiloEtiquetaRecibo}>Importe recibido</span>
+                                  <span style={{ fontSize:24, fontWeight:700, fontVariantNumeric:'tabular-nums', whiteSpace:'nowrap', color: '#111827' }}>{formatearDinero(resumen.montoCobro)}</span>
                                 </div>
                               </div>
 
-                              <div className="mt-9 mb-1.5">
-                                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Total cobrado</p>
-                                <p className="mt-1.5 mb-2.5 text-[60px] leading-[1.05] font-bold tracking-[-0.04em] tabular-nums whitespace-nowrap">{formatearDinero(resumen.montoCobro)}</p>
-                                <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold" style={estadoRecibo === 'Cuenta saldada' ? { color: '#18794e', background: '#e6f5ed' } : { color: '#c2410c', background: '#fff1e6' }}>
-                                  <i style={{ width: 6, height: 6, borderRadius: '50%', background: estadoRecibo === 'Cuenta saldada' ? '#18794e' : '#c2410c', display: 'inline-block' }} />
-                                  {estadoRecibo}
-                                </span>
-                              </div>
-
-                              <div className="mt-7 grid grid-cols-4" style={{ borderTop: '1px solid #0f1722' }}>
-                                {[
-                                  { k: 'Saldo anterior', v: formatearDinero(resumen.saldoAntes) },
-                                  { k: 'Abonado', v: `- ${formatearDinero(resumen.montoCobro)}`, c: '#18794e' },
-                                  { k: 'Saldo actual', v: formatearDinero(resumen.saldoDespues), c: resumen.saldoDespues > 0.009 ? '#c2410c' : undefined },
-                                  { k: 'Forma de pago', v: metodoLabel }
-                                ].map(({ k, v, c }) => (
-                                  <div key={k} className="py-3 pr-3 min-w-0">
-                                    <p className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-500 whitespace-nowrap">{k}</p>
-                                    <p className="mt-1 text-[13.5px] font-semibold tabular-nums whitespace-nowrap" style={c ? { color: c } : undefined}>{v}</p>
+                              <div style={{ marginTop:16, borderRadius:6, paddingLeft:16,paddingRight:16, paddingTop:14,paddingBottom:14, display:'grid', gridTemplateColumns:'repeat(4,minmax(0,1fr))', columnGap:16, rowGap:12, background: '#F6F7F9' }}>
+                                {datosPagoRecibo.map(({ label, valor, ancho }) => (
+                                  <div key={label} style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2, ...(ancho ? { gridColumn: `span ${ancho}` } : {}) }}>
+                                    <span style={estiloEtiquetaRecibo}>{label}</span>
+                                    <span style={{ fontSize:12, fontWeight:500, overflowWrap:'anywhere', color: '#111827' }}>{valor}</span>
                                   </div>
                                 ))}
                               </div>
 
-                              <div className="mt-3 py-3.5 grid grid-cols-2 gap-4 border-y border-slate-200">
-                                <div className="min-w-0">
-                                  <p className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-500">Cliente</p>
-                                  <p className="mt-0.5 text-[16px] font-bold leading-tight break-words">{resumen.clienteNombre}</p>
-                                </div>
-                                <div className="min-w-0">
-                                  <p className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-500">Contacto</p>
-                                  <p className="mt-0.5 text-[13px] text-slate-800">WhatsApp {resumen.clienteWhatsapp || 'Sin teléfono'}</p>
-                                </div>
-                              </div>
-
-                              {metadatosRecibo.slice(1).length > 0 && (
-                                <div className="mt-2.5 grid gap-0.5 text-[11px] leading-snug text-slate-700">
-                                  {metadatosRecibo.slice(1).map(({ label, valor }, index) => (
-                                    <p key={`meta-recibo-${index}`}><span className="font-semibold">{label}:</span> {valor}</p>
-                                  ))}
-                                </div>
-                              )}
-
-                              <p className="mt-6 mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Detalle de la aplicación del pago</p>
+                              <p style={{ ...estiloEtiquetaRecibo, marginTop: 20, marginBottom: 8 }}>Comprobantes que cancela</p>
                             </>
                           ) : (
-                            <div className="flex items-center justify-between gap-4 pb-3 mb-4 border-b border-slate-300">
-                              <p className="text-[14px] font-bold text-slate-900 truncate">{textoSeguroTrim(configuracion?.nombre, NOMBRE_EMPRESA_FALLBACK)}</p>
-                              <div className="min-w-0 text-center">
-                                <p className="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-slate-500">Continuación de detalle</p>
-                                <p className="text-[13px] font-bold text-slate-900 truncate">{resumen.clienteNombre}</p>
+                            <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:16, paddingBottom:12, marginBottom:16, borderBottom: '1px solid #E5E7EB' }}>
+                              <p style={{ fontSize:14, fontWeight:700, overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap', color: '#111827' }}>{textoSeguroTrim(configuracion?.nombre, NOMBRE_EMPRESA_FALLBACK)}</p>
+                              <div style={{ minWidth:0, textAlign:'center' }}>
+                                <p style={estiloEtiquetaRecibo}>Continuación</p>
+                                <p style={{ fontSize:13, fontWeight:600, overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap', color: '#111827' }}>{resumen.clienteNombre}</p>
                               </div>
-                              <p className="text-[13px] font-bold tabular-nums">{resumen.numeroRecibo}</p>
+                              <p style={{ fontSize:13, fontWeight:700, fontVariantNumeric:'tabular-nums' }}>N° {resumen.numeroRecibo}</p>
                             </div>
                           )}
 
-                          <table className="w-full text-[11px] table-fixed border-collapse">
+                          <table className="w-full table-fixed border-collapse" style={{ fontSize:11 }}>
                             <colgroup>
-                              <col style={{ width: '11%' }} />
-                              <col style={{ width: '11%' }} />
-                              <col style={{ width: '15%' }} />
-                              <col style={{ width: '23%' }} />
-                              <col style={{ width: '13%' }} />
-                              <col style={{ width: '13%' }} />
-                              <col style={{ width: '14%' }} />
+                              <col style={{ width: '12%' }} />
+                              <col style={{ width: '36%' }} />
+                              <col style={{ width: '17%' }} />
+                              <col style={{ width: '17%' }} />
+                              <col style={{ width: '18%' }} />
                             </colgroup>
                             <thead>
                               <tr>
-                                {['Fecha', 'Remito', 'Factura', 'Detalle', 'Antes', 'Abonado', 'Ahora'].map((titulo, i) => (
-                                  <th key={titulo} className={`px-2 py-1.5 font-semibold uppercase tracking-[0.1em] text-[9.5px] whitespace-nowrap text-slate-500 ${i >= 4 ? 'text-right' : 'text-left'}`} style={{ borderBottom: '1px solid #0f1722' }}>{titulo}</th>
+                                {['Fecha', 'Comprobante', 'Debía', 'Se aplica', 'Queda'].map((titulo, i) => (
+                                  <th key={titulo} style={{ paddingLeft: 10, paddingRight: 10, paddingTop: 8, paddingBottom: 8, fontWeight: 600, textTransform: 'uppercase', fontSize: 9.5, whiteSpace: 'nowrap', textAlign: i >= 2 ? 'right' : 'left', background: '#F3F4F6', color: '#4B5563', letterSpacing: '.06em', border: 0 }}>{titulo}</th>
                                 ))}
                               </tr>
                             </thead>
@@ -40131,10 +40274,35 @@ function obtenerCategoriaProducto(producto) {
                             </tbody>
                           </table>
 
+                          {paginaIndex === totalPaginasRecibo - 1 && (
+                            <div style={{ marginTop:16, display:'grid', gridTemplateColumns:'repeat(3,minmax(0,1fr))', borderRadius:6, border: '1px solid #E5E7EB' }}>
+                              {[
+                                { k: 'Saldo anterior', v: formatearDinero(resumen.saldoAntes) },
+                                { k: 'Este pago', v: `− ${formatearDinero(resumen.montoCobro)}` },
+                                { k: 'Saldo actual', v: formatearDinero(resumen.saldoDespues), fuerte: true }
+                              ].map(({ k, v, fuerte }, i) => (
+                                <div key={k} style={{ paddingLeft: 16, paddingRight: 16, paddingTop: 12, paddingBottom: 12, display: 'flex', flexDirection: 'column', gap: 2, ...(i ? { borderLeft: '1px solid #E5E7EB' } : {}) }}>
+                                  <span style={estiloEtiquetaRecibo}>{k}</span>
+                                  <span style={{ fontSize: 14, fontVariantNumeric: 'tabular-nums', fontWeight: fuerte ? 700 : 400, color: '#111827' }}>{v}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
 
-                          <div className="mt-auto py-6 flex items-center justify-between gap-3 text-[10px] text-slate-500">
-                            <span className="inline-flex items-center"><i style={{ display: 'inline-block', width: 18, height: 3, background: '#0aa5c8', marginRight: 8 }} />Constancia del pago registrado en cuenta corriente</span>
-                            <span className="whitespace-nowrap">Página {paginaIndex + 1} de {totalPaginasRecibo}</span>
+                          <div style={{ marginTop:'auto', paddingBottom:24, display:'flex', flexDirection:'column', gap:20 }}>
+                            {paginaIndex === totalPaginasRecibo - 1 && (
+                              <div style={{ display:'flex', alignItems:'flex-end', justifyContent:'space-between', gap:32 }}>
+                                <span style={{ fontSize:10.5, lineHeight:1.6, maxWidth:330, color: '#4B5563' }}>Recibo válido como constancia del pago registrado en la cuenta corriente.{resumen.esCheque ? ' El pago con cheque queda sujeto a su acreditación.' : ''}</span>
+                                <div style={{ width:230, display:'flex', flexDirection:'column', alignItems:'center', gap:4 }}>
+                                  <div style={{ width: '100%', height: 1, background: '#111827' }} />
+                                  <span style={{ fontSize:10, color: '#4B5563' }}>Firma y aclaración</span>
+                                </div>
+                              </div>
+                            )}
+                            <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:12, fontSize:9.5, paddingTop:10, color: '#9CA3AF', borderTop: '1px solid #E5E7EB' }}>
+                              <span>{textoSeguroTrim(configuracion?.nombre, NOMBRE_EMPRESA_FALLBACK)} · Recibo N° {resumen.numeroRecibo}</span>
+                              <span style={{ whiteSpace:'nowrap' }}>Página {paginaIndex + 1} de {totalPaginasRecibo}</span>
+                            </div>
                           </div>
                         </div>
                       );

@@ -6590,3 +6590,6 @@ html body .sf-app-shell .sf-picker-multi button.sf-picker-row.is-elegido { backg
 html body .sf-app-shell .sf-picker-pie { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 html body .sf-app-shell .sf-picker-pie > span { margin-right: auto; font-size: 14px; color: var(--sfw-text-2); }
 html body .sf-app-shell .sf-picker-pie > span b { color: var(--sfw-text); font-size: 16px; }
+/* Recibo de cobro (diseño común de PDF): celdas con aire y líneas finas */
+html body .sf-app-shell .recibo-a4-sheet table th { padding: 8px 10px !important; background: #F3F4F6 !important; color: #4B5563 !important; border: 0 !important; font-size: 9.5px !important; font-weight: 600 !important; letter-spacing: .06em !important; height: auto !important; }
+html body .sf-app-shell .recibo-a4-sheet table td { padding: 8px 10px !important; border: 0 !important; border-bottom: 1px solid #E5E7EB !important; font-size: 11px !important; color: #111827 !important; height: auto !important; background: #fff !important; }
