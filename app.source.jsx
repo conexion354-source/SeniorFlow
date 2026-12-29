@@ -2362,6 +2362,17 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-332',
+    fecha: '2026-12-29',
+    titulo: 'Botones de PDF e impresión sin repetir',
+    cambios: [
+      'Cada comprobante tiene una sola forma de abrirse: el botón de la fila («Ver», «Recibo» o el ojo). Ahí adentro están «PDF» para descargar e «Imprimir». Se quitaron del menú «⋯» las opciones que repetían lo mismo.',
+      'Ventas: el menú de cada venta ya no repite «Ver comprobante» ni «Descargar PDF». Presupuestos: el menú ya no repite «Ver presupuesto».',
+      'Cuenta corriente del cliente: el menú del cobro ya no repite «Descargar imagen del recibo» ni «Copiar recibo» (están dentro del recibo), y el de cada remito ya no repite «Descargar PDF». «Ver comprobante» queda en el menú solo cuando la fila muestra «Cobrar».',
+      'Proveedores: el pago queda con un solo botón para ver el recibo, y la vista previa ahora tiene «PDF» e «Imprimir» abajo.'
+    ]
+  },
+  {
     version: '2026.12.22-331',
     fecha: '2026-12-29',
     titulo: 'Ventas más compactas y listas desplegables de Windows 11',
@@ -9365,8 +9376,6 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
                     <td className="is-acc">
                       <button type="button" data-en-menu="" className="sf-w-btn is-fila" onClick={ver}>Ver</button>
                       {mov ? <MenuFilaSF>
-                        <button type="button" role="menuitem" onClick={ver}><Eye size={16} /> Ver comprobante</button>
-                        <button type="button" role="menuitem" onClick={() => acciones.descargar(mov)}><FileDown size={16} /> Descargar PDF</button>
                         {!x.esR && <button type="button" role="menuitem" onClick={() => acciones.generarRemitoR(mov)}><FileText size={16} /> Generar Remito R</button>}
                         {!x.esR && !esNc && (d.arca?.cae && TIPOS_FACTURA.includes(d.tipoComprobante)
                           ? <button type="button" role="menuitem" onClick={() => acciones.nota(mov)}><Undo2 size={16} /> Nota de crédito o débito</button>
@@ -9504,7 +9513,6 @@ const PanelPresupuestos = ({ pestana, onPestana, presupuestos, combos, entregas,
                       <td className="is-acc">
                         <button type="button" data-en-menu="" className="sf-w-btn is-fila" onClick={ver}>Ver</button>
                         <MenuFilaSF>
-                          <button type="button" role="menuitem" onClick={ver}><Eye size={16} /> Ver presupuesto</button>
                           <button type="button" role="menuitem" onClick={() => acciones.editar(p)}><Pencil size={16} /> Editar</button>
                           <button type="button" role="menuitem" onClick={() => acciones.duplicar(p)}><Copy size={16} /> Duplicar</button>
                           <button type="button" role="menuitem" onClick={() => acciones.pdf(p)}><FileDown size={16} /> Ver PDF o imprimir</button>
@@ -13185,6 +13193,7 @@ function AppInterna() {
   const [guardandoPagoProveedor, setGuardandoPagoProveedor] = useState(false);
   const [selectorComprobantesPagoAbierto, setSelectorComprobantesPagoAbierto] = useState(false);
   const [pdfPagoProveedorPreviewUrl, setPdfPagoProveedorPreviewUrl] = useState('');
+  const [pagoProveedorPreview, setPagoProveedorPreview] = useState(null);
   const [busquedaMarcas, setBusquedaMarcas] = useState('');
   const [filtroCategoriaInventario, setFiltroCategoriaInventario] = useState('');
   const [filtroProveedorInventario, setFiltroProveedorInventario] = useState('');
@@ -29004,6 +29013,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       if (anterior) URL.revokeObjectURL(anterior);
       return url;
     });
+    setPagoProveedorPreview(pago);
     setModalActivo('preview_pago_proveedor');
   };
 
@@ -43034,7 +43044,6 @@ function obtenerCategoriaProducto(producto) {
                                         ) : esPago ? (
                                           <>
                                             <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => previsualizarPdfPagoProveedor(mov))} title="Ver recibo"><Eye size={14} /></button>
-                                            <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => construirPdfPagoProveedor(mov))} title="Descargar recibo"><Download size={14} /></button>
                                             <button type="button" onClick={() => abrirEdicionPagoProveedor(mov)} title="Editar pago"><Edit2 size={14} /></button>
                                             <button type="button" onClick={() => eliminarPagoProveedor(mov)} title="Eliminar pago"><Trash2 size={14} /></button>
                                           </>
@@ -50635,12 +50644,9 @@ function obtenerCategoriaProducto(producto) {
                               : esComprobanteVentaCuenta && <button type="button" data-en-menu="" className="sf-w-btn is-fila" onClick={verComprobante}>Ver</button>)}
                             {(esCobro || esCargaHistorica || (esActualizacionPrecio && esAdminHistorial) || (esCargoComun && (esAdminHistorial || !esRecargo))) && (
                               <MenuFilaSF>
-                                {esCobro && <button type="button" role="menuitem" onClick={() => ejecutarConCarga('Generando la imagen…', () => descargarImagenReciboCobro(mov))}><ImageIcon size={16} /> Descargar imagen del recibo</button>}
-                                {esCobro && <button type="button" role="menuitem" onClick={() => capturarPantallaReciboCobro(mov)}><Camera size={16} /> Copiar recibo</button>}
                                 {esCobro && esAdminHistorial && <button type="button" role="menuitem" onClick={() => iniciarEdicionMovimiento(mov)}><Pencil size={16} /> Editar cobro</button>}
                                 {esCobro && esAdminHistorial && <button type="button" role="menuitem" className="is-peligro" onClick={() => confirmarEliminacion(mov.id)}><Trash2 size={16} /> Eliminar cobro</button>}
-                                {esComprobanteVentaCuenta && <button type="button" role="menuitem" onClick={verComprobante}><Eye size={16} /> Ver comprobante</button>}
-                                {esComprobanteVentaCuenta && <button type="button" role="menuitem" disabled={descargandoPdfMovimientoId === mov.id} onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfVentaDocumentoDesdePreview(mov))}><FileDown size={16} /> Descargar PDF</button>}
+                                {esComprobanteVentaCuenta && !(esCargoComun && !esCargaHistorica && !esRecargo && pendienteTicket <= 0.009) && <button type="button" role="menuitem" onClick={verComprobante}><Eye size={16} /> Ver comprobante</button>}
                                 {facturaRelacionadaMovimiento && <button type="button" role="menuitem" onClick={() => abrirPreviewVentaDocumento(construirMovimientoDesdeFacturaEmitida(facturaRelacionadaMovimiento), { clienteIdRetorno: clienteSeleccionado?.id })}><Receipt size={16} /> Ver factura</button>}
                                 {esAdminHistorial && actualizacionPrecioPendiente && !esRecargo && <button type="button" role="menuitem" className="is-precio" onClick={() => aplicarActualizacionPreciosCuentaCliente(mov.id)}><RefreshCw size={16} /> Actualizar a precios nuevos</button>}
                                 {esCargoComun && !esCargaHistorica && !esRecargo && <button type="button" role="menuitem" disabled={(pendienteTicket <= 0.009 && !facturaParcialMovimiento) || yaFacturadoMovimiento} onClick={() => abrirFacturacionRemitoCliente(clienteSeleccionado, mov)}><Receipt size={16} /> {yaFacturadoMovimiento ? 'Ya facturado' : 'Facturar'}</button>}
@@ -53009,7 +53015,12 @@ function obtenerCategoriaProducto(producto) {
       {modalActivo === 'preview_pago_proveedor' && pdfPagoProveedorPreviewUrl && (
         <Modal titulo="Previsualización del comprobante de pago" onClose={() => setModalActivo(null)} customWidth="max-w-5xl">
           <div className="h-[calc(75*var(--sf-1vh,1vh))] overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
-            <iframe src={pdfPagoProveedorPreviewUrl} title="Previsualización del comprobante de pago" className="h-full w-full border-0" />
+            <iframe id="sf-pp-preview-frame" src={pdfPagoProveedorPreviewUrl} title="Previsualización del comprobante de pago" className="h-full w-full border-0" />
+          </div>
+          <div className="flex justify-end gap-2 pt-3">
+            <button type="button" className="sf-bud-btn" onClick={() => setModalActivo(null)}>Cerrar</button>
+            <button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => construirPdfPagoProveedor(pagoProveedorPreview))}><Download size={15} /> PDF</button>
+            <button type="button" className="sf-bud-new" onClick={() => { try { document.getElementById('sf-pp-preview-frame')?.contentWindow?.print(); } catch { window.open(pdfPagoProveedorPreviewUrl, '_blank'); } }}><Printer size={15} /> Imprimir</button>
           </div>
         </Modal>
       )}
