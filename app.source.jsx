@@ -2362,6 +2362,14 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-329',
+    fecha: '2026-12-29',
+    titulo: 'Inventario: el logo de la marca ya no tapa la foto',
+    cambios: [
+      'En la lista de inventario el logo de la marca pasa a ser un sello chico redondo en la esquina de abajo a la derecha de la foto. Antes se agrandaba y tapaba el producto.'
+    ]
+  },
+  {
     version: '2026.12.22-328',
     fecha: '2026-12-29',
     titulo: 'PDF con diseño nuevo y recibos más profesionales',
@@ -8298,8 +8306,9 @@ const ImagenProductoPreview = ({ imagen = '', logoMarca = '', alt = 'Producto', 
         )}
       </div>
       {logoMarca && (imagen || !iniciales) && (
-        <div className="absolute top-0.5 left-0.5 bg-white/95 rounded-[4px] border border-gray-200 p-[1px] shadow-sm">
-          <img src={logoMarca} alt="Logo marca" className="w-3.5 h-3.5 object-contain" />
+        // Sello chico de la marca en la esquina de abajo: no tapa el producto.
+        <div style={{ position: 'absolute', right: -3, bottom: -3, width: 16, height: 16, borderRadius: '50%', background: '#fff', border: '1px solid #D1D5DB', boxShadow: '0 1px 2px rgba(0,0,0,.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', padding: 1.5, boxSizing: 'border-box' }} title="Marca">
+          <img src={logoMarca} alt="Logo marca" style={{ width: '100%', height: '100%', maxWidth: '100%', objectFit: 'contain', display: 'block' }} />
         </div>
       )}
       {imagen && previewPos && (
