@@ -1,2 +1,2 @@
-b493267422152e4bde889db091bfd6ad5594a4c1
-# Version 2026.12.22-331 - esta es la que se instala en Jorge y Marcos.
+dd3dd551fad81c173ad40e323f3b5b647cf5475b
+# Version 2026.12.22-332 - esta es la que se instala en Jorge y Marcos.
