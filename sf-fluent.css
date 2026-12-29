@@ -6712,3 +6712,85 @@ html body .sf-app-shell:not(#_z) .sf-v-cobro { display: inline-flex; gap: 2px; m
 html body .sf-app-shell:not(#_z) .sf-v-cobro > button { height: 28px; padding: 0 14px; border: 0; border-radius: 4px; background: transparent; font-size: 13px; color: var(--sfw-text); cursor: pointer; }
 html body .sf-app-shell:not(#_z) .sf-v-cobro > button[aria-pressed="true"] { background: #fff; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 html body .sf-app-shell:not(#_z) td.sf-v-cobro-celda .sf-w-tag { white-space: nowrap; }
+
+/* ===== 336 · Importar lista de precios: ventana de alto fijo, cada paso sin scroll general ===== */
+html body .sf-app-shell:not(#_z) .sf-modal-body.is-alto-fijo { display: flex; flex-direction: column; overflow-y: auto !important; }
+html body .sf-app-shell:not(#_z) .sf-modal-body.is-alto-fijo > * { flex: none; }
+html body .sf-app-shell:not(#_z) .sf-modal-body.is-alto-fijo:has(> .sf-imp.is-fijo) { overflow: hidden !important; }
+html body .sf-app-shell:not(#_z) .sf-modal-body.is-alto-fijo > .sf-imp.is-fijo { flex: 1 1 auto; min-height: 0; }
+html body .sf-app-shell:not(#_z) .sf-imp.is-fijo { height: 100%; min-height: 0; gap: 12px; }
+html body .sf-app-shell:not(#_z) .sf-imp.is-fijo > .sf-imp-steps { flex: none; }
+html body .sf-app-shell:not(#_z) .sf-imp.is-fijo > .sf-imp-pane { flex: 1 1 auto; min-height: 0; gap: 10px; }
+/* Paso 1: datos a la izquierda, archivo a la derecha */
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p1 { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 20px; align-content: start; }
+html body .sf-app-shell:not(#_z) .sf-imp-p1-izq, html body .sf-app-shell:not(#_z) .sf-imp-p1-der { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+html body .sf-app-shell:not(#_z) .sf-imp-p1-der .sf-imp-drop { min-height: 260px; }
+html body .sf-app-shell:not(#_z) .sf-imp-p1-der .sf-imp-link { align-self: flex-start; }
+/* Paso 2: las dos tarjetas ocupan el alto que queda y se desplazan por dentro; la vista previa abajo, fija */
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p2 { display: flex; flex-direction: column; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p2 > .sf-imp-cuenta { flex: none; margin: 0; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p2 > .sf-imp-dos { flex: 1 1 auto; min-height: 0; align-items: stretch; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p2 > .sf-imp-dos > .sf-imp-tarjeta { min-height: 0; overflow-y: auto; gap: 8px; padding: 12px 14px; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p2 .sf-imp-fila { grid-template-columns: 140px minmax(0, 1fr); gap: 2px 10px; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p2 .sf-imp-fila > label { font-size: 13px; line-height: 30px; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p2 .sf-imp-fila :is(select, input[type="text"]) { height: 30px !important; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p2 .sf-imp-tarjeta details { margin-top: 0; padding-top: 8px; }
+html body .sf-app-shell:not(#_z) .sf-imp-extras { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 14px; margin-top: 8px; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p2 .sf-imp-extras .sf-imp-fila { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p2 .sf-imp-extras .sf-imp-fila > label { font-size: 12px; line-height: 16px; color: var(--sfw-text-2); }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p2 .sf-imp-recibo { margin-top: 4px !important; }
+html body .sf-app-shell:not(#_z) .sf-imp-tarjeta.is-previa { flex: none; gap: 6px; padding: 10px 14px; }
+html body .sf-app-shell:not(#_z) .sf-imp-tarjeta.is-previa .sf-imp-table-wrap { max-height: 168px; overflow: auto; }
+html body .sf-app-shell:not(#_z) .sf-imp-tarjeta.is-previa .sf-imp-table td { padding-top: 4px; padding-bottom: 4px; }
+/* Paso 3: los filtros llevan las cantidades; la tabla usa todo el alto que queda y cada producto va en un renglón */
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p3 { display: flex; flex-direction: column; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p3 > :not(.sf-imp-table-wrap) { flex: none; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p3 > .sf-imp-table-wrap.is-tall { flex: 1 1 auto; min-height: 0; max-height: none; overflow: auto; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p3 .sf-imp-alert { padding: 6px 10px; font-size: 13px; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p3 .sf-imp-note { margin: 0; }
+html body .sf-app-shell:not(#_z) .sf-imp-chips { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 6px; background: #f0f0f0; width: max-content; max-width: 100%; }
+html body .sf-app-shell:not(#_z) .sf-imp-chips button { height: 28px; padding: 0 12px; border: 0 !important; border-radius: 4px !important; background: transparent; font-size: 13px; color: var(--sfw-text); }
+html body .sf-app-shell:not(#_z) .sf-imp-chips button em { margin-left: 2px; color: var(--sfw-text-2); }
+html body .sf-app-shell:not(#_z) .sf-imp-chips button.is-on { background: #fff !important; color: var(--sfw-text) !important; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+html body .sf-app-shell:not(#_z) .sf-imp-chips button.is-on em { color: var(--sfw-accent); }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p3 .sf-imp-table td { padding-top: 5px; padding-bottom: 5px; white-space: nowrap; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p3 .sf-imp-table td.is-desc { white-space: normal; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p3 .sf-imp-table td.is-num :is(s, i) { display: inline; line-height: inherit; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p3 .sf-imp-table td.is-num s::after { content: " →"; display: inline-block; margin: 0 4px 0 2px; color: #a0a0a0; text-decoration: none; }
+html body .sf-app-shell:not(#_z) .sf-imp-pane.is-p3 .sf-imp-table td.is-num i { margin-left: 6px; }
+/* Paso 4: contenido centrado en el alto fijo */
+html body .sf-app-shell:not(#_z) .sf-imp.is-fijo > .sf-imp-pane:has(> .sf-imp-progress, > .sf-imp-result) { overflow-y: auto; }
+html body .sf-app-shell:not(#_z) .sf-imp-p1-izq small { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; }
+/* En las ventanas de alto fijo, los botones que van dentro del contenido quedan abajo de todo */
+html body .sf-app-shell:not(#_z) .sf-modal-body.is-alto-fijo > :only-child:has(> .sf-w-pie, > .sf-fac-pie) { flex: 1 0 auto; display: flex; flex-direction: column; }
+html body .sf-app-shell:not(#_z) .sf-modal-body.is-alto-fijo > :only-child > :is(.sf-w-pie, .sf-fac-pie) { margin-top: auto !important; }
+html body .sf-app-shell:not(#_z) .sf-modal-body.is-alto-fijo > :only-child.space-y-4 > * + * { margin-top: 16px; }
+/* Exportar inventario: títulos y casillas como Windows 11 */
+html body .sf-app-shell:not(#_z) .sf-exp .sf-imp-group h4 { margin: 0 0 6px !important; font-size: 14px !important; font-weight: 600 !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--sfw-text) !important; }
+html body .sf-app-shell:not(#_z) .sf-exp .sf-imp-check { padding: 6px 0; border: 0; background: transparent; align-items: center; }
+html body .sf-app-shell:not(#_z) .sf-exp .sf-imp-check b { font-size: 14px !important; font-weight: 400 !important; }
+html body .sf-app-shell:not(#_z) .sf-v-cobro.sf-prev-formato { margin: 0 8px 0 0; }
+
+/* Cajas anteriores (2026.12.22-338) */
+html body .sf-app-shell:not(#_z) .sf-cajant { display: flex; flex-direction: column; gap: 12px; min-height: 100%; }
+html body .sf-app-shell:not(#_z) .sf-cajant-barra { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+html body .sf-app-shell:not(#_z) .sf-cajant-barra label.sf-vnd-field { width: 180px; }
+html body .sf-app-shell:not(#_z) .sf-cajant-barra .sf-w-link { height: 32px; }
+html body .sf-app-shell:not(#_z) .sf-cajant-barra .sf-bud-btn { margin-left: auto; }
+html body .sf-app-shell:not(#_z) .sf-cajant-hoy { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--sfw-border, #e5e7eb); border-radius: 6px; background: var(--sfw-bg-2, #f9fafb); }
+html body .sf-app-shell:not(#_z) .sf-cajant-hoy > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+html body .sf-app-shell:not(#_z) .sf-cajant-hoy b { font-size: 13px; font-weight: 600; color: var(--sfw-text, #111827); }
+html body .sf-app-shell:not(#_z) .sf-cajant-hoy span { font-size: 12px; color: var(--sfw-text-2, #6b7280); }
+html body .sf-app-shell:not(#_z) .sf-cajant-lista { flex: 1 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--sfw-border, #e5e7eb); border-radius: 6px; background: #fff; }
+html body .sf-app-shell:not(#_z) .sf-cajant-lista table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+html body .sf-app-shell:not(#_z) .sf-cajant-lista th { position: sticky; top: 0; background: var(--sfw-bg-2, #f9fafb); text-align: left; font-weight: 600; font-size: 12px; color: var(--sfw-text-2, #6b7280); padding: 8px 10px; border-bottom: 1px solid var(--sfw-border, #e5e7eb); text-transform: none; letter-spacing: 0; }
+html body .sf-app-shell:not(#_z) .sf-cajant-lista td { padding: 6px 10px; border-bottom: 1px solid var(--sfw-border, #eef0f3); color: var(--sfw-text, #111827); white-space: nowrap; height: 40px; }
+html body .sf-app-shell:not(#_z) .sf-cajant-lista tr:last-child td { border-bottom: 0; }
+html body .sf-app-shell:not(#_z) .sf-cajant-lista .sf-r { text-align: right; }
+html body .sf-app-shell:not(#_z) .sf-cajant-lista td.is-neg { color: #c42b1c; }
+html body .sf-app-shell:not(#_z) .sf-cajant-lista td.is-pos { color: #0f7b0f; }
+html body .sf-app-shell:not(#_z) .sf-cajant-vacio { padding: 40px 16px; text-align: center; font-size: 13px; color: var(--sfw-text-2, #6b7280); }
+html body .sf-app-shell:not(#_z) .sf-cajant > .sf-w-pie { margin-top: auto; }
+html body .sf-app-shell:not(#_z) .sf-cash-history-head .sf-bud-btn { margin-left: auto; }
+html body .sf-app-shell:not(#_z) .sf-modal-body.is-alto-fijo:has(> .sf-cajant) { overflow: hidden !important; }
+html body .sf-app-shell:not(#_z) .sf-modal-body.is-alto-fijo > .sf-cajant { flex: 1 1 auto; min-height: 0; }
