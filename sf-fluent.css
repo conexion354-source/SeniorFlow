@@ -6683,3 +6683,22 @@ html body .sf-app-shell:not(#_z) .sf-pvw-table td :is(input, select) { display: 
 html body .sf-app-shell:not(#_z) .sf-pv-items-scroll table.sf-pvw-table tbody tr { height: 30px !important; }
 /* Campo cerrado de las listas: flecha fina de Windows 11 en lugar de la del navegador */
 html body .sf-app-shell:not(#_z) select:not([multiple]):not([size]):not(.sf-m *) { -webkit-appearance: none !important; appearance: none !important; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%235f5f5f' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 8px center !important; background-size: 12px 12px !important; padding-right: 28px !important; cursor: default; }
+
+/* ===== 333 · Buscar en inventario (ventas, presupuestos, remito R) como el de pedidos ===== */
+html body .sf-app-shell:not(#_z) .sf-picker-venta .sf-picker-list { max-height: calc(64*var(--sf-1vh,1vh)); }
+html body .sf-app-shell:not(#_z) .sf-picker-venta .sf-picker-head, html body .sf-app-shell:not(#_z) .sf-picker-venta .sf-picker-row { grid-template-columns: 22px 32px minmax(0, 3fr) minmax(0, 1.4fr) 92px 112px; gap: 10px; }
+html body .sf-app-shell:not(#_z) .sf-picker-venta.sin-prov .sf-picker-head, html body .sf-app-shell:not(#_z) .sf-picker-venta.sin-prov .sf-picker-row { grid-template-columns: 22px 32px minmax(0, 1fr) 92px 112px; }
+html body .sf-app-shell:not(#_z) .sf-picker-venta.is-simple .sf-picker-head, html body .sf-app-shell:not(#_z) .sf-picker-venta.is-simple .sf-picker-row { grid-template-columns: 0 32px minmax(0, 3fr) minmax(0, 1.4fr) 92px 112px; }
+html body .sf-app-shell:not(#_z) .sf-picker-venta.is-simple.sin-prov .sf-picker-head, html body .sf-app-shell:not(#_z) .sf-picker-venta.is-simple.sin-prov .sf-picker-row { grid-template-columns: 0 32px minmax(0, 1fr) 92px 112px; }
+html body .sf-app-shell:not(#_z) .sf-picker-venta .sf-picker-head small { margin-left: 4px; padding: 0 6px; border-radius: 8px; background: #e9e9e9; font-size: 11px; font-weight: 400; color: var(--sfw-text-2); }
+html body .sf-app-shell:not(#_z) .sf-picker-venta button.sf-picker-row { height: 44px !important; text-align: left; }
+html body .sf-app-shell:not(#_z) .sf-picker-venta .sf-pk-foto { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; overflow: hidden; }
+html body .sf-app-shell:not(#_z) .sf-picker-venta .sf-pk-foto > * { width: 32px !important; height: 32px !important; min-width: 0 !important; }
+html body .sf-app-shell:not(#_z) .sf-picker-venta .sf-pk-foto img { width: 100%; height: 100%; object-fit: contain; }
+html body .sf-app-shell:not(#_z) .sf-picker-venta .sf-pk-prod, html body .sf-app-shell:not(#_z) .sf-picker-venta .sf-pk-prov { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+html body .sf-app-shell:not(#_z) .sf-picker-venta .sf-pk-prod > strong { font-size: 13px; font-weight: 600; color: var(--sfw-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body .sf-app-shell:not(#_z) .sf-picker-venta :is(.sf-pk-prod, .sf-pk-prov) > small { font-size: 12px; color: var(--sfw-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body .sf-app-shell:not(#_z) .sf-picker-venta .sf-pk-prov { font-size: 12px; color: var(--sfw-text-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+html body .sf-app-shell:not(#_z) .sf-picker-venta .sf-pk-stock { text-align: right; font-size: 12px; color: var(--sfw-text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+html body .sf-app-shell:not(#_z) .sf-picker-venta .sf-pk-stock.is-out { color: #c42b1c; }
+html body .sf-app-shell:not(#_z) .sf-picker-venta .sf-picker-price { text-align: right; white-space: nowrap; font-size: 13px !important; font-weight: 600; color: var(--sfw-text) !important; }

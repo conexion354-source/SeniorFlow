@@ -2362,6 +2362,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-333',
+    fecha: '2026-12-29',
+    titulo: 'Buscar en inventario: ventana compacta como la de pedidos',
+    cambios: [
+      'La ventana «Buscar en inventario» de Ventas, Presupuestos y Remito R ya no ocupa toda la pantalla con los costados vacíos: es una ventana de tamaño justo, igual a la de agregar productos en Pedidos.',
+      'Cada producto ocupa un solo renglón con foto chica, nombre (código, marca y categoría abajo), proveedor con su costo (solo administradores), stock y precio. Entran casi el doble por pantalla.',
+      'El stock se muestra como texto: gris si hay y rojo si dice «Sin stock». Abajo se ve cuántos elegiste, con «Quitar selección», «Cancelar» y «Agregar N productos». Enter agrega lo elegido.'
+    ]
+  },
+  {
     version: '2026.12.22-332',
     fecha: '2026-12-29',
     titulo: 'Botones de PDF e impresión sin repetir',
@@ -49466,7 +49476,7 @@ function obtenerCategoriaProducto(producto) {
           });
           return (
         <Modal
-          titulo="Buscar en Inventario"
+          titulo="Buscar en inventario"
           onClose={() => {
             setProductosStockSeleccionados([]);
             if (seleccionDesdeRemitoR) {
@@ -49480,87 +49490,80 @@ function obtenerCategoriaProducto(producto) {
               setModalActivo('nuevo_presupuesto');
             }
           }}
-          customWidth="max-w-7xl"
-          fullScreen
+          customWidth="max-w-[1100px]"
         >
-          <div className="sf-inventory-selector sf-isel h-full min-h-0 flex flex-col">
-            <div className="sf-trk-search sf-isel-search">
-              <Search size={15} />
-              <input type="text" placeholder="Buscar por nombre, código, marca o proveedor" autoFocus value={busquedaStockModal || ''} onChange={(e) => setBusquedaStockModal(e.target.value)} />
-              {(busquedaStockModal || '').trim() && <button type="button" className="sf-trk-clear" onClick={() => setBusquedaStockModal('')} aria-label="Limpiar búsqueda"><X size={14} /></button>}
+          {(() => {
+            const cerrarBusqueda = () => {
+              setProductosStockSeleccionados([]);
+              if (seleccionDesdeRemitoR) {
+                setItemIdRemitoRParaStock('');
+                setModalActivo('remito_r');
+              } else if (seleccionDesdePuntoVenta) {
+                setItemIdPuntoVentaParaStock('');
+                setModalActivo('punto_venta');
+              } else {
+                setItemIndexParaStock(null);
+                setModalActivo('nuevo_presupuesto');
+              }
+            };
+            const agregarElegidos = () => (seleccionDesdePuntoVenta ? agregarProductosSeleccionadosAPuntoVenta() : agregarProductosSeleccionadosAPresupuesto());
+            const cantidadElegidos = productosStockSeleccionados.length;
+            return (
+          <div className={`sf-picker sf-picker-venta ${seleccionMultipleActiva ? 'sf-picker-multi' : 'is-simple'} ${esAdminActual ? '' : 'sin-prov'}`}>
+            <div className="sf-picker-search">
+              <Search size={16} />
+              <input
+                type="text"
+                placeholder="Buscar por nombre, código, marca o proveedor"
+                autoFocus
+                value={busquedaStockModal || ''}
+                onChange={(e) => setBusquedaStockModal(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && seleccionMultipleActiva && cantidadElegidos) { e.preventDefault(); agregarElegidos(); } }}
+              />
             </div>
-            <div className="sf-isel-panel flex-1 min-h-0 flex flex-col">
-              <div className="sf-isel-head">
-                <h3>Inventario</h3>
-                <span className="sf-pvw-count">{productosFiltrados.length}</span>
-                {seleccionMultipleActiva && <span className="sf-bud-hint">{productosStockSeleccionados.length} seleccionado(s)</span>}
+            <div className="sf-picker-list">
+              <div className="sf-picker-head">
+                <span aria-hidden="true" />
+                <span aria-hidden="true" />
+                <span>Producto <small>{productosFiltrados.length}</small></span>
+                {esAdminActual && <span>Proveedor</span>}
+                <span style={{ textAlign: 'right' }}>Stock</span>
+                <span style={{ textAlign: 'right' }}>Precio</span>
               </div>
-              <div className="sf-isel-list sf-inventory-selector-list flex-1 min-h-0 overflow-auto">
-                {productosFiltrados.length === 0 ? (
-                  <div className="sf-bq-empty"><Search size={26} /><p>No se encontraron productos.</p></div>
-                ) : (
-                  productosFiltrados.slice(0, 300).map((p) => {
-                    const mejorProveedor = esAdminActual ? obtenerMejorProveedorProducto(p) : null;
-                    const seleccionado = seleccionMultipleActiva && productosStockSeleccionados.includes(p.id);
-                    const stockNumero = Number(p.cantidad);
-                    return (
-                      <div
-                        key={p.id}
-                        onClick={() => (seleccionMultipleActiva ? toggleProductoSeleccionStock(p.id) : seleccionarProductoParaStock(p))}
-                        className={`sf-isel-row sf-inventory-selector-row ${seleccionado ? 'is-selected' : ''} ${seleccionMultipleActiva ? 'has-check' : ''}`}
-                      >
-                        {seleccionMultipleActiva && (
-                          <input type="checkbox" checked={productosStockSeleccionados.includes(p.id)} onChange={() => toggleProductoSeleccionStock(p.id)} onClick={(e) => e.stopPropagation()} aria-label="Seleccionar producto" />
-                        )}
-                        <ImagenProductoPreview imagen={p.imagen} logoMarca={p.logoMarca} alt={p.descripcion || 'Producto'} placeholder="package" />
-                        <div className="sf-isel-info">
-                          <strong title={p.descripcion}>{p.descripcion}</strong>
-                          <small>Cód. {p.codigo || '-'}{p.marca ? ` · ${p.marca}` : ''}{p.categoria ? ` · ${p.categoria}` : ''}</small>
-                          {mejorProveedor && <small className="sf-isel-prov">Proveedor: {mejorProveedor.proveedor} · {formatearDinero(mejorProveedor.costoPesos || 0)}</small>}
-                        </div>
-                        <span className={`sf-pvw-stock ${stockNumero <= 0 ? 'is-out' : ''}`}>{stockNumero <= 0 ? 'Sin stock' : `Stock ${p.cantidad} ${p.unidad || ''}`}</span>
-                        <strong className="sf-isel-price">{formatearDinero(obtenerPrecioVentaProductoActualizado(p))}</strong>
-                      </div>
-                    );
-                  })
-                )}
-                {productosFiltrados.length > 300 && <p className="sf-cmb-more">Mostrando 300 de {productosFiltrados.length}. Refiná la búsqueda para ver el resto.</p>}
-              </div>
+              {productosFiltrados.length === 0 && <p className="sf-picker-empty">No se encontraron productos.</p>}
+              {productosFiltrados.slice(0, 300).map((p) => {
+                const mejorProveedor = esAdminActual ? obtenerMejorProveedorProducto(p) : null;
+                const elegido = seleccionMultipleActiva && productosStockSeleccionados.includes(p.id);
+                const stockNumero = Number(p.cantidad);
+                const sub = [p.codigo ? `Cód. ${p.codigo}` : '', p.marca, p.categoria].filter(Boolean).join(' · ');
+                return (
+                  <button
+                    type="button"
+                    key={p.id}
+                    aria-pressed={seleccionMultipleActiva ? elegido : undefined}
+                    onClick={() => (seleccionMultipleActiva ? toggleProductoSeleccionStock(p.id) : seleccionarProductoParaStock(p))}
+                    className={`sf-picker-row ${elegido ? 'is-elegido' : ''}`}
+                  >
+                    {seleccionMultipleActiva ? <input type="checkbox" tabIndex={-1} readOnly checked={elegido} aria-label={`Elegir ${p.descripcion || ''}`} /> : <span aria-hidden="true" />}
+                    <span className="sf-pk-foto"><ImagenProductoPreview imagen={p.imagen} logoMarca={p.logoMarca} alt={p.descripcion || 'Producto'} placeholder="package" /></span>
+                    <span className="sf-pk-prod"><strong title={p.descripcion}>{p.descripcion}</strong>{sub && <small title={sub}>{sub}</small>}</span>
+                    {esAdminActual && <span className="sf-pk-prov" title={mejorProveedor ? `${mejorProveedor.proveedor} · ${formatearDinero(mejorProveedor.costoPesos || 0)}` : ''}>{mejorProveedor ? <>{mejorProveedor.proveedor || 'Proveedor'}<small>{formatearDinero(mejorProveedor.costoPesos || 0)}</small></> : 'Sin proveedor'}</span>}
+                    <span className={`sf-pk-stock ${stockNumero <= 0 ? 'is-out' : ''}`}>{stockNumero <= 0 ? 'Sin stock' : `${formatearCantidad(stockNumero)} ${p.unidad || 'unid'}`}</span>
+                    <span className="sf-picker-price">{formatearDinero(obtenerPrecioVentaProductoActualizado(p))}</span>
+                  </button>
+                );
+              })}
+              {productosFiltrados.length > 300 && <p className="sf-cmb-more">Mostrando 300 de {productosFiltrados.length}. Refiná la búsqueda para ver el resto.</p>}
             </div>
-            <div className="sf-isel-foot">
-              {seleccionMultipleActiva && <span className="sf-isel-count">{productosStockSeleccionados.length} producto(s) seleccionado(s)</span>}
-              <span className="sf-pvw-spacer" />
-              <button
-                type="button"
-                className="sf-bud-btn"
-                onClick={() => {
-                  setProductosStockSeleccionados([]);
-                  if (seleccionDesdeRemitoR) {
-                    setItemIdRemitoRParaStock('');
-                    setModalActivo('remito_r');
-                  } else if (seleccionDesdePuntoVenta) {
-                    setItemIdPuntoVentaParaStock('');
-                    setModalActivo('punto_venta');
-                  } else {
-                    setItemIndexParaStock(null);
-                    setModalActivo('nuevo_presupuesto');
-                  }
-                }}
-              >
-                Cancelar búsqueda
-              </button>
-              {seleccionMultipleActiva && (
-                <button
-                  type="button"
-                  className="sf-bud-new"
-                  onClick={() => (seleccionDesdePuntoVenta ? agregarProductosSeleccionadosAPuntoVenta() : agregarProductosSeleccionadosAPresupuesto())}
-                  disabled={!productosStockSeleccionados.length}
-                >
-                  Agregar seleccionados ({productosStockSeleccionados.length})
-                </button>
-              )}
+            <div className="sf-picker-pie">
+              {seleccionMultipleActiva ? <span><b>{cantidadElegidos}</b> {cantidadElegidos === 1 ? 'producto elegido' : 'productos elegidos'}</span> : <span>Tocá un producto para elegirlo.</span>}
+              {seleccionMultipleActiva && cantidadElegidos > 0 && <button type="button" className="sf-bud-btn" onClick={() => setProductosStockSeleccionados([])}>Quitar selección</button>}
+              <button type="button" className="sf-bud-btn" onClick={cerrarBusqueda}>Cancelar</button>
+              {seleccionMultipleActiva && <button type="button" className="sf-bud-new" disabled={!cantidadElegidos} onClick={agregarElegidos}>{cantidadElegidos > 1 ? `Agregar ${cantidadElegidos} productos` : 'Agregar'}</button>}
             </div>
           </div>
+            );
+          })()}
         </Modal>
           );
         })()
