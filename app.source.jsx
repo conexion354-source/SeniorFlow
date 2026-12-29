@@ -2362,6 +2362,17 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-330',
+    fecha: '2026-12-29',
+    titulo: 'Todo el sistema con el estilo de Windows 11',
+    cambios: [
+      'Ventanas de confirmación (eliminar, borrar, continuar) con el formato de Windows 11: título, texto y los dos botones del mismo ancho abajo. Se quitaron los íconos y los recuadros de colores, y el borrado de un movimiento de caja usa la misma ventana que el resto.',
+      'Más de 80 botones que quedaban con el diseño viejo (redondeados, en mayúsculas, verdes, violetas, naranjas o con sombra) pasan al botón de Windows 11. En cada ventana queda un solo botón principal azul: en la vista previa de comprobantes «Imprimir» es el principal y «PDF» el secundario.',
+      'Caja: Ingreso, Gasto, Retiro, Corregir y Cerrar caja con títulos simples, monto sin colores fuertes, sin emojis en la forma de pago y el resumen de cierre en una lista limpia.',
+      'Pedidos: los filtros «Sin recibir» y «Este mes» y las tarjetas de resumen quedan iguales a las del resto del sistema. También se corrigieron los botones rápidos del cobro y las etiquetas en mayúsculas de Nuevo vendedor.'
+    ]
+  },
+  {
     version: '2026.12.22-329',
     fecha: '2026-12-29',
     titulo: 'Inventario: el logo de la marca ya no tapa la foto',
@@ -7559,7 +7570,7 @@ const AyudaCampo = ({ texto }) => {
   const [abierto, setAbierto] = useState(false);
   return (
     <span className="relative inline-flex align-middle ml-1">
-      <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setAbierto((actual) => !actual); }} className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-500 hover:bg-blue-50 hover:text-blue-600" aria-label="Mostrar ayuda">
+      <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setAbierto((actual) => !actual); }} className="sf-ayuda-btn" aria-label="Mostrar ayuda">
         <Info size={11} />
       </button>
       {abierto && <span className="absolute z-[140] left-5 top-0 w-64 rounded-lg border border-blue-100 bg-white p-2 text-[11px] font-bold leading-relaxed text-slate-600 shadow-xl">{texto}</span>}
@@ -7574,7 +7585,7 @@ const SelectorChequesModal = ({ abierto, onClose, busqueda, setBusqueda, cheques
       <p className="text-xs font-black uppercase tracking-wider text-violet-700">{cheques.length} cheque(s) disponible(s)</p>
       {cheques.length === 0 ? <div className="rounded-xl border border-dashed border-violet-200 bg-violet-50 p-5 text-center text-sm font-bold text-slate-500">No hay cheques que coincidan con la búsqueda.</div> : <div className="space-y-2">{cheques.slice(0, 12).map((cheque) => <label key={`selector-pago-prov-cheque-${cheque.id}`} className="flex items-start gap-2 rounded-xl border border-violet-100 bg-white p-3 cursor-pointer hover:bg-violet-50"><input type="checkbox" checked={seleccionados.includes(cheque.id)} onChange={(e) => onToggle(cheque, e.target.checked)} className="mt-0.5 h-4 w-4 rounded border-violet-300 text-violet-600" /><span className="text-xs font-bold leading-relaxed text-slate-700">{cheque.clienteNombre} · {cheque.numeroCheque ? `N° ${cheque.numeroCheque}` : 'Sin número'} · {formatearDinero(cheque.monto)} · cobra {cheque.fechaCobro ? formatearFecha(`${cheque.fechaCobro}T12:00:00`) : 'sin fecha'}</span></label>)}</div>}
       {cheques.length > 12 && <p className="text-[11px] font-bold text-violet-700">Hay más resultados. Refiná la búsqueda para encontrar un cheque específico.</p>}
-      <div className="flex justify-end pt-1"><button type="button" onClick={onClose} className="rounded-xl bg-violet-600 px-5 py-2.5 text-xs font-black uppercase tracking-wider text-white hover:bg-violet-700">Listo</button></div>
+      <div className="flex justify-end pt-1"><button type="button" onClick={onClose} className="sf-bud-new">Listo</button></div>
     </div>
   </Modal>
 ) : null;
@@ -7707,7 +7718,7 @@ const ModuloVendedores = ({ vendedores = [], retiros = [], movimientos = [], not
             id: mov.id,
             fecha: mov.fecha,
             comprobanteTexto,
-            comprobante: onVerVenta ? <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); onVerVenta(mov); }} className="inline-flex max-w-full items-center gap-1 whitespace-nowrap text-left font-black text-blue-700 hover:text-blue-900 hover:underline" title="Previsualizar e imprimir comprobante"><Eye size={13} className="shrink-0" /><span className="whitespace-nowrap">{comprobanteTexto}</span></button> : <span className="whitespace-nowrap">{comprobanteTexto}</span>,
+            comprobante: onVerVenta ? <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); onVerVenta(mov); }} className="sf-w-link" title="Previsualizar e imprimir comprobante"><Eye size={13} className="shrink-0" /><span className="whitespace-nowrap">{comprobanteTexto}</span></button> : <span className="whitespace-nowrap">{comprobanteTexto}</span>,
             movimiento: mov,
             cliente: textoSeguroTrim(mov?.detallesPago?.cliente, '-'),
             totalVenta,
@@ -8377,14 +8388,14 @@ class AppErrorBoundary extends React.Component {
                   <button
                     type="button"
                     onClick={() => window.location.reload()}
-                    className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-5 rounded-xl"
+                    className="sf-bud-new"
                   >
                     Recargar sistema
                   </button>
                   <button
                     type="button"
                     onClick={recargarSistemaSinCache}
-                    className="bg-white hover:bg-slate-50 text-slate-700 font-bold py-3 px-5 rounded-xl border border-slate-200"
+                    className="sf-bud-btn"
                   >
                     Recargar sin caché
                   </button>
@@ -16896,7 +16907,7 @@ function AppInterna() {
     const elegidas = operacionesVariaciones.filter((g) => limpiezaVariaciones.claves.includes(g.clave));
     const ids = elegidas.flatMap((g) => g.ids);
     if (!ids.length) return;
-    const acepta = await confirmarSistema(`Se ${ids.length === 1 ? 'va a borrar 1 registro' : `van a borrar ${ids.length} registros`} de Variación de precio. No se puede deshacer.\n\nLos costos y los precios de los productos no cambian.`, { tipo: 'warning', titulo: 'Limpiar variaciones', textoAceptar: 'Sí, borrar', textoCancelar: 'Cancelar' });
+    const acepta = await confirmarSistema(`Se ${ids.length === 1 ? 'va a borrar 1 registro' : `van a borrar ${ids.length} registros`} de Variación de precio. No se puede deshacer.\n\nLos costos y los precios de los productos no cambian.`, { tipo: 'warning', titulo: 'Limpiar variaciones', textoAceptar: 'Borrar', textoCancelar: 'Cancelar' });
     if (!acepta) return;
     setLimpiezaVariaciones((prev) => (prev ? { ...prev, ocupado: true } : prev));
     const fallos = await grabarPorTandas(ids.map((id) => ({ item: { id }, ops: [{ tipo: 'delete', ref: doc(db, 'variaciones_precios', id) }] })), { porTanda: 400 });
@@ -24717,7 +24728,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     const confirmar = await confirmarSistema(mensaje, {
       tipo: 'danger',
       titulo: 'Eliminar cliente',
-      textoAceptar: 'Sí, eliminar'
+      textoAceptar: 'Eliminar'
     });
     if (!confirmar) return;
 
@@ -26321,7 +26332,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       {
         tipo: 'warning',
         titulo: 'Eliminar actualización',
-        textoAceptar: 'Sí, eliminar'
+        textoAceptar: 'Eliminar'
       }
     );
     if (!confirmar) return;
@@ -26479,7 +26490,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     const confirmar = await confirmarSistema('¿Eliminar este usuario? Solo se eliminará su acceso. Los clientes, ventas, configuración, alias y demás datos del negocio no se modificarán.', {
       tipo: 'danger',
       titulo: 'Eliminar usuario',
-      textoAceptar: 'Sí, eliminar'
+      textoAceptar: 'Eliminar'
     });
     if (!confirmar) return;
     await deleteDoc(doc(db, 'usuarios', id));
@@ -27382,7 +27393,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       || comboMostrarLogoMarca !== true
     );
     if (hayCambios) {
-      const confirmar = await confirmarSistema('Se descartará el combo en edición. ¿Deseas continuar?', {
+      const confirmar = await confirmarSistema('Se descartará el combo en edición. ¿Continuar?', {
         tipo: 'warning',
         titulo: 'Cancelar combo',
         textoAceptar: 'Sí, cancelar'
@@ -27584,10 +27595,10 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
 
   const eliminarCombo = async (comboId) => {
     if (!comboId || !usuarioTieneRolAdministrador(usuarioActual)) return;
-    const confirmar = await confirmarSistema('¿Seguro que deseas eliminar este combo guardado?', {
+    const confirmar = await confirmarSistema('¿Eliminar este combo guardado?', {
       tipo: 'danger',
       titulo: 'Eliminar combo',
-      textoAceptar: 'Sí, eliminar'
+      textoAceptar: 'Eliminar'
     });
     if (!confirmar) return;
     try {
@@ -31405,10 +31416,10 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
   };
 
   const eliminarProducto = async (id) => {
-    const confirmar = await confirmarSistema('¿Seguro que deseas eliminar este producto del inventario?', {
+    const confirmar = await confirmarSistema('¿Eliminar este producto del inventario? No se puede deshacer.', {
       tipo: 'danger',
       titulo: 'Eliminar producto',
-      textoAceptar: 'Sí, eliminar'
+      textoAceptar: 'Eliminar'
     });
     if (!confirmar) return;
     await deleteDoc(doc(db, 'productos', id));
@@ -31510,7 +31521,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     const afectados = productos.filter((p) => normalizarTaxonomia(p.categoria) === categoriaNorm);
     if (!afectados.length) return;
 
-    const confirmar = await confirmarSistema(`Se quitará la categoría "${categoria}" de ${afectados.length} producto(s). ¿Deseas continuar?`, {
+    const confirmar = await confirmarSistema(`Se quitará la categoría "${categoria}" de ${afectados.length} producto(s). ¿Continuar?`, {
       tipo: 'warning',
       titulo: 'Quitar categoría',
       textoAceptar: 'Sí, quitar'
@@ -31594,7 +31605,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     const afectados = productos.filter((p) => normalizarTaxonomia(p.marca) === marcaNorm);
     if (!afectados.length) return;
 
-    const confirmar = await confirmarSistema(`Se quitará la marca "${marca}" de ${afectados.length} producto(s). ¿Deseas continuar?`, {
+    const confirmar = await confirmarSistema(`Se quitará la marca "${marca}" de ${afectados.length} producto(s). ¿Continuar?`, {
       tipo: 'warning',
       titulo: 'Quitar marca',
       textoAceptar: 'Sí, quitar'
@@ -34591,7 +34602,7 @@ function obtenerCategoriaProducto(producto) {
       || Boolean(parseNumeroPresupuesto(formPresupuesto.fletePorcentaje))
     );
     if (hayCambios) {
-      const confirmar = await confirmarSistema('Se descartará el presupuesto en curso. ¿Deseas continuar?', {
+      const confirmar = await confirmarSistema('Se descartará el presupuesto en curso. ¿Continuar?', {
         tipo: 'warning',
         titulo: 'Cancelar presupuesto',
         textoAceptar: 'Sí, cancelar'
@@ -34697,7 +34708,7 @@ function obtenerCategoriaProducto(producto) {
     const confirmar = await confirmarSistema(`Se elimina el presupuesto ${obtenerNumeroPresupuestoTexto(actual)} de ${textoSeguroTrim(actual?.clienteNombre, 'sin cliente')}.${aviso} No se puede deshacer.`, {
       tipo: 'danger',
       titulo: 'Eliminar presupuesto',
-      textoAceptar: 'Sí, eliminar'
+      textoAceptar: 'Eliminar'
     });
     if (!confirmar) return;
     try {
@@ -39606,7 +39617,7 @@ function obtenerCategoriaProducto(producto) {
           {(formData.detallesPago.adjuntos || []).map((adj, index) => (
             <div key={`adj-cheque-${index}`} data-sf-fila="" className="flex items-center justify-between gap-2 rounded-lg border border-blue-100 bg-white px-2 py-1.5">
               <span className="truncate text-[11px] font-bold text-slate-700">{adj?.nombre || 'Foto cheque'}</span>
-              <button type="button" data-sf-acciones="" onClick={() => quitarAdjuntoChequeFormData(index)} className="text-[10px] font-black uppercase text-red-600">Quitar</button>
+              <button type="button" data-sf-acciones="" onClick={() => quitarAdjuntoChequeFormData(index)} className="sf-w-link is-peligro">Quitar</button>
             </div>
           ))}
         </div>
@@ -39660,7 +39671,7 @@ function obtenerCategoriaProducto(producto) {
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="mt-5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-sm uppercase tracking-wider shadow-sm"
+          className="sf-bud-new mt-5"
         >
           Reintentar conexión
         </button>
@@ -39721,7 +39732,7 @@ function obtenerCategoriaProducto(producto) {
               <button
                 type="button"
                 onClick={() => setOmitirEsperaDatos(true)}
-                className="mt-5 text-[11px] font-black uppercase tracking-wider text-slate-400 hover:text-slate-600 underline"
+                className="sf-w-link mt-5"
               >
                 Entrar igual
               </button>
@@ -39959,9 +39970,9 @@ function obtenerCategoriaProducto(producto) {
             <label><input type="checkbox" checked={Boolean(presupuestoAImprimir.soloPreciosPorItem)} onChange={(e) => setPresupuestoAImprimir((prev) => ({ ...prev, soloPreciosPorItem: e.target.checked }))} />Solo precios, sin cantidades ni total</label>
           </div>
           <div className="fixed top-4 right-4 flex gap-2 print:hidden z-50">
-            <button onClick={imprimirReporte} className="bg-orange-600 hover:bg-orange-700 text-white font-bold px-6 py-3 rounded-full shadow-lg flex items-center gap-2"><Printer size={20}/> Imprimir</button>
-            <button onClick={descargarPdfVistaImpresion} disabled={descargandoPdfVistaImpresion} className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white font-bold px-6 py-3 rounded-full shadow-lg flex items-center gap-2"><Download size={20}/>{descargandoPdfVistaImpresion ? 'Generando...' : 'Descargar PDF'}</button>
-            <button onClick={() => { const retorno = retornoPrevisualizadorPresupuesto; setModalActivo(retorno || null); setRetornoPrevisualizadorPresupuesto(''); setPresupuestoAImprimir(null); setIncluirImagenesPdf(false); setIncluirLogoMarcaPresupuestoPdf(true); setSoloPreciosPorItemPresupuestoPdf(false); }} className="bg-white text-gray-800 border border-gray-300 hover:bg-gray-100 p-3 rounded-full shadow-lg" title={retornoPrevisualizadorPresupuesto ? 'Volver al punto de venta' : 'Cerrar'}><X size={24}/></button>
+            <button onClick={imprimirReporte} className="sf-bud-new"><Printer size={20}/> Imprimir</button>
+            <button onClick={descargarPdfVistaImpresion} disabled={descargandoPdfVistaImpresion} className="sf-bud-btn"><Download size={20}/>{descargandoPdfVistaImpresion ? 'Generando...' : 'Descargar PDF'}</button>
+            <button onClick={() => { const retorno = retornoPrevisualizadorPresupuesto; setModalActivo(retorno || null); setRetornoPrevisualizadorPresupuesto(''); setPresupuestoAImprimir(null); setIncluirImagenesPdf(false); setIncluirLogoMarcaPresupuestoPdf(true); setSoloPreciosPorItemPresupuestoPdf(false); }} className="sf-bud-btn" title={retornoPrevisualizadorPresupuesto ? 'Volver al punto de venta' : 'Cerrar'}><X size={24}/></button>
           </div>
 
           <div className="print-modal-pages w-full max-w-[210mm] space-y-6 print:space-y-0">
@@ -40324,7 +40335,7 @@ function obtenerCategoriaProducto(producto) {
                     type="button"
                     onClick={() => ejecutarConCarga('Generando el recibo…', () => descargarReciboCobro(movimientoRecibo))}
                     disabled={descargandoPdfVistaImpresion}
-                    className="sf-receipt-preview-pdf-button h-10 px-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all hover:-translate-y-0.5 text-[11px] font-black uppercase tracking-wide"
+                    className="sf-bud-new sf-receipt-preview-pdf-button"
                     title={descargandoPdfVistaImpresion ? 'Generando PDF' : 'Descargar PDF'}
                     aria-label={descargandoPdfVistaImpresion ? 'Generando PDF' : 'Descargar PDF'}
                   >
@@ -40335,7 +40346,7 @@ function obtenerCategoriaProducto(producto) {
                     type="button"
                     onClick={() => capturarPantallaReciboCobro(movimientoRecibo)}
                     disabled={descargandoImagenReciboCobro}
-                    className="w-10 h-10 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl flex items-center justify-center shadow-sm transition-all hover:-translate-y-0.5"
+                    className="sf-bud-btn"
                     title={descargandoImagenReciboCobro ? 'Capturando comprobante' : 'Descargar comprobante'}
                     aria-label={descargandoImagenReciboCobro ? 'Capturando comprobante' : 'Descargar comprobante'}
                   >
@@ -40798,7 +40809,7 @@ function obtenerCategoriaProducto(producto) {
           </div>
         </div>
         <div className="sf-mobile-nav gap-1 overflow-x-auto border-t border-slate-100 px-3 py-2">
-          {opcionesNavegacion.filter((opcion) => opcion.visible).slice(0, 8).map(({ vista: vistaOpcion, etiqueta, Icono }) => <button key={`mobile-${vistaOpcion}`} onClick={() => setVista(vistaOpcion)} className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-[10px] font-black ${vista === vistaOpcion ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}><Icono size={13} />{etiqueta}</button>)}
+          {opcionesNavegacion.filter((opcion) => opcion.visible).slice(0, 8).map(({ vista: vistaOpcion, etiqueta, Icono }) => <button key={`mobile-${vistaOpcion}`} onClick={() => setVista(vistaOpcion)} className={`sf-bud-btn shrink-0${vista === vistaOpcion ? ' is-on' : ''}`}><Icono size={13} />{etiqueta}</button>)}
         </div>
       </header>
 
@@ -41051,7 +41062,7 @@ function obtenerCategoriaProducto(producto) {
                     <td className="sf-r">{formatearDinero(cierre.efectivoEsperado || 0)}</td>
                     <td className="sf-r">{formatearDinero(cierre.efectivoCierre || 0)}</td>
                     <td className={`sf-r ${Number(cierre.diferencia || 0) === 0 ? 'sf-ok' : 'sf-bad'}`}>{formatearDinero(cierre.diferencia || 0)}</td>
-                    <td className="sf-r"><button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfHistorialCaja(cierre))} className="inline-flex items-center justify-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1.5 text-[10px] font-black uppercase text-blue-700 hover:bg-blue-100"><Download size={13} /> PDF detalle</button></td>
+                    <td className="sf-r"><button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfHistorialCaja(cierre))} className="sf-bud-btn"><Download size={13} /> PDF detalle</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -42572,10 +42583,10 @@ function obtenerCategoriaProducto(producto) {
                 </div>
               </div>
               <div className="w-full lg:w-auto flex flex-col sm:flex-row gap-2">
-                <button type="button" onClick={abrirModalCompraDirecta} className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-black py-1.5 px-2.5 rounded-lg shadow-sm transition-all active:scale-95 text-[10px] uppercase tracking-wide flex items-center justify-center gap-1.5">
+                <button type="button" onClick={abrirModalCompraDirecta} className="sf-bud-new is-ancho">
                   <Plus size={16} /> Cargar compra
                 </button>
-                <button type="button" onClick={abrirModalNuevaCompra} className="w-full sm:w-auto bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 font-black py-1.5 px-2.5 rounded-lg shadow-sm transition-all active:scale-95 text-[10px] uppercase tracking-wide flex items-center justify-center gap-1.5">
+                <button type="button" onClick={abrirModalNuevaCompra} className="sf-bud-btn is-ancho">
                   <FileSpreadsheet size={16} /> Nuevo pedido
                 </button>
               </div>
@@ -42604,17 +42615,17 @@ function obtenerCategoriaProducto(producto) {
                 <input type="date" value={filtroFechaHastaPedidosCompra} onChange={(e) => setFiltroFechaHastaPedidosCompra(e.target.value)} className="w-full px-2.5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500" /></label>
               </div>
               <div className="md:col-span-2 flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => setFiltroEstadoPedidosCompra('sin_recibir')} className={`px-3 py-1 rounded-full border text-[11px] font-black uppercase tracking-wider ${filtroEstadoPedidosCompra === 'sin_recibir' ? 'bg-amber-100 border-amber-300 text-amber-800' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}>Sin recibir</button>
+                <button type="button" onClick={() => setFiltroEstadoPedidosCompra('sin_recibir')} className={`sf-bud-btn${filtroEstadoPedidosCompra === 'sin_recibir' ? ' is-on' : ''}`}>Sin recibir</button>
                 <button type="button" onClick={() => {
                   const hoy = new Date();
                   setFiltroFechaDesdePedidosCompra(obtenerFechaInputLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 1)));
                   setFiltroFechaHastaPedidosCompra(obtenerFechaInputLocal(hoy));
-                }} className="px-3 py-1 rounded-full border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 text-[11px] font-black uppercase tracking-wider">Este mes</button>
+                }} className="sf-bud-btn">Este mes</button>
                 {(busquedaPedidosCompra || filtroProveedorPedidosCompra || filtroEstadoPedidosCompra !== 'todos' || filtroFechaDesdePedidosCompra || filtroFechaHastaPedidosCompra) && (
                   <button type="button" onClick={() => {
                     setBusquedaPedidosCompra(''); setFiltroProveedorPedidosCompra(''); setFiltroEstadoPedidosCompra('todos');
                     setFiltroFechaDesdePedidosCompra(''); setFiltroFechaHastaPedidosCompra('');
-                  }} className="px-3 py-1 rounded-full border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 text-[11px] font-black uppercase tracking-wider">Limpiar filtros</button>
+                  }} className="sf-bud-btn is-peligro">Limpiar filtros</button>
                 )}
               </div>
             </div>
@@ -42765,7 +42776,7 @@ function obtenerCategoriaProducto(producto) {
 	                      key={`periodo-sugerencia-${opcion.key}`}
 	                      type="button"
 	                      onClick={() => setPeriodoSugerencias(opcion.key)}
-	                      className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${periodoSugerencias === opcion.key ? 'bg-white text-amber-700 shadow-sm' : 'text-amber-800 hover:bg-white/70'}`}
+	                      className={`sf-bud-btn${periodoSugerencias === opcion.key ? ' is-on' : ''}`}
 	                    >
 	                      {opcion.label}
 	                    </button>
@@ -42775,14 +42786,14 @@ function obtenerCategoriaProducto(producto) {
 	                  type="button"
 	                  onClick={abrirPedidoCompraDesdeSugerencias}
 	                  disabled={!sugerenciasProductosVendidos.length}
-	                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5"
+	                  className="sf-bud-new"
 	                >
 	                  <FileSpreadsheet size={15} /> Realizar pedido
 	                </button>
 	                <button
 	                  type="button"
 	                  onClick={limpiarRankingSugerencias}
-	                  className="px-4 py-2 rounded-xl border border-red-200 bg-white hover:bg-red-50 text-red-700 text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5"
+	                  className="sf-bud-btn is-peligro"
 	                >
 	                  <Trash2 size={15} /> Limpiar ranking
 	                </button>
@@ -42790,7 +42801,7 @@ function obtenerCategoriaProducto(producto) {
 	                  <button
 	                    type="button"
 	                    onClick={restaurarRankingSugerencias}
-	                    className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5"
+	                    className="sf-bud-btn"
 	                  >
 	                    <History size={15} /> Ver historial
 	                  </button>
@@ -42835,7 +42846,7 @@ function obtenerCategoriaProducto(producto) {
 	                    type="button"
 	                    onClick={() => setSeleccionSugerenciasPedido({})}
 	                    disabled={!sugerenciasProductosVendidos.length}
-	                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 text-[10px] font-black uppercase tracking-wider"
+	                    className="sf-bud-btn"
 	                  >
 	                    Tildar todo
 	                  </button>
@@ -42843,7 +42854,7 @@ function obtenerCategoriaProducto(producto) {
 	                    type="button"
 	                    onClick={() => setSeleccionSugerenciasPedido(Object.fromEntries(sugerenciasProductosVendidos.map((fila) => [fila.id, false])))}
 	                    disabled={!sugerenciasProductosVendidos.length}
-	                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 text-[10px] font-black uppercase tracking-wider"
+	                    className="sf-bud-btn"
 	                  >
 	                    Quitar todo
 	                  </button>
@@ -46015,8 +46026,8 @@ function obtenerCategoriaProducto(producto) {
           onClose={() => setDetalleReporteActivo(null)}
           footer={(
             <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2">
-              <button type="button" onClick={() => setDetalleReporteActivo(null)} className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-black uppercase tracking-wider text-slate-700 hover:bg-slate-50">Cerrar</button>
-              <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfDetalleReporte())} className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-xs font-black uppercase tracking-wider text-white hover:bg-slate-700"><Download size={16} /> Descargar detalle en PDF</button>
+              <button type="button" onClick={() => setDetalleReporteActivo(null)} className="sf-bud-btn">Cerrar</button>
+              <button type="button" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfDetalleReporte())} className="sf-bud-new"><Download size={16} /> Descargar detalle en PDF</button>
             </div>
           )}
         >
@@ -46167,7 +46178,7 @@ function obtenerCategoriaProducto(producto) {
             <button
               type="button"
               onClick={() => { setAvisoArchivoVisible(false); exportarArchivoClientesInventario({ soloCambios: true }); }}
-              className="flex-1 rounded-xl bg-slate-800 px-3 py-2 text-[11px] font-black uppercase tracking-wider text-white hover:bg-slate-900"
+              className="sf-bud-new is-flex1"
             >
               Guardar ahora
             </button>
@@ -46177,7 +46188,7 @@ function obtenerCategoriaProducto(producto) {
                 guardarConfiguracionArchivo({ avisoPospuesto: obtenerFechaInputLocal() });
                 setAvisoArchivoVisible(false);
               }}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-[11px] font-black uppercase tracking-wider text-slate-600 hover:bg-slate-50"
+              className="sf-bud-btn"
             >
               Hoy no
             </button>
@@ -46199,7 +46210,7 @@ function obtenerCategoriaProducto(producto) {
                 setVista('clientes');
                 setSeccionCuentasCorrientes('recordatorios');
               }}
-              className="flex-1 rounded-xl bg-slate-800 px-3 py-2 text-[11px] font-black uppercase tracking-wider text-white hover:bg-slate-900"
+              className="sf-bud-new is-flex1"
             >
               Ver la lista
             </button>
@@ -46209,7 +46220,7 @@ function obtenerCategoriaProducto(producto) {
                 guardarLocalRecordatorios({ avisoPospuesto: obtenerFechaInputLocal() });
                 setAvisoRecordatoriosVisible(false);
               }}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-[11px] font-black uppercase tracking-wider text-slate-600 hover:bg-slate-50"
+              className="sf-bud-btn"
             >
               Hoy no
             </button>
@@ -46244,7 +46255,7 @@ function obtenerCategoriaProducto(producto) {
                 cerrarVistasDeExportacion();
                 setExportacionArchivo(null);
               }}
-              className="mt-4 w-full rounded-xl border border-slate-300 bg-white px-4 py-2 text-[11px] font-black uppercase tracking-wider text-slate-600 hover:bg-slate-50"
+              className="sf-bud-btn mt-4 is-ancho"
             >
               Cancelar
             </button>
@@ -46541,8 +46552,8 @@ function obtenerCategoriaProducto(producto) {
             <div><label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1">Porcentaje sobre la ganancia</label><div className="relative"><input inputMode="decimal" value={formAsignacionVendedor.porcentaje} onChange={(event) => setFormAsignacionVendedor((prev) => ({ ...prev, porcentaje: event.target.value.replace(/[^0-9.,]/g, '') }))} placeholder="Ej.: 5" required className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 pr-10 text-right text-lg font-black outline-none focus:ring-2 focus:ring-teal-500" /><span className="absolute right-3 top-1/2 -translate-y-1/2 font-black text-slate-500">%</span></div></div>
             {itemsVentaAsignacion.map((item, indice) => obtenerCostoHistoricoComisionVendedor(item) === null && <div key={`costo-comision-${item.id || indice}`} className="rounded-xl border border-amber-200 bg-amber-50 p-3"><label className="block text-[11px] font-black text-amber-900 mb-1">Revisar costo unitario histórico · {item.descripcion || item.codigo || `Ítem ${indice + 1}`}</label><input inputMode="decimal" value={formAsignacionVendedor.costosManuales?.[indice] ?? ''} onChange={(event) => setFormAsignacionVendedor((prev) => ({ ...prev, costosManuales: { ...prev.costosManuales, [indice]: event.target.value.replace(/[^0-9.,]/g, '') } }))} placeholder="Ingresá el costo de la fecha de venta" className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-bold" /><p className="mt-1 text-[10px] text-amber-800">No se usará el costo actual del producto.</p></div>)}
             <div className="rounded-xl border border-teal-200 bg-teal-50 p-3 space-y-2"><div className="flex items-center justify-between gap-3"><span className="text-xs font-black uppercase text-teal-700">Comisión sobre ganancia de {formatearDinero(vistaComisionAsignacion.totalGanancia)}</span><strong className="text-lg text-teal-800">{formatearDinero(vistaComisionAsignacion.totalComision)}</strong></div><p className="text-[11px] font-bold text-teal-700">El precio y el total que paga el cliente no cambian.{vistaComisionAsignacion.itemsSinCosto ? ` Faltan ${vistaComisionAsignacion.itemsSinCosto} costo(s) por revisar.` : ''}</p></div>
-            {vendedores.length === 0 && <button type="button" onClick={() => { setVentaAsignarVendedor(null); setVista('vendedores'); }} className="w-full rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs font-black text-blue-700">Primero cargá un vendedor</button>}
-            <div className="flex flex-col sm:flex-row gap-2">{ventaAsignarVendedor?.detallesPago?.vendedorId && <button type="button" disabled={guardandoAsignacionVendedor} onClick={quitarAsignacionVendedorVenta} className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-black text-red-700">Quitar asignación</button>}<button type="button" disabled={guardandoAsignacionVendedor} onClick={() => setVentaAsignarVendedor(null)} className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-black text-slate-700">Cancelar</button><button type="submit" disabled={guardandoAsignacionVendedor || !vendedores.length} className="flex-1 rounded-xl bg-teal-600 px-4 py-3 text-xs font-black text-white disabled:bg-teal-300">{guardandoAsignacionVendedor ? 'Guardando...' : 'Guardar asignación'}</button></div>
+            {vendedores.length === 0 && <button type="button" onClick={() => { setVentaAsignarVendedor(null); setVista('vendedores'); }} className="sf-bud-btn is-ancho">Primero cargá un vendedor</button>}
+            <div className="flex flex-col sm:flex-row gap-2">{ventaAsignarVendedor?.detallesPago?.vendedorId && <button type="button" disabled={guardandoAsignacionVendedor} onClick={quitarAsignacionVendedorVenta} className="sf-bud-btn is-peligro">Quitar asignación</button>}<button type="button" disabled={guardandoAsignacionVendedor} onClick={() => setVentaAsignarVendedor(null)} className="sf-bud-btn">Cancelar</button><button type="submit" disabled={guardandoAsignacionVendedor || !vendedores.length} className="sf-bud-new is-flex1">{guardandoAsignacionVendedor ? 'Guardando...' : 'Guardar asignación'}</button></div>
           </form>
         </Modal>
       )}
@@ -46676,7 +46687,7 @@ function obtenerCategoriaProducto(producto) {
             {/* cheques */}
             {['cheque', 'echeq'].includes(formPagoProveedor.metodoPago || '') && (
               <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-3 space-y-2">
-                <div className="flex flex-col items-center gap-2 text-center"><p className="text-[10px] font-black uppercase tracking-wider text-violet-800">Cheques recibidos para entregar <AyudaCampo texto="Seleccioná cheques vigentes de clientes. Al guardar el pago quedarán vinculados con el proveedor y dejarán de aparecer disponibles." /></p><button type="button" disabled={!chequesDisponiblesParaPagoProveedor.length} onClick={() => { setBusquedaChequesPagoProveedor(''); setSelectorChequesPagoAbierto(true); }} className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-2 text-[10px] font-black uppercase tracking-wider text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:bg-violet-300"><Search size={14} /> Elegir cheques</button></div>
+                <div className="flex flex-col items-center gap-2 text-center"><p className="text-[10px] font-black uppercase tracking-wider text-violet-800">Cheques recibidos para entregar <AyudaCampo texto="Seleccioná cheques vigentes de clientes. Al guardar el pago quedarán vinculados con el proveedor y dejarán de aparecer disponibles." /></p><button type="button" disabled={!chequesDisponiblesParaPagoProveedor.length} onClick={() => { setBusquedaChequesPagoProveedor(''); setSelectorChequesPagoAbierto(true); }} className="sf-bud-new shrink-0"><Search size={14} /> Elegir cheques</button></div>
                 <p className="text-[11px] font-black text-violet-800">{formPagoProveedor.chequesRecibidosIds?.length ? `${formPagoProveedor.chequesRecibidosIds.length} cheque(s) seleccionado(s)` : 'Ningún cheque seleccionado'}</p>
               </div>
             )}
@@ -46829,8 +46840,8 @@ function obtenerCategoriaProducto(producto) {
                     <div className="flex items-center justify-between gap-3 border-b border-emerald-100 px-3 py-2">
                       <p className="text-[10px] font-black uppercase tracking-wider text-slate-600">Comprobantes pendientes</p>
                       <div className="flex items-center gap-3">
-                        <button type="button" onClick={() => { setSobrantePagoProveedorDetectado(0); setConfirmarSaldoFavorPagoProveedor(false); setFormPagoProveedor((prev) => ({ ...prev, pedidoCompraIds: cargosPendientesPagoProveedor.map((cargo) => cargo.pedidoId) })); }} className="text-[10px] font-black uppercase text-emerald-700">Seleccionar todos</button>
-                        <button type="button" onClick={() => { setSobrantePagoProveedorDetectado(0); setConfirmarSaldoFavorPagoProveedor(false); setFormPagoProveedor((prev) => ({ ...prev, pedidoCompraIds: [] })); }} className="text-[10px] font-black uppercase text-slate-500">Limpiar</button>
+                        <button type="button" onClick={() => { setSobrantePagoProveedorDetectado(0); setConfirmarSaldoFavorPagoProveedor(false); setFormPagoProveedor((prev) => ({ ...prev, pedidoCompraIds: cargosPendientesPagoProveedor.map((cargo) => cargo.pedidoId) })); }} className="sf-w-link">Seleccionar todos</button>
+                        <button type="button" onClick={() => { setSobrantePagoProveedorDetectado(0); setConfirmarSaldoFavorPagoProveedor(false); setFormPagoProveedor((prev) => ({ ...prev, pedidoCompraIds: [] })); }} className="sf-w-link">Limpiar</button>
                       </div>
                     </div>
                     <div className="max-h-60 overflow-y-auto divide-y divide-emerald-100">
@@ -46862,7 +46873,7 @@ function obtenerCategoriaProducto(producto) {
                     <div className={`rounded-xl border p-3 ${confirmarSaldoFavorPagoProveedor ? 'border-emerald-300 bg-emerald-50' : 'border-amber-300 bg-amber-50'}`}>
                       <p className={`text-xs font-black ${confirmarSaldoFavorPagoProveedor ? 'text-emerald-900' : 'text-amber-900'}`}>Quedan {formatearDinero(resumenAplicacionPagoProveedor.restanteAplicable)} por aplicar.</p>
                       <p className={`mt-1 text-[10px] font-bold ${confirmarSaldoFavorPagoProveedor ? 'text-emerald-800' : 'text-amber-800'}`}>{confirmarSaldoFavorPagoProveedor ? 'Ese importe se registrará como saldo a favor del proveedor.' : 'Marcá otro comprobante para seguir descontando este importe, o dejalo como saldo a favor.'}</p>
-                      {!confirmarSaldoFavorPagoProveedor && <button type="button" onClick={() => setConfirmarSaldoFavorPagoProveedor(true)} className="mt-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-[10px] font-black uppercase text-amber-800 hover:bg-amber-100">Dejar resto como saldo a favor</button>}
+                      {!confirmarSaldoFavorPagoProveedor && <button type="button" onClick={() => setConfirmarSaldoFavorPagoProveedor(true)} className="sf-bud-btn mt-2">Dejar resto como saldo a favor</button>}
                     </div>
                   )}
                   <p className="text-[10px] font-bold text-emerald-700">Los comprobantes se pagan en el mismo orden en que los vas marcando.</p>
@@ -46924,13 +46935,13 @@ function obtenerCategoriaProducto(producto) {
               )}
             </div>
             <div className="flex items-center gap-2 pt-1">
-              <button type="submit" className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-xl text-xs font-black uppercase tracking-wider">
+              <button type="submit" className="sf-bud-new is-flex1">
                 {marcaAEditar ? 'Guardar cambios' : 'Guardar marca'}
               </button>
               <button
                 type="button"
                 onClick={() => { setMarcaAEditar(null); setFormMarca(FORM_MARCA_VACIO); setModalActivo(null); }}
-                className="px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-gray-700 text-xs font-black uppercase tracking-wider hover:bg-gray-50"
+                className="sf-bud-btn"
               >
                 Cancelar
               </button>
@@ -46949,7 +46960,7 @@ function obtenerCategoriaProducto(producto) {
             <button
               type="button"
               onClick={() => { setModalActivo(null); abrirFormularioCliente(null); }}
-              className="w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-3 px-4 rounded-xl text-sm uppercase tracking-wider transition-all active:scale-[0.99] flex items-center justify-center gap-2"
+              className="sf-bud-new is-ancho"
             >
               <Plus size={16} /> Nuevo cliente
             </button>
@@ -46957,7 +46968,7 @@ function obtenerCategoriaProducto(producto) {
               type="button"
               disabled={!puedeCargarCuentaHistorica}
               onClick={() => { setModalActivo(null); abrirCargaCuentaCliente(); }}
-              className="w-full bg-amber-100 border border-amber-200 text-amber-800 hover:bg-amber-200 disabled:bg-gray-100 disabled:text-gray-400 disabled:border-gray-200 disabled:cursor-not-allowed font-bold py-3 px-4 rounded-xl text-sm uppercase tracking-wider transition-all active:scale-[0.99] flex items-center justify-center gap-2"
+              className="sf-bud-btn is-ancho"
             >
               <History size={16} /> Cargar cuenta histórica
             </button>
@@ -47740,9 +47751,9 @@ function obtenerCategoriaProducto(producto) {
       {modalActivo === 'imprimir_catalogo' && catalogoAImprimir && (
         <div className="print-modal-root fixed inset-0 bg-gray-100 z-50 overflow-y-auto flex justify-center py-10 print:p-0 print:bg-white custom-scrollbar">
           <div className="fixed top-4 right-4 flex gap-2 print:hidden z-50">
-            <button onClick={imprimirReporte} className="bg-orange-600 hover:bg-orange-700 text-white font-bold px-6 py-3 rounded-full shadow-lg flex items-center gap-2"><Printer size={20}/> Imprimir</button>
-            <button onClick={descargarPdfVistaImpresion} disabled={descargandoPdfVistaImpresion} className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white font-bold px-6 py-3 rounded-full shadow-lg flex items-center gap-2"><Download size={20}/>{descargandoPdfVistaImpresion ? 'Generando...' : 'Descargar PDF'}</button>
-            <button onClick={() => { setModalActivo(null); setCatalogoAImprimir(null); }} className="bg-white text-gray-800 border border-gray-300 hover:bg-gray-100 p-3 rounded-full shadow-lg"><X size={24}/></button>
+            <button onClick={imprimirReporte} className="sf-bud-new"><Printer size={20}/> Imprimir</button>
+            <button onClick={descargarPdfVistaImpresion} disabled={descargandoPdfVistaImpresion} className="sf-bud-btn"><Download size={20}/>{descargandoPdfVistaImpresion ? 'Generando...' : 'Descargar PDF'}</button>
+            <button onClick={() => { setModalActivo(null); setCatalogoAImprimir(null); }} className="sf-bud-btn"><X size={24}/></button>
           </div>
 
           <div className="print-modal-pages w-full max-w-[210mm] space-y-6 print:space-y-0">
@@ -47834,9 +47845,9 @@ function obtenerCategoriaProducto(producto) {
             <label><input type="checkbox" checked={comboAImprimir.mostrarLogoMarca !== false} onChange={(e) => setComboAImprimir((prev) => ({ ...prev, mostrarLogoMarca: e.target.checked }))} />Logo de marca</label>
           </div>
           <div className="fixed top-4 right-4 flex gap-2 print:hidden z-50">
-            <button onClick={imprimirReporte} className="bg-orange-600 hover:bg-orange-700 text-white font-bold px-6 py-3 rounded-full shadow-lg flex items-center gap-2"><Printer size={20}/> Imprimir</button>
-            <button onClick={descargarPdfVistaImpresion} disabled={descargandoPdfVistaImpresion} className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white font-bold px-6 py-3 rounded-full shadow-lg flex items-center gap-2"><Download size={20}/>{descargandoPdfVistaImpresion ? 'Generando...' : 'Descargar PDF'}</button>
-            <button onClick={() => { setModalActivo(null); setComboAImprimir(null); }} className="bg-white text-gray-800 border border-gray-300 hover:bg-gray-100 p-3 rounded-full shadow-lg"><X size={24}/></button>
+            <button onClick={imprimirReporte} className="sf-bud-new"><Printer size={20}/> Imprimir</button>
+            <button onClick={descargarPdfVistaImpresion} disabled={descargandoPdfVistaImpresion} className="sf-bud-btn"><Download size={20}/>{descargandoPdfVistaImpresion ? 'Generando...' : 'Descargar PDF'}</button>
+            <button onClick={() => { setModalActivo(null); setComboAImprimir(null); }} className="sf-bud-btn"><X size={24}/></button>
           </div>
 
           <style>{PDF_COMBO_CSS}</style>
@@ -47917,7 +47928,7 @@ function obtenerCategoriaProducto(producto) {
                   <button
                     type="button"
                     onClick={instalarAccesoStockRapido}
-                    className="shrink-0 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-white border border-cyan-200 text-cyan-800 hover:bg-cyan-100 text-xs font-black uppercase tracking-wider"
+                    className="sf-bud-btn shrink-0"
                   >
                     <Download size={15} />
                     Instalar acceso
@@ -48112,7 +48123,7 @@ function obtenerCategoriaProducto(producto) {
                     setProductoComparador(null);
                     setComparadorContextoPedidoCompra(false);
                   }}
-                  className="shrink-0 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider"
+                  className="sf-bud-new shrink-0"
                 >
                   Agregar mejor precio
                 </button>
@@ -48728,7 +48739,7 @@ function obtenerCategoriaProducto(producto) {
               <button type="button" onClick={cerrarPdfPreview} className="px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-600 font-bold text-[12px] hover:bg-slate-50">
                 Cancelar
               </button>
-              <button type="button" onClick={confirmarDescargaPdfPreview} className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-black text-white font-black text-[12px] uppercase tracking-wider">
+              <button type="button" onClick={confirmarDescargaPdfPreview} className="sf-bud-new">
                 Descargar PDF
               </button>
             </div>
@@ -48831,7 +48842,7 @@ function obtenerCategoriaProducto(producto) {
                     <p className="text-sm font-black uppercase tracking-wider text-fuchsia-900">Producto compuesto</p>
                     <p className="text-[11px] font-bold text-fuchsia-700">Elegí los productos del inventario y sus cantidades. El precio se actualiza solo.</p>
                   </div>
-                  <button type="button" onClick={() => setFormProducto((prev) => ({ ...prev, esProductoCompuesto: false, componentesCompuesto: [], manoObraCompuesto: '' }))} className="text-[10px] font-black uppercase text-fuchsia-700 hover:text-fuchsia-900">Quitar modo compuesto</button>
+                  <button type="button" onClick={() => setFormProducto((prev) => ({ ...prev, esProductoCompuesto: false, componentesCompuesto: [], manoObraCompuesto: '' }))} className="sf-w-link">Quitar modo compuesto</button>
                 </div>
                 <div className="relative">
                   <div className="relative">
@@ -49577,7 +49588,7 @@ function obtenerCategoriaProducto(producto) {
                   <button
                     type="button"
                     onClick={restaurarCantidadesAnalizadorCosto}
-                    className="h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 font-black text-[11px] uppercase tracking-wider px-3 transition-colors"
+                    className="sf-bud-btn"
                   >
                     Restaurar cantidades
                   </button>
@@ -49682,7 +49693,7 @@ function obtenerCategoriaProducto(producto) {
               <button
                 type="button"
                 onClick={() => setModalActivo('opciones_presupuesto')}
-                className="h-10 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 font-black text-[12px] uppercase tracking-wider px-4 transition-colors"
+                className="sf-bud-btn"
               >
                 Volver
               </button>
@@ -49899,19 +49910,19 @@ function obtenerCategoriaProducto(producto) {
       {hojaPresupuesto}
 
       {(modalActivo === 'venta' || modalActivo === 'gasto' || modalActivo === 'ingreso_extra' || modalActivo === 'retiro_caja') && (
-        <Modal titulo={modalActivo === 'venta' ? 'Registrar Venta (Ingreso)' : (modalActivo === 'gasto' ? 'Registrar Gasto (Egreso)' : (modalActivo === 'retiro_caja' ? 'Retiro de Efectivo (Solo afecta caja física)' : 'Otro Ingreso'))} onClose={() => setModalActivo(null)}>
+        <Modal titulo={modalActivo === 'venta' ? 'Registrar venta' : (modalActivo === 'gasto' ? 'Registrar gasto' : (modalActivo === 'retiro_caja' ? 'Retiro de efectivo' : 'Otro ingreso'))} onClose={() => setModalActivo(null)}>
           <form onSubmit={(e) => registrarMovimiento(e, modalActivo)} noValidate className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wider">Monto de la Operación</label>
+              <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wider">Monto</label>
               <div className="relative">
-                <span className={`absolute left-4 top-1/2 -translate-y-1/2 font-black text-xl ${modalActivo === 'venta' ? 'text-green-500' : (modalActivo === 'ingreso_extra' ? 'text-teal-500' : (modalActivo === 'retiro_caja' ? 'text-orange-500' : 'text-red-500'))}`}>$</span>
-                <input type="number" step="0.01" min="0.01" required value={formData.monto} onChange={(e) => setFormData({...formData, monto: e.target.value})} className={`w-full pl-10 pr-4 py-3 border-2 rounded-xl focus:ring-0 outline-none text-3xl font-black tracking-tight ${modalActivo === 'venta' ? 'bg-green-50/50 border-green-200 text-green-700 focus:border-green-600' : (modalActivo === 'ingreso_extra' ? 'bg-teal-50/50 border-teal-200 text-teal-700 focus:border-teal-600' : (modalActivo === 'retiro_caja' ? 'bg-orange-50/50 border-orange-200 text-orange-700 focus:border-orange-600' : 'bg-red-50/50 border-red-200 text-red-700 focus:border-red-600'))}`} autoFocus/>
+                <span className="sf-caja-monto-signo">$</span>
+                <input type="number" step="0.01" min="0.01" required value={formData.monto} onChange={(e) => setFormData({...formData, monto: e.target.value})} className="sf-caja-monto" autoFocus/>
               </div>
-              <div className={`text-[10px] font-bold mt-1 uppercase ${modalActivo === 'venta' ? 'text-green-700' : (modalActivo === 'ingreso_extra' ? 'text-teal-700' : (modalActivo === 'retiro_caja' ? 'text-orange-700' : 'text-red-700'))}`}>{numeroALetras(parseFloat(formData.monto) || 0)}</div>
+              <div className="sf-caja-monto-letras">{numeroALetras(parseFloat(formData.monto) || 0)}</div>
             </div>
             
             <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wider">Descripción / Detalle</label>
+              <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wider">Detalle</label>
               <input
                 type="text"
                 required
@@ -49934,7 +49945,7 @@ function obtenerCategoriaProducto(producto) {
                         key={`btn-desc-venta-${opcion}`}
                         type="button"
                         onClick={() => setFormData((prev) => ({ ...prev, descripcion: opcion }))}
-                        className={`px-3 py-1.5 rounded-lg border text-[11px] font-black uppercase tracking-wider transition-colors ${formData.descripcion === opcion ? 'bg-green-100 border-green-300 text-green-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}
+                        className={`sf-bud-btn${formData.descripcion === opcion ? ' is-on' : ''}`}
                       >
                         {opcion}
                       </button>
@@ -49944,14 +49955,14 @@ function obtenerCategoriaProducto(producto) {
               )}
             </div>
             {modalActivo === 'gasto' && (
-              <label className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 cursor-pointer">
+              <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={formData.impactaCajaReportes !== false}
                   onChange={(e) => setFormData((prev) => ({ ...prev, impactaCajaReportes: e.target.checked }))}
-                  className="mt-0.5 h-4 w-4 rounded border-amber-300 text-amber-600"
+                  className="mt-0.5 h-4 w-4"
                 />
-                <span className="text-[10px] font-black uppercase tracking-wider text-amber-800">
+                <span className="text-xs text-gray-700">
                   Impacta en caja <AyudaCampo texto="Desmarcá si el gasto se pagó desde otro fondo. Siempre quedará incluido en los reportes, pero no modificará la caja diaria." />
                 </span>
               </label>
@@ -49968,7 +49979,7 @@ function obtenerCategoriaProducto(producto) {
             )}
             
             <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wider">Forma de Pago</label>
+              <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wider">Forma de pago</label>
               {modalActivo !== 'retiro_caja' ? (
                 <SelectSF
                   value={formData.metodoPago}
@@ -50005,10 +50016,10 @@ function obtenerCategoriaProducto(producto) {
                   }}
                   className="w-full px-4 py-2.5 bg-white border border-gray-200 rounded-xl focus:ring-2 focus:border-blue-600 outline-none font-bold text-sm text-gray-800 shadow-sm cursor-pointer hover:bg-gray-50"
                 >
-                  <option value="efectivo">💵 Efectivo</option><option value="transferencia">🏦 Transferencia</option><option value="tarjeta">💳 Tarjeta</option><option value="cheque">📝 Cheque</option><option value="cuenta_corriente">📓 Cuenta Corriente (Fiado)</option>
+                  <option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option><option value="tarjeta">Tarjeta</option><option value="cheque">Cheque</option><option value="cuenta_corriente">Cuenta corriente</option>
                 </SelectSF>
               ) : (
-                <p className="font-bold text-gray-700 bg-gray-100 p-3 rounded-xl border border-gray-200">💵 Retiro exclusivo de EFECTIVO</p>
+                <p className="sf-caja-nota">Solo efectivo: sale de la caja física.</p>
               )}
             </div>
             
@@ -50039,7 +50050,7 @@ function obtenerCategoriaProducto(producto) {
                               <button
                                 type="button"
                                 onClick={activarNuevoClienteCuentaCorriente}
-                                className="bg-purple-600 hover:bg-purple-700 text-white px-3 rounded-lg flex items-center justify-center shadow-sm transition-colors"
+                                className="sf-bud-new"
                                 title="Agregar cliente nuevo"
                               >
                                 <Plus size={16} />
@@ -50080,7 +50091,7 @@ function obtenerCategoriaProducto(producto) {
                             <button
                               type="button"
                               onClick={volverBusquedaClienteCuentaCorriente}
-                              className="text-[10px] font-bold uppercase tracking-wider text-purple-700 border border-purple-200 bg-white px-2.5 py-1 rounded-md hover:bg-purple-100 transition-colors"
+                              className="sf-bud-btn"
                             >
                               Usar cliente existente
                             </button>
@@ -50115,7 +50126,7 @@ function obtenerCategoriaProducto(producto) {
       )}
 
       {modalActivo === 'editar_movimiento' && movimientoAEditar && (
-        <Modal titulo="Corrección de Movimiento" onClose={() => { setModalActivo(null); setMovimientoAEditar(null); }}>
+        <Modal titulo="Corregir movimiento" onClose={() => { setModalActivo(null); setMovimientoAEditar(null); }}>
           <form onSubmit={guardarEdicionMovimiento} className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1 uppercase">Monto</label>
@@ -50189,25 +50200,23 @@ function obtenerCategoriaProducto(producto) {
       )}
 
       {modalActivo === 'cerrar' && (
-        <Modal titulo="Resumen de Turno" onClose={() => setModalActivo(null)}>
+        <Modal titulo="Cerrar caja" onClose={() => setModalActivo(null)}>
           <form onSubmit={cerrarCaja} className="space-y-4">
-            <div className="bg-gray-50 p-4 rounded-2xl border border-gray-200 space-y-2">
-              <div className="flex justify-between items-center"><span className="text-gray-600 font-bold text-xs uppercase">Fondo Inicial Billetes:</span><span className="font-black text-gray-900 text-sm">{formatearDinero(caja.efectivoInicial)}</span></div>
-              <div className="flex justify-between items-center"><span className="text-gray-600 font-bold text-xs uppercase">Ingresos EFECTIVO (+):</span><span className="font-black text-green-600 text-sm">+{formatearDinero(totales.ingresosEfectivo)}</span></div>
-              <div className="flex justify-between items-center"><span className="text-gray-600 font-bold text-xs uppercase">Egresos EFECTIVO (-):</span><span className="font-black text-red-600 text-sm">-{formatearDinero(totales.egresosEfectivo)}</span></div>
-              <div className="flex justify-between items-center"><span className="text-gray-600 font-bold text-xs uppercase">Retiros EFECTIVO (-):</span><span className="font-black text-orange-600 text-sm">-{formatearDinero(totales.retirosEfectivo)}</span></div>
-              <div className="border-t border-gray-200 pt-2 mt-2 flex justify-between items-center"><span className="font-black text-gray-800 text-xs uppercase">Efectivo Esperado:</span><span className="text-xl font-black text-blue-600">{formatearDinero(saldoActual)}</span></div>
+            <div className="sf-caja-resumen">
+              <div><span>Fondo inicial</span><b>{formatearDinero(caja.efectivoInicial)}</b></div>
+              <div><span>Ingresos en efectivo</span><b>+{formatearDinero(totales.ingresosEfectivo)}</b></div>
+              <div><span>Egresos en efectivo</span><b>-{formatearDinero(totales.egresosEfectivo)}</b></div>
+              <div><span>Retiros en efectivo</span><b>-{formatearDinero(totales.retirosEfectivo)}</b></div>
+              <div className="is-total"><span>Efectivo esperado</span><b>{formatearDinero(saldoActual)}</b></div>
             </div>
             <div>
-              <label className="block text-xs font-bold text-gray-800 mb-1 uppercase">Recuento de Billetes Real</label>
-              <div className="relative"><span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 font-black text-xl">$</span><input type="number" step="0.01" required value={montoCierreReal} onChange={(e) => setMontoCierreReal(e.target.value)} className="w-full pl-10 pr-4 py-3 bg-white border-2 border-gray-300 rounded-xl text-2xl font-black outline-none focus:border-blue-600" placeholder="0.00" /></div>
+              <label className="block text-xs font-bold text-gray-800 mb-1">Efectivo contado</label>
+              <div className="relative"><span className="sf-caja-monto-signo">$</span><input type="number" step="0.01" required value={montoCierreReal} onChange={(e) => setMontoCierreReal(e.target.value)} className="sf-caja-monto" placeholder="0,00" /></div>
             </div>
             {montoCierreReal !== '' && (
-              <div className={`p-3 rounded-xl flex items-center gap-3 border ${parseFloat(montoCierreReal) === saldoActual ? 'bg-green-50 border-green-200 text-green-800' : 'bg-red-50 border-red-200 text-red-800'}`}>
-                <AlertCircle size={20} className="shrink-0" />
-                <div>
-                  {parseFloat(montoCierreReal) === saldoActual ? <p className="font-black text-sm">¡CIERRE PERFECTO!</p> : <><p className="font-black text-sm">DIFERENCIA: {formatearDinero(Math.abs(parseFloat(montoCierreReal) - saldoActual))}</p></>}
-                </div>
+              <div className={`sf-caja-diferencia ${parseFloat(montoCierreReal) === saldoActual ? 'is-ok' : 'is-mal'}`}>
+                {parseFloat(montoCierreReal) === saldoActual ? <CheckCircle size={16} className="shrink-0" /> : <AlertCircle size={16} className="shrink-0" />}
+                <span>{parseFloat(montoCierreReal) === saldoActual ? 'Coincide con lo esperado.' : `Diferencia: ${formatearDinero(Math.abs(parseFloat(montoCierreReal) - saldoActual))}`}</span>
               </div>
             )}
             <PieVentanaSF onCancelar={() => setModalActivo(null)}>
@@ -50304,7 +50313,7 @@ function obtenerCategoriaProducto(producto) {
                   <span>DNI / CUIT / CUIL</span>
                   <div style={{ display: 'flex', gap: 6 }}>
                     <input type="text" style={{ flex: 1, minWidth: 0 }} value={formCliente.documento} onChange={(e) => actualizarFormCliente({ documento: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); buscarClienteEnPadron(); } }} placeholder="DNI o CUIT" />
-                    <button type="button" onClick={buscarClienteEnPadron} disabled={padronCliente.buscando} title="Completar nombre, dirección y condición fiscal desde el padrón de ARCA" className="shrink-0 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-xs font-black whitespace-nowrap">
+                    <button type="button" onClick={buscarClienteEnPadron} disabled={padronCliente.buscando} title="Completar nombre, dirección y condición fiscal desde el padrón de ARCA" className="sf-bud-new shrink-0">
                       {padronCliente.buscando ? 'Buscando…' : 'Buscar en ARCA'}
                     </button>
                   </div>
@@ -50723,7 +50732,7 @@ function obtenerCategoriaProducto(producto) {
                   </button>
                 ))}
               </div>
-              <button type="button" onClick={() => setSelectorOrientacionPdfCuenta(null)} className="mt-4 w-full px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-black uppercase tracking-wider text-gray-600 hover:bg-gray-50">Cancelar</button>
+              <button type="button" onClick={() => setSelectorOrientacionPdfCuenta(null)} className="sf-bud-btn mt-4 is-ancho">Cancelar</button>
             </div>
           </div>
         );
@@ -51181,14 +51190,14 @@ function obtenerCategoriaProducto(producto) {
               <button
                 type="button"
                 onClick={imprimirImagenReciboCobro}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-xl text-[11px] font-black uppercase tracking-wide flex items-center gap-1.5 shadow-sm transition-all hover:-translate-y-0.5"
+                className="sf-bud-new"
               >
                 <Printer size={14} /> Imprimir imagen
               </button>
               <button
                 type="button"
                 onClick={() => capturarPantallaReciboCobro(vistaImagenRecibo.movimiento)}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-xl text-[11px] font-black uppercase tracking-wide flex items-center gap-1.5 shadow-sm transition-all hover:-translate-y-0.5"
+                className="sf-bud-btn"
               >
                 <Camera size={14} /> Capturar pantalla
               </button>
@@ -51250,14 +51259,14 @@ function obtenerCategoriaProducto(producto) {
                 </div>
                 <button
                   type="submit"
-                  className="h-11 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black uppercase tracking-wider transition-colors"
+                  className="sf-bud-new"
                 >
                   Aplicar
                 </button>
                 <button
                   type="button"
                   onClick={quitarTodosRecargosCliente}
-                  className="h-11 px-4 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-black uppercase tracking-wider transition-colors"
+                  className="sf-bud-btn is-peligro"
                 >
                   Quitar todos
                 </button>
@@ -51333,14 +51342,14 @@ function obtenerCategoriaProducto(producto) {
               <button
                 type="button"
                 onClick={volverBusquedaClienteCargaCuenta}
-                className={`flex-1 px-3 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${formCargaCuenta.modoCliente === 'existente' ? 'bg-white text-purple-700 shadow-sm border border-purple-200' : 'text-gray-600 hover:text-gray-800'}`}
+                className={`sf-bud-btn is-flex1${formCargaCuenta.modoCliente === 'existente' ? ' is-on' : ''}`}
               >
                 Cliente existente
               </button>
               <button
                 type="button"
                 onClick={activarNuevoClienteCargaCuenta}
-                className={`flex-1 px-3 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-colors ${formCargaCuenta.modoCliente === 'nuevo' ? 'bg-white text-purple-700 shadow-sm border border-purple-200' : 'text-gray-600 hover:text-gray-800'}`}
+                className={`sf-bud-btn is-flex1${formCargaCuenta.modoCliente === 'nuevo' ? ' is-on' : ''}`}
               >
                 Cliente nuevo
               </button>
@@ -51480,13 +51489,13 @@ function obtenerCategoriaProducto(producto) {
               <button
                 type="button"
                 onClick={() => { setModalActivo(null); setFormCargaCuenta(crearFormularioCargaCuentaVacio()); }}
-                className="w-full bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 font-bold py-2.5 rounded-xl text-xs uppercase tracking-wider transition-colors"
+                className="sf-bud-btn is-ancho"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-2.5 rounded-xl text-xs uppercase tracking-wider transition-colors"
+                className="sf-bud-new is-ancho"
               >
                 Guardar carga histórica
               </button>
@@ -51570,7 +51579,7 @@ function obtenerCategoriaProducto(producto) {
                       return (
                         <div className="sf-pvw-suggest" style={{ padding: 6, overflow: 'visible', maxHeight: 'none', boxShadow: '0 8px 24px rgba(0,0,0,.16)' }}>
                           {pareceDocumento && !padronVenta.mensaje && (
-                            <button type="button" onClick={buscarClienteVentaEnArca} className="sf-pvw-accion w-full px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-black text-left">
+                            <button type="button" onClick={buscarClienteVentaEnArca} className="sf-bud-new sf-pvw-accion is-ancho">
                               Buscar {digitos.length === 11 ? `CUIT ${formatearCuitTexto(digitos)}` : `DNI ${digitos}`} en ARCA y cargar el cliente
                             </button>
                           )}
@@ -51605,7 +51614,7 @@ function obtenerCategoriaProducto(producto) {
                               <div className="text-xs font-black text-amber-900">Para Factura A falta el CUIT de {clienteSeleccionadoPuntoVenta.nombre}</div>
                               <div className="mt-1.5 flex gap-1.5">
                                 <input type="text" inputMode="numeric" value={cuitClienteVenta.texto} onChange={(e) => setCuitClienteVenta((prev) => ({ ...prev, texto: e.target.value, mensaje: '', tipo: '' }))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); buscarCuitClienteVentaEnArca(); } }} placeholder="CUIT del cliente" className="flex-1 min-w-0 px-2 py-1.5 rounded-md border border-amber-300 bg-white text-sm font-bold" />
-                                <button type="button" onClick={buscarCuitClienteVentaEnArca} disabled={cuitClienteVenta.buscando} className="shrink-0 px-3 rounded-md bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-xs font-black">{cuitClienteVenta.buscando ? 'Buscando…' : 'Buscar en ARCA'}</button>
+                                <button type="button" onClick={buscarCuitClienteVentaEnArca} disabled={cuitClienteVenta.buscando} className="sf-bud-new shrink-0">{cuitClienteVenta.buscando ? 'Buscando…' : 'Buscar en ARCA'}</button>
                               </div>
                               <div className="mt-1 text-[11px] font-bold text-amber-800">Se guarda en la ficha el CUIT, la dirección y la condición fiscal. El nombre no se cambia.</div>
                             </div>
@@ -52375,7 +52384,7 @@ function obtenerCategoriaProducto(producto) {
                         numeroComprobanteManual: false,
                         numeroComprobante: obtenerSiguienteNumeroComprobanteVenta('remito_r', prev.idMovimiento || '')
                       }))}
-                      className="h-[38px] px-3 rounded-lg border border-emerald-200 bg-white text-emerald-700 text-[10px] font-black uppercase tracking-wider hover:bg-emerald-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="sf-bud-btn"
                     >
                       Auto
                     </button>
@@ -52540,7 +52549,7 @@ function obtenerCategoriaProducto(producto) {
                   setRemitoRPreviewHtml('');
                   setRemitoRPreviewMovimiento(null);
                 }}
-                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-black uppercase tracking-wider hover:bg-slate-50"
+                className="sf-bud-btn"
               >
                 Cerrar
               </button>
@@ -52548,7 +52557,7 @@ function obtenerCategoriaProducto(producto) {
                 type="button"
                 onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfRemitoRDesdePreview(remitoRPreviewMovimiento))}
                 disabled={descargandoPdfVistaImpresion}
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5"
+                className="sf-bud-btn"
               >
                 {descargandoPdfVistaImpresion ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />} PDF
               </button>
@@ -52559,7 +52568,7 @@ function obtenerCategoriaProducto(producto) {
                   frame?.contentWindow?.focus?.();
                   frame?.contentWindow?.print?.();
                 }}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5"
+                className="sf-bud-new"
               >
                 <Printer size={14} /> Imprimir
               </button>
@@ -52616,7 +52625,7 @@ function obtenerCategoriaProducto(producto) {
               <button
                 type="button"
                 onClick={() => setPendienteEntregaPreview(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-black uppercase tracking-wider hover:bg-slate-50"
+                className="sf-bud-btn"
               >
                 Cerrar
               </button>
@@ -52627,7 +52636,7 @@ function obtenerCategoriaProducto(producto) {
                   setPendienteEntregaPreview(null);
                   abrirRemitoRDesdePresupuesto(presupuesto, true);
                 }}
-                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black uppercase tracking-wider"
+                className="sf-bud-new"
               >
                 Terminar entrega
               </button>
@@ -52717,21 +52726,21 @@ function obtenerCategoriaProducto(producto) {
                 type="button"
                 onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfVentaDocumentoDesdePreview(ventaDocumentoSeleccionado))}
                 disabled={descargandoPdfMovimientoId === ventaDocumentoSeleccionado?.id}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5"
+                className="sf-bud-btn"
               >
                 {descargandoPdfMovimientoId === ventaDocumentoSeleccionado?.id ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />} PDF
               </button>
               <button
                 type="button"
                 onClick={imprimirPreviewVenta}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5"
+                className="sf-bud-new"
               >
                 <Printer size={14} /> Imprimir
               </button>
               <button
                 type="button"
                 onClick={cerrarPreviewVentaDocumento}
-                className="px-4 py-2 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-xl text-xs font-bold uppercase tracking-wider"
+                className="sf-bud-btn"
               >
                 Cerrar
               </button>
@@ -53078,12 +53087,12 @@ function obtenerCategoriaProducto(producto) {
               ))}
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setVistaPreviaPreciosCompra(null)} className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-black text-slate-700">Volver a la compra</button>
+              <button type="button" onClick={() => setVistaPreviaPreciosCompra(null)} className="sf-bud-btn">Volver a la compra</button>
               <button type="button" onClick={() => {
                 const productosSinActualizarPrecio = vistaPreviaPreciosCompra.filter((cambio) => !cambio.seleccionado).map((cambio) => cambio.productoId);
                 setVistaPreviaPreciosCompra(null);
                 guardarPedidoCompra({ confirmarPrecios: true, productosSinActualizarPrecio });
-              }} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-black text-white">Confirmar y registrar</button>
+              }} className="sf-bud-new">Confirmar y registrar</button>
             </div>
           </div>
         </Modal>
@@ -53104,7 +53113,7 @@ function obtenerCategoriaProducto(producto) {
                   className="w-full h-9 px-2 rounded-lg border border-emerald-200 bg-white text-sm font-bold text-right text-slate-700"
                 />
               </div>
-              <button type="button" onClick={aplicarGananciaATodosNuevosCompra} className="h-9 px-3 rounded-lg bg-emerald-600 text-white text-xs font-black whitespace-nowrap">Aplicar a todos</button>
+              <button type="button" onClick={aplicarGananciaATodosNuevosCompra} className="sf-bud-new">Aplicar a todos</button>
             </div>
             <div className="max-h-[calc(55*var(--sf-1vh,1vh))] overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
               {vistaPreviaGananciaNuevos.map((fila, index) => {
@@ -53136,21 +53145,24 @@ function obtenerCategoriaProducto(producto) {
               })}
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setVistaPreviaGananciaNuevos(null)} className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-black text-slate-700">Volver a la compra</button>
-              <button type="button" onClick={confirmarGananciaNuevosCompra} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-black text-white">Confirmar y registrar</button>
+              <button type="button" onClick={() => setVistaPreviaGananciaNuevos(null)} className="sf-bud-btn">Volver a la compra</button>
+              <button type="button" onClick={confirmarGananciaNuevosCompra} className="sf-bud-new">Confirmar y registrar</button>
             </div>
           </div>
         </Modal>
       )}
 
       {modalActivo === 'confirmar_eliminacion' && movimientoAEliminar && (
-        <Modal titulo="Eliminar Registro" onClose={() => { volverACuentaClienteSeleccionado(); setMovimientoAEliminar(null); }}>
+        <Modal titulo="Eliminar movimiento" modalVariant="sf-system-dialog sf-system-dialog-error" onClose={() => { volverACuentaClienteSeleccionado(); setMovimientoAEliminar(null); }}>
           <div className="space-y-4">
-            <div className="bg-red-50 p-4 rounded-2xl border border-red-200 text-center"><Trash2 size={32} className="text-red-500 mx-auto mb-2" /><p className="text-red-800 font-bold text-sm">¿Borrar este movimiento permanentemente?</p></div>
-            <div className="bg-white border border-gray-200 rounded-xl p-4 text-center"><p className="font-bold text-gray-600 text-sm">{movimientoAEliminar.descripcion}</p><p className="text-xl font-black mt-1 text-red-600">{formatearDinero(movimientoAEliminar.monto)}</p></div>
-            <PieVentanaSF onCancelar={() => { volverACuentaClienteSeleccionado(); setMovimientoAEliminar(null); }}>
-              <button type="button" onClick={() => ejecutarEliminacion()} className="sf-bud-new is-peligro">Sí, borrar</button>
-            </PieVentanaSF>
+            <div className="sf-system-dialog-content">
+              <p>¿Borrar este movimiento? No se puede deshacer.</p>
+              <p className="sf-dlg-detalle">{movimientoAEliminar.descripcion ? `${movimientoAEliminar.descripcion} · ` : ''}<b>{formatearDinero(movimientoAEliminar.monto)}</b></p>
+            </div>
+            <div className="sf-system-dialog-actions">
+              <button type="button" onClick={() => { volverACuentaClienteSeleccionado(); setMovimientoAEliminar(null); }} className="sf-system-dialog-cancel">Cancelar</button>
+              <button type="button" onClick={() => ejecutarEliminacion()} className="sf-system-dialog-accept is-peligro">Borrar</button>
+            </div>
           </div>
         </Modal>
       )}

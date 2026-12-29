@@ -6593,3 +6593,59 @@ html body .sf-app-shell .sf-picker-pie > span b { color: var(--sfw-text); font-s
 /* Recibo de cobro (diseño común de PDF): celdas con aire y líneas finas */
 html body .sf-app-shell .recibo-a4-sheet table th { padding: 8px 10px !important; background: #F3F4F6 !important; color: #4B5563 !important; border: 0 !important; font-size: 9.5px !important; font-weight: 600 !important; letter-spacing: .06em !important; height: auto !important; }
 html body .sf-app-shell .recibo-a4-sheet table td { padding: 8px 10px !important; border: 0 !important; border-bottom: 1px solid #E5E7EB !important; font-size: 11px !important; color: #111827 !important; height: auto !important; background: #fff !important; }
+
+/* ===== 330 · Auditoría Windows 11: diálogos, botones y ventanas ===== */
+/* Diálogo de confirmación como ContentDialog de Windows 11: sin ícono, texto alineado al título y botones del mismo ancho */
+html body .sf-app-shell:not(#_z) .sf-system-dialog .sf-modal-header-icon { display: none !important; }
+html body .sf-app-shell:not(#_z) .sf-system-dialog-content { padding: 0 0 4px 0 !important; min-height: 0 !important; }
+html body .sf-app-shell:not(#_z) .sf-system-dialog-content .sf-dlg-detalle { margin-top: 8px !important; color: var(--sfw-text-2) !important; }
+html body .sf-app-shell:not(#_z) .sf-system-dialog-actions { padding: 20px 24px !important; margin: 20px -20px 0 !important; gap: 8px !important; }
+html body .sf-app-shell:not(#_z) .sf-system-dialog-actions > button { flex: 1 1 0 !important; min-width: 0 !important; height: 32px !important; padding: 0 12px !important; border-radius: 4px !important; font-size: 14px !important; font-weight: 400 !important; text-transform: none !important; letter-spacing: 0 !important; box-shadow: none !important; }
+html body .sf-app-shell:not(#_z) .sf-system-dialog-actions > .sf-system-dialog-accept { order: -1; font-weight: 600 !important; }
+html body .sf-app-shell:not(#_z) .sf-system-dialog-accept.is-peligro { border-color: #c42b1c !important; background: #c42b1c !important; color: #fff !important; }
+html body .sf-app-shell:not(#_z) .sf-system-dialog-accept.is-peligro:hover { background: #a82315 !important; }
+
+/* Botones: variantes que reemplazan los colores sueltos */
+html body .sf-app-shell:not(#_z) button.sf-bud-new.is-peligro { background: #c42b1c !important; border-color: #c42b1c !important; color: #fff !important; }
+html body .sf-app-shell:not(#_z) button.sf-bud-new.is-peligro:hover { background: #a82315 !important; }
+html body .sf-app-shell:not(#_z) button.sf-bud-btn.is-peligro { color: #c42b1c !important; }
+html body .sf-app-shell:not(#_z) button.sf-bud-btn.is-peligro:hover { background: #fdf3f2 !important; }
+html body .sf-app-shell:not(#_z) button.sf-bud-btn.is-on { border-color: var(--sfw-accent) !important; background: var(--sfw-accent-soft) !important; color: var(--sfw-accent) !important; font-weight: 600 !important; }
+html body .sf-app-shell:not(#_z) :is(button.sf-bud-btn, button.sf-bud-new).is-ancho { width: 100% !important; flex: 1 1 100% !important; justify-content: center; }
+html body .sf-app-shell:not(#_z) :is(button.sf-bud-btn, button.sf-bud-new).is-flex1 { flex: 1 1 0 !important; width: auto !important; justify-content: center; }
+html body .sf-app-shell:not(#_z) :is(button.sf-bud-btn, button.sf-bud-new):disabled { opacity: .5; cursor: not-allowed; }
+html body .sf-app-shell:not(#_z) button.sf-w-link { display: inline-flex; align-items: center; gap: 4px; height: auto !important; padding: 0 !important; border: 0 !important; background: none !important; color: var(--sfw-accent) !important; font-size: 12px !important; font-weight: 400 !important; text-transform: none !important; letter-spacing: 0 !important; box-shadow: none !important; cursor: pointer; }
+html body .sf-app-shell:not(#_z) button.sf-w-link:hover { text-decoration: underline; }
+html body .sf-app-shell:not(#_z) button.sf-w-link.is-peligro { color: #c42b1c !important; }
+html body .sf-app-shell:not(#_z) button.sf-ayuda-btn { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 1px solid var(--sfw-border-strong); border-radius: 50%; background: #fff; color: var(--sfw-text-2); }
+html body .sf-app-shell:not(#_z) button.sf-ayuda-btn:hover { color: var(--sfw-accent); border-color: var(--sfw-accent); }
+
+/* Chips rápidos del cobro: rectángulos de 4px como el resto de los botones */
+html body .sf-app-shell:not(#_z) .sf-cb-chips > button { border-radius: 4px !important; }
+
+/* Etiquetas en mayúsculas que quedaban (Nuevo vendedor y similares) */
+html body .sf-app-shell:not(#_z) label.sf-vnd-field > span { text-transform: none !important; letter-spacing: 0 !important; font-size: 12px !important; font-weight: 400 !important; color: var(--sfw-text-2) !important; }
+
+/* Pedidos: tarjetas de resumen neutras, el color queda solo en el número */
+html body .sf-app-shell:not(#_z) .sf-ord-kpi { background: #fff !important; border: 1px solid var(--sfw-border) !important; border-radius: 8px !important; }
+html body .sf-app-shell:not(#_z) .sf-ord-kpi > span { font-weight: 400 !important; letter-spacing: 0 !important; }
+html body .sf-app-shell:not(#_z) .sf-ord-kpi > strong { font-weight: 600 !important; }
+html body .sf-app-shell:not(#_z) .sf-ord-kpi.is-warn > span, html body .sf-app-shell:not(#_z) .sf-ord-kpi.is-danger > span { color: var(--sfw-text-2) !important; }
+html body .sf-app-shell:not(#_z) .sf-ord-kpi.is-warn > strong { color: #9d5d00 !important; }
+html body .sf-app-shell:not(#_z) .sf-ord-kpi.is-danger > strong { color: #c42b1c !important; }
+
+/* Caja: monto, resumen de cierre y avisos sin colores fuertes */
+html body .sf-app-shell:not(#_z) .sf-caja-monto-signo { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 16px; color: var(--sfw-text-2); pointer-events: none; }
+html body .sf-app-shell:not(#_z) input.sf-caja-monto { width: 100% !important; height: 40px !important; padding: 0 12px 0 28px !important; border: 1px solid var(--sfw-border-strong) !important; border-bottom-color: #8a8a8a !important; border-radius: 4px !important; background: #fff !important; font-size: 20px !important; font-weight: 600 !important; color: var(--sfw-text) !important; box-shadow: none !important; outline: none !important; }
+html body .sf-app-shell:not(#_z) input.sf-caja-monto:focus { border-bottom: 2px solid var(--sfw-accent) !important; }
+html body .sf-app-shell:not(#_z) .sf-caja-monto-letras { margin-top: 4px; font-size: 12px; color: var(--sfw-text-2); }
+html body .sf-app-shell:not(#_z) .sf-caja-nota { margin: 0; padding: 8px 12px; border: 1px solid var(--sfw-border); border-radius: 4px; background: #f9f9f9; font-size: 13px; color: var(--sfw-text-2); }
+html body .sf-app-shell:not(#_z) .sf-caja-resumen { border: 1px solid var(--sfw-border); border-radius: 8px; background: #fbfbfb; }
+html body .sf-app-shell:not(#_z) .sf-caja-resumen > div { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; font-size: 13px; color: var(--sfw-text-2); }
+html body .sf-app-shell:not(#_z) .sf-caja-resumen > div + div { border-top: 1px solid var(--sfw-border); }
+html body .sf-app-shell:not(#_z) .sf-caja-resumen > div > b { font-weight: 600; color: var(--sfw-text); font-variant-numeric: tabular-nums; }
+html body .sf-app-shell:not(#_z) .sf-caja-resumen > div.is-total > span { color: var(--sfw-text); font-weight: 600; }
+html body .sf-app-shell:not(#_z) .sf-caja-resumen > div.is-total > b { font-size: 18px; color: var(--sfw-accent); }
+html body .sf-app-shell:not(#_z) .sf-caja-diferencia { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 4px; border: 1px solid; font-size: 13px; }
+html body .sf-app-shell:not(#_z) .sf-caja-diferencia.is-ok { background: #dff6dd; border-color: #b7e1b3; color: #0e700e; }
+html body .sf-app-shell:not(#_z) .sf-caja-diferencia.is-mal { background: #fde7e9; border-color: #f4c3c7; color: #b3261e; }
