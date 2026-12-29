@@ -6577,3 +6577,16 @@ html body .sf-app-shell .sf-fac-grid .sf-fac-razon { grid-column: 1 / -1; }
 @media (min-width: 1001px) {
   html body .sf-app-shell .sf-pvw-head:has(> .sf-pvw-razon) { grid-template-columns: minmax(0, 2fr) 150px minmax(150px, .8fr) minmax(170px, .9fr) 130px; }
 }
+/* Modificación masiva: opción de dos botones a todo el ancho, y tabla de textos (descripción) con campo ancho */
+html body .sf-app-shell .sf-mmc2-campo > .sf-fac-seg { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+html body .sf-app-shell .sf-mmc2-campo > .sf-fac-seg > button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html body .sf-app-shell .sf-mmc2-tabla.is-texto tr { display: grid; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--sfw-border); }
+html body .sf-app-shell .sf-mmc2-tabla.is-texto td { padding: 0 !important; width: auto !important; }
+html body .sf-app-shell .sf-mmc2-tabla.is-texto td input { width: 100%; text-align: left; }
+/* Selector de productos del pedido o la compra: se tildan varios y se agregan juntos */
+html body .sf-app-shell .sf-picker-multi .sf-picker-head, html body .sf-app-shell .sf-picker-multi .sf-picker-row { grid-template-columns: 22px minmax(0, 2.6fr) minmax(0, .9fr) minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, .9fr); }
+html body .sf-app-shell .sf-picker-multi .sf-picker-row > input[type="checkbox"] { width: 16px; height: 16px; margin: 0; pointer-events: none; accent-color: var(--sfw-accent); }
+html body .sf-app-shell .sf-picker-multi button.sf-picker-row.is-elegido { background: rgba(var(--sfw-accent-rgb), .10) !important; }
+html body .sf-app-shell .sf-picker-pie { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+html body .sf-app-shell .sf-picker-pie > span { margin-right: auto; font-size: 14px; color: var(--sfw-text-2); }
+html body .sf-app-shell .sf-picker-pie > span b { color: var(--sfw-text); font-size: 16px; }

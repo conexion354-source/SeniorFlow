@@ -2224,6 +2224,23 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-327',
+    fecha: '2026-12-29',
+    titulo: 'Agregar varios productos al pedido y Modificación masiva más clara',
+    cambios: [
+      'Pedidos y compras: al tocar «Agregar» se pueden tildar varios productos (también buscando de a uno) y se agregan todos juntos con «Agregar N productos».',
+      'Multiplicar artículos: se elige «Proveedores de la copia»: «Los mismos del original» (sin campos de proveedor) u «Otro proveedor». Antes se podía tildar copiar los proveedores y elegir otro a la vez.',
+      'Nueva opción «Editar una por una» para la descripción, en Reemplazar datos y en las copias de Multiplicar: cada producto con su descripción para cambiar la palabra que quieras.',
+      'Reemplazar una palabra ahora permite dejar «Reemplazar por» vacío para borrarla, y no deja espacios dobles.',
+      'Reemplazar datos y Multiplicar usan el mismo editor de descripción (antes eran dos distintos).',
+      'Asignar proveedor sin cargar costo ya no pasa a pesos un costo que estaba en dólares. «Moneda del costo» aparece solo si se carga un costo.',
+      '«Dejar el que tiene» en código del proveedor ya no inventa un código con el del producto.',
+      'En Multiplicar con otro proveedor no se muestran «Es el proveedor principal» ni «Recalcular el precio», porque la copia tiene un solo proveedor y su precio se calcula siempre. Avisa si alguna copia queda sin costo.',
+      'En Actualizar precios, «Ajustar por» aparece solo para Precio (en Costo es siempre porcentaje).',
+      'La revisión ya no muestra cambios que no cambian nada (por ejemplo, asignar un proveedor que el producto ya tiene).'
+    ]
+  },
+  {
     version: '2026.12.22-326',
     fecha: '2026-12-28',
     titulo: 'Celular: elegir con qué razón social facturar',
@@ -13097,6 +13114,7 @@ function AppInterna() {
   const [modMasivaTextoReemplazo, setModMasivaTextoReemplazo] = useState('');
   const [modMasivaModoDescripcion, setModMasivaModoDescripcion] = useState('reemplazar');
   const [modMasivaAplicarReemplazoDescripcion, setModMasivaAplicarReemplazoDescripcion] = useState(false);
+  const [modMasivaDescripcionesIndividuales, setModMasivaDescripcionesIndividuales] = useState({});
   const [modMasivaMantenerProveedores, setModMasivaMantenerProveedores] = useState(false);
   const [modMasivaProveedorPrincipal, setModMasivaProveedorPrincipal] = useState(false);
   const [modMasivaRecalcularPrecio, setModMasivaRecalcularPrecio] = useState(false);
@@ -13125,6 +13143,8 @@ function AppInterna() {
   const [proveedorCompraSeleccionado, setProveedorCompraSeleccionado] = useState('');
   const [itemsPedidoCompra, setItemsPedidoCompra] = useState([]);
   const [selectorInventarioPedidoCompraAbierto, setSelectorInventarioPedidoCompraAbierto] = useState(false);
+  // Productos tildados en el selector del pedido o la compra: se agregan todos juntos.
+  const [eleccionSelectorCompra, setEleccionSelectorCompra] = useState([]);
   const [busquedaSelectorInventarioPedidoCompra, setBusquedaSelectorInventarioPedidoCompra] = useState('');
   const [incluirImagenPedidoCompraPdf, setIncluirImagenPedidoCompraPdf] = useState(false);
   const [mostrarPrecioUnitarioPedidoCompraPdf, setMostrarPrecioUnitarioPedidoCompraPdf] = useState(true);
@@ -31469,7 +31489,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       const manual = textoSeguroTrim(codigosManuales?.[producto?.id], '');
       return manual || codigoActualSeguro || codigoProducto;
     }
-    return codigoActualSeguro || codigoProducto;
+    // «Dejar el que tiene»: no inventa un código si el proveedor no tenía.
+    return codigoActualSeguro;
   };
 
   const ejecutarEnLotes = async (items = [], tarea, tamanoLote = 25) => {
@@ -32110,6 +32131,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     setModMasivaTextoReemplazo('');
     setModMasivaAplicarReemplazoDescripcion(false);
     setModMasivaModoDescripcion('reemplazar');
+    setModMasivaDescripcionesIndividuales({});
     setModMasivaAjusteModo('porcentaje');
     setBusquedaModMasiva('');
     setLimiteFilasMasivas(100);
@@ -32129,6 +32151,28 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
 
   // Cada herramienta arranca limpia: lo cargado en una no pasa a otra. Si se
   // vuelve a abrir la misma, sigue donde había quedado.
+  // Descripción nueva de un producto según lo elegido: reemplazar un texto,
+  // agregar al inicio o al final, o editada una por una.
+  const configDescripcionModMasiva = () => {
+    if (!['reemplazar_datos', 'multiplicar'].includes(modMasivaSubvista)) return null;
+    if (modMasivaSubvista === 'multiplicar' && !modMasivaAplicarReemplazoDescripcion) return null;
+    const modo = modMasivaModoDescripcion || 'reemplazar';
+    const buscar = textoSeguroTrim(modMasivaTextoBuscar, '');
+    const reemplazo = textoSeguroTrim(modMasivaTextoReemplazo, '');
+    const activa = modo === 'individual' ? Object.keys(modMasivaDescripcionesIndividuales || {}).length > 0 : (modo === 'reemplazar' ? Boolean(buscar) : Boolean(reemplazo));
+    return activa ? { modo, buscar, reemplazo, individuales: modMasivaDescripcionesIndividuales || {} } : null;
+  };
+  const descripcionNuevaModMasiva = (producto, cfg) => {
+    const original = (producto?.descripcion || '').toString();
+    if (!cfg) return original;
+    if (cfg.modo === 'individual') {
+      const valor = cfg.individuales?.[producto?.id];
+      const limpio = valor === undefined ? '' : String(valor).replace(/\s+/g, ' ').trim();
+      return limpio || original;
+    }
+    const nuevo = transformarDescripcionModMasiva(original, cfg.modo, cfg.buscar, cfg.reemplazo);
+    return nuevo === original ? original : nuevo.replace(/\s{2,}/g, ' ').trim();
+  };
   const abrirHerramientaMasiva = (clave) => {
     if (clave !== modMasivaSubvista) limpiarModificacionMasiva();
     setModMasivaSubvista(clave);
@@ -32148,20 +32192,19 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
 
     const esMultiplicar = modMasivaSubvista === 'multiplicar';
     const esReemplazoDatos = modMasivaSubvista === 'reemplazar_datos';
-    const nombreProveedor = textoSeguroTrim(modMasivaProveedor, '');
+    // Multiplicar con «los mismos proveedores del original» no agrega ninguno.
+    const nombreProveedor = esMultiplicar && modMasivaMantenerProveedores ? '' : textoSeguroTrim(modMasivaProveedor, '');
     const marcaNuevaGlobal = esMultiplicar ? textoSeguroTrim(modMasivaMarcaNueva, '') : '';
     const logoMarcaNuevaGlobal = esMultiplicar ? textoSeguroTrim(modMasivaLogoMarcaNueva, '') : '';
     const ivaGeneralMasivo = esMultiplicar ? textoSeguroTrim(modMasivaIvaGeneral, '') : '';
-    const textoBuscarDescripcion = textoSeguroTrim(modMasivaTextoBuscar, '');
-    const textoReemplazoDescripcion = textoSeguroTrim(modMasivaTextoReemplazo, '');
-    const aplicarReemplazoDescripcion = (esMultiplicar && Boolean(modMasivaAplicarReemplazoDescripcion) && Boolean(textoBuscarDescripcion))
-      || (esReemplazoDatos && Boolean(textoReemplazoDescripcion) && (modMasivaModoDescripcion !== 'reemplazar' || Boolean(textoBuscarDescripcion)));
+    const cfgDescripcion = configDescripcionModMasiva();
+    const aplicarReemplazoDescripcion = Boolean(cfgDescripcion) && (esMultiplicar || esReemplazoDatos);
     const costoIngresado = parseNumeroBasico(modMasivaCosto);
     const tieneCosto = textoSeguroTrim(modMasivaCosto, '') !== '' && Number.isFinite(costoIngresado) && costoIngresado > 0;
     const quiereActualizarProveedor = Boolean(nombreProveedor);
     const quiereActualizarDescripcion = aplicarReemplazoDescripcion;
     const requiereProveedorPorModoCodigo = ['completar_vacios', 'reemplazar_todos', 'codigo_producto', 'manual_por_producto'].includes(modMasivaCodigoProveedorModo);
-    const tocoCamposProveedorSinNombre = !nombreProveedor && (
+    const tocoCamposProveedorSinNombre = !nombreProveedor && !(esMultiplicar && modMasivaMantenerProveedores) && (
       textoSeguroTrim(modMasivaCodigoProveedor, '') || textoSeguroTrim(modMasivaCodigoProveedorPrefijo, '') || modMasivaMoneda !== 'ARS' || tieneCosto || requiereProveedorPorModoCodigo
     );
 
@@ -32206,10 +32249,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       return fallback;
     };
 
-    const reemplazarTextoDescripcion = (textoOriginal = '') => {
-      if (!aplicarReemplazoDescripcion) return textoOriginal;
-      return transformarDescripcionModMasiva(textoOriginal, modMasivaModoDescripcion, textoBuscarDescripcion, textoReemplazoDescripcion);
-    };
+    const reemplazarTextoDescripcion = (producto) => (aplicarReemplazoDescripcion ? descripcionNuevaModMasiva(producto, cfgDescripcion) : (producto?.descripcion || ''));
 
     const resolverCodigoProveedorMasivo = ({ codigoActual = '', producto = null } = {}) => {
       return resolverCodigoProveedorModMasiva({
@@ -32247,7 +32287,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
           ...aplicarCondicionesMaestrasProveedor(costoBase, proveedorMaestro, nombreProveedor),
           codigoProveedor: resolverCodigoProveedorMasivo({ codigoActual: costoBase?.codigoProveedor, producto }),
           costo: tieneCostoProducto ? String(costoAplicado) : (costoBase?.costo ?? ''),
-          moneda: modMasivaMoneda || costoBase?.moneda || 'ARS',
+          // La moneda cambia solo si se cargó un costo nuevo.
+          moneda: tieneCostoProducto ? (modMasivaMoneda || 'ARS') : (costoBase?.moneda || modMasivaMoneda || 'ARS'),
           plazo: idxCosto >= 0 ? (costoBase?.plazo ?? '') : (proveedorMaestro?.aceptaCheques ? (proveedorMaestro?.plazoChequesDias || '') : (costoBase?.plazo || '')),
           actualizado: obtenerFechaInputLocal(),
           ...(tieneCostoProducto ? { origenActualizacion: 'modificacion_masiva', origenDetalle: 'Modificación masiva' } : {}),
@@ -32262,7 +32303,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       const costosParaDuplicado = (esMultiplicar && !modMasivaMantenerProveedores && quiereActualizarProveedor)
         ? costosSiguientes.filter((costo) => normalizarTextoBusqueda(costo?.proveedor || '') === normalizarTextoBusqueda(nombreProveedor))
         : costosSiguientes;
-      const conservarCodigosProveedorDuplicado = esMultiplicar && modMasivaCodigoProveedorModo === 'manual_por_producto';
+      // En la copia, el código del proveedor solo se carga si se eligió cómo (no se copia el del original).
+      const conservarCodigosProveedorDuplicado = esMultiplicar && quiereActualizarProveedor && modMasivaCodigoProveedorModo !== 'mantener';
       const costosParaDuplicadoSinCodigos = costosParaDuplicado.map((costo, index) => normalizarProveedorCosto({
         ...costo,
         codigoProveedor: conservarCodigosProveedorDuplicado ? costo.codigoProveedor : ''
@@ -32305,7 +32347,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
           codigoBarras: '',
           codigoTipoPrincipal: 'interno',
           marca: marcaNueva,
-          descripcion: reemplazarTextoDescripcion(producto?.descripcion || ''),
+          descripcion: reemplazarTextoDescripcion(producto),
           proveedoresCostos: costosParaDuplicadoSinCodigos,
           proveedor: proveedorPrincipal?.proveedor || '',
           codigoProveedor: conservarCodigosProveedorDuplicado ? (proveedorPrincipal?.codigoProveedor || '') : '',
@@ -32330,7 +32372,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
           fechaActualizacion: new Date().toISOString()
         };
         if (quiereActualizarDescripcion) {
-          updatePayload.descripcion = reemplazarTextoDescripcion(producto?.descripcion || '');
+          updatePayload.descripcion = reemplazarTextoDescripcion(producto);
         }
 
         if (modMasivaProveedorPrincipal && proveedorPrincipal) {
@@ -42050,24 +42092,34 @@ function obtenerCategoriaProducto(producto) {
                   const esDup = modMasivaSubvista === 'multiplicar';
                   titulo = esDup ? 'Confirmar duplicación de artículos' : (modMasivaSubvista === 'reemplazar_datos' ? 'Confirmar reemplazo de datos' : 'Confirmar proveedor y costo');
                   const individual = modMasivaCostoModo === 'individual';
+                  const provPrev = esDup && modMasivaMantenerProveedores ? '' : textoSeguroTrim(modMasivaProveedor, '');
+                  if (esDup && !modMasivaMantenerProveedores && !provPrev) {
+                    await notificarSistema('Elegí el proveedor de las copias, o elegí «Los mismos del original».', { tipo: 'warning', titulo: 'Falta el proveedor' });
+                    return;
+                  }
+                  const cfgDesc = configDescripcionModMasiva();
+                  let copiasSinCosto = 0;
                   productosObjetivoPreview.forEach((producto) => {
                     const cambios = [];
                     const costos = obtenerCostosProveedorProducto(producto).map((costo, index) => normalizarProveedorCosto(costo, index));
-                    const idx = modMasivaProveedor ? costos.findIndex((costo) => normalizarTextoBusqueda(costo?.proveedor || '') === normalizarTextoBusqueda(modMasivaProveedor)) : -1;
+                    const idx = provPrev ? costos.findIndex((costo) => normalizarTextoBusqueda(costo?.proveedor || '') === normalizarTextoBusqueda(provPrev)) : -1;
                     const base = idx >= 0 ? costos[idx] : null;
-                    if (modMasivaProveedor) {
-                      cambios.push({ campo: 'Proveedor', antes: base ? modMasivaProveedor : 'Sin asignar', despues: modMasivaProveedor });
+                    if (provPrev) {
+                      const rawCostoChk = individual ? modMasivaCostosIndividuales?.[producto.id] : modMasivaCosto;
+                      if (esDup && !(parseNumeroBasico(rawCostoChk) > 0) && !(parseNumeroBasico(base?.costo) > 0)) copiasSinCosto += 1;
+                      // Si el producto ya tiene ese proveedor, no es un cambio.
+                      if (esDup || !base) cambios.push({ campo: 'Proveedor', antes: base ? provPrev : 'Sin asignar', despues: esDup ? `Solo ${provPrev}` : provPrev });
+                      if (!esDup && base && modMasivaProveedorPrincipal && !base.recomendado) cambios.push({ campo: 'Proveedor principal', antes: '—', despues: provPrev });
                       const codAntes = textoSeguroTrim(base?.codigoProveedor, textoSeguroTrim(producto?.codigoProveedor, ''));
-                      const codDespues = resolverCodigoProveedorModMasiva({ modo: modMasivaCodigoProveedorModo, codigoManual: modMasivaCodigoProveedor, prefijo: modMasivaCodigoProveedorPrefijo, codigoActual: codAntes, producto, codigosManuales: modMasivaCodigosProveedorManual });
+                      const codDespues = esDup && modMasivaCodigoProveedorModo === 'mantener' ? '' : resolverCodigoProveedorModMasiva({ modo: modMasivaCodigoProveedorModo, codigoManual: modMasivaCodigoProveedor, prefijo: modMasivaCodigoProveedorPrefijo, codigoActual: codAntes, producto, codigosManuales: modMasivaCodigosProveedorManual });
                       if (codAntes !== codDespues) cambios.push({ campo: 'Cód. proveedor', antes: fmt(codAntes), despues: fmt(codDespues) });
                       const rawCosto = individual ? modMasivaCostosIndividuales?.[producto.id] : modMasivaCosto;
                       const costoNuevo = parseNumeroBasico(rawCosto);
                       if (textoSeguroTrim(rawCosto, '') !== '' && Number.isFinite(costoNuevo) && costoNuevo > 0) cambios.push({ campo: 'Costo', antes: fmt(base?.costo), despues: `${costoNuevo} ${modMasivaMoneda || 'ARS'}` });
                     }
-                    const aplicaTexto = (modMasivaSubvista === 'reemplazar_datos' && Boolean(textoSeguroTrim(modMasivaTextoReemplazo, ''))) || (modMasivaSubvista === 'multiplicar' && modMasivaAplicarReemplazoDescripcion && Boolean(textoSeguroTrim(modMasivaTextoBuscar, '')));
-                    if (aplicaTexto) {
-                      const antes = textoSeguroTrim(producto?.descripcion, '');
-                      const despues = transformarDescripcionModMasiva(antes, modMasivaModoDescripcion, modMasivaTextoBuscar, modMasivaTextoReemplazo);
+                    if (cfgDesc) {
+                      const antes = (producto?.descripcion || '').toString();
+                      const despues = descripcionNuevaModMasiva(producto, cfgDesc);
                       if (antes !== despues) cambios.push({ campo: 'Descripción', antes, despues });
                     }
                     if (modMasivaSubvista === 'multiplicar' && textoSeguroTrim(modMasivaMarcaNueva, '')) cambios.push({ campo: 'Marca', antes: fmt(producto?.marca), despues: textoSeguroTrim(modMasivaMarcaNueva, '') });
@@ -42075,6 +42127,7 @@ function obtenerCategoriaProducto(producto) {
                     if (esDup) cambios.unshift({ campo: 'Nuevo artículo', antes: '—', despues: 'Se crea una copia con código nuevo' });
                     if (cambios.length) filas.push({ id: producto.id, codigo: textoSeguroTrim(producto?.codigo, '-'), descripcion: textoSeguroTrim(producto?.descripcion, ''), cambios });
                   });
+                  if (copiasSinCosto > 0) avisos.push(`${copiasSinCosto} copia(s) quedan sin costo de ${provPrev} y con precio $ 0. Cargá el costo para esos productos.`);
                   nota = esDup ? 'Se crean productos nuevos y se guarda un respaldo. Al restaurarlo desde Historial, esos productos nuevos se eliminan.' : 'Se guarda un respaldo automático antes de aplicar. Podés volver atrás desde Historial.';
                 }
                 if (!filas.length) {
@@ -42090,15 +42143,15 @@ function obtenerCategoriaProducto(producto) {
                 <label className="sf-mmc2-tilde"><input type="checkbox" checked={valor} onChange={(e) => cambiar(e.target.checked)} /><span>{texto}{ayuda && <small>{ayuda}</small>}</span></label>
               );
               // Una celda editable por producto elegido: costo, precio o código.
-              const tablaPorProducto = (titulo, valores, cambiar, { actual, numerico = true, placeholder = 'Sin cambio' }) => (
-                <div className="sf-mmc2-tabla">
+              const tablaPorProducto = (titulo, valores, cambiar, { actual, numerico = true, placeholder = 'Sin cambio', inicial = null }) => (
+                <div className={`sf-mmc2-tabla ${numerico ? '' : 'is-texto'}`}>
                   <b>{titulo}</b>
                   {!productosObjetivoPreview.length ? <p>Elegí productos en la lista para cargarlos acá.</p> : (
                     <table><tbody>
                       {productosObjetivoPreview.slice(0, limiteFilasMasivas).map((producto) => (
                         <tr key={`mm-ind-${producto.id}`}>
                           <td><strong>{producto.codigo || '-'}</strong> {producto.descripcion || 'Producto'}<small>{actual(producto)}</small></td>
-                          <td><input type="text" inputMode={numerico ? 'decimal' : 'text'} value={valores[producto.id] ?? ''} placeholder={placeholder} aria-label={`${titulo}: ${producto.descripcion || producto.codigo || ''}`} onChange={(e) => { const v = numerico ? e.target.value.replace(',', '.') : e.target.value; cambiar((prev) => ({ ...prev, [producto.id]: v })); }} /></td>
+                          <td><input type="text" inputMode={numerico ? 'decimal' : 'text'} value={valores[producto.id] ?? (inicial ? inicial(producto) : '')} placeholder={placeholder} aria-label={`${titulo}: ${producto.descripcion || producto.codigo || ''}`} onChange={(e) => { const v = numerico ? e.target.value.replace(',', '.') : e.target.value; cambiar((prev) => ({ ...prev, [producto.id]: v })); }} /></td>
                         </tr>
                       ))}
                     </tbody></table>
@@ -42127,7 +42180,7 @@ function obtenerCategoriaProducto(producto) {
                       ))}
                       <div className="sf-mmc2-dos">
                         {modMasivaCostoModo === 'todos' && campo('Importe', <input type="text" inputMode="decimal" value={modMasivaCosto} placeholder="Sin cambio" onChange={(e) => setModMasivaCosto(e.target.value)} />)}
-                        {campo('Moneda', (
+                        {(modMasivaCostoModo === 'individual' || textoSeguroTrim(modMasivaCosto, '') !== '') && campo('Moneda del costo', (
                           <SelectSF value={modMasivaMoneda} onChange={(e) => setModMasivaMoneda(e.target.value)}>
                             <option value="ARS">Pesos</option>
                             <option value="USD_BNA">Dólar oficial</option>
@@ -42138,7 +42191,7 @@ function obtenerCategoriaProducto(producto) {
                       {modMasivaCostoModo === 'individual' && tablaPorProducto('Costo por producto', modMasivaCostosIndividuales, setModMasivaCostosIndividuales, { actual: (p) => { const c = costoActualProveedor(p); return c ? `Actual: ${c.costo || 0} ${c.moneda || 'ARS'}` : 'Sin costo de este proveedor'; } })}
                       {campo('Código del proveedor', (
                         <SelectSF value={modMasivaCodigoProveedorModo} onChange={(e) => setModMasivaCodigoProveedorModo(e.target.value)}>
-                          <option value="mantener">Dejar el que tiene</option>
+                          <option value="mantener">{esSubvistaMultiplicar ? 'Sin código' : 'Dejar el que tiene'}</option>
                           <option value="completar_vacios">Completar solo los vacíos</option>
                           <option value="reemplazar_todos">El mismo para todos</option>
                           <option value="codigo_producto">Usar el código del producto</option>
@@ -42148,8 +42201,10 @@ function obtenerCategoriaProducto(producto) {
                       {['completar_vacios', 'reemplazar_todos'].includes(modMasivaCodigoProveedorModo) && campo('Código', <input type="text" value={modMasivaCodigoProveedor} onChange={(e) => setModMasivaCodigoProveedor(e.target.value)} />)}
                       {modMasivaCodigoProveedorModo === 'codigo_producto' && campo('Prefijo (opcional)', <input type="text" value={modMasivaCodigoProveedorPrefijo} placeholder="Ej: JI-" onChange={(e) => setModMasivaCodigoProveedorPrefijo(e.target.value)} />)}
                       {modMasivaCodigoProveedorModo === 'manual_por_producto' && tablaPorProducto('Código por producto', modMasivaCodigosProveedorManual, setModMasivaCodigosProveedorManual, { numerico: false, actual: (p) => `Actual: ${textoSeguroTrim(costoActualProveedor(p)?.codigoProveedor, '') || 'sin código'}` })}
-                      {tilde(modMasivaProveedorPrincipal, setModMasivaProveedorPrincipal, 'Es el proveedor principal', 'El costo del producto pasa a ser el de este proveedor.')}
-                      {(esSubvistaMultiplicar ? modMasivaMantenerProveedores : modMasivaProveedorPrincipal) && tilde(modMasivaRecalcularPrecio, setModMasivaRecalcularPrecio, 'Recalcular el precio de venta', 'Con el margen y el IVA de cada producto.')}
+                      {/* En Multiplicar la copia queda solo con este proveedor: es el principal y su precio se calcula siempre. */}
+                      {!esSubvistaMultiplicar && tilde(modMasivaProveedorPrincipal, setModMasivaProveedorPrincipal, 'Es el proveedor principal', 'El costo del producto pasa a ser el de este proveedor.')}
+                      {!esSubvistaMultiplicar && modMasivaProveedorPrincipal && tilde(modMasivaRecalcularPrecio, setModMasivaRecalcularPrecio, 'Recalcular el precio de venta', 'Con el margen y el IVA de cada producto.')}
+                      {esSubvistaMultiplicar && <p className="sf-mmc2-nota">La copia queda solo con este proveedor, y su precio se calcula con este costo, la ganancia y el IVA.</p>}
                     </>
                   )}
                 </>
@@ -42163,6 +42218,29 @@ function obtenerCategoriaProducto(producto) {
                 </SelectSF>
               ));
               const ajustaMonto = modMasivaAjusteModo === 'monto' && modMasivaTipoAjustePrecio === 'venta';
+              // El mismo editor de descripción para Reemplazar datos y para las copias de Multiplicar.
+              const modoDesc = modMasivaModoDescripcion || 'reemplazar';
+              const editorDescripcion = (
+                <>
+                  {campo('Qué hacer con la descripción', (
+                    <SelectSF value={modoDesc} onChange={(e) => setModMasivaModoDescripcion(e.target.value)}>
+                      <option value="reemplazar">Reemplazar una palabra o texto</option>
+                      <option value="agregar_inicio">Agregar al inicio</option>
+                      <option value="agregar_final">Agregar al final</option>
+                      <option value="individual">Editar una por una</option>
+                    </SelectSF>
+                  ))}
+                  {modoDesc === 'reemplazar' && (
+                    <div className="sf-mmc2-dos">
+                      {campo('Buscar', <input type="text" value={modMasivaTextoBuscar} placeholder="Ej: Kalop" onChange={(e) => setModMasivaTextoBuscar(e.target.value)} />)}
+                      {campo('Reemplazar por', <input type="text" value={modMasivaTextoReemplazo} placeholder="Vacío: se borra" onChange={(e) => setModMasivaTextoReemplazo(e.target.value)} />)}
+                    </div>
+                  )}
+                  {modoDesc === 'reemplazar' && <p className="sf-mmc2-nota">Cambia todas las veces que aparece, sin importar mayúsculas. Para cambiar solo algunos productos, usá «Editar una por una».</p>}
+                  {['agregar_inicio', 'agregar_final'].includes(modoDesc) && campo('Texto a agregar', <input type="text" value={modMasivaTextoReemplazo} onChange={(e) => setModMasivaTextoReemplazo(e.target.value)} />)}
+                  {modoDesc === 'individual' && tablaPorProducto('Descripción de cada producto', modMasivaDescripcionesIndividuales, setModMasivaDescripcionesIndividuales, { numerico: false, inicial: (p) => p.descripcion || '', actual: (p) => (modMasivaDescripcionesIndividuales[p.id] !== undefined && modMasivaDescripcionesIndividuales[p.id] !== (p.descripcion || '') ? `Antes: ${p.descripcion || '—'}` : 'Sin cambios') })}
+                </>
+              );
               const controles = {
                 actualizar_precios: (
                   <>
@@ -42173,10 +42251,10 @@ function obtenerCategoriaProducto(producto) {
                     </div>
                     {modMasivaTipoAjustePrecio !== 'precio_individual' && (
                       <div className="sf-mmc2-dos">
-                        {campo('Ajustar por', (
+                        {modMasivaTipoAjustePrecio === 'venta' && campo('Ajustar por', (
                           <SelectSF value={ajustaMonto ? 'monto' : 'porcentaje'} onChange={(e) => setModMasivaAjusteModo(e.target.value)}>
                             <option value="porcentaje">Porcentaje</option>
-                            {modMasivaTipoAjustePrecio === 'venta' && <option value="monto">Monto en pesos</option>}
+                            <option value="monto">Monto en pesos</option>
                           </SelectSF>
                         ))}
                         {ajustaMonto
@@ -42196,24 +42274,19 @@ function obtenerCategoriaProducto(producto) {
                   </>
                 ),
                 asignar_proveedor: camposProveedor,
-                reemplazar_datos: (
-                  <>
-                    {campo('Qué hacer con la descripción', (
-                      <SelectSF value={modMasivaModoDescripcion} onChange={(e) => setModMasivaModoDescripcion(e.target.value)}>
-                        <option value="reemplazar">Reemplazar un texto</option>
-                        <option value="agregar_inicio">Agregar al inicio</option>
-                        <option value="agregar_final">Agregar al final</option>
-                      </SelectSF>
-                    ))}
-                    {modMasivaModoDescripcion === 'reemplazar' && campo('Buscar', <input type="text" value={modMasivaTextoBuscar} placeholder="Ej: Kalop" onChange={(e) => setModMasivaTextoBuscar(e.target.value)} />)}
-                    {campo(modMasivaModoDescripcion === 'reemplazar' ? 'Reemplazar por' : 'Texto a agregar', <input type="text" value={modMasivaTextoReemplazo} placeholder={modMasivaModoDescripcion === 'reemplazar' ? 'Ej: Trefilcon' : ''} onChange={(e) => setModMasivaTextoReemplazo(e.target.value)} />)}
-                  </>
-                ),
+                reemplazar_datos: editorDescripcion,
                 multiplicar: (
                   <>
                     <p className="sf-mmc2-nota">Crea una copia de cada producto elegido, con código nuevo. El original no cambia.</p>
-                    {tilde(modMasivaMantenerProveedores, setModMasivaMantenerProveedores, 'Copiar también los proveedores del original', 'Sin tildar, la copia queda solo con el proveedor que elijas abajo.')}
-                    {camposProveedor}
+                    {campo('Proveedores de la copia', (
+                      <div className="sf-fac-seg">
+                        <button type="button" className={modMasivaMantenerProveedores ? 'is-on' : ''} onClick={() => { setModMasivaMantenerProveedores(true); setModMasivaProveedor(''); setModMasivaCosto(''); setModMasivaCostosIndividuales({}); setModMasivaCodigoProveedorModo('mantener'); setModMasivaMoneda('ARS'); }}>Los mismos del original</button>
+                        <button type="button" className={!modMasivaMantenerProveedores ? 'is-on' : ''} onClick={() => setModMasivaMantenerProveedores(false)}>Otro proveedor</button>
+                      </div>
+                    ))}
+                    {modMasivaMantenerProveedores
+                      ? <p className="sf-mmc2-nota">La copia lleva los mismos proveedores y costos que el original.</p>
+                      : camposProveedor}
                     {campo('Marca', (
                       <SelectSF value={modMasivaMarcaNueva} onChange={(e) => { const nombre = e.target.value; setModMasivaMarcaNueva(nombre); setModMasivaLogoMarcaNueva(marcasMapPorNombre.get(normalizarTextoBusqueda(nombre))?.logo || ''); }}>
                         <option value="">La misma del original</option>
@@ -42224,13 +42297,8 @@ function obtenerCategoriaProducto(producto) {
                       {campo('Ganancia %', <input type="text" inputMode="decimal" value={modMasivaGananciaDuplicado} placeholder="La del original" onChange={(e) => setModMasivaGananciaDuplicado(e.target.value)} />)}
                       {selectorIva}
                     </div>
-                    {tilde(modMasivaAplicarReemplazoDescripcion, setModMasivaAplicarReemplazoDescripcion, 'Cambiar un texto de la descripción')}
-                    {modMasivaAplicarReemplazoDescripcion && (
-                      <div className="sf-mmc2-dos">
-                        {campo('Buscar', <input type="text" value={modMasivaTextoBuscar} placeholder="Ej: Kalop" onChange={(e) => setModMasivaTextoBuscar(e.target.value)} />)}
-                        {campo('Reemplazar por', <input type="text" value={modMasivaTextoReemplazo} placeholder="Ej: Trefilcon" onChange={(e) => setModMasivaTextoReemplazo(e.target.value)} />)}
-                      </div>
-                    )}
+                    {tilde(modMasivaAplicarReemplazoDescripcion, setModMasivaAplicarReemplazoDescripcion, 'Cambiar la descripción de las copias')}
+                    {modMasivaAplicarReemplazoDescripcion && editorDescripcion}
                   </>
                 )
               };
@@ -48189,7 +48257,7 @@ function obtenerCategoriaProducto(producto) {
                     )}
                     <input ref={archivoExcelCompraRef} type="file" multiple={compraDirectaActiva} accept={compraDirectaActiva ? '.pdf,image/*,.xlsx,.xls,.xlsm,.csv' : '.xlsx,.xls,.xlsm,.csv'} className="hidden" onChange={(e) => abrirArchivosCompra(e.target.files)} aria-label="Seleccionar factura del proveedor" />
                     <button type="button" onClick={() => archivoExcelCompraRef.current?.click()} disabled={leyendoExcelCompra} className="sf-purchase-action sf-purchase-action-excel" title={compraDirectaActiva ? 'Subí la factura o el remito en PDF, foto o Excel. También podés arrastrarlo a esta ventana.' : 'Importar desde Excel / CSV'}><FileSpreadsheet size={13} /><span>{leyendoExcelCompra ? 'Leyendo…' : compraDirectaActiva ? 'Subir factura' : 'Desde Excel'}</span></button>
-                    <button type="button" onClick={() => { setBusquedaSelectorInventarioPedidoCompra(''); setSelectorInventarioPedidoCompraAbierto(true); }} className="sf-purchase-action sf-purchase-action-add" aria-label="Agregar producto del inventario">
+                    <button type="button" onClick={() => { setBusquedaSelectorInventarioPedidoCompra(''); setEleccionSelectorCompra([]); setSelectorInventarioPedidoCompraAbierto(true); }} className="sf-purchase-action sf-purchase-action-add" aria-label="Agregar producto del inventario">
                       <Search size={13} /><span>Agregar</span>
                     </button>
                     <button type="button" onClick={agregarItemManualPedidoCompra} className="sf-purchase-action sf-purchase-action-manual">
@@ -48403,56 +48471,73 @@ function obtenerCategoriaProducto(producto) {
         <CompraExcelModal libro={libroImportacionCompra} destino={compraDirectaActiva ? 'compra' : 'pedido'} onClose={() => setLibroImportacionCompra(null)} reconocer={reconocerProductoImportado} onImportar={agregarFilasExcelCompra} />
       )}
 
-      {modalActivo === 'pedido_compra' && selectorInventarioPedidoCompraAbierto && (
-        <Modal
-          titulo="Seleccionar producto del inventario"
-          onClose={() => setSelectorInventarioPedidoCompraAbierto(false)}
-          customWidth="max-w-[980px]"
-        >
-          <div className="sf-picker sf-picker-inv">
-            <div className="sf-picker-search">
-              <Search size={16} />
-              <input
-                autoFocus
-                value={busquedaSelectorInventarioPedidoCompra}
-                onChange={(e) => setBusquedaSelectorInventarioPedidoCompra(e.target.value)}
-                placeholder="Buscar por código, descripción, categoría o proveedor..."
-              />
-            </div>
-            <div className="sf-picker-list">
-              <div className="sf-picker-head"><span>Producto</span><span>Código</span><span>Categoría</span><span>Proveedor</span><span style={{ textAlign: 'right' }}>Costo</span><span></span></div>
-              {(productos || [])
-                .filter((producto) => coincideBusquedaCompuesta([
-                  producto.descripcion,
-                  producto.codigo,
-                  producto.codigoInterno,
-                  producto.codigoBarras,
-                  producto.categoria,
-                  producto.marca,
-                  ...obtenerCostosProveedorProducto(producto).flatMap((costo) => [costo.proveedor, costo.codigoProveedor])
-                ], busquedaSelectorInventarioPedidoCompra))
-                .map((producto) => {
+      {modalActivo === 'pedido_compra' && selectorInventarioPedidoCompraAbierto && (() => {
+        const elegidos = new Set(eleccionSelectorCompra);
+        const lista = (productos || []).filter((producto) => coincideBusquedaCompuesta([
+          producto.descripcion,
+          producto.codigo,
+          producto.codigoInterno,
+          producto.codigoBarras,
+          producto.categoria,
+          producto.marca,
+          ...obtenerCostosProveedorProducto(producto).flatMap((costo) => [costo.proveedor, costo.codigoProveedor])
+        ], busquedaSelectorInventarioPedidoCompra));
+        const alternar = (id) => setEleccionSelectorCompra((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+        const agregarElegidos = () => {
+          const porId = new Map((productos || []).map((p) => [p.id, p]));
+          eleccionSelectorCompra.forEach((id) => { const producto = porId.get(id); if (producto) agregarProductoAPedidoCompra(producto); });
+          setEleccionSelectorCompra([]);
+          setSelectorInventarioPedidoCompraAbierto(false);
+        };
+        const cerrar = () => { setEleccionSelectorCompra([]); setSelectorInventarioPedidoCompraAbierto(false); };
+        return (
+          <Modal titulo="Agregar productos del inventario" onClose={cerrar} customWidth="max-w-[1040px]">
+            <div className="sf-picker sf-picker-inv sf-picker-multi">
+              <div className="sf-picker-search">
+                <Search size={16} />
+                <input
+                  autoFocus
+                  value={busquedaSelectorInventarioPedidoCompra}
+                  onChange={(e) => setBusquedaSelectorInventarioPedidoCompra(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && eleccionSelectorCompra.length) { e.preventDefault(); agregarElegidos(); } }}
+                  placeholder="Buscar por código, descripción, categoría o proveedor..."
+                />
+              </div>
+              <div className="sf-picker-list">
+                <div className="sf-picker-head"><span aria-hidden="true" /><span>Producto</span><span>Código</span><span>Categoría</span><span>Proveedor</span><span style={{ textAlign: 'right' }}>Costo</span></div>
+                {!lista.length && <p className="sf-picker-empty">No hay productos con esa búsqueda.</p>}
+                {lista.map((producto) => {
                   const mejor = obtenerMejorProveedorProducto(producto);
+                  const elegido = elegidos.has(producto.id);
                   return (
                     <button
                       type="button"
                       key={`selector-compra-producto-${producto.id}`}
-                      onClick={() => { agregarProductoAPedidoCompra(producto); setSelectorInventarioPedidoCompraAbierto(false); }}
-                      className="sf-picker-row"
+                      aria-pressed={elegido}
+                      onClick={() => alternar(producto.id)}
+                      onDoubleClick={() => { if (!elegido) alternar(producto.id); }}
+                      className={`sf-picker-row ${elegido ? 'is-elegido' : ''}`}
                     >
+                      <input type="checkbox" tabIndex={-1} readOnly checked={elegido} aria-label={`Elegir ${producto.descripcion || ''}`} />
                       <strong title={producto.descripcion}>{producto.descripcion}</strong>
                       <span>{producto.codigo || '—'}</span>
                       <span title={obtenerCategoriaProducto(producto)}>{obtenerCategoriaProducto(producto) || '—'}</span>
                       <span title={mejor?.proveedor || ''}>{mejor ? (mejor.proveedor || 'Proveedor') : 'Sin proveedor'}</span>
                       <span className="sf-picker-price">{mejor ? formatearDinero(mejor.costoPesos || 0) : '—'}</span>
-                      <em><Plus size={13} /> Agregar</em>
                     </button>
                   );
                 })}
+              </div>
+              <div className="sf-picker-pie">
+                <span><b>{eleccionSelectorCompra.length}</b> {eleccionSelectorCompra.length === 1 ? 'producto elegido' : 'productos elegidos'}</span>
+                {eleccionSelectorCompra.length > 0 && <button type="button" className="sf-bud-btn" onClick={() => setEleccionSelectorCompra([])}>Quitar selección</button>}
+                <button type="button" className="sf-bud-btn" onClick={cerrar}>Cancelar</button>
+                <button type="button" className="sf-bud-new" disabled={!eleccionSelectorCompra.length} onClick={agregarElegidos}>{eleccionSelectorCompra.length > 1 ? `Agregar ${eleccionSelectorCompra.length} productos` : 'Agregar'}</button>
+              </div>
             </div>
-          </div>
-        </Modal>
-      )}
+          </Modal>
+        );
+      })()}
 
       {pdfPreview && (
         <Modal titulo={`Vista previa: ${pdfPreview.nombreArchivo}`} onClose={cerrarPdfPreview} customWidth="max-w-[900px]">
