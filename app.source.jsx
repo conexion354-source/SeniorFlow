@@ -2362,6 +2362,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-331',
+    fecha: '2026-12-29',
+    titulo: 'Ventas más compactas y listas desplegables de Windows 11',
+    cambios: [
+      'Ventas: los renglones de ítems quedan compactos como en Pedidos. La lupa pasa a estar chiquita dentro del campo Código, se quitó el cartel de stock y el subtotal ya no se parte en dos líneas. El tacho de eliminar queda sin recuadro.',
+      'Todas las listas desplegables de la computadora se abren con el menú de Windows 11, con una marca azul en la opción elegida. Las que todavía abrían la lista del navegador ahora usan la misma.',
+      'El campo cerrado de cada lista lleva la flecha fina de Windows 11, y al tocarlo ya no aparece el recuadro negro grueso: se marca con la línea azul de abajo, como el resto de los campos.'
+    ]
+  },
+  {
     version: '2026.12.22-330',
     fecha: '2026-12-29',
     titulo: 'Todo el sistema con el estilo de Windows 11',
@@ -8719,9 +8729,9 @@ const VentanaFactura = ({ archivos, proveedores, nombres, productos, cuitPropio,
       </div>
       <div className="sf-fa-datos">
         <div className="sf-fa-cab">
-          <label className="is-prov"><span>Proveedor{f.cuit ? ` · CUIT ${f.cuit.replace(/^(\d{2})(\d{8})(\d)$/, '$1-$2-$3')}` : ''}</span><select value={cab.proveedor} onChange={(e) => setCab({ ...cab, proveedor: e.target.value })}><option value="">Elegí el proveedor</option><option value="__nuevo">+ Crear proveedor nuevo</option>{nombres.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+          <label className="is-prov"><span>Proveedor{f.cuit ? ` · CUIT ${f.cuit.replace(/^(\d{2})(\d{8})(\d)$/, '$1-$2-$3')}` : ''}</span><SelectSF value={cab.proveedor} onChange={(e) => setCab({ ...cab, proveedor: e.target.value })}><option value="">Elegí el proveedor</option><option value="__nuevo">+ Crear proveedor nuevo</option>{nombres.map((n) => <option key={n} value={n}>{n}</option>)}</SelectSF></label>
           {cab.proveedor === '__nuevo' && <label className="is-prov"><span>Nombre del proveedor nuevo</span><input type="text" value={cab.nuevo} onChange={(e) => setCab({ ...cab, nuevo: e.target.value })} /></label>}
-          <label><span>Comprobante</span><select value={cab.tipo} onChange={(e) => setCab({ ...cab, tipo: e.target.value })}><option value="">Sin comprobante</option>{['Factura A', 'Factura B', 'Factura C', 'Nota de crédito A', 'Nota de crédito B', 'Remito X'].map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+          <label><span>Comprobante</span><SelectSF value={cab.tipo} onChange={(e) => setCab({ ...cab, tipo: e.target.value })}><option value="">Sin comprobante</option>{['Factura A', 'Factura B', 'Factura C', 'Nota de crédito A', 'Nota de crédito B', 'Remito X'].map((t) => <option key={t} value={t}>{t}</option>)}</SelectSF></label>
           <label><span>Número{f.numeroDudoso && <em> · revisalo con la hoja</em>}</span><input type="text" value={cab.numero} placeholder="No se leyó" onChange={(e) => setCab({ ...cab, numero: e.target.value })} /></label>
           <label><span>Fecha</span><input type="date" value={cab.fecha} onChange={(e) => setCab({ ...cab, fecha: e.target.value })} /></label>
           <label><span>Vencimiento</span><input type="date" value={cab.vencimiento} onChange={(e) => setCab({ ...cab, vencimiento: e.target.value })} /></label>
@@ -8740,7 +8750,7 @@ const VentanaFactura = ({ archivos, proveedores, nombres, productos, cuitPropio,
                       <td><input type="text" value={x.descripcion} aria-label="Descripción" onChange={(e) => poner(x.id, { descripcion: e.target.value })} /></td>
                       <td><NumeroPuntoVenta className="is-num" valor={x.cantidad} unidad="kg" aria-label="Cantidad" onCambio={(v) => poner(x.id, { cantidad: v, confirmado: true })} /></td>
                       <td><NumeroPuntoVenta className="is-num" valor={x.precio} aria-label="Precio" onCambio={(v) => poner(x.id, { precio: v, confirmado: true })} /></td>
-                      <td><select value={x.iva} aria-label="IVA" onChange={(e) => poner(x.id, { iva: e.target.value, ivaDudoso: false })}><option value="">No</option><option value="21">21%</option><option value="10.5">10,5%</option><option value="exento">Exento</option></select></td>
+                      <td><SelectSF value={x.iva} aria-label="IVA" onChange={(e) => poner(x.id, { iva: e.target.value, ivaDudoso: false })}><option value="">No</option><option value="21">21%</option><option value="10.5">10,5%</option><option value="exento">Exento</option></SelectSF></td>
                       <td className="is-num"><b>{formatearDinero(importe(x))}</b></td>
                     </tr>
                     <tr className={`sf-fa-estado ${x.si ? '' : 'is-no'}`}><td /><td colSpan={6}>
@@ -9154,7 +9164,7 @@ const DatosFiscalesMovil = ({ cliente, nombre, tipo, condicion, onCondicion, onP
     <div className="sf-m-fiscal">
       <div className="sf-m-tarjeta">
         <div className="sf-m-fila"><span className="sf-m-fila-txt"><span>{cliente?.nombre || nombre}</span><small>{documento.docTipo === 'CONSUMIDOR_FINAL' ? 'Sin CUIT ni DNI' : `${documento.docTipo} ${documento.docNro}`}{resumido ? ` · ${ETIQUETAS_CONDICION_FISCAL[condicion] || 'Consumidor Final'}` : ''}</small></span>{(conArca || conCuit) && (conCuit || !pide) && <button type="button" className="sf-m-texto" onClick={() => setAbierto(!abierto)}>{abierto ? 'Cancelar' : conCuit ? 'Cambiar' : 'Buscar CUIT'}</button>}</div>
-        {!resumido && <label className="sf-m-fila">IVA<select value={condicion} disabled={!cliente} onChange={(e) => onCondicion(e.target.value)}>{Object.entries(ETIQUETAS_CONDICION_FISCAL).map(([clave, texto]) => <option key={clave} value={clave}>{texto}</option>)}</select></label>}
+        {!resumido && <label className="sf-m-fila">IVA<SelectSF value={condicion} disabled={!cliente} onChange={(e) => onCondicion(e.target.value)}>{Object.entries(ETIQUETAS_CONDICION_FISCAL).map(([clave, texto]) => <option key={clave} value={clave}>{texto}</option>)}</SelectSF></label>}
       </div>
       {pide ? <BuscadorArcaMovil consultar={consultar} aviso={error} onPersona={async (persona) => { await onPersona(persona); setTraido(persona); setAbierto(false); }} /> : error && <p className="sf-m-nota">{error}</p>}
     </div>
@@ -9327,8 +9337,8 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
       <section className="sf-w-panel is-lista">
         <div className="sf-w-barra">
           <label className="sf-w-buscar"><Search size={16} /><input type="text" placeholder="Buscar por cliente, número o importe" aria-label="Buscar comprobante" value={filtros.texto} onChange={(e) => filtrar({ texto: e.target.value })} />{filtros.texto && <button type="button" className="sf-v-limpiar" aria-label="Borrar la búsqueda" onClick={() => filtrar({ texto: '' })}><X size={14} /></button>}</label>
-          <select aria-label="Tipo de comprobante" value={filtros.tipo} onChange={(e) => filtrar({ tipo: e.target.value })}>{TIPOS_FILTRO_VENTAS.map(([valor, texto]) => <option key={valor} value={valor}>{texto}</option>)}</select>
-          {conVendedor && <select aria-label="Vendedor" value={filtros.vendedor} onChange={(e) => filtrar({ vendedor: e.target.value })}><option value="">Todos los vendedores</option>{vendedores.map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}</select>}
+          <SelectSF aria-label="Tipo de comprobante" value={filtros.tipo} onChange={(e) => filtrar({ tipo: e.target.value })}>{TIPOS_FILTRO_VENTAS.map(([valor, texto]) => <option key={valor} value={valor}>{texto}</option>)}</SelectSF>
+          {conVendedor && <SelectSF aria-label="Vendedor" value={filtros.vendedor} onChange={(e) => filtrar({ vendedor: e.target.value })}><option value="">Todos los vendedores</option>{vendedores.map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}</SelectSF>}
           {hayFiltros && <button type="button" className="sf-w-enlace" onClick={() => filtrar(FILTROS_VENTAS_VACIOS)}>Quitar filtros</button>}
           <span className="sf-w-nota sf-v-cuenta" title={noSuman ? 'Los remitos R y las facturas de cuenta corriente se listan, pero no suman al total.' : undefined}>{lista.length} {lista.length === 1 ? 'comprobante' : 'comprobantes'}{noSuman ? ` (${noSuman} sin sumar)` : ''}{hayFiltros ? ` · ${formatearDinero(sumaLista)}` : ''}</span>
         </div>
@@ -9464,9 +9474,9 @@ const PanelPresupuestos = ({ pestana, onPestana, presupuestos, combos, entregas,
         <section className="sf-w-panel is-lista">
           <div className="sf-w-barra">
             {buscador(filtros.texto, (texto) => filtrar({ texto }), 'Buscar por cliente, número o producto')}
-            <select aria-label="Período" value={filtros.periodo} onChange={(e) => filtrar({ periodo: e.target.value, ...(e.target.value === 'libre' && !filtros.desde ? { desde: fechaISOLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), hasta: fechaISOLocal(hoy) } : {}) })}>
+            <SelectSF aria-label="Período" value={filtros.periodo} onChange={(e) => filtrar({ periodo: e.target.value, ...(e.target.value === 'libre' && !filtros.desde ? { desde: fechaISOLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), hasta: fechaISOLocal(hoy) } : {}) })}>
               <option value="">Todas las fechas</option><option value="hoy">Hoy</option><option value="7dias">Últimos 7 días</option><option value="mes">Este mes</option><option value="anterior">Mes pasado</option><option value="libre">Elegir fechas</option>
-            </select>
+            </SelectSF>
             {filtros.periodo === 'libre' && <><input type="date" className="sf-sales-date-input" aria-label="Desde" value={filtros.desde} onChange={(e) => filtrar({ desde: e.target.value })} /><input type="date" className="sf-sales-date-input" aria-label="Hasta" value={filtros.hasta} onChange={(e) => filtrar({ hasta: e.target.value })} /></>}
             {hayFiltros && <button type="button" className="sf-w-enlace" onClick={() => filtrar(FILTROS_PRESUPUESTOS_VACIOS)}>Quitar filtros</button>}
             {botonGanancia}
@@ -9649,7 +9659,7 @@ const EditorCompraMovil = ({ item = null, onGuardar, onQuitar, onCerrar }) => {
           <label className="sf-m-campo-txt">Cantidad{item?.unidad ? ` (${item.unidad})` : ''}<NumeroMovil valor={v.cantidad} onCambio={poner('cantidad')} /></label>
           <label className="sf-m-campo-txt">Costo c/u<NumeroMovil placeholder="0,00" valor={v.costo} onCambio={poner('costo')} /></label>
           <label className="sf-m-campo-txt">Descuento %<NumeroMovil placeholder="0" valor={v.descuento} onCambio={poner('descuento')} /></label>
-          <label className="sf-m-campo-txt">IVA<select value={v.iva} onChange={(e) => poner('iva')(e.target.value)}><option value="">No</option><option value="21">21%</option><option value="10.5">10,5%</option><option value="exento">Exento</option></select></label>
+          <label className="sf-m-campo-txt">IVA<SelectSF value={v.iva} onChange={(e) => poner('iva')(e.target.value)}><option value="">No</option><option value="21">21%</option><option value="10.5">10,5%</option><option value="exento">Exento</option></SelectSF></label>
         </div>
         <div><button type="button" className="sf-m-btn is-suave is-mal" onClick={onQuitar}>{item ? <><Trash2 size={18} /> Quitar</> : 'Cancelar'}</button><button type="submit" className="sf-m-btn" disabled={!valido}>Listo</button></div>
       </form>
@@ -41325,13 +41335,13 @@ function obtenerCategoriaProducto(producto) {
                   <div className="sf-w-campos">
                     <label className="sf-w-campo">
                       <span>Cuándo le toca a cada cliente</span>
-                      <select
+                      <SelectSF
                         value={configRecordatorios.modo}
                         onChange={(e) => guardarReglaRecordatorios({ modo: e.target.value })}
                       >
                         <option value="dias">Cada tantos días desde el último aviso</option>
                         <option value="mes">Una vez por mes, desde un día fijo</option>
-                      </select>
+                      </SelectSF>
                     </label>
                     {configRecordatorios.modo === 'dias' ? (
                       <label className="sf-w-campo">
@@ -41415,11 +41425,11 @@ function obtenerCategoriaProducto(producto) {
                 <section className="sf-w-panel is-lista">
                   <div className="sf-w-barra">
                     <h3>{recordatoriosPendientesHoy.length > 0 ? `Hoy le toca a ${recordatoriosPendientesHoy.length} de ${recordatoriosCandidatos.length} clientes con deuda` : 'Hoy no hay recordatorios pendientes'}</h3>
-                    <select aria-label="Ordenar" value={ordenRecordatorios} onChange={(e) => setOrdenRecordatorios(e.target.value)}>
+                    <SelectSF aria-label="Ordenar" value={ordenRecordatorios} onChange={(e) => setOrdenRecordatorios(e.target.value)}>
                       <option value="deuda">Ordenar por deuda</option>
                       <option value="atraso">Ordenar por atraso</option>
                       <option value="nombre">Ordenar por nombre</option>
-                    </select>
+                    </SelectSF>
                     <button type="button" className="sf-w-btn is-primary" disabled={!recordatoriosPendientesHoy.length} onClick={() => { const primero = recordatoriosPendientesHoy[0]; if (primero) enviarRecordatorioCliente(primero.cliente, primero.estado); }}><Send size={16} /> Enviar el siguiente</button>
                   </div>
                   <div className="sf-w-scroll">
@@ -51791,26 +51801,11 @@ function obtenerCategoriaProducto(producto) {
                       const subtotalBase = Math.max(0, (cantidad * precio) - ((cantidad * precio) * descuento / 100));
                       const subtotal = desglosarIvaIncluidoVenta(subtotalBase, item?.iva).neto;
                       const codigoSinProducto = Boolean(textoSeguroTrim(item?.codigo, '') && !item?.productoId && !textoSeguroTrim(item?.descripcion, ''));
-                      const stockItem = item?.productoId ? stockPuntoVenta.get(item.productoId) : null;
                       const alSeguir = (e) => { if (e.key === 'Enter' && !formPuntoVenta.devolucionOrigenId) { e.preventDefault(); irARenglonVacioPuntoVenta(); } };
                       return (
                         <tr key={item.id} data-vacio={renglonVacioPuntoVenta(item) ? '' : undefined} className={codigoSinProducto ? 'is-error' : ''}>
                           <td className="sf-c-cod">
                             <div className="sf-pvw-codcell">
-                              <button
-                                type="button"
-                                className="sf-icon-btn"
-                                disabled={esItemDevolucionVinculada}
-                                onClick={() => {
-                                  if (item.esItemServicio) { setServicioEnEdicion(item); setModalItemServicioPuntoVentaAbierto(true); return; }
-                                  setItemIdPuntoVentaParaStock(item.id);
-                                  setItemIndexParaStock(null);
-                                  setProductosStockSeleccionados([]);
-                                  setBusquedaStockModal('');
-                                  setModalActivo('seleccionar_stock');
-                                }}
-                                title={item.esItemServicio ? 'Editar el servicio' : 'Buscar en inventario'}
-                              >{item.esItemServicio ? <Pencil size={14} /> : <Search size={14} />}</button>
                               <input
                                 type="text"
                                 value={item.codigo || ''}
@@ -51824,6 +51819,20 @@ function obtenerCategoriaProducto(producto) {
                                 }}
                                 placeholder="Código"
                               />
+                              <button
+                                type="button"
+                                className="sf-pvw-lupa"
+                                disabled={esItemDevolucionVinculada}
+                                onClick={() => {
+                                  if (item.esItemServicio) { setServicioEnEdicion(item); setModalItemServicioPuntoVentaAbierto(true); return; }
+                                  setItemIdPuntoVentaParaStock(item.id);
+                                  setItemIndexParaStock(null);
+                                  setProductosStockSeleccionados([]);
+                                  setBusquedaStockModal('');
+                                  setModalActivo('seleccionar_stock');
+                                }}
+                                title={item.esItemServicio ? 'Editar el servicio' : 'Buscar en inventario'}
+                              >{item.esItemServicio ? <Pencil size={13} /> : <Search size={13} />}</button>
                             </div>
                           </td>
                           <td>
@@ -51838,7 +51847,6 @@ function obtenerCategoriaProducto(producto) {
                               className="sf-pvw-desc"
                               placeholder={codigoSinProducto ? 'Ese código no está en el inventario' : 'Producto / Servicio'}
                             />
-                            {stockItem && <small className={`sf-pvw-st ${stockItem.falta > 0 ? 'is-falta' : ''}`} title={stockItem.falta > 0 ? `Faltan ${formatearCantidad(stockItem.falta)}. Se puede vender igual.` : 'Stock disponible'}>Stock {formatearCantidad(stockItem.disponible)}</small>}
                             </div>
                           </td>
                           <td className="sf-c-cant">

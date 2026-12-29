@@ -167,6 +167,7 @@ const SelectSF = ({ children, onChange, value, disabled, multiple, size, onMouse
         <div
           ref={refLista}
           role="listbox"
+          className="sf-sel-lista"
           style={{
             position: 'fixed',
             left: posicion.left,
@@ -174,13 +175,13 @@ const SelectSF = ({ children, onChange, value, disabled, multiple, size, onMouse
             ...(posicion.arriba ? { bottom: window.innerHeight - posicion.top } : { top: posicion.top }),
             maxHeight: posicion.maxAlto,
             overflowY: 'auto',
-            background: '#fff',
-            border: '1px solid #d5dde8',
-            borderRadius: 10,
-            boxShadow: '0 12px 32px rgba(15,23,42,.18)',
+            background: '#f9f9f9',
+            border: '1px solid rgba(0,0,0,.1)',
+            borderRadius: 8,
+            boxShadow: '0 8px 16px rgba(0,0,0,.14)',
             padding: 4,
             zIndex: 2147483000,
-            fontFamily: 'inherit'
+            fontFamily: '"Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif'
           }}
           onMouseDown={(e) => e.preventDefault()}
         >
@@ -195,14 +196,19 @@ const SelectSF = ({ children, onChange, value, disabled, multiple, size, onMouse
                 data-idx={idx}
                 onMouseEnter={() => !o.deshabilitada && setResaltado(idx)}
                 onClick={() => elegir(o)}
+                className={`sf-sel-op${seleccionada ? ' is-sel' : ''}${activa ? ' is-act' : ''}`}
                 style={{
-                  padding: '7px 10px',
-                  borderRadius: 7,
+                  position: 'relative',
+                  display: 'flex',
+                  alignItems: 'center',
+                  minHeight: 32,
+                  padding: '0 12px',
+                  borderRadius: 4,
                   fontSize: 14,
-                  fontWeight: seleccionada ? 600 : 400,
-                  color: o.deshabilitada ? '#a3adbb' : (seleccionada ? '#1d4ed8' : '#1f2937'),
-                  background: activa ? '#eaf1ff' : 'transparent',
-                  cursor: o.deshabilitada ? 'not-allowed' : 'pointer',
+                  fontWeight: 400,
+                  color: o.deshabilitada ? '#a0a0a0' : '#1a1a1a',
+                  background: activa ? 'rgba(0,0,0,.06)' : (seleccionada ? 'rgba(0,0,0,.04)' : 'transparent'),
+                  cursor: o.deshabilitada ? 'not-allowed' : 'default',
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis'
