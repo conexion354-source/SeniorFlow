@@ -2362,6 +2362,18 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-335',
+    fecha: '2026-12-29',
+    titulo: 'Ventas: precios con o sin IVA y totales que siguen a los filtros',
+    cambios: [
+      'En la venta los precios se muestran según el comprobante. En Factura B, Remito X y el resto, cada renglón lleva el precio final con IVA, el mismo que figura en el inventario, y abajo se ve el «IVA contenido».',
+      'En Factura A los renglones van sin IVA (precio neto y subtotal neto) y abajo se suma: subtotal sin IVA, + IVA 21%, + IVA 10,5% y total. En Factura C (monotributo) solo se ve el total.',
+      'Al cambiar el tipo de comprobante en medio de una venta, los renglones cambian solos y el total no se mueve. Lo que se guarda y lo que se manda a ARCA no cambia.',
+      'Listado de ventas: las tarjetas de arriba ahora siguen a los filtros. Si elegís Remito X, un vendedor, una forma de pago o buscás algo, los totales suman solo eso y debajo se aclara qué se está mostrando.',
+      'Al tocar «Cuenta corriente» aparece la columna «Cobro» (Pagado con la fecha, Debe $… o Vencido), el filtro Todos · Sin pagar · Pagados y las tarjetas Vendido a cuenta, Ya cobrado, Falta cobrar y Sin pagar. Usa la misma cuenta que la cuenta corriente del cliente.'
+    ]
+  },
+  {
     version: '2026.12.22-334',
     fecha: '2026-12-29',
     titulo: 'Celular: pedidos a proveedores y editar ventas',
@@ -6173,9 +6185,9 @@ const NumeroPuntoVenta = ({ valor, onCambio, unidad = '', maximo = null, vacio =
   const escrito = String(valor ?? '').trim();
   return <input type="text" inputMode="decimal" autoComplete="off" {...resto} value={texto ?? (escrito === '' ? vacio : textoNumeroVenta(escrito, null, !['mts', 'lts', 'kg', 'cm'].includes(unidad)))} onFocus={(e) => e.target.select()} onBlur={() => setTexto(null)} onChange={(e) => { setTexto(e.target.value); const n = leerNumeroVenta(e.target.value, unidad); onCambio(e.target.value.trim() === '' ? '' : String(maximo === null ? n : Math.min(maximo, n))); }} />;
 };
-const PrecioUnitarioNetoPuntoVenta = ({ precioFinal, iva, readOnly, onChange, onKeyDown }) => {
+const PrecioUnitarioNetoPuntoVenta = ({ precioFinal, iva, readOnly, onChange, onKeyDown, conIva = false }) => {
   const [borrador, setBorrador] = useState(null);
-  const tieneIva = tasaIvaVenta(iva) > 0;
+  const tieneIva = !conIva && tasaIvaVenta(iva) > 0;
   const escrito = String(precioFinal ?? '').trim();
   const numero = tieneIva ? precioUnitarioNetoVenta(parseNumeroBasico(precioFinal), iva) : parseNumeroBasico(precioFinal);
   return (
@@ -9215,8 +9227,8 @@ const desglosarVentasPorMetodo = (movimientos = []) => {
 };
 // Panel de Ventas: período, resumen y listado de comprobantes.
 const TIPOS_FILTRO_VENTAS = [['', 'Todos los comprobantes'], ['remito_x', 'Remito X'], ['factura', 'Facturas'], ['nota_credito', 'Notas de crédito'], ['nota_debito', 'Notas de débito'], ['remito_r', 'Remito R'], ['cuenta', 'Facturas de cuenta corriente']];
-const FILTROS_VENTAS_VACIOS = { texto: '', tipo: '', metodo: '', vendedor: '' };
-const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, onPeriodo, paginacion, onPaginacion, foco, puedeVendedores, puedeEliminar, verTotales = true, acciones }) => {
+const FILTROS_VENTAS_VACIOS = { texto: '', tipo: '', metodo: '', vendedor: '', cobro: '' };
+const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, cobroCuenta = {}, desde, hasta, onPeriodo, paginacion, onPaginacion, foco, puedeVendedores, puedeEliminar, verTotales = true, acciones }) => {
   const [filtros, setFiltros] = useState(FILTROS_VENTAS_VACIOS);
   const [orden, setOrden] = useState({ campo: 'fecha', asc: false });
   const [libre, setLibre] = useState(false);
@@ -9249,6 +9261,7 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
       const factura = facturaDeRemito(mov);
       return {
         id: mov.id, mov, fecha: fecha.getTime(), hora: fecha, dia: dia(fecha), suma: !esR, esR, monto, metodo: esR ? '' : claveMetodoVentaResumen(mov.metodoPago),
+        cobro: !esR && monto > 0 && claveMetodoVentaResumen(mov.metodoPago) === 'cuenta_corriente' ? (cobroCuenta[mov.id] || null) : null,
         tipo: esR ? 'remito_r' : d.tipoComprobante, nombre: OPCIONES_COMPROBANTE_VENTA.find((op) => op.value === (esR ? 'remito_r' : d.tipoComprobante))?.label || 'Comprobante',
         numero: textoSeguroTrim(d.numeroComprobante, 'Sin número'), cliente: textoSeguroTrim(d.cliente, 'Consumidor final'), vendedor: textoSeguroTrim(d.vendedorId, ''), vendedorNombre: textoSeguroTrim(d.vendedorNombre, 'Vendedor'),
         marcas: [
@@ -9270,7 +9283,7 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
       });
     });
     return filas;
-  }, [ventas, facturasCuenta, facturaDeRemito]);
+  }, [ventas, facturasCuenta, facturaDeRemito, cobroCuenta]);
 
   const delPeriodo = useMemo(() => entre(todas, ini, fin), [todas, ini, fin]);
   const totales = (lista) => {
@@ -9287,8 +9300,28 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
     const cheques = quecuentan.filter((x) => ['cheque', 'echeq'].includes(x.metodo)).reduce((acc, x) => acc + x.monto, 0);
     return { total, bruto, cuenta, cuentaVendido, cuentaDevuelto, cobrado: total - cuenta, cheques, cantidad: quecuentan.length, devuelto: devoluciones.reduce((acc, x) => acc - x.monto, 0), devoluciones: devoluciones.length, promedio: vendidas.length ? vendidas.reduce((acc, x) => acc + x.monto, 0) / vendidas.length : 0, vendidas: vendidas.length };
   };
-  const t = useMemo(() => totales(delPeriodo), [delPeriodo]);
-  const metodos = useMemo(() => desglosarVentasPorMetodo(delPeriodo.filter((x) => x.suma).map((x) => x.mov)), [delPeriodo]);
+  // Los filtros (tipo, vendedor, forma de pago, búsqueda y estado de cobro) valen para la lista y para las tarjetas.
+  const pasaFiltros = (x, { sinMetodo = false } = {}) => {
+    const tokens = tokenizarBusquedaCompuesta(filtros.texto);
+    const importe = filtros.texto.replace(/[^\d,.]/g, '');
+    return (!filtros.tipo || (filtros.tipo === 'factura' ? /^factura_/.test(x.tipo || '') : x.tipo === filtros.tipo))
+      && (sinMetodo || !filtros.metodo || (x.suma && x.metodo === filtros.metodo)) && (!filtros.vendedor || x.vendedor === filtros.vendedor)
+      && (sinMetodo || filtros.metodo !== 'cuenta_corriente' || !filtros.cobro || (filtros.cobro === 'pagado' ? Boolean(x.cobro && x.cobro.pendiente <= 0.009) : Boolean(x.cobro && x.cobro.pendiente > 0.009)))
+      && (!tokens.length || coincidePreparado(prepararCamposBusqueda([x.nombre, x.numero, x.cliente, x.vendedor && x.vendedorNombre, x.mov?.descripcion, x.mov?.detallesPago?.tarjetaCupon]), tokens)
+        || (importe.length >= 3 && (formatearDinero(Math.abs(x.monto)).includes(importe) || String(Math.abs(x.monto).toFixed(2)).replace('.', ',').startsWith(importe.replace(/\.(?=\d{3})/g, '')))));
+  };
+  const filtrado = useMemo(() => delPeriodo.filter((x) => pasaFiltros(x)), [delPeriodo, filtros]);
+  const t = useMemo(() => totales(filtrado), [filtrado]);
+  const metodos = useMemo(() => desglosarVentasPorMetodo(delPeriodo.filter((x) => x.suma && pasaFiltros(x, { sinMetodo: true })).map((x) => x.mov)), [delPeriodo, filtros]);
+  const modoCuenta = filtros.metodo === 'cuenta_corriente';
+  const resumenCuenta = useMemo(() => {
+    const base = delPeriodo.filter((x) => x.cobro && pasaFiltros(x, { sinMetodo: true }) && x.metodo === 'cuenta_corriente');
+    const vendido = base.reduce((acc, x) => acc + x.monto, 0);
+    const falta = base.reduce((acc, x) => acc + x.cobro.pendiente, 0);
+    const sinPagar = base.filter((x) => x.cobro.pendiente > 0.009);
+    const vencido = sinPagar.filter((x) => x.cobro.vencido).reduce((acc, x) => acc + x.cobro.pendiente, 0);
+    return { vendido, falta, cobrado: Math.max(0, vendido - falta), cantidad: base.length, sinPagar: sinPagar.length, vencido, vencidos: sinPagar.filter((x) => x.cobro.vencido).length };
+  }, [delPeriodo, filtros]);
   // Período anterior: para el elegido a mano, los mismos días justo antes.
   const anterior = useMemo(() => {
     let antes = rango?.antes; let nombre = rango?.nombre;
@@ -9297,24 +9330,19 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
       antes = [dia(restar(dias, a)), dia(restar(1, a))]; nombre = dias === 1 ? 'el día anterior' : `${dias} días anteriores`;
     }
     if (!antes) return '';
-    const previo = totales(entre(todas, antes[0], antes[1])).bruto;
+    const previo = totales(entre(todas, antes[0], antes[1]).filter((x) => pasaFiltros(x))).bruto;
     // Contra un día completo el porcentaje de hoy engaña hasta el cierre.
     const cambio = rango?.id !== 'hoy' && previo > 0.009 ? Math.round(((t.bruto - previo) / previo) * 100) : null;
     return `${cambio === null || Math.abs(cambio) > 999 ? '' : `${cambio > 0 ? '+' : ''}${cambio}% · `}${nombre[0].toUpperCase()}${nombre.slice(1)}: ${formatearDinero(previo)}`;
-  }, [todas, t.bruto, rango?.id, ini, fin]);
+  }, [todas, t.bruto, rango?.id, ini, fin, filtros]);
 
   const vendedores = useMemo(() => [...new Map(delPeriodo.filter((x) => x.vendedor).map((x) => [x.vendedor, x.vendedorNombre]))].sort((a, b) => a[1].localeCompare(b[1], 'es')), [delPeriodo]);
   const conVendedor = puedeVendedores && vendedores.length > 0;
   const lista = useMemo(() => {
-    const tokens = tokenizarBusquedaCompuesta(filtros.texto);
-    const importe = filtros.texto.replace(/[^\d,.]/g, '');
-    const filas = delPeriodo.filter((x) => (!filtros.tipo || (filtros.tipo === 'factura' ? /^factura_/.test(x.tipo || '') : x.tipo === filtros.tipo))
-      && (!filtros.metodo || (x.suma && x.metodo === filtros.metodo)) && (!filtros.vendedor || x.vendedor === filtros.vendedor)
-      && (!tokens.length || coincidePreparado(prepararCamposBusqueda([x.nombre, x.numero, x.cliente, x.vendedor && x.vendedorNombre, x.mov?.descripcion, x.mov?.detallesPago?.tarjetaCupon]), tokens)
-        || (importe.length >= 3 && (formatearDinero(Math.abs(x.monto)).includes(importe) || String(Math.abs(x.monto).toFixed(2)).replace('.', ',').startsWith(importe.replace(/\.(?=\d{3})/g, ''))))));
+    const filas = [...filtrado];
     const valor = { fecha: (x) => x.fecha, comprobante: (x) => `${x.nombre} ${x.numero}`, cliente: (x) => x.cliente, total: (x) => x.monto }[orden.campo];
     return filas.sort((a, b) => { const va = valor(a); const vb = valor(b); const c = typeof va === 'number' ? va - vb : va.localeCompare(vb, 'es', { numeric: true, sensitivity: 'base' }); return (orden.asc ? c : -c) || b.fecha - a.fecha; });
-  }, [delPeriodo, filtros, orden]);
+  }, [filtrado, orden]);
   const pagina = obtenerPaginaLista(lista, paginacion.pagina, paginacion.porPagina);
   const hayFiltros = Object.values(filtros).some(Boolean);
   const sumaLista = lista.reduce((acc, x) => acc + (x.suma ? x.monto : 0), 0);
@@ -9359,13 +9387,20 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
           <button type="button" className="sf-w-btn is-primary" onClick={acciones.nueva}><Plus size={16} /> Nueva venta</button>
         </div>
       </header>
-      {verTotales && <TotalesSF items={[
+      {verTotales && modoCuenta && <TotalesSF items={[
+        { etiqueta: 'Vendido a cuenta', valor: formatearDinero(resumenCuenta.vendido), nota: `${resumenCuenta.cantidad} ${resumenCuenta.cantidad === 1 ? 'comprobante' : 'comprobantes'}` },
+        { etiqueta: 'Ya cobrado', valor: formatearDinero(resumenCuenta.cobrado), tono: resumenCuenta.cobrado > 0.009 ? 'verde' : '', nota: resumenCuenta.vendido > 0.009 ? `${Math.round((resumenCuenta.cobrado / resumenCuenta.vendido) * 100)}% de lo vendido` : '' },
+        { etiqueta: 'Falta cobrar', valor: formatearDinero(resumenCuenta.falta), tono: resumenCuenta.falta > 0.009 ? 'rojo' : '', nota: resumenCuenta.vencido > 0.009 ? `Vencido: ${formatearDinero(resumenCuenta.vencido)}` : '' },
+        { etiqueta: 'Sin pagar', valor: `${resumenCuenta.sinPagar} de ${resumenCuenta.cantidad}`, nota: resumenCuenta.vencidos ? `${resumenCuenta.vencidos} ${resumenCuenta.vencidos === 1 ? 'vencido' : 'vencidos'}` : '' }
+      ]} />}
+      {verTotales && !modoCuenta && <TotalesSF items={[
         { etiqueta: 'Total vendido', valor: formatearDinero(t.bruto), nota: [t.devuelto > 0.009 ? `Neto: ${formatearDinero(t.total)}` : '', anterior] },
         { etiqueta: 'Cobrado', valor: formatearDinero(t.cobrado), nota: Math.abs(t.cheques) > 0.009 ? `Incluye ${formatearDinero(t.cheques)} en cheques` : '' },
         { etiqueta: 'A cuenta corriente', valor: formatearDinero(t.cuentaVendido), nota: t.cuentaDevuelto > 0.009 ? [`Devuelto: ${formatearDinero(t.cuentaDevuelto)}`, `Neto: ${formatearDinero(t.cuenta)}`] : '' },
         { etiqueta: 'Devoluciones', valor: formatearDinero(t.devuelto), tono: t.devuelto > 0.009 ? 'rojo' : '', nota: t.devoluciones ? `${t.devoluciones} ${t.devoluciones === 1 ? 'nota' : 'notas'} de crédito` : '' },
         { etiqueta: 'Ticket promedio', valor: formatearDinero(t.promedio), nota: t.vendidas ? `${t.vendidas} ${t.vendidas === 1 ? 'venta' : 'ventas'}` : '' }
       ]} />}
+      {verTotales && hayFiltros && <p className="sf-v-filtrando">Mostrando: {[filtros.tipo && (TIPOS_FILTRO_VENTAS.find(([valor]) => valor === filtros.tipo)?.[1] || filtros.tipo), filtros.vendedor && (vendedores.find(([id]) => id === filtros.vendedor)?.[1] || 'Vendedor'), filtros.metodo && (ETIQUETAS_METODOS_VENTA[filtros.metodo] || filtros.metodo), modoCuenta && filtros.cobro && (filtros.cobro === 'pagado' ? 'Pagados' : 'Sin pagar'), filtros.texto && `«${filtros.texto}»`].filter(Boolean).join(' · ')}. Las tarjetas suman solo esto.</p>}
       <section className="sf-w-panel is-lista">
         <div className="sf-w-barra">
           <label className="sf-w-buscar"><Search size={16} /><input type="text" placeholder="Buscar por cliente, número o importe" aria-label="Buscar comprobante" value={filtros.texto} onChange={(e) => filtrar({ texto: e.target.value })} />{filtros.texto && <button type="button" className="sf-v-limpiar" aria-label="Borrar la búsqueda" onClick={() => filtrar({ texto: '' })}><X size={14} /></button>}</label>
@@ -9377,10 +9412,13 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
         {metodos.length > 0 && <div className="sf-v-metodos" role="group" aria-label="Forma de pago">
           {metodos.map((x) => <button key={x.clave} type="button" className={`sf-pay--${x.clave}`} aria-pressed={filtros.metodo === x.clave} title={`${x.cantidad} ${x.cantidad === 1 ? 'comprobante' : 'comprobantes'}. Tocá para ver solo estos.`} onClick={() => filtrar({ metodo: filtros.metodo === x.clave ? '' : x.clave })}><i className="sf-pay-dot" aria-hidden="true" /><span>{x.etiqueta}</span><b>{formatearDinero(x.total)}</b></button>)}
         </div>}
+        {modoCuenta && <div className="sf-v-cobro" role="group" aria-label="Estado de cobro">
+          {[['', 'Todos'], ['pendiente', 'Sin pagar'], ['pagado', 'Pagados']].map(([valor, texto]) => <button key={valor || 'todos'} type="button" aria-pressed={(filtros.cobro || '') === valor} onClick={() => filtrar({ cobro: valor })}>{texto}</button>)}
+        </div>}
         <div className="sf-w-scroll">
           {!lista.length ? <p className="sf-w-vacio">{hayFiltros ? 'Ningún comprobante del período coincide con lo que buscás.' : 'No hay ventas en este período.'}</p> : (
             <table className="sf-w-tabla">
-              <thead><tr>{titulo('fecha', 'Fecha')}{titulo('comprobante', 'Comprobante')}{titulo('cliente', 'Cliente', 'sf-v-cliente')}{conVendedor && <th>Vendedor</th>}<th>Pago</th>{titulo('total', 'Total', 'is-num')}<th aria-label="Acciones" /></tr></thead>
+              <thead><tr>{titulo('fecha', 'Fecha')}{titulo('comprobante', 'Comprobante')}{titulo('cliente', 'Cliente', 'sf-v-cliente')}{conVendedor && <th>Vendedor</th>}<th>Pago</th>{modoCuenta && <th>Cobro</th>}{titulo('total', 'Total', 'is-num')}<th aria-label="Acciones" /></tr></thead>
               <tbody>{pagina.items.map((x) => {
                 const { mov, factura } = x;
                 const d = mov?.detallesPago || {};
@@ -9393,6 +9431,9 @@ const PanelVentas = ({ ventas, facturasCuenta, facturaDeRemito, desde, hasta, on
                     <td className="sf-v-cliente"><span title={x.cliente}>{x.cliente}</span></td>
                     {conVendedor && <td className="is-corta">{x.vendedor ? <span title={`Comisión ${formatearDinero(Number(d.comisionMonto || 0))}`}>{x.vendedorNombre}<small>{formatearCantidad(d.comisionPorcentaje)}%</small></span> : '—'}</td>}
                     <td className="is-corta">{x.metodo ? <span className={`sf-pay-chip sf-pay--${x.metodo}`} title={d.tarjetaNombre ? [d.tarjetaNombre, d.tarjetaPlanNombre, d.tarjetaCupon && `cupón ${d.tarjetaCupon}`].filter(Boolean).join(' · ') : undefined}><i className="sf-pay-dot" aria-hidden="true" />{x.metodo === 'cuenta_corriente' ? 'Cta. cte.' : pago(x)}</span> : '—'}</td>
+                    {modoCuenta && <td className="is-corta sf-v-cobro-celda">{!x.cobro ? <span className="sf-w-nota">—</span> : x.cobro.pendiente <= 0.009
+                      ? <span className="sf-w-tag is-verde" title={x.cobro.fechaPago ? `Se terminó de pagar el ${formatearFecha(x.cobro.fechaPago)}` : 'Pagado'}>Pagado{x.cobro.fechaPago ? ` ${formatearFecha(x.cobro.fechaPago)}` : ''}</span>
+                      : <span className={`sf-w-tag ${x.cobro.pendiente < x.monto - 0.009 ? 'is-ambar' : 'is-rojo'}`} title={x.cobro.pendiente < x.monto - 0.009 ? `Pagó ${formatearDinero(x.monto - x.cobro.pendiente)}` : 'No tiene pagos'}>Debe {formatearDinero(x.cobro.pendiente)}{x.cobro.vencido ? ' · Vencido' : ''}</span>}</td>}
                     <td className={`is-num ${x.monto < 0 ? 'is-resta' : ''} ${x.suma ? '' : 'is-aparte'}`}>{x.esR ? '—' : <b>{x.monto < 0 ? '− ' : ''}{formatearDinero(Math.abs(x.monto))}</b>}</td>
                     <td className="is-acc">
                       <button type="button" data-en-menu="" className="sf-w-btn is-fila" onClick={ver}>Ver</button>
@@ -16009,7 +16050,14 @@ function AppInterna() {
       const ultimoPorcentajeRecargo = Math.max(0, Number(estado?.ultimoPorcentajeRecargo || 0));
       const tramosSugeridosRecargo = Math.max(0, Number(estado?.tramosSugeridosRecargo || 0));
       const porcentajeSugeridoRecargo = Math.max(0, Number(estado?.porcentajeSugeridoRecargo || 0));
+      const vencidosIds = new Set((estado?.ticketsVencidos || []).map((ticket) => ticket.id));
       estadoPorId[cliente.id] = {
+        // Cómo está cobrado cada comprobante a cuenta: lo usa el listado de Ventas.
+        cobroPorCargo: Object.fromEntries((estado?.cargosProcesados || []).map((cargo) => {
+          const pagos = Array.isArray(cargo.pagosAplicados) ? cargo.pagosAplicados : [];
+          const cierre = [...pagos].reverse().find((pago) => Number(pago.pendienteDespues || 0) <= 0.009);
+          return [cargo.id, { pendiente: Math.max(0, Number(cargo.pendiente || 0)), fechaPago: Number(cargo.pendiente || 0) <= 0.009 ? (cierre?.fecha || pagos[pagos.length - 1]?.fecha || '') : '', vencido: vencidosIds.has(cargo.id) }];
+        })),
         tieneDeuda,
         vencido30,
         diasDeuda,
@@ -16032,6 +16080,7 @@ function AppInterna() {
     });
     return estadoPorId;
   }, [diaHoy, clientes, movimientos, configuracion?.recargoMoraPorcentajeGlobal, configuracion?.recargoMoraPorcentaje]);
+  const cobroCuentaPorComprobante = useMemo(() => Object.assign({}, ...Object.values(estadoCuentaClientes || {}).map((estado) => estado?.cobroPorCargo || {})), [estadoCuentaClientes]);
 
   // Antigüedad de la deuda: agrupa el saldo de cada cliente según hace cuántos días
   // arrastra su comprobante más viejo sin cancelar.
@@ -18666,6 +18715,17 @@ function AppInterna() {
     if (String(item?.iva) === '10.5') acc.iva105 += desglose.iva;
     return acc;
   }, { neto: 0, iva21: 0, iva105: 0 }), [formPuntoVenta.items, formPuntoVenta.descuentoGeneral]);
+  // Cómo se muestran los precios en la venta: la Factura A va sin IVA (neto + IVA aparte);
+  // Factura B, Remito X y el resto, con el precio final; la Factura C (monotributo), final y sin desglose.
+  // Solo cambia lo que se ve: lo que se guarda y se manda a ARCA es siempre lo mismo.
+  const modoPreciosPuntoVenta = (() => {
+    const tipo = textoSeguroTrim(formPuntoVenta.tipoComprobante, '');
+    const origen = textoSeguroTrim(formPuntoVenta.devolucionOrigenTipo, '')
+      || (formPuntoVenta.notaDebitoOrigenId ? textoSeguroTrim(movimientos.find((m) => m.id === formPuntoVenta.notaDebitoOrigenId)?.detallesPago?.tipoComprobante, '') : '');
+    const base = ['nota_credito', 'nota_debito'].includes(tipo) ? origen : tipo;
+    return base === 'factura_a' ? 'neto' : base === 'factura_c' ? 'final_c' : 'final';
+  })();
+  const preciosNetosPuntoVenta = modoPreciosPuntoVenta === 'neto';
   const planesTarjetaConfigurados = useMemo(
     () => (Array.isArray(configuracion?.tarjetasPlanes) ? configuracion.tarjetasPlanes : []).map(normalizarPlanTarjeta),
     [configuracion?.tarjetasPlanes]
@@ -41325,6 +41385,7 @@ function obtenerCategoriaProducto(producto) {
             ventas={movimientosPuntoVenta}
             facturasCuenta={renglonesFacturasCaja}
             facturaDeRemito={facturaDeRemito}
+            cobroCuenta={cobroCuentaPorComprobante}
             desde={fechaDesdeVentas}
             hasta={fechaHastaVentas}
             onPeriodo={(desde, hasta) => { setFechaDesdeVentas(desde); setFechaHastaVentas(hasta); }}
@@ -51900,10 +51961,10 @@ function obtenerCategoriaProducto(producto) {
                       <th>Detalle</th>
                       <th className="sf-c-cant sf-r">Cant.</th>
                       <th className="sf-c-uni">Unidad</th>
-                      <th className="sf-c-precio sf-r" title="Precio unitario neto cuando se selecciona IVA">Precio U. neto</th>
+                      <th className="sf-c-precio sf-r" title={preciosNetosPuntoVenta ? 'Factura A: precio por unidad sin IVA' : 'Precio final por unidad, con IVA'}>{preciosNetosPuntoVenta ? 'Precio U. neto' : 'Precio U.'}</th>
                       <th className="sf-c-iva">IVA</th>
                       <th className="sf-c-dto sf-r">Desc. %</th>
-                      <th className="sf-c-sub sf-r">Subtotal neto</th>
+                      <th className="sf-c-sub sf-r">{preciosNetosPuntoVenta ? 'Subtotal neto' : 'Subtotal'}</th>
                       <th className="sf-c-del"></th>
                     </tr>
                   </thead>
@@ -51917,7 +51978,7 @@ function obtenerCategoriaProducto(producto) {
                       const precio = Math.max(0, parseNumeroBasico(item?.precio) || 0);
                       const descuento = Math.min(100, Math.max(0, parseNumeroBasico(item?.descuento) || 0));
                       const subtotalBase = Math.max(0, (cantidad * precio) - ((cantidad * precio) * descuento / 100));
-                      const subtotal = desglosarIvaIncluidoVenta(subtotalBase, item?.iva).neto;
+                      const subtotal = preciosNetosPuntoVenta ? desglosarIvaIncluidoVenta(subtotalBase, item?.iva).neto : subtotalBase;
                       const codigoSinProducto = Boolean(textoSeguroTrim(item?.codigo, '') && !item?.productoId && !textoSeguroTrim(item?.descripcion, ''));
                       const alSeguir = (e) => { if (e.key === 'Enter' && !formPuntoVenta.devolucionOrigenId) { e.preventDefault(); irARenglonVacioPuntoVenta(); } };
                       return (
@@ -51991,6 +52052,7 @@ function obtenerCategoriaProducto(producto) {
                             <PrecioUnitarioNetoPuntoVenta
                               precioFinal={item.precio}
                               iva={item.iva}
+                              conIva={!preciosNetosPuntoVenta}
                               readOnly={esItemDevolucionVinculada}
                               onChange={(precio) => actualizarItemPuntoVenta(item.id, 'precio', precio)}
                               onKeyDown={alSeguir}
@@ -52071,8 +52133,19 @@ function obtenerCategoriaProducto(producto) {
               <div className="sf-pvw-card sf-pvw-total">
                 <div className="sf-pvw-lines">
                   {!formPuntoVenta.devolucionOrigenId && !(formPuntoVenta.facturaRemitoIds || []).length && <label className="sf-pvw-dg"><span>Descuento general %</span><NumeroPuntoVenta valor={formPuntoVenta.descuentoGeneral} unidad="kg" maximo={100} placeholder="0" onCambio={(valor) => setFormPuntoVenta((prev) => ({ ...prev, descuentoGeneral: valor }))} className="sf-r" /></label>}
-                  <div><span>Subtotal sin IVA</span><strong>{formatearDinero(desgloseFormularioPuntoVenta.neto)}</strong></div>
-                  <div title={desgloseFormularioPuntoVenta.iva21 > 0.004 && desgloseFormularioPuntoVenta.iva105 > 0.004 ? `IVA 21%: ${formatearDinero(desgloseFormularioPuntoVenta.iva21)} · IVA 10,5%: ${formatearDinero(desgloseFormularioPuntoVenta.iva105)}` : undefined}><span>{desgloseFormularioPuntoVenta.iva21 > 0.004 && desgloseFormularioPuntoVenta.iva105 > 0.004 ? 'IVA 21% y 10,5%' : desgloseFormularioPuntoVenta.iva21 > 0.004 ? 'IVA 21% incluido' : desgloseFormularioPuntoVenta.iva105 > 0.004 ? 'IVA 10,5% incluido' : 'IVA incluido'}</span><strong>{formatearDinero(desgloseFormularioPuntoVenta.iva21 + desgloseFormularioPuntoVenta.iva105)}</strong></div>
+                  {(() => {
+                    const d = desgloseFormularioPuntoVenta;
+                    const hay21 = d.iva21 > 0.004; const hay105 = d.iva105 > 0.004;
+                    if (modoPreciosPuntoVenta === 'final_c') return null;
+                    if (preciosNetosPuntoVenta) return (
+                      <>
+                        <div><span>Subtotal sin IVA</span><strong>{formatearDinero(d.neto)}</strong></div>
+                        {hay21 && <div><span>+ IVA 21%</span><strong>{formatearDinero(d.iva21)}</strong></div>}
+                        {hay105 && <div><span>+ IVA 10,5%</span><strong>{formatearDinero(d.iva105)}</strong></div>}
+                      </>
+                    );
+                    return (hay21 || hay105) ? <div className="is-contenido" title={hay21 && hay105 ? `IVA 21%: ${formatearDinero(d.iva21)} · IVA 10,5%: ${formatearDinero(d.iva105)}` : undefined}><span>IVA contenido</span><strong>{formatearDinero(d.iva21 + d.iva105)}</strong></div> : null;
+                  })()}
                 </div>
                 <div className="sf-pvw-grand">
                   <span>{!mostrarResumenTarjetaPuntoVenta || formPuntoVenta.devolucionOrigenId ? 'Total' : financiacionTarjetaPuntoVenta.recargo > 0.009 ? `Posnet, con recargo de ${formatearDinero(financiacionTarjetaPuntoVenta.recargo)}` : 'Cobrar en el posnet'}</span>
