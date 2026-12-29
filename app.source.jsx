@@ -575,9 +575,59 @@ const seguirOperacionUsuario = (promesa, mensaje = '') => {
 };
 // Texto que acompaña a las operaciones de una acción larga (p. ej. "Guardando venta…").
 const definirContextoCarga = (texto = '') => { estadoCargaGlobal.contexto = texto; avisarCargaGlobal(); };
-const setDoc = (...args) => seguirOperacionUsuario(setDocFirestore(...args));
-const updateDoc = (...args) => seguirOperacionUsuario(updateDocFirestore(...args));
-const addDoc = (...args) => seguirOperacionUsuario(addDocFirestore(...args));
+// ---------- Modo Sucursales ----------
+// Solo existe en las instalaciones que lo traen habilitado en
+// company-runtime-config.js (modoSucursalesDisponible). En el resto no se
+// muestra ni cambia nada.
+const SUCURSALES_DISPONIBLE = COMPANY_RUNTIME_CONFIG?.modoSucursalesDisponible === true;
+// Estado vivo del modo (lo actualiza la app en cada render). Lo usan las
+// funciones de grabado para repartir el stock y marcar los movimientos.
+const CTX_SUCURSAL = { activo: false, vista: null, operacion: null, principal: null, productos: new Map() };
+const numeroStockSucursal = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+// Stock de un producto en una sucursal. El depósito central (principal) tiene
+// lo que no está repartido en las otras: total − suma de las demás.
+const stockEnSucursal = (producto, sucursalId, principalId) => {
+  const mapa = producto?.stockSucursales && typeof producto.stockSucursales === 'object' ? producto.stockSucursales : {};
+  const total = numeroStockSucursal(producto?.cantidad ?? producto?.stock ?? 0);
+  if (!sucursalId) return total;
+  if (sucursalId !== principalId) return Math.max(0, numeroStockSucursal(mapa[sucursalId]));
+  const otras = Object.entries(mapa).filter(([id]) => id !== principalId).reduce((a, [, v]) => a + Math.max(0, numeroStockSucursal(v)), 0);
+  return Math.max(0, Math.round((total - otras) * 1000) / 1000);
+};
+const coleccionDeRef = (ref) => ref?.parent?.id || (typeof ref?.col === 'string' ? ref.col.split('/').pop() : '') || '';
+// Un cambio de stock hecho mirando una sucursal se aplica a esa sucursal:
+// la diferencia entra al total y, si no es el depósito central, a su parte.
+const traducirStockSucursal = (ref, datos, { completo = false } = {}) => {
+  if (!CTX_SUCURSAL.activo || !datos || typeof datos !== 'object' || coleccionDeRef(ref) !== 'productos') return datos;
+  const base = CTX_SUCURSAL.productos.get(ref?.id);
+  let salida = datos;
+  if (completo && base?.stockSucursales && datos.stockSucursales === undefined) salida = { ...salida, stockSucursales: base.stockSucursales };
+  const suc = CTX_SUCURSAL.vista;
+  if (!suc || datos.cantidad === undefined || datos.__stockDirecto) {
+    if (salida.__stockDirecto) { salida = { ...salida }; delete salida.__stockDirecto; }
+    return salida;
+  }
+  const nuevo = numeroStockSucursal(datos.cantidad);
+  if (!base) {
+    return suc === CTX_SUCURSAL.principal ? salida : { ...salida, stockSucursales: { ...(datos.stockSucursales || {}), [suc]: Math.max(0, nuevo) } };
+  }
+  const visto = stockEnSucursal(base, suc, CTX_SUCURSAL.principal);
+  const delta = nuevo - visto;
+  const total = Math.max(0, Math.round((numeroStockSucursal(base.cantidad ?? base.stock) + delta) * 1000) / 1000);
+  salida = { ...salida, cantidad: total, ...(datos.stock !== undefined ? { stock: total } : {}) };
+  if (suc !== CTX_SUCURSAL.principal) salida.stockSucursales = { ...(base.stockSucursales || {}), [suc]: Math.max(0, Math.round((visto + delta) * 1000) / 1000) };
+  return salida;
+};
+// Los movimientos y cierres nuevos quedan marcados con la sucursal donde se hicieron.
+const marcarSucursalNuevo = (ref, datos) => {
+  if (!CTX_SUCURSAL.activo || !datos || typeof datos !== 'object' || datos.sucursalId) return datos;
+  const col = coleccionDeRef(ref);
+  if (!['movimientos', 'historial_caja', 'pagos_proveedores', 'presupuestos', 'facturas_emitidas'].includes(col)) return datos;
+  return CTX_SUCURSAL.operacion ? { ...datos, sucursalId: CTX_SUCURSAL.operacion } : datos;
+};
+const setDoc = (ref, datos, opciones) => seguirOperacionUsuario(setDocFirestore(ref, marcarSucursalNuevo(ref, traducirStockSucursal(ref, datos, { completo: !opciones?.merge })), opciones));
+const updateDoc = (ref, datos, ...resto) => seguirOperacionUsuario(updateDocFirestore(ref, traducirStockSucursal(ref, datos), ...resto));
+const addDoc = (ref, datos) => seguirOperacionUsuario(addDocFirestore(ref, marcarSucursalNuevo(ref, datos)));
 const deleteDoc = (...args) => seguirOperacionUsuario(deleteDocFirestore(...args));
 const uploadString = (...args) => seguirOperacionUsuario(uploadStringStorage(...args), 'Subiendo imagen…');
 const getDocs = (...args) => seguirOperacionUsuario(getDocsFirestore(...args), 'Buscando datos…');
@@ -7309,6 +7359,7 @@ const SECCIONES_AJUSTES = [
     { clave: 'app', nombre: 'App para celular', icono: Smartphone, detalle: 'Escaneá el código y usá SeniorFlow en el teléfono.' },
     { clave: 'historialCaja', nombre: 'Caja', icono: History, detalle: 'Quién puede ver el historial de caja.' },
     { clave: 'impresion', nombre: 'Impresión', icono: Printer, detalle: 'Hoja A4 o ticket en impresora térmica de rollo.' },
+    { clave: 'sucursales', nombre: 'Sucursales', icono: MapPin, detalle: 'Varias sucursales con su caja y su stock, y un depósito central.', soloSucursales: true },
     { clave: 'accesos', nombre: 'Usuarios', icono: Users, detalle: 'Quién entra al sistema y con qué permisos.' }
   ] },
   { grupo: 'Sistema', items: [
@@ -12805,13 +12856,14 @@ function AppInterna() {
   }, [busquedaPlanesTarjetaConfiguracion, tarjetasPlanesConfiguracion]);
   const [usuarios, setUsuarios] = useState([]);
   const [filtrosDevoluciones, setFiltrosDevoluciones] = useState({ busqueda: '', destino: 'todos', desde: '', hasta: '', buscarRemito: '' });
-  const [caja, setCaja] = useState({ estado: 'cerrada', efectivoInicial: 0, chequesInicial: 0, fechaApertura: null });
-  const [historialCaja, setHistorialCaja] = useState([]);
+  const [cajaPrincipal, setCajaPrincipal] = useState({ estado: 'cerrada', efectivoInicial: 0, chequesInicial: 0, fechaApertura: null });
+  const [cajasSucursal, setCajasSucursal] = useState({});
+  const [historialCajaBase, setHistorialCaja] = useState([]);
   const [fechaCajasAnteriores, setFechaCajasAnteriores] = useState('');
-  const [movimientos, setMovimientos] = useState([]);
+  const [movimientosBase, setMovimientos] = useState([]);
   const [clientes, setClientes] = useState([]); 
   const [presupuestos, setPresupuestos] = useState([]); 
-  const [productos, setProductos] = useState([]); 
+  const [productosBase, setProductos] = useState([]); 
   const [proveedores, setProveedores] = useState([]);
   const [pagosProveedores, setPagosProveedores] = useState([]);
   const [facturasEmitidas, setFacturasEmitidas] = useState([]);
@@ -12875,6 +12927,70 @@ function AppInterna() {
   };
   
   const [usuarioActual, setUsuarioActual] = useState(null);
+  // ---------- Modo Sucursales: qué sucursal se mira y en cuál se opera ----------
+  const sucursalesConfig = useMemo(() => {
+    const cfg = configuracion?.sucursales && typeof configuracion.sucursales === 'object' ? configuracion.sucursales : {};
+    const lista = (Array.isArray(cfg.lista) ? cfg.lista : []).filter((x) => x && textoSeguroTrim(x.id, '') && textoSeguroTrim(x.nombre, '')).map((x) => ({
+      id: textoSeguroTrim(x.id, ''), nombre: textoSeguroTrim(x.nombre, ''), direccion: textoSeguroTrim(x.direccion, ''),
+      tipo: x.tipo === 'deposito' ? 'deposito' : 'sucursal', puntoVenta: textoSeguroTrim(x.puntoVenta, ''), tieneCaja: x.tipo !== 'deposito' || x.tieneCaja === true
+    }));
+    return { activo: cfg.activo === true, lista };
+  }, [configuracion?.sucursales]);
+  const modoSucursales = SUCURSALES_DISPONIBLE && sucursalesConfig.activo && sucursalesConfig.lista.length > 0;
+  const sucursalPrincipalId = modoSucursales ? (sucursalesConfig.lista.find((x) => x.tipo === 'deposito') || sucursalesConfig.lista[0]).id : null;
+  const nombreSucursal = (id) => (sucursalesConfig.lista.find((x) => x.id === (id || sucursalPrincipalId))?.nombre || '');
+  const [sucursalElegida, setSucursalElegidaEstado] = useState(() => { try { return localStorage.getItem('sf-sucursal-vista') || 'todas'; } catch { return 'todas'; } });
+  const setSucursalElegida = (valor) => { setSucursalElegidaEstado(valor); try { localStorage.setItem('sf-sucursal-vista', valor); } catch { /* sin almacenamiento */ } };
+  const sucursalUsuarioId = modoSucursales && sucursalesConfig.lista.some((x) => x.id === usuarioActual?.sucursalId) ? usuarioActual.sucursalId : null;
+  const usuarioEligeSucursal = modoSucursales && usuarioActual?.rol === 'admin';
+  const sucursalVista = !modoSucursales ? null
+    : (usuarioEligeSucursal
+      ? (sucursalesConfig.lista.some((x) => x.id === sucursalElegida) ? sucursalElegida : null)
+      : (sucursalUsuarioId || sucursalPrincipalId));
+  const sucursalOperacion = modoSucursales ? (sucursalVista || sucursalUsuarioId || sucursalPrincipalId) : null;
+  const productosStockBase = useMemo(() => new Map((productosBase || []).map((p) => [p.id, p])), [productosBase]);
+  CTX_SUCURSAL.activo = modoSucursales;
+  CTX_SUCURSAL.vista = sucursalVista;
+  CTX_SUCURSAL.operacion = sucursalOperacion;
+  CTX_SUCURSAL.principal = sucursalPrincipalId;
+  CTX_SUCURSAL.productos = productosStockBase;
+  const movimientos = useMemo(() => (!modoSucursales || !sucursalVista ? movimientosBase
+    : (movimientosBase || []).filter((m) => (m?.sucursalId || sucursalPrincipalId) === sucursalVista)), [movimientosBase, modoSucursales, sucursalVista, sucursalPrincipalId]);
+  const productos = useMemo(() => (!modoSucursales || !sucursalVista ? productosBase
+    : (productosBase || []).map((p) => { const q = stockEnSucursal(p, sucursalVista, sucursalPrincipalId); return { ...p, cantidad: q, stock: q }; })), [productosBase, modoSucursales, sucursalVista, sucursalPrincipalId]);
+  const historialCaja = useMemo(() => (!modoSucursales ? historialCajaBase
+    : (historialCajaBase || []).filter((c) => !sucursalVista || (c?.sucursalId || sucursalPrincipalId) === sucursalVista)), [historialCajaBase, modoSucursales, sucursalVista, sucursalPrincipalId]);
+  const sucursalOperacionEsDeposito = modoSucursales && sucursalesConfig.lista.find((x) => x.id === sucursalOperacion)?.tipo === 'deposito';
+  const cajaTodasSucursales = modoSucursales && !sucursalVista;
+  const idDocCaja = !modoSucursales || sucursalOperacion === sucursalPrincipalId ? 'caja' : `caja_${sucursalOperacion}`;
+  const CAJA_CERRADA_SUCURSAL = { estado: 'cerrada', efectivoInicial: 0, chequesInicial: 0, fechaApertura: null };
+  const caja = idDocCaja === 'caja' ? cajaPrincipal : (cajasSucursal[sucursalOperacion] || CAJA_CERRADA_SUCURSAL);
+  const setCaja = (valor) => {
+    if (idDocCaja === 'caja') { setCajaPrincipal(valor); return; }
+    setCajasSucursal((prev) => ({ ...prev, [sucursalOperacion]: typeof valor === 'function' ? valor(prev[sucursalOperacion] || CAJA_CERRADA_SUCURSAL) : valor }));
+  };
+  const idsSucursalesConCaja = modoSucursales ? sucursalesConfig.lista.filter((x) => x.id !== sucursalPrincipalId).map((x) => x.id).join('|') : '';
+  useEffect(() => {
+    if (!idsSucursalesConCaja) return undefined;
+    const bajas = idsSucursalesConCaja.split('|').map((id) => onSnapshot(doc(db, 'sistema', `caja_${id}`), (d) => {
+      setCajasSucursal((prev) => ({ ...prev, [id]: d.exists() ? d.data() : CAJA_CERRADA_SUCURSAL }));
+    }, (err) => console.error('Caja de sucursal', err)));
+    return () => bajas.forEach((baja) => baja());
+  }, [idsSucursalesConCaja]);
+  const [transferencias, setTransferencias] = useState([]);
+  const [formTransferencia, setFormTransferencia] = useState(null);
+  const [transferenciaRecibir, setTransferenciaRecibir] = useState(null);
+  const [busquedaTransferencia, setBusquedaTransferencia] = useState('');
+  const [filtroTransferencias, setFiltroTransferencias] = useState('todas');
+  const [busquedaStockSucursal, setBusquedaStockSucursal] = useState('');
+  useEffect(() => {
+    if (!modoSucursales) return undefined;
+    return onSnapshot(collection(db, 'transferencias'), (snap) => {
+      const lista = []; snap.forEach((d) => lista.push({ id: d.id, ...d.data() }));
+      lista.sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
+      setTransferencias(lista);
+    }, (err) => console.error('Transferencias', err));
+  }, [modoSucursales]);
   const [loginForm, setLoginForm] = useState({ username: '', password: '', error: '' });
   const [recordarme, setRecordarme] = useState(MODO_MOVIL);
   const [verClaveLogin, setVerClaveLogin] = useState(false);
@@ -14009,7 +14125,7 @@ function AppInterna() {
         if (d.exists()) {
           if (d.metadata?.fromCache && cajaSnapshotRef.current) return;
           const cajaDB = d.data();
-          setCaja(cajaDB);
+          setCajaPrincipal(cajaDB);
           ultimaCajaPersistidaRef.current = JSON.stringify(cajaDB);
           cajaSnapshotRef.current = true;
         } else {
@@ -14340,8 +14456,9 @@ function AppInterna() {
   // --- CÁLCULOS Y FILTROS ---
   const movimientosDelTurno = useMemo(() => {
     if (caja.estado === 'cerrada' || !caja.fechaApertura) return [];
-    return movimientos.filter((m) => !m?.noImpactaCaja && new Date(m.fecha) >= new Date(caja.fechaApertura));
-  }, [movimientos, caja]);
+    return movimientos.filter((m) => !m?.noImpactaCaja && new Date(m.fecha) >= new Date(caja.fechaApertura)
+      && (!modoSucursales || (m?.sucursalId || sucursalPrincipalId) === sucursalOperacion));
+  }, [movimientos, caja, modoSucursales, sucursalPrincipalId, sucursalOperacion]);
 
   // La lista de Caja también funciona como auditoría: debe mostrar los
   // movimientos que afectan cuentas/clientes aunque no modifiquen el
@@ -19561,6 +19678,10 @@ function AppInterna() {
   // venta quedaría afuera de todos los cierres. Devuelve true si se puede seguir.
   const continuarTrasAbrirCajaRef = useRef(null);
   const exigirCajaAbierta = async (continuar = null) => {
+    if (modoSucursales && sucursalOperacionEsDeposito) {
+      await notificarSistema(usuarioEligeSucursal ? 'Elegí arriba la sucursal donde estás vendiendo. El depósito central no tiene caja.' : 'El depósito central no tiene caja. Pedile al administrador que te asigne una sucursal.', { tipo: 'warning', titulo: 'Elegí una sucursal' });
+      return false;
+    }
     if (caja?.estado === 'abierta') return true;
     if (!usuarioPuedeVerModulo('caja')) {
       await notificarSistema('Para vender, la caja tiene que estar abierta. Pedile a quien la maneja que la abra.', { tipo: 'warning', titulo: 'Caja cerrada' });
@@ -23431,7 +23552,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         await notificarSistema('Ingresá importes válidos para abrir la caja.', { tipo: 'warning', titulo: 'Importe inválido' });
         return;
       }
-      const docRef = doc(db, 'sistema', 'caja');
+      const docRef = doc(db, 'sistema', idDocCaja);
       await setDoc(docRef, {
         estado: 'abierta',
         efectivoInicial: efectivoApertura,
@@ -23478,7 +23599,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       fechaAperturaNueva = fecha.toISOString();
     }
     try {
-      const docRef = doc(db, 'sistema', 'caja');
+      const docRef = doc(db, 'sistema', idDocCaja);
       await setDoc(docRef, {
         efectivoInicial: parseMontoCaja(formData.efectivo),
         chequesInicial: formData.tieneCheques ? parseMontoCaja(formData.cheques) : 0,
@@ -23550,7 +23671,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         })),
         usuarioCierre: usuarioActual?.nombre || usuarioActual?.username || 'Sistema'
       });
-      const docRef = doc(db, 'sistema', 'caja');
+      const docRef = doc(db, 'sistema', idDocCaja);
       await setDoc(docRef, {
         estado: 'cerrada',
         fechaApertura: null,
@@ -23573,10 +23694,12 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
   // PDF completo de caja: se arma con los movimientos guardados entre la
   // apertura y el cierre (o hasta ahora, en el parcial). Incluye lo que no
   // mueve dinero (cuenta corriente, notas de crédito) en secciones aparte.
-  const armarDatosPdfCaja = ({ inicio, fin, cierre = null }) => {
+  const armarDatosPdfCaja = ({ inicio, fin, cierre = null, sucursalId = null }) => {
     const tIni = inicio ? new Date(inicio).getTime() : 0;
     const tFin = fin ? new Date(fin).getTime() : Date.now();
-    let lista = (movimientos || []).filter((m) => {
+    const sucFiltro = modoSucursales ? (sucursalId || cierre?.sucursalId || (cierre ? sucursalPrincipalId : null)) : null;
+    const fuente = modoSucursales ? (movimientosBase || []).filter((m) => !sucFiltro || (m?.sucursalId || sucursalPrincipalId) === sucFiltro) : movimientos;
+    let lista = (fuente || []).filter((m) => {
       const t = new Date(m?.fecha || 0).getTime();
       return Number.isFinite(t) && t >= tIni && t <= tFin;
     });
@@ -23678,14 +23801,15 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     };
   };
 
-  const descargarPdfCajaCompleta = async ({ inicio, fin = null, cierre = null, parcial = false, titulo = '' } = {}) => {
-    const d = armarDatosPdfCaja({ inicio, fin, cierre });
+  const descargarPdfCajaCompleta = async ({ inicio, fin = null, cierre = null, parcial = false, titulo = '', sucursalId = null, cajaDatos = null } = {}) => {
+    const sucPdf = modoSucursales ? (sucursalId || cierre?.sucursalId || (cierre || parcial ? sucursalOperacion : null)) : null;
+    const d = armarDatosPdfCaja({ inicio, fin, cierre, sucursalId: sucPdf });
     const docPdf = crearPdfA4('portrait', { titulo: titulo || 'Cierre de caja' });
     const pageH = docPdf.internal.pageSize.getHeight();
     const fh = (v) => (v ? `${formatearFecha(v)} ${formatearHora(v)}` : '-');
     const din = (v) => formatearDinero(Number(v || 0));
     const tipoTitulo = titulo || (parcial ? 'Caja parcial' : 'Cierre de caja');
-    dibujarEncabezadoDocumentoApp(docPdf, { tipo: tipoTitulo, numero: '', lineasDoc: [`Emitido: ${fh(new Date())}`] });
+    dibujarEncabezadoDocumentoApp(docPdf, { tipo: tipoTitulo, numero: '', lineasDoc: [modoSucursales ? `Sucursal: ${sucPdf ? nombreSucursal(sucPdf) : 'Todas'}` : '', `Emitido: ${fh(new Date())}`].filter(Boolean) });
     let y = dibujarPanelDatosPdf(docPdf, {
       y: 38,
       columnas: [
@@ -23710,7 +23834,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     const R = { halign: 'right' };
 
     // Efectivo
-    const fondo = parcial ? parseImporteCajaHistorico(caja?.efectivoInicial) : (cierre ? parseImporteCajaHistorico(cierre.efectivoApertura) : null);
+    const fondo = parcial ? parseImporteCajaHistorico((cajaDatos || caja)?.efectivoInicial) : (cierre ? parseImporteCajaHistorico(cierre.efectivoApertura) : null);
     seccion('Efectivo en caja');
     const filasEfectivo = [];
     if (fondo !== null) filasEfectivo.push(['Fondo inicial', din(fondo)]);
@@ -32239,8 +32363,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       const tanda = writeBatch(db);
       lista.forEach((grupo) => grupo.ops.forEach((op) => {
         if (op.tipo === 'delete') tanda.delete(op.ref);
-        else if (op.tipo === 'set') tanda.set(op.ref, limpiarDatoFirestore(op.datos));
-        else tanda.update(op.ref, limpiarDatoFirestore(op.datos));
+        else if (op.tipo === 'set') tanda.set(op.ref, limpiarDatoFirestore(traducirStockSucursal(op.ref, op.datos, { completo: true })));
+        else tanda.update(op.ref, limpiarDatoFirestore(traducirStockSucursal(op.ref, op.datos)));
       }));
       return seguirOperacionUsuario(tanda.commit());
     };
@@ -40362,6 +40486,103 @@ function obtenerCategoriaProducto(producto) {
   // permiso aparte (no es información de negocio sensible).
   const mensajesChatInternoNoLeidos = mensajesChatInterno.filter((m) => m?.autorId !== usuarioActual?.id && (m?.fecha || '') > (chatInternoUltimaLectura || '')).length;
 
+  // ---------- Transferencias entre sucursales ----------
+  // El stock se graba directo (sin pasar por la sucursal que se está mirando):
+  // al enviar sale del origen y queda «en camino»; al recibir entra al destino
+  // lo que llegó de verdad. La diferencia queda anotada como merma.
+  const grabarStockSucursalDirecto = async (productoId, sucursalId, delta) => {
+    const base = productosStockBase.get(productoId);
+    if (!base) return;
+    const total = Math.max(0, Math.round((numeroStockSucursal(base.cantidad ?? base.stock) + delta) * 1000) / 1000);
+    const datos = { cantidad: total, stock: total, fechaActualizacionStock: new Date().toISOString() };
+    if (sucursalId && sucursalId !== sucursalPrincipalId) {
+      const actual = stockEnSucursal(base, sucursalId, sucursalPrincipalId);
+      datos.stockSucursales = { ...(base.stockSucursales || {}), [sucursalId]: Math.max(0, Math.round((actual + delta) * 1000) / 1000) };
+    }
+    await seguirOperacionUsuario(updateDocFirestore(doc(db, 'productos', productoId), datos));
+  };
+  const abrirNuevaTransferencia = () => {
+    // Lo común: del depósito central a la sucursal que se está mirando.
+    const origen = usuarioEligeSucursal ? sucursalPrincipalId : (sucursalUsuarioId || sucursalPrincipalId);
+    const destino = (usuarioEligeSucursal && sucursalVista && sucursalVista !== origen ? sucursalVista : '') || sucursalesConfig.lista.find((x) => x.id !== origen)?.id || '';
+    setBusquedaTransferencia('');
+    setFormTransferencia({ origenId: origen, destinoId: destino, items: [], notas: '' });
+  };
+  const agregarItemTransferencia = (producto) => setFormTransferencia((f) => {
+    if (!f || f.items.some((it) => it.productoId === producto.id)) return f;
+    return { ...f, items: [...f.items, { productoId: producto.id, codigo: textoSeguroTrim(producto.codigo, ''), descripcion: textoSeguroTrim(producto.descripcion, ''), unidad: textoSeguroTrim(producto.unidad, 'unid'), cantidad: '' }] };
+  });
+  const enviarTransferencia = async () => {
+    const f = formTransferencia;
+    if (!f) return;
+    if (!f.origenId || !f.destinoId || f.origenId === f.destinoId) { await notificarSistema('Elegí de dónde sale y a dónde va. Tienen que ser lugares distintos.', { tipo: 'warning', titulo: 'Transferencia' }); return; }
+    const items = f.items.map((it) => ({ ...it, cantidad: Math.round((parseNumeroBasico(it.cantidad) || 0) * 1000) / 1000 })).filter((it) => it.cantidad > 0);
+    if (!items.length) { await notificarSistema('Cargá al menos un producto con cantidad.', { tipo: 'warning', titulo: 'Transferencia' }); return; }
+    const faltan = items.filter((it) => it.cantidad > stockEnSucursal(productosStockBase.get(it.productoId), f.origenId, sucursalPrincipalId) + 0.0005);
+    if (faltan.length && !(await confirmarSistema(`${faltan.slice(0, 5).map((it) => `• ${it.descripcion}`).join('\n')}\n\nNo alcanza el stock en ${nombreSucursal(f.origenId)}. Si seguís, queda en 0.`, { titulo: 'No alcanza el stock', textoAceptar: 'Enviar igual', tipo: 'warning' }))) return;
+    let enviada = 0;
+    await ejecutarConCarga('Enviando transferencia…', async () => {
+      const numero = (transferencias || []).reduce((m, t) => Math.max(m, Number(t.numero) || 0), 0) + 1;
+      for (const it of items) await grabarStockSucursalDirecto(it.productoId, f.origenId, -it.cantidad);
+      await addDoc(collection(db, 'transferencias'), { numero, fecha: new Date().toISOString(), origenId: f.origenId, destinoId: f.destinoId, items, notas: textoSeguroTrim(f.notas, ''), estado: 'enviada', usuario: usuarioActual?.nombre || usuarioActual?.username || '' });
+      setFormTransferencia(null);
+      enviada = numero;
+    });
+    if (enviada) await notificarSistema(`Transferencia N° ${enviada} enviada a ${nombreSucursal(f.destinoId)}. Queda en camino hasta que la reciban.`, { tipo: 'success', titulo: 'Transferencia enviada' });
+  };
+  const confirmarRecepcionTransferencia = async () => {
+    const t = transferenciaRecibir;
+    if (!t) return;
+    await ejecutarConCarga('Guardando recepción…', async () => {
+      const items = t.items.map((it) => ({ ...it, recibido: Math.max(0, Math.round((parseNumeroBasico(it.recibido) || 0) * 1000) / 1000) }));
+      for (const it of items) if (it.recibido > 0) await grabarStockSucursalDirecto(it.productoId, t.destinoId, it.recibido);
+      const merma = items.reduce((a, it) => a + Math.max(0, it.cantidad - it.recibido), 0);
+      await updateDoc(doc(db, 'transferencias', t.id), { items, estado: 'recibida', fechaRecepcion: new Date().toISOString(), usuarioRecepcion: usuarioActual?.nombre || usuarioActual?.username || '', hayDiferencia: items.some((it) => Math.abs(it.cantidad - it.recibido) > 0.0005), merma });
+      setTransferenciaRecibir(null);
+    });
+  };
+  const anularTransferencia = async (t) => {
+    if (!(await confirmarSistema(`La mercadería de la transferencia N° ${t.numero} vuelve a ${nombreSucursal(t.origenId)}.`, { titulo: 'Anular transferencia', textoAceptar: 'Anular', tipo: 'danger' }))) return;
+    await ejecutarConCarga('Anulando…', async () => {
+      for (const it of t.items || []) await grabarStockSucursalDirecto(it.productoId, t.origenId, Number(it.cantidad) || 0);
+      await updateDoc(doc(db, 'transferencias', t.id), { estado: 'anulada', fechaAnulacion: new Date().toISOString(), usuarioAnulacion: usuarioActual?.nombre || '' });
+    });
+  };
+  const descargarPdfTransferencia = async (t) => {
+    const docPdf = crearPdfA4('portrait', { titulo: 'Remito interno' });
+    const fh = (v) => (v ? `${formatearFecha(v)} ${formatearHora(v)}` : '-');
+    dibujarEncabezadoDocumentoApp(docPdf, { tipo: 'Remito interno', numero: `N° ${String(t.numero || 0).padStart(6, '0')}`, lineasDoc: [`Fecha: ${fh(t.fecha)}`] });
+    const y = dibujarPanelDatosPdf(docPdf, { y: 38, columnas: [
+      { etiqueta: 'Sale de', valor: nombreSucursal(t.origenId), sub: sucursalesConfig.lista.find((x) => x.id === t.origenId)?.direccion || '' },
+      { etiqueta: 'Va a', valor: nombreSucursal(t.destinoId), sub: sucursalesConfig.lista.find((x) => x.id === t.destinoId)?.direccion || '' },
+      { etiqueta: 'Envió', valor: t.usuario || '-' },
+      { etiqueta: 'Estado', valor: t.estado === 'recibida' ? 'Recibida' : t.estado === 'anulada' ? 'Anulada' : 'En camino', sub: t.estado === 'recibida' ? `${fh(t.fechaRecepcion)} · ${t.usuarioRecepcion || ''}` : '' }
+    ] }) + 8;
+    const recibida = t.estado === 'recibida';
+    autoTable(docPdf, {
+      startY: y,
+      head: [recibida ? ['Código', 'Producto', 'Enviado', 'Recibido', 'Diferencia'] : ['Código', 'Producto', 'Cantidad', 'Unidad']],
+      body: (t.items || []).map((it) => {
+        const u = it.unidad || 'unid';
+        if (!recibida) return [it.codigo || '-', it.descripcion || '-', formatearCantidad(it.cantidad), u];
+        const dif = Math.round(((Number(it.recibido) || 0) - (Number(it.cantidad) || 0)) * 1000) / 1000;
+        return [it.codigo || '-', it.descripcion || '-', `${formatearCantidad(it.cantidad)} ${u}`, `${formatearCantidad(it.recibido)} ${u}`, dif ? `${dif > 0 ? '+' : ''}${formatearCantidad(dif)} ${u}` : '—'];
+      }),
+      styles: { fontSize: 8.4, cellPadding: 2 },
+      columnStyles: recibida ? { 0: { cellWidth: 22 }, 2: { halign: 'right', cellWidth: 26 }, 3: { halign: 'right', cellWidth: 26 }, 4: { halign: 'right', cellWidth: 26 } } : { 0: { cellWidth: 22 }, 2: { halign: 'right', cellWidth: 26 }, 3: { cellWidth: 20 } },
+      margin: { left: 14, right: 14 }
+    });
+    let yy = (docPdf.lastAutoTable?.finalY || y) + 10;
+    if (t.notas) { yy = dibujarCajaTextoPdf(docPdf, { y: yy, titulo: 'Notas', texto: t.notas }) + 10; }
+    if (yy > 250) { docPdf.addPage(); yy = 30; }
+    docPdf.setDrawColor(156, 163, 175); docPdf.setLineWidth(0.25);
+    docPdf.line(20, yy + 18, 90, yy + 18); docPdf.line(120, yy + 18, 190, yy + 18);
+    docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(8); docPdf.setTextColor(107, 114, 128);
+    docPdf.text('Firma de quien envía', 55, yy + 23, { align: 'center' }); docPdf.text('Firma de quien recibe', 155, yy + 23, { align: 'center' });
+    dibujarPiePaginasPdf(docPdf, `Remito interno N° ${t.numero}`);
+    guardarPdfConPreview(docPdf, `remito_interno_${String(t.numero || 0).padStart(6, '0')}.pdf`);
+  };
+
   const opcionesNavegacion = [
     { visible: puedeVerNotificaciones, vista: 'notificaciones', etiqueta: 'Notificaciones', Icono: Bell, color: 'rose' },
     { visible: puedeVerCaja, vista: 'caja', etiqueta: 'Caja diaria', Icono: Wallet, color: 'blue' },
@@ -40376,6 +40597,8 @@ function obtenerCategoriaProducto(producto) {
     { visible: puedeVerCompras, vista: 'compras', etiqueta: 'Pedidos', Icono: FileSpreadsheet, color: 'orange' },
     { visible: puedeVerProveedores, vista: 'proveedores', etiqueta: 'Proveedores', Icono: Building2, color: 'sky' },
     { visible: puedeVerModMasiva, vista: 'mod_masiva', etiqueta: 'Modificación masiva', Icono: Edit2, color: 'fuchsia' },
+    { visible: modoSucursales && puedeVerInventario, vista: 'transferencias', etiqueta: 'Transferencias', Icono: Truck, color: 'sky' },
+    { visible: modoSucursales && puedeVerInventario, vista: 'stock_sucursales', etiqueta: 'Stock por sucursal', Icono: MapPin, color: 'sky' },
     { visible: puedeVerVariacionPrecios, vista: 'variacion_precios', etiqueta: 'Variación de precio', Icono: History, color: 'amber' },
     { visible: puedeVerComparativa, vista: 'comparativa_paralela', etiqueta: 'Logística', Icono: Truck, color: 'violet' },
     { visible: puedeVerRastreo, vista: 'rastreo', etiqueta: 'Rastreo', Icono: Search, color: 'slate' },
@@ -40388,7 +40611,7 @@ function obtenerCategoriaProducto(producto) {
   const obtenerRutaSidebar = (vistaRuta) => opcionesNavegacionVisibles.find((opcion) => opcion.vista === vistaRuta);
   const gruposSidebar = [
     { id: 'ventas', etiqueta: 'Ventas', Icono: ShoppingCart, rutas: ['ventas', 'vendedores', 'caja', 'clientes', 'presupuestos'] },
-    { id: 'inventario', etiqueta: 'Inventario', Icono: Package, rutas: ['inventario', 'stock_bajo', 'compras', 'variacion_precios', 'mod_masiva'] }
+    { id: 'inventario', etiqueta: 'Inventario', Icono: Package, rutas: ['inventario', 'stock_bajo', 'stock_sucursales', 'transferencias', 'compras', 'variacion_precios', 'mod_masiva'] }
   ].map((grupo) => ({ ...grupo, hijos: grupo.rutas.map(obtenerRutaSidebar).filter(Boolean) })).filter((grupo) => grupo.hijos.length > 0);
   const entradasSidebarGestion = ['notificaciones', 'clientes_directorio', 'proveedores', 'flyer', 'comparativa_paralela', 'rastreo', 'buscador_avanzado'].map(obtenerRutaSidebar).filter(Boolean);
   const entradasSidebarSistema = ['reportes', 'ajustes', 'ayuda'].map(obtenerRutaSidebar).filter(Boolean);
@@ -41367,7 +41590,24 @@ function obtenerCategoriaProducto(producto) {
             <span className="sf-breadcrumb-current truncate">{opcionesNavegacion.find((opcion) => opcion.vista === vista)?.etiqueta || 'Panel general'}</span>
           </nav>
           <div className="ml-auto flex shrink-0 items-center gap-3">
-            <div className={`hidden items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs font-semibold sm:flex ${cajaSegura.estado === 'abierta' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-500'}`}><span className={`h-2 w-2 rounded-full ${cajaSegura.estado === 'abierta' ? 'bg-emerald-500' : 'bg-slate-400'}`} /> Caja {cajaSegura.estado === 'abierta' ? 'abierta' : 'cerrada'}</div>
+            {modoSucursales && (usuarioEligeSucursal ? (
+              <label className="sf-suc-selector" title="Sucursal que estás mirando">
+                <MapPin size={14} aria-hidden="true" />
+                <SelectSF aria-label="Sucursal" value={sucursalVista || 'todas'} onChange={(e) => setSucursalElegida(e.target.value)}>
+                  <option value="todas">Todas las sucursales</option>
+                  {sucursalesConfig.lista.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+                </SelectSF>
+              </label>
+            ) : (
+              <span className="sf-suc-selector is-fija"><MapPin size={14} aria-hidden="true" />{nombreSucursal(sucursalVista)}</span>
+            ))}
+            {cajaTodasSucursales ? (() => {
+              const conCaja = sucursalesConfig.lista.filter((x) => x.tipo !== 'deposito');
+              const abiertas = conCaja.filter((x) => (x.id === sucursalPrincipalId ? cajaPrincipal : cajasSucursal[x.id])?.estado === 'abierta').length;
+              return <div className={`hidden items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs font-semibold sm:flex ${abiertas ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-500'}`}><span className={`h-2 w-2 rounded-full ${abiertas ? 'bg-emerald-500' : 'bg-slate-400'}`} /> {abiertas} de {conCaja.length} cajas abiertas</div>;
+            })() : (
+            <div className={`hidden items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs font-semibold sm:flex ${cajaSegura.estado === 'abierta' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-500'}`}><span className={`h-2 w-2 rounded-full ${cajaSegura.estado === 'abierta' ? 'bg-emerald-500' : 'bg-slate-400'}`} /> Caja {cajaSegura.estado === 'abierta' ? 'abierta' : 'cerrada'}{modoSucursales && sucursalVista ? ` · ${nombreSucursal(sucursalOperacion)}` : ''}</div>
+            )}
           </div>
         </div>
         <div className="sf-mobile-nav gap-1 overflow-x-auto border-t border-slate-100 px-3 py-2">
@@ -41596,8 +41836,61 @@ function obtenerCategoriaProducto(producto) {
           </section>
         )}
         
+        {/* MODO SUCURSALES: todas las cajas juntas */}
+        {(cajaTodasSucursales || sucursalOperacionEsDeposito) && vista === 'caja' && (() => {
+          const conCaja = sucursalesConfig.lista.filter((x) => x.tipo !== 'deposito');
+          const filas = conCaja.map((suc) => {
+            const cj = suc.id === sucursalPrincipalId ? cajaPrincipal : (cajasSucursal[suc.id] || CAJA_CERRADA_SUCURSAL);
+            const abierta = cj?.estado === 'abierta' && cj?.fechaApertura;
+            const delTurno = abierta ? (movimientosBase || []).filter((m) => !m?.noImpactaCaja && (m?.sucursalId || sucursalPrincipalId) === suc.id && new Date(m.fecha) >= new Date(cj.fechaApertura)) : [];
+            const t = calcularTotalesMovimientosCaja(delTurno);
+            return { suc, cj, abierta, t, esperado: parseImporteCajaHistorico(cj?.efectivoInicial) + parseImporteCajaHistorico(t.balanceEfectivo), cantidad: delTurno.filter((m) => m.tipo === 'venta').length };
+          });
+          const total = filas.reduce((a, f) => ({ ventas: a.ventas + f.t.ventas, efectivo: a.efectivo + (f.abierta ? f.esperado : 0), abiertas: a.abiertas + (f.abierta ? 1 : 0) }), { ventas: 0, efectivo: 0, abiertas: 0 });
+          return (
+            <div className="sf-module-page sf-module-cash h-full min-h-0 flex flex-col gap-4 overflow-auto animate-in fade-in duration-300 print:hidden">
+              <div className="sf-screen-header sf-cash-header shrink-0">
+                <div className="sf-cash-title"><span className="sf-cash-ico"><Wallet size={16} /></span><h1>Cajas de las sucursales</h1></div>
+                <div className="sf-cash-actions">
+                  {usuarioPuedeVerHistorialCaja() && <button type="button" onClick={() => { setFechaCajasAnteriores(''); setModalActivo('cajas_anteriores'); }} className="sf-cash-action sf-cash-action-secondary flex items-center justify-center gap-2"><History size={16} /> Cajas anteriores</button>}
+                </div>
+              </div>
+              {sucursalOperacionEsDeposito && !cajaTodasSucursales && <p className="sf-suc-aviso">El depósito central no tiene caja. Elegí una sucursal arriba para vender o ver su caja.</p>}
+              <div className="sf-suc-kpis">
+                <div><span>Vendido en los turnos abiertos</span><b>{formatearDinero(total.ventas)}</b></div>
+                <div><span>Efectivo en las cajas</span><b>{formatearDinero(total.efectivo)}</b></div>
+                <div><span>Cajas abiertas</span><b>{total.abiertas} de {filas.length}</b></div>
+              </div>
+              <div className="sf-suc-cajas">
+                {filas.map(({ suc, cj, abierta, t, esperado, cantidad }) => (
+                  <article key={suc.id} className={`sf-suc-caja ${abierta ? 'is-abierta' : ''}`}>
+                    <header>
+                      <div><h3>{suc.nombre}</h3><small>{suc.direccion || 'Sucursal'}</small></div>
+                      <span className="sf-suc-estado"><i aria-hidden="true" />{abierta ? 'Abierta' : 'Cerrada'}</span>
+                    </header>
+                    {abierta ? (
+                      <dl>
+                        <div><dt>Abrió</dt><dd>{formatearFecha(cj.fechaApertura)} {formatearHora(cj.fechaApertura)}</dd></div>
+                        <div><dt>Ventas del turno</dt><dd>{formatearDinero(t.ventas)} <small>· {cantidad}</small></dd></div>
+                        <div><dt>Gastos y pagos</dt><dd>{formatearDinero(t.gastos + t.pagosProveedores)}</dd></div>
+                        <div><dt>Efectivo esperado</dt><dd><b>{formatearDinero(esperado)}</b></dd></div>
+                      </dl>
+                    ) : (
+                      <p className="sf-suc-cerrada">{cj?.ultimoCierreFecha ? `Último cierre: ${formatearFecha(cj.ultimoCierreFecha)} ${formatearHora(cj.ultimoCierreFecha)}` : 'Sin turno abierto.'}</p>
+                    )}
+                    <footer>
+                      {abierta && <button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfCajaCompleta({ inicio: cj.fechaApertura, parcial: true, sucursalId: suc.id, cajaDatos: cj }))}><Download size={13} /> PDF parcial</button>}
+                      <button type="button" className="sf-bud-new" onClick={() => setSucursalElegida(suc.id)}>Ver caja</button>
+                    </footer>
+                  </article>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* MENSAJE CAJA CERRADA */}
-        {cajaSegura.estado === 'cerrada' && vista === 'caja' && (
+        {!cajaTodasSucursales && !sucursalOperacionEsDeposito && cajaSegura.estado === 'cerrada' && vista === 'caja' && (
           <div className="sf-cash-closed print:hidden">
             <div className="sf-cash-closed-ico"><Lock size={22} /></div>
             <div className="sf-cash-closed-text">
@@ -41608,7 +41901,7 @@ function obtenerCategoriaProducto(producto) {
           </div>
         )}
 
-        {cajaSegura.estado === 'cerrada' && vista === 'caja' && usuarioPuedeVerHistorialCaja() && historialCaja.length > 0 && (
+        {!cajaTodasSucursales && !sucursalOperacionEsDeposito && cajaSegura.estado === 'cerrada' && vista === 'caja' && usuarioPuedeVerHistorialCaja() && historialCaja.length > 0 && (
           <div className="sf-cash-history print:hidden">
             <div className="sf-cash-history-head">
               <h3>Historial de cierres</h3>
@@ -41643,7 +41936,7 @@ function obtenerCategoriaProducto(producto) {
         )}
 
         {/* --- VISTA: CAJA DIARIA --- */}
-        {cajaSegura.estado === 'abierta' && vista === 'caja' && (
+        {!cajaTodasSucursales && !sucursalOperacionEsDeposito && cajaSegura.estado === 'abierta' && vista === 'caja' && (
           <div className="sf-module-page sf-module-cash h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
             <div className="sf-screen-header sf-cash-header shrink-0">
               <div className="sf-cash-title"><span className="sf-cash-ico"><Wallet size={16} /></span><h1>Caja diaria</h1></div>
@@ -44111,6 +44404,99 @@ function obtenerCategoriaProducto(producto) {
         })()}
 
         {/* --- VISTA: VARIACIÓN DE PRECIOS --- */}
+        {modoSucursales && vista === 'transferencias' && (() => {
+          const estadoTexto = { enviada: 'En camino', recibida: 'Recibida', anulada: 'Anulada' };
+          const misSucursales = usuarioEligeSucursal ? null : (sucursalUsuarioId || sucursalPrincipalId);
+          const lista = (transferencias || []).filter((t) => (filtroTransferencias === 'todas' || t.estado === filtroTransferencias)
+            && (!sucursalVista || t.origenId === sucursalVista || t.destinoId === sucursalVista)
+            && (!misSucursales || t.origenId === misSucursales || t.destinoId === misSucursales));
+          const enCamino = (transferencias || []).filter((t) => t.estado === 'enviada' && (!sucursalVista || t.destinoId === sucursalVista)).length;
+          const puedeRecibir = (t) => t.estado === 'enviada' && (usuarioEligeSucursal || t.destinoId === misSucursales);
+          return (
+            <section className="sf-module-page sf-trk sf-bud h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
+              <div className="sf-trk-bar sf-screen-header shrink-0">
+                <div className="sf-trk-title"><span className="sf-trk-ico"><Truck size={16} /></span><h2>Transferencias</h2><small className="sf-vnd-sub">Mercadería que va de un lugar a otro{enCamino ? ` · ${enCamino} en camino` : ''}</small></div>
+                <div className="sf-bud-tools">
+                  <div className="sf-suc-seg" role="group" aria-label="Estado">
+                    {[['todas', 'Todas'], ['enviada', 'En camino'], ['recibida', 'Recibidas'], ['anulada', 'Anuladas']].map(([k, t]) => <button key={k} type="button" className={filtroTransferencias === k ? 'is-on' : ''} aria-pressed={filtroTransferencias === k} onClick={() => setFiltroTransferencias(k)}>{t}</button>)}
+                  </div>
+                  <button type="button" className="sf-bud-new" onClick={abrirNuevaTransferencia}><Plus size={15} /> Nueva transferencia</button>
+                </div>
+              </div>
+              <div className="sf-suc-panel flex-1 min-h-0">
+                {lista.length === 0 ? (
+                  <div className="sf-suc-vacio-grande"><Truck size={28} /><b>No hay transferencias</b><span>Con «Nueva transferencia» mandás mercadería del depósito a una sucursal o entre sucursales.</span></div>
+                ) : (
+                  <table className="sf-suc-lista">
+                    <thead><tr><th>N°</th><th>Fecha</th><th>Sale de</th><th>Va a</th><th>Productos</th><th>Estado</th><th aria-label="Acciones" /></tr></thead>
+                    <tbody>
+                      {lista.map((t) => (
+                        <tr key={t.id}>
+                          <td className="sf-num">{String(t.numero || 0).padStart(6, '0')}</td>
+                          <td>{formatearFecha(t.fecha)} <small>{formatearHora(t.fecha)}</small></td>
+                          <td>{nombreSucursal(t.origenId)}</td>
+                          <td>{nombreSucursal(t.destinoId)}</td>
+                          <td className="sf-suc-items">{(t.items || []).length} · <span>{(t.items || []).slice(0, 2).map((it) => it.descripcion).join(', ')}{(t.items || []).length > 2 ? '…' : ''}</span></td>
+                          <td><span className={`sf-suc-tag is-${t.estado}`}>{estadoTexto[t.estado] || t.estado}{t.estado === 'recibida' && t.hayDiferencia ? ' · con diferencia' : ''}</span></td>
+                          <td className="sf-r sf-suc-acc">
+                            {puedeRecibir(t) && <button type="button" className="sf-bud-new" onClick={() => setTransferenciaRecibir({ ...t, items: (t.items || []).map((it) => ({ ...it, recibido: String(it.cantidad ?? '') })) })}>Recibir</button>}
+                            <button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfTransferencia(t))}><FileText size={13} /> Remito</button>
+                            {t.estado === 'enviada' && usuarioEligeSucursal && <button type="button" className="sf-bud-btn is-peligro" onClick={() => anularTransferencia(t)}>Anular</button>}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </section>
+          );
+        })()}
+
+        {modoSucursales && vista === 'stock_sucursales' && (() => {
+          const cols = sucursalesConfig.lista;
+          const q = normalizarTextoBusqueda(busquedaStockSucursal || '');
+          const filas = (productosBase || []).filter((p) => !q || normalizarTextoBusqueda(`${p.descripcion || ''} ${p.codigo || ''} ${p.marca || ''} ${p.categoria || ''}`).includes(q))
+            .sort((a, b) => textoSeguroTrim(a.descripcion, '').localeCompare(textoSeguroTrim(b.descripcion, ''), 'es', { sensitivity: 'base' }));
+          const visibles = filas.slice(0, 300);
+          const enCamino = new Map();
+          (transferencias || []).filter((t) => t.estado === 'enviada').forEach((t) => (t.items || []).forEach((it) => enCamino.set(it.productoId, (enCamino.get(it.productoId) || 0) + (Number(it.cantidad) || 0))));
+          return (
+            <section className="sf-module-page sf-trk sf-bud h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
+              <div className="sf-trk-bar sf-screen-header shrink-0">
+                <div className="sf-trk-title"><span className="sf-trk-ico"><MapPin size={16} /></span><h2>Stock por sucursal</h2><small className="sf-vnd-sub">{filas.length} productos</small></div>
+                <div className="sf-bud-tools">
+                  <div className="sf-trk-search">
+                    <Search size={15} />
+                    <input type="text" value={busquedaStockSucursal} onChange={(e) => setBusquedaStockSucursal(e.target.value)} placeholder="Buscar producto, código o marca" />
+                    {busquedaStockSucursal.trim() && <button type="button" className="sf-trk-clear" onClick={() => setBusquedaStockSucursal('')} aria-label="Limpiar"><X size={14} /></button>}
+                  </div>
+                  <button type="button" className="sf-bud-btn" onClick={abrirNuevaTransferencia}><Truck size={14} /> Transferir</button>
+                </div>
+              </div>
+              <div className="sf-suc-panel flex-1 min-h-0">
+                <table className="sf-suc-lista is-stock">
+                  <thead><tr><th>Producto</th>{cols.map((c) => <th key={c.id} className={`sf-r ${c.id === sucursalVista ? 'is-actual' : ''}`}>{c.nombre}</th>)}<th className="sf-r">En camino</th><th className="sf-r">Total</th></tr></thead>
+                  <tbody>
+                    {visibles.map((p) => {
+                      const u = ({ kg: 'kg', mts: 'm', m: 'm', lts: 'l', cm: 'cm' })[p.unidad] || 'u.';
+                      return (
+                        <tr key={p.id}>
+                          <td><b>{p.descripcion}</b><small>{p.codigo}{p.marca ? ` · ${p.marca}` : ''}</small></td>
+                          {cols.map((c) => { const v = stockEnSucursal(p, c.id, sucursalPrincipalId); return <td key={c.id} className={`sf-r ${v <= 0 ? 'is-cero' : ''} ${c.id === sucursalVista ? 'is-actual' : ''}`}>{formatearCantidad(v)} <small>{u}</small></td>; })}
+                          <td className="sf-r is-camino">{enCamino.get(p.id) ? <>{formatearCantidad(enCamino.get(p.id))} <small>{u}</small></> : '—'}</td>
+                          <td className="sf-r"><b>{formatearCantidad(p.cantidad)}</b> <small>{u}</small></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {filas.length > visibles.length && <p className="sf-suc-nota">Se muestran los primeros 300. Buscá para encontrar el resto.</p>}
+              </div>
+            </section>
+          );
+        })()}
+
         {puedeVerVariacionPrecios && vista === 'variacion_precios' && (() => {
           const pct = (v) => v.porcentaje;
           const descartadas = variacionesPreciosDelMes.filter((v) => v.clase !== 'precio');
@@ -45947,7 +46333,7 @@ function obtenerCategoriaProducto(producto) {
                 {SECCIONES_AJUSTES.map((grupo) => (
                   <div key={grupo.grupo}>
                     <p>{grupo.grupo}</p>
-                    {grupo.items.map(({ clave, nombre, icono: Icono }) => (
+                    {grupo.items.filter((item) => !item.soloSucursales || SUCURSALES_DISPONIBLE).map(({ clave, nombre, icono: Icono }) => (
                       <button key={clave} type="button" aria-current={activa === clave ? 'page' : undefined} className={activa === clave ? 'is-activa' : ''} onClick={() => setSeccionConfiguracionActiva(clave)}><Icono size={17} /><span>{nombre}</span></button>
                     ))}
                   </div>
@@ -45955,7 +46341,7 @@ function obtenerCategoriaProducto(producto) {
               </nav>
             )}
 
-            <form onSubmit={guardarConfiguracion} className={`sf-aj-cuerpo ${['tarjetas', 'accesos'].includes(activa) ? 'is-ancho' : ''}`}>
+            <form onSubmit={guardarConfiguracion} className={`sf-aj-cuerpo ${['tarjetas', 'accesos', 'sucursales'].includes(activa) ? 'is-ancho' : ''}`}>
               <header className={`sf-aj-cab ${editandoConfiguracion && conEdicion ? 'is-editando' : ''}`}>
                 <div>
                   <h1>{seccion.nombre}</h1>
@@ -46424,6 +46810,91 @@ function obtenerCategoriaProducto(producto) {
                 </>
               )}
 
+              {activa === 'sucursales' && SUCURSALES_DISPONIBLE && (() => {
+                const cfg = configuracion?.sucursales && typeof configuracion.sucursales === 'object' ? configuracion.sucursales : {};
+                const lista = Array.isArray(cfg.lista) ? cfg.lista : [];
+                const cambiarCfg = (cambios) => setConfiguracion((prev) => ({ ...prev, sucursales: { ...(prev?.sucursales || {}), lista: Array.isArray(prev?.sucursales?.lista) ? prev.sucursales.lista : [], ...cambios } }));
+                const cambiarFila = (id, campo, valor) => cambiarCfg({ lista: lista.map((x) => (x.id === id ? { ...x, [campo]: valor } : (campo === 'tipo' && valor === 'deposito' ? { ...x, tipo: 'sucursal' } : x))) });
+                const agregar = () => cambiarCfg({ lista: [...lista, { id: `suc-${Date.now().toString(36)}`, nombre: '', direccion: '', tipo: lista.length ? 'sucursal' : 'deposito', puntoVenta: '' }] });
+                const quitar = async (fila) => {
+                  const conMovs = (movimientosBase || []).some((m) => m?.sucursalId === fila.id);
+                  if (!(await confirmarSistema(conMovs ? `«${fila.nombre || 'Sin nombre'}» tiene ventas y movimientos guardados. Si la quitás, esos movimientos pasan a verse en el depósito central.` : `Se quita «${fila.nombre || 'Sin nombre'}».`, { titulo: 'Quitar sucursal', textoAceptar: 'Quitar', tipo: 'danger' }))) return;
+                  cambiarCfg({ lista: lista.filter((x) => x.id !== fila.id) });
+                };
+                const asignar = async (usuario, sucursalId) => {
+                  try { await updateDoc(doc(db, 'usuarios', usuario.id), { sucursalId: sucursalId || '' }); setUsuarios((prev) => prev.map((u) => (u.id === usuario.id ? { ...u, sucursalId } : u))); }
+                  catch (error) { console.error(error); await notificarSistema('No se pudo guardar la sucursal del usuario.', { tipo: 'error', titulo: 'Sucursales' }); }
+                };
+                const listaValida = sucursalesConfig.lista;
+                return (
+                  <>
+                    <GrupoAjuste>
+                      <FilaAjuste icono={MapPin} titulo="Modo Sucursales" detalle="Cada sucursal tiene su caja y su stock. El administrador ve todo junto o elige una sucursal en la barra de arriba.">
+                        <InterruptorAjuste etiqueta="Modo Sucursales" editando={editandoConfiguracion} activo={cfg.activo === true} onCambio={(v) => cambiarCfg({ activo: v })} />
+                      </FilaAjuste>
+                    </GrupoAjuste>
+                    <GrupoAjuste titulo="Sucursales y depósito">
+                      <div className="sf-suc-tabla">
+                        {lista.length === 0 ? (
+                          <p className="sf-suc-vacio">Todavía no hay sucursales. {editandoConfiguracion ? 'Agregá la primera con el botón de abajo.' : 'Tocá «Editar» para cargarlas.'}</p>
+                        ) : (
+                          <table>
+                            <thead><tr><th>Nombre</th><th>Dirección</th><th>Tipo</th><th>Punto de venta ARCA</th>{editandoConfiguracion && <th aria-label="Quitar" />}</tr></thead>
+                            <tbody>
+                              {lista.map((fila) => (
+                                <tr key={fila.id}>
+                                  <td>{editandoConfiguracion ? <input aria-label="Nombre de la sucursal" value={fila.nombre || ''} placeholder="Ej.: Sucursal Centro" onChange={(e) => cambiarFila(fila.id, 'nombre', e.target.value)} /> : (fila.nombre || 'Sin nombre')}</td>
+                                  <td>{editandoConfiguracion ? <input aria-label="Dirección" value={fila.direccion || ''} placeholder="Calle y número" onChange={(e) => cambiarFila(fila.id, 'direccion', e.target.value)} /> : (fila.direccion || '—')}</td>
+                                  <td>{editandoConfiguracion ? (
+                                    <SelectSF aria-label="Tipo" value={fila.tipo === 'deposito' ? 'deposito' : 'sucursal'} onChange={(e) => cambiarFila(fila.id, 'tipo', e.target.value)}>
+                                      <option value="sucursal">Sucursal</option><option value="deposito">Depósito central</option>
+                                    </SelectSF>
+                                  ) : (fila.tipo === 'deposito' ? 'Depósito central' : 'Sucursal')}</td>
+                                  <td>{editandoConfiguracion ? <input aria-label="Punto de venta ARCA" inputMode="numeric" value={fila.puntoVenta || ''} placeholder="Ej.: 3" onChange={(e) => cambiarFila(fila.id, 'puntoVenta', e.target.value.replace(/\D/g, '').slice(0, 5))} /> : (fila.puntoVenta || 'El general')}</td>
+                                  {editandoConfiguracion && <td className="sf-r"><button type="button" className="sf-bud-btn is-peligro" onClick={() => quitar(fila)}>Quitar</button></td>}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        )}
+                        {editandoConfiguracion && <div className="sf-suc-acciones"><button type="button" className="sf-bud-btn" onClick={agregar}><Plus size={14} /> Agregar sucursal</button></div>}
+                      </div>
+                    </GrupoAjuste>
+                    {listaValida.length > 0 && (
+                      <GrupoAjuste titulo="Usuarios">
+                        <div className="sf-suc-tabla">
+                          <table>
+                            <thead><tr><th>Usuario</th><th>Rol</th><th>Trabaja en</th></tr></thead>
+                            <tbody>
+                              {(usuarios || []).filter((u) => u?.id).map((u) => (
+                                <tr key={u.id}>
+                                  <td>{u.nombre || u.username}</td>
+                                  <td>{u.rol === 'admin' ? 'Administrador' : 'Vendedor'}</td>
+                                  <td>
+                                    <SelectSF aria-label={`Sucursal de ${u.nombre || u.username}`} value={u.sucursalId || ''} onChange={(e) => asignar(u, e.target.value)}>
+                                      <option value="">{u.rol === 'admin' ? 'Elige en la barra de arriba' : `${nombreSucursal(null) || 'Depósito central'} (principal)`}</option>
+                                      {listaValida.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+                                    </SelectSF>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                          <p className="sf-suc-nota">Se guarda al elegir. Los vendedores solo ven y venden en su sucursal; el administrador puede mirar todas.</p>
+                        </div>
+                      </GrupoAjuste>
+                    )}
+                    <GrupoAjuste titulo="Cómo funciona">
+                      <div className="sf-suc-ayuda">
+                        <p><b>Caja:</b> cada sucursal abre y cierra su propia caja. Con «Todas las sucursales» el administrador ve el estado de todas las cajas juntas.</p>
+                        <p><b>Stock:</b> lo que hoy hay cargado queda en el depósito central. Lo que se vende descuenta de la sucursal donde se vende. Una compra entra a la sucursal que estás mirando, o al depósito central si mirás «Todas».</p>
+                        <p><b>Transferencias:</b> en Inventario → Transferencias se manda mercadería de un lugar a otro. Quien la recibe confirma los kilos o unidades que llegaron de verdad.</p>
+                        <p><b>Reportes y ventas:</b> muestran la sucursal elegida arriba, o todas juntas.</p>
+                      </div>
+                    </GrupoAjuste>
+                  </>
+                );
+              })()}
               {activa === 'impresion' && (() => {
                 const tk = configImpresionTicket(configuracion);
                 const cambiarTicket = (campo, valor) => setConfiguracion((prev) => ({ ...prev, impresionTicket: { ...CONFIG_DEFAULT.impresionTicket, ...(prev?.impresionTicket || {}), [campo]: valor } }));
@@ -50794,11 +51265,114 @@ function obtenerCategoriaProducto(producto) {
         </Modal>
       )}
 
+      {modoSucursales && formTransferencia && (() => {
+        const f = formTransferencia;
+        const set = (cambios) => setFormTransferencia((prev) => ({ ...prev, ...cambios }));
+        const unidadCorta = (u) => ({ kg: 'kg', mts: 'm', m: 'm', lts: 'l', cm: 'cm' })[u] || 'u.';
+        const q = normalizarTextoBusqueda(busquedaTransferencia || '');
+        const resultados = q.length >= 2 ? (productosBase || []).filter((p) => normalizarTextoBusqueda(`${p.descripcion || ''} ${p.codigo || ''} ${p.codigoBarras || ''} ${p.marca || ''}`).includes(q)).slice(0, 8) : [];
+        const origenFijo = !usuarioEligeSucursal;
+        return (
+          <Modal titulo="Nueva transferencia" customWidth="max-w-4xl" altoFijo={ALTO_VENTANA.grande} onClose={() => setFormTransferencia(null)}>
+            <div className="sf-trf">
+              <div className="sf-trf-cab">
+                <label className="sf-vnd-field"><span>Sale de</span>
+                  <SelectSF value={f.origenId} disabled={origenFijo} onChange={(e) => set({ origenId: e.target.value, destinoId: f.destinoId === e.target.value ? (sucursalesConfig.lista.find((x) => x.id !== e.target.value)?.id || '') : f.destinoId })}>
+                    {sucursalesConfig.lista.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+                  </SelectSF>
+                </label>
+                <ArrowRight size={18} className="sf-trf-flecha" aria-hidden="true" />
+                <label className="sf-vnd-field"><span>Va a</span>
+                  <SelectSF value={f.destinoId} onChange={(e) => set({ destinoId: e.target.value })}>
+                    {sucursalesConfig.lista.filter((x) => x.id !== f.origenId).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+                  </SelectSF>
+                </label>
+              </div>
+              <div className="sf-trf-buscar">
+                <div className="sf-trk-search">
+                  <Search size={15} />
+                  <input type="text" autoFocus value={busquedaTransferencia} onChange={(e) => setBusquedaTransferencia(e.target.value)} placeholder="Buscar producto por nombre, código o código de barras" onKeyDown={(e) => { if (e.key === 'Enter' && resultados[0]) { e.preventDefault(); agregarItemTransferencia(resultados[0]); setBusquedaTransferencia(''); } }} />
+                </div>
+                {resultados.length > 0 && (
+                  <div className="sf-trf-resultados" role="listbox">
+                    {resultados.map((p) => (
+                      <button key={p.id} type="button" role="option" aria-selected="false" onClick={() => { agregarItemTransferencia(p); setBusquedaTransferencia(''); }}>
+                        <span><b>{p.descripcion}</b><small>{p.codigo}</small></span>
+                        <em>{formatearCantidad(stockEnSucursal(p, f.origenId, sucursalPrincipalId))} {unidadCorta(p.unidad)} en {nombreSucursal(f.origenId)}</em>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="sf-trf-items">
+                {f.items.length === 0 ? <p className="sf-suc-vacio">Buscá los productos que vas a mandar.</p> : (
+                  <table>
+                    <thead><tr><th>Código</th><th>Producto</th><th className="sf-r">Hay en origen</th><th className="sf-r">Cantidad</th><th aria-label="Quitar" /></tr></thead>
+                    <tbody>
+                      {f.items.map((it, i) => {
+                        const hay = stockEnSucursal(productosStockBase.get(it.productoId), f.origenId, sucursalPrincipalId);
+                        const cant = parseNumeroBasico(it.cantidad) || 0;
+                        return (
+                          <tr key={it.productoId}>
+                            <td className="sf-num">{it.codigo}</td>
+                            <td>{it.descripcion}</td>
+                            <td className={`sf-r ${cant > hay + 0.0005 ? 'is-falta' : ''}`}>{formatearCantidad(hay)} {unidadCorta(it.unidad)}</td>
+                            <td className="sf-r"><span className="sf-trf-cant"><input aria-label={`Cantidad de ${it.descripcion}`} inputMode="decimal" value={it.cantidad} placeholder="0" onChange={(e) => set({ items: f.items.map((x, j) => (j === i ? { ...x, cantidad: e.target.value.replace(/[^\d.,]/g, '') } : x)) })} /><em>{unidadCorta(it.unidad)}</em></span></td>
+                            <td className="sf-r"><button type="button" className="sf-w-link" onClick={() => set({ items: f.items.filter((_, j) => j !== i) })}>Quitar</button></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+              <label className="sf-vnd-field"><span>Notas</span><input type="text" value={f.notas} onChange={(e) => set({ notas: e.target.value })} placeholder="Ej.: llevar en conservadora, chofer Juan" /></label>
+              <PieVentanaSF onCancelar={() => setFormTransferencia(null)}>
+                <button type="button" className="sf-bud-new" onClick={enviarTransferencia} disabled={!f.items.length}>Enviar transferencia</button>
+              </PieVentanaSF>
+            </div>
+          </Modal>
+        );
+      })()}
+
+      {modoSucursales && transferenciaRecibir && (() => {
+        const t = transferenciaRecibir;
+        const unidadCorta = (u) => ({ kg: 'kg', mts: 'm', m: 'm', lts: 'l', cm: 'cm' })[u] || 'u.';
+        return (
+          <Modal titulo={`Recibir transferencia N° ${String(t.numero || 0).padStart(6, '0')}`} customWidth="max-w-3xl" altoFijo={ALTO_VENTANA.media} onClose={() => setTransferenciaRecibir(null)}>
+            <div className="sf-trf">
+              <p className="sf-trf-info">De <b>{nombreSucursal(t.origenId)}</b> a <b>{nombreSucursal(t.destinoId)}</b> · enviada el {formatearFecha(t.fecha)} {formatearHora(t.fecha)} por {t.usuario || '-'}. Cargá lo que llegó de verdad: si pesó distinto, poné los kilos reales.</p>
+              <div className="sf-trf-items">
+                <table>
+                  <thead><tr><th>Producto</th><th className="sf-r">Enviado</th><th className="sf-r">Llegó</th><th className="sf-r">Diferencia</th></tr></thead>
+                  <tbody>
+                    {t.items.map((it, i) => {
+                      const dif = Math.round(((parseNumeroBasico(it.recibido) || 0) - (Number(it.cantidad) || 0)) * 1000) / 1000;
+                      return (
+                        <tr key={it.productoId}>
+                          <td>{it.descripcion}<small className="sf-trf-cod">{it.codigo}</small></td>
+                          <td className="sf-r">{formatearCantidad(it.cantidad)} {unidadCorta(it.unidad)}</td>
+                          <td className="sf-r"><span className="sf-trf-cant"><input aria-label={`Recibido de ${it.descripcion}`} inputMode="decimal" value={it.recibido} onChange={(e) => setTransferenciaRecibir((prev) => ({ ...prev, items: prev.items.map((x, j) => (j === i ? { ...x, recibido: e.target.value.replace(/[^\d.,]/g, '') } : x)) }))} /><em>{unidadCorta(it.unidad)}</em></span></td>
+                          <td className={`sf-r ${dif < 0 ? 'is-falta' : ''}`}>{dif ? `${dif > 0 ? '+' : ''}${formatearCantidad(dif)} ${unidadCorta(it.unidad)}` : '—'}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <PieVentanaSF onCancelar={() => setTransferenciaRecibir(null)}>
+                <button type="button" className="sf-bud-new" onClick={confirmarRecepcionTransferencia}>Confirmar recepción</button>
+              </PieVentanaSF>
+            </div>
+          </Modal>
+        );
+      })()}
+
       {modalActivo === 'cajas_anteriores' && (() => {
         const diaDe = (v) => (v ? fechaISOLocal(new Date(v)) : '');
         const cierres = (historialCaja || []).filter((c) => !fechaCajasAnteriores || diaDe(c.cierreFecha || c.fechaCierre) === fechaCajasAnteriores || diaDe(c.aperturaFecha) === fechaCajasAnteriores);
         const visibles = fechaCajasAnteriores ? cierres : cierres.slice(0, 30);
-        const cajaAbierta = cajaSegura.estado === 'abierta' && caja.fechaApertura;
+        const cajaAbierta = !cajaTodasSucursales && !sucursalOperacionEsDeposito && cajaSegura.estado === 'abierta' && caja.fechaApertura;
         return (
           <Modal titulo="Cajas anteriores" customWidth="max-w-4xl" altoFijo={ALTO_VENTANA.media} onClose={() => setModalActivo(null)}>
             <div className="sf-cajant">
@@ -50818,12 +51392,13 @@ function obtenerCategoriaProducto(producto) {
                   <div className="sf-cajant-vacio">{fechaCajasAnteriores ? 'No hay cierres de caja ese día.' : 'Todavía no hay cierres de caja guardados.'}</div>
                 ) : (
                   <table>
-                    <thead><tr><th>Apertura</th><th>Cierre</th><th className="sf-r">Esperado</th><th className="sf-r">Contado</th><th className="sf-r">Diferencia</th><th>Cerró</th><th></th></tr></thead>
+                    <thead><tr>{cajaTodasSucursales && <th>Sucursal</th>}<th>Apertura</th><th>Cierre</th><th className="sf-r">Esperado</th><th className="sf-r">Contado</th><th className="sf-r">Diferencia</th><th>Cerró</th><th></th></tr></thead>
                     <tbody>
                       {visibles.map((c) => {
                         const dif = Number(c.diferencia || 0);
                         return (
                           <tr key={c.id}>
+                            {cajaTodasSucursales && <td>{nombreSucursal(c.sucursalId)}</td>}
                             <td>{c.aperturaFecha ? `${formatearFecha(c.aperturaFecha)} ${formatearHora(c.aperturaFecha)}` : '-'}</td>
                             <td>{(c.cierreFecha || c.fechaCierre) ? `${formatearFecha(c.cierreFecha || c.fechaCierre)} ${formatearHora(c.cierreFecha || c.fechaCierre)}` : '-'}</td>
                             <td className="sf-r">{formatearDinero(c.efectivoEsperado || 0)}</td>
