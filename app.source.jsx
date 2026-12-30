@@ -575,6 +575,22 @@ const seguirOperacionUsuario = (promesa, mensaje = '') => {
 };
 // Texto que acompaña a las operaciones de una acción larga (p. ej. "Guardando venta…").
 const definirContextoCarga = (texto = '') => { estadoCargaGlobal.contexto = texto; avisarCargaGlobal(); };
+// ---------- Listas de precios ----------
+// La lista General es el precio de cada producto. Las demás salen de ese
+// precio con un porcentaje (ej.: −15 % para mayoristas) y su redondeo.
+const normalizarListasPrecios = (configuracion = {}) => (Array.isArray(configuracion?.listasPrecios) ? configuracion.listasPrecios : [])
+  .filter((x) => x && String(x.id || '').trim() && String(x.nombre || '').trim())
+  .map((x) => ({ id: String(x.id).trim(), nombre: String(x.nombre).trim(), porcentaje: Number(String(x.porcentaje ?? 0).replace(',', '.')) || 0, redondeo: ['10', '50', '100'].includes(String(x.redondeo)) ? String(x.redondeo) : 'ninguno' }));
+const aplicarListaPrecio = (precio = 0, lista = null) => {
+  const base = Number(precio) || 0;
+  if (!lista || !(base > 0)) return base;
+  let valor = base * (1 + (Number(lista.porcentaje) || 0) / 100);
+  const paso = Number(lista.redondeo) || 0;
+  valor = paso > 0 ? Math.round(valor / paso) * paso : Math.round(valor * 100) / 100;
+  return Math.max(0, valor);
+};
+const textoPorcentajeLista = (lista) => (lista ? `${lista.porcentaje > 0 ? '+' : lista.porcentaje < 0 ? '−' : ''}${Math.abs(lista.porcentaje).toLocaleString('es-AR')} %` : '');
+
 // ---------- Modo Sucursales ----------
 // Solo existe en las instalaciones que lo traen habilitado en
 // company-runtime-config.js (modoSucursalesDisponible). En el resto no se
@@ -7392,6 +7408,7 @@ const SECCIONES_AJUSTES = [
     { clave: 'negocio', nombre: 'Negocio', icono: Store, detalle: 'Los datos que salen en comprobantes, presupuestos y mensajes.' },
     { clave: 'cobro', nombre: 'Datos de cobro', icono: Banknote, detalle: 'Se agregan solos al recordatorio de WhatsApp de cuenta corriente.' },
     { clave: 'tarjetas', nombre: 'Tarjetas y planes', icono: CreditCard, detalle: 'Tarjetas, cuotas y descuentos que se ofrecen en el punto de ventas.' },
+    { clave: 'listas', nombre: 'Listas de precios', icono: Percent, detalle: 'Precios distintos para mayoristas, distribuidora o zonas, a partir del precio general.' },
     { clave: 'recargos', nombre: 'Recargos por mora', icono: Percent, detalle: 'Qué pasa con los remitos que no se pagan a tiempo.' },
     { clave: 'arca', nombre: 'Facturación ARCA', icono: Receipt, detalle: 'Facturas, notas de crédito y de débito electrónicas.' }
   ] },
@@ -12974,7 +12991,8 @@ function AppInterna() {
     const cfg = configuracion?.sucursales && typeof configuracion.sucursales === 'object' ? configuracion.sucursales : {};
     const lista = (Array.isArray(cfg.lista) ? cfg.lista : []).filter((x) => x && textoSeguroTrim(x.id, '') && textoSeguroTrim(x.nombre, '')).map((x) => ({
       id: textoSeguroTrim(x.id, ''), nombre: textoSeguroTrim(x.nombre, ''), direccion: textoSeguroTrim(x.direccion, ''),
-      tipo: x.tipo === 'deposito' ? 'deposito' : 'sucursal', puntoVenta: textoSeguroTrim(x.puntoVenta, ''), tieneCaja: x.tipo !== 'deposito' || x.tieneCaja === true
+      tipo: x.tipo === 'deposito' ? 'deposito' : 'sucursal', puntoVenta: textoSeguroTrim(x.puntoVenta, ''), tieneCaja: x.tipo !== 'deposito' || x.tieneCaja === true,
+      listaPreciosId: textoSeguroTrim(x.listaPreciosId, ''), stockDe: x.tipo !== 'deposito' && x.stockDe === 'deposito' ? 'deposito' : ''
     }));
     return { activo: cfg.activo === true, lista };
   }, [configuracion?.sucursales]);
@@ -12990,16 +13008,19 @@ function AppInterna() {
       ? (sucursalesConfig.lista.some((x) => x.id === sucursalElegida) ? sucursalElegida : null)
       : (sucursalUsuarioId || sucursalPrincipalId));
   const sucursalOperacion = modoSucursales ? (sucursalVista || sucursalUsuarioId || sucursalPrincipalId) : null;
+  // Una sucursal puede vender con el stock del depósito central (ej.: la distribuidora).
+  const stockDeSucursal = (id) => (id && sucursalesConfig.lista.find((x) => x.id === id)?.stockDe === 'deposito' ? sucursalPrincipalId : id);
+  const sucursalStockVista = sucursalVista ? stockDeSucursal(sucursalVista) : null;
   const productosStockBase = useMemo(() => new Map((productosBase || []).map((p) => [p.id, p])), [productosBase]);
   CTX_SUCURSAL.activo = modoSucursales;
-  CTX_SUCURSAL.vista = sucursalVista;
+  CTX_SUCURSAL.vista = sucursalStockVista;
   CTX_SUCURSAL.operacion = sucursalOperacion;
   CTX_SUCURSAL.principal = sucursalPrincipalId;
   CTX_SUCURSAL.productos = productosStockBase;
   const movimientos = useMemo(() => (!modoSucursales || !sucursalVista ? movimientosBase
     : (movimientosBase || []).filter((m) => (m?.sucursalId || sucursalPrincipalId) === sucursalVista)), [movimientosBase, modoSucursales, sucursalVista, sucursalPrincipalId]);
   const productos = useMemo(() => (!modoSucursales || !sucursalVista ? productosBase
-    : (productosBase || []).map((p) => { const q = stockEnSucursal(p, sucursalVista, sucursalPrincipalId); return { ...p, cantidad: q, stock: q }; })), [productosBase, modoSucursales, sucursalVista, sucursalPrincipalId]);
+    : (productosBase || []).map((p) => { const q = stockEnSucursal(p, sucursalStockVista, sucursalPrincipalId); return { ...p, cantidad: q, stock: q }; })), [productosBase, modoSucursales, sucursalVista, sucursalStockVista, sucursalPrincipalId]);
   const historialCaja = useMemo(() => (!modoSucursales ? historialCajaBase
     : (historialCajaBase || []).filter((c) => !sucursalVista || (c?.sucursalId || sucursalPrincipalId) === sucursalVista)), [historialCajaBase, modoSucursales, sucursalVista, sucursalPrincipalId]);
   const sucursalOperacionEsDeposito = modoSucursales && sucursalesConfig.lista.find((x) => x.id === sucursalOperacion)?.tipo === 'deposito';
@@ -13191,7 +13212,7 @@ function AppInterna() {
   const [usuarioAEditar, setUsuarioAEditar] = useState(null);
   const formularioClienteVacio = {
     nombre: '', whatsapp: '', documento: '', email: '', direccion: '', notas: '',
-    esEspecial: false, condicionFiscal: '', limiteCuentaCorriente: '', plazoCuentaCorrienteDias: ''
+    esEspecial: false, condicionFiscal: '', limiteCuentaCorriente: '', plazoCuentaCorrienteDias: '', listaPreciosId: '', bloquearConVencidos: false
   };
   const [formCliente, setFormCliente] = useState(formularioClienteVacio);
   const [clienteAEditar, setClienteAEditar] = useState(null);
@@ -18753,6 +18774,34 @@ function AppInterna() {
   );
   // Al cambiar de cliente, la condición frente al IVA vuelve a la de su ficha.
   useEffect(() => { setCondicionIvaVenta(''); }, [formPuntoVenta.clienteId]);
+  // ---- Lista de precios de la venta: la elegida a mano, la del cliente o la de la sucursal ----
+  const listasPrecios = useMemo(() => normalizarListasPrecios(configuracion), [configuracion]);
+  const listaPrecioPorId = (id) => listasPrecios.find((x) => x.id === id) || null;
+  const listaClientePv = listaPrecioPorId(clienteSeleccionadoPuntoVenta?.listaPreciosId)?.id || '';
+  const listaSucursalPv = modoSucursales ? (listaPrecioPorId(sucursalesConfig.lista.find((x) => x.id === sucursalOperacion)?.listaPreciosId)?.id || '') : '';
+  const listaManualPv = formPuntoVenta.listaPreciosManual === 'general' ? 'general' : (listaPrecioPorId(formPuntoVenta.listaPreciosManual)?.id || '');
+  const listaPuntoVentaId = listaManualPv ? (listaManualPv === 'general' ? '' : listaManualPv) : (listaClientePv || listaSucursalPv);
+  const listaPuntoVenta = listaPrecioPorId(listaPuntoVentaId);
+  useEffect(() => {
+    if (!listasPrecios.length) return;
+    setFormPuntoVenta((prev) => {
+      let cambio = false;
+      const items = (prev.items || []).map((item) => {
+        if (!item?.productoId || item.esItemServicio) return item;
+        if ((item.listaPrecios ?? null) === listaPuntoVentaId) return item;
+        // Al corregir una venta vieja se respeta el precio con que se hizo.
+        if (item.listaPrecios === undefined && prev.idMovimiento) { cambio = true; return { ...item, listaPrecios: listaPuntoVentaId }; }
+        const producto = productosStockBase.get(item.productoId);
+        const base = producto ? obtenerPrecioVentaProductoActualizado(producto) : 0;
+        if (!(base > 0)) return item;
+        const unidades = Math.max(1, Number(item?.presentacion?.unidades) || 1);
+        cambio = true;
+        return { ...item, precio: normalizarPrecioPuntoVenta(aplicarListaPrecio(base, listaPrecioPorId(listaPuntoVentaId)) * unidades), listaPrecios: listaPuntoVentaId };
+      });
+      return cambio ? { ...prev, items } : prev;
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formPuntoVenta.items, listaPuntoVentaId, listasPrecios]);
   const condicionIvaVentaEfectiva = condicionIvaVenta || claveCondicionFiscalCliente(clienteSeleccionadoPuntoVenta);
   // ---- Razón social con la que se factura la venta ----
   const razonesVentaPv = normalizarConfigArca(configuracion).activa ? listaRazonesArca(configuracion) : [];
@@ -20138,6 +20187,25 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     }));
   };
 
+  // Vender por bulto, caja o bolsa: el renglón cuenta bultos y el precio es por bulto;
+  // el stock descuenta las unidades que trae cada uno.
+  const cambiarPresentacionItemPuntoVenta = (item = {}, valor = '', producto = null) => {
+    const unidadesBulto = Math.max(1, parseNumeroBasico(producto?.unidadesPorCompra) || 1);
+    setFormPuntoVenta((prev) => ({
+      ...prev,
+      items: (prev.items || []).map((it) => {
+        if (it.id !== item.id) return it;
+        const unidadesAntes = Math.max(1, Number(it?.presentacion?.unidades) || 1);
+        const precioUnidad = (parseNumeroBasico(it.precio) || 0) / unidadesAntes;
+        if (valor === '__bulto' && producto && unidadesBulto > 1) {
+          return { ...it, presentacion: { nombre: textoSeguroTrim(producto.unidadCompra, 'Bulto'), unidades: unidadesBulto }, unidad: textoSeguroTrim(producto.unidadCompra, 'Bulto'), precio: normalizarPrecioPuntoVenta(precioUnidad * unidadesBulto) };
+        }
+        const { presentacion, ...resto } = it;
+        return { ...resto, unidad: valor || 'unid', precio: unidadesAntes > 1 ? normalizarPrecioPuntoVenta(precioUnidad) : it.precio };
+      })
+    }));
+  };
+
   const actualizarItemPuntoVenta = (itemId = '', campo = '', valor = '') => {
     setFormPuntoVenta((prev) => ({
       ...prev,
@@ -20525,7 +20593,8 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     }
     const producto = obtenerProductoParaImpactoStockPuntoVenta(item);
     if (!producto?.id) return;
-    const cantidad = Math.max(0, parseNumeroBasico(item?.cantidad) || 0);
+    // Un renglón por bulto descuenta las unidades que trae cada bulto.
+    const cantidad = Math.max(0, parseNumeroBasico(item?.cantidad) || 0) * Math.max(1, Number(item?.presentacion?.unidades) || 1);
     if (cantidad <= 0) return;
     if (producto.esProductoCompuesto) {
       if (visitados.has(producto.id)) return;
@@ -21001,6 +21070,18 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     const liberarBloqueoVenta = () => { guardandoPuntoVentaRef.current = false; };
     setTimeout(liberarBloqueoVenta, 30000);
 
+    if (esCuentaCorriente && clienteId && !esNotaCredito && clienteDestino?.bloquearConVencidos && !movimientoOriginal?.id) {
+      const vencidos = estadoCuentaClientes[clienteId]?.ticketsVencidos || [];
+      if (vencidos.length) {
+        const montoVencido = vencidos.reduce((a, t) => a + Number(t.pendiente || 0), 0);
+        const texto = `${clienteDestino.nombre} tiene ${vencidos.length} comprobante${vencidos.length === 1 ? '' : 's'} vencido${vencidos.length === 1 ? '' : 's'} por ${formatearDinero(montoVencido)}. Está configurado para no venderle a cuenta hasta que pague lo vencido.`;
+        const esAdmin = (usuarioActual?.rol || '').toLowerCase() === 'admin';
+        const seguir = esAdmin
+          ? await confirmarSistema(`${texto}\n\n¿Querés autorizar esta venta igual?`, { titulo: 'Cliente con deuda vencida', textoAceptar: 'Autorizar venta', textoCancelar: 'Cancelar', tipo: 'warning' })
+          : (await notificarSistema(`${texto} Puede pagar en el momento o pedirle autorización al administrador.`, { tipo: 'warning', titulo: 'Cliente con deuda vencida' }), false);
+        if (!seguir) { liberarBloqueoVenta(); return; }
+      }
+    }
     if (esCuentaCorriente && clienteId && !esNotaCredito) {
       const limiteCuentaCorriente = Math.max(0, Number(clienteDestino?.limiteCuentaCorriente || 0));
       // Al corregir una venta, lo que ya debe por ella no se cuenta otra vez.
@@ -25353,7 +25434,9 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       esEspecial: Boolean(cliente?.esEspecial),
       condicionFiscal: textoSeguroTrim(cliente?.condicionFiscal || cliente?.condicionIva || cliente?.condicion_iva || cliente?.situacionFiscal || cliente?.iva, ''),
       limiteCuentaCorriente: cliente?.limiteCuentaCorriente ?? '',
-      plazoCuentaCorrienteDias: cliente?.plazoCuentaCorrienteDias ?? ''
+      plazoCuentaCorrienteDias: cliente?.plazoCuentaCorrienteDias ?? '',
+      listaPreciosId: textoSeguroTrim(cliente?.listaPreciosId, ''),
+      bloquearConVencidos: Boolean(cliente?.bloquearConVencidos)
     });
     setModalActivo('cliente_form');
   };
@@ -25381,7 +25464,9 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       esEspecial,
       condicionFiscal: textoSeguroTrim(formCliente.condicionFiscal, ''),
       limiteCuentaCorriente: Math.max(0, parseNumeroBasico(formCliente.limiteCuentaCorriente) || 0),
-      plazoCuentaCorrienteDias: Math.max(0, Math.floor(parseNumeroBasico(formCliente.plazoCuentaCorrienteDias) || 0))
+      plazoCuentaCorrienteDias: Math.max(0, Math.floor(parseNumeroBasico(formCliente.plazoCuentaCorrienteDias) || 0)),
+      listaPreciosId: textoSeguroTrim(formCliente.listaPreciosId, ''),
+      bloquearConVencidos: Boolean(formCliente.bloquearConVencidos)
     };
 
     const normalizarDatoCliente = (valor = '') => normalizarTextoBusqueda(textoSeguroTrim(valor, ''));
@@ -40634,7 +40719,7 @@ function obtenerCategoriaProducto(producto) {
   const abrirNuevaTransferencia = () => {
     // Lo común: del depósito central a la sucursal que se está mirando.
     const origen = usuarioEligeSucursal ? sucursalPrincipalId : (sucursalUsuarioId || sucursalPrincipalId);
-    const destino = (usuarioEligeSucursal && sucursalVista && sucursalVista !== origen ? sucursalVista : '') || sucursalesConfig.lista.find((x) => x.id !== origen)?.id || '';
+    const destino = (usuarioEligeSucursal && sucursalStockVista && sucursalStockVista !== origen ? sucursalStockVista : '') || sucursalesConfig.lista.find((x) => x.id !== origen && x.stockDe !== 'deposito')?.id || '';
     setBusquedaTransferencia('');
     setFormTransferencia({ origenId: origen, destinoId: destino, items: [], notas: '' });
   };
@@ -44588,7 +44673,7 @@ function obtenerCategoriaProducto(producto) {
         })()}
 
         {modoSucursales && vista === 'stock_sucursales' && (() => {
-          const cols = sucursalesConfig.lista;
+          const cols = sucursalesConfig.lista.filter((x) => x.stockDe !== 'deposito');
           const q = normalizarTextoBusqueda(busquedaStockSucursal || '');
           const filas = (productosBase || []).filter((p) => !q || normalizarTextoBusqueda(`${p.descripcion || ''} ${p.codigo || ''} ${p.marca || ''} ${p.categoria || ''}`).includes(q))
             .sort((a, b) => textoSeguroTrim(a.descripcion, '').localeCompare(textoSeguroTrim(b.descripcion, ''), 'es', { sensitivity: 'base' }));
@@ -44610,14 +44695,14 @@ function obtenerCategoriaProducto(producto) {
               </div>
               <div className="sf-suc-panel flex-1 min-h-0">
                 <table className="sf-suc-lista is-stock">
-                  <thead><tr><th>Producto</th>{cols.map((c) => <th key={c.id} className={`sf-r ${c.id === sucursalVista ? 'is-actual' : ''}`}>{c.nombre}</th>)}<th className="sf-r">En camino</th><th className="sf-r">Total</th></tr></thead>
+                  <thead><tr><th>Producto</th>{cols.map((c) => <th key={c.id} className={`sf-r ${c.id === sucursalStockVista ? 'is-actual' : ''}`}>{c.nombre}</th>)}<th className="sf-r">En camino</th><th className="sf-r">Total</th></tr></thead>
                   <tbody>
                     {visibles.map((p) => {
                       const u = ({ kg: 'kg', mts: 'm', m: 'm', lts: 'l', cm: 'cm' })[p.unidad] || 'u.';
                       return (
                         <tr key={p.id}>
                           <td><b>{p.descripcion}</b><small>{p.codigo}{p.marca ? ` · ${p.marca}` : ''}</small></td>
-                          {cols.map((c) => { const v = stockEnSucursal(p, c.id, sucursalPrincipalId); return <td key={c.id} className={`sf-r ${v <= 0 ? 'is-cero' : ''} ${c.id === sucursalVista ? 'is-actual' : ''}`}>{formatearCantidad(v)} <small>{u}</small></td>; })}
+                          {cols.map((c) => { const v = stockEnSucursal(p, c.id, sucursalPrincipalId); return <td key={c.id} className={`sf-r ${v <= 0 ? 'is-cero' : ''} ${c.id === sucursalStockVista ? 'is-actual' : ''}`}>{formatearCantidad(v)} <small>{u}</small></td>; })}
                           <td className="sf-r is-camino">{enCamino.get(p.id) ? <>{formatearCantidad(enCamino.get(p.id))} <small>{u}</small></> : '—'}</td>
                           <td className="sf-r"><b>{formatearCantidad(p.cantidad)}</b> <small>{u}</small></td>
                         </tr>
@@ -46475,7 +46560,7 @@ function obtenerCategoriaProducto(producto) {
               </nav>
             )}
 
-            <form onSubmit={guardarConfiguracion} className={`sf-aj-cuerpo ${['tarjetas', 'accesos', 'sucursales'].includes(activa) ? 'is-ancho' : ''}`}>
+            <form onSubmit={guardarConfiguracion} className={`sf-aj-cuerpo ${['tarjetas', 'accesos', 'sucursales', 'listas'].includes(activa) ? 'is-ancho' : ''}`}>
               <header className={`sf-aj-cab ${editandoConfiguracion && conEdicion ? 'is-editando' : ''}`}>
                 <div>
                   <h1>{seccion.nombre}</h1>
@@ -46944,6 +47029,57 @@ function obtenerCategoriaProducto(producto) {
                 </>
               )}
 
+              {activa === 'listas' && (() => {
+                const listas = Array.isArray(configuracion?.listasPrecios) ? configuracion.listasPrecios : [];
+                const cambiar = (nuevas) => setConfiguracion((prev) => ({ ...prev, listasPrecios: nuevas }));
+                const cambiarFila = (id, campo, valor) => cambiar(listas.map((x) => (x.id === id ? { ...x, [campo]: valor } : x)));
+                const ejemplo = (Array.isArray(productosBase) ? productosBase : []).find((p) => Number(p?.precio) > 0);
+                const precioEj = ejemplo ? obtenerPrecioVentaProductoActualizado(ejemplo) : 10000;
+                const quitar = async (fila) => {
+                  const usan = (clientes || []).filter((c) => c?.listaPreciosId === fila.id).length;
+                  if (!(await confirmarSistema(usan ? `${usan} cliente${usan === 1 ? '' : 's'} usan «${fila.nombre}». Si la quitás, pasan al precio general.` : `Se quita «${fila.nombre || 'Sin nombre'}».`, { titulo: 'Quitar lista', textoAceptar: 'Quitar', tipo: 'danger' }))) return;
+                  cambiar(listas.filter((x) => x.id !== fila.id));
+                };
+                return (
+                  <>
+                    <GrupoAjuste titulo="Listas">
+                      <div className="sf-suc-tabla">
+                        <table>
+                          <thead><tr><th>Nombre</th><th className="sf-r">Sobre el precio general</th><th>Redondeo</th><th className="sf-r">{ejemplo ? `Ej.: ${ejemplo.descripcion}` : 'Ejemplo'}</th>{editandoConfiguracion && <th aria-label="Quitar" />}</tr></thead>
+                          <tbody>
+                            <tr className="is-general"><td><b>General</b></td><td className="sf-r">Precio de cada producto</td><td>—</td><td className="sf-r">{formatearDinero(precioEj)}</td>{editandoConfiguracion && <td />}</tr>
+                            {listas.map((fila) => {
+                              const norm = normalizarListasPrecios({ listasPrecios: [{ ...fila, id: fila.id || 'x', nombre: fila.nombre || 'x' }] })[0];
+                              return (
+                                <tr key={fila.id}>
+                                  <td>{editandoConfiguracion ? <input aria-label="Nombre de la lista" value={fila.nombre || ''} placeholder="Ej.: Distribuidora" onChange={(e) => cambiarFila(fila.id, 'nombre', e.target.value)} /> : (fila.nombre || 'Sin nombre')}</td>
+                                  <td className="sf-r">{editandoConfiguracion ? <span className="sf-trf-cant"><input aria-label="Porcentaje" inputMode="decimal" value={fila.porcentaje ?? ''} placeholder="-15" onChange={(e) => cambiarFila(fila.id, 'porcentaje', e.target.value.replace(/[^\d,.-]/g, ''))} /><em>%</em></span> : textoPorcentajeLista(norm)}</td>
+                                  <td>{editandoConfiguracion ? (
+                                    <SelectSF aria-label="Redondeo" value={norm.redondeo} onChange={(e) => cambiarFila(fila.id, 'redondeo', e.target.value)}>
+                                      <option value="ninguno">Sin redondear</option><option value="10">A $ 10</option><option value="50">A $ 50</option><option value="100">A $ 100</option>
+                                    </SelectSF>
+                                  ) : ({ ninguno: 'Sin redondear', 10: 'A $ 10', 50: 'A $ 50', 100: 'A $ 100' })[norm.redondeo]}</td>
+                                  <td className="sf-r">{formatearDinero(aplicarListaPrecio(precioEj, norm))}</td>
+                                  {editandoConfiguracion && <td className="sf-r"><button type="button" className="sf-bud-btn is-peligro" onClick={() => quitar(fila)}>Quitar</button></td>}
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                        {editandoConfiguracion && <div className="sf-suc-acciones"><button type="button" className="sf-bud-btn" onClick={() => cambiar([...listas, { id: `lst-${Date.now().toString(36)}`, nombre: '', porcentaje: '-10', redondeo: 'ninguno' }])}><Plus size={14} /> Agregar lista</button></div>}
+                      </div>
+                    </GrupoAjuste>
+                    <GrupoAjuste titulo="Cómo se usan">
+                      <div className="sf-suc-ayuda">
+                        <p><b>Por cliente:</b> en la ficha del cliente elegís su lista (ej.: un mayorista). Cuando se lo elige en una venta, todos los productos toman ese precio.</p>
+                        {SUCURSALES_DISPONIBLE && <p><b>Por sucursal:</b> en Ajustes → Sucursales cada sucursal puede tener su lista (ej.: la distribuidora). Lo que se vende ahí sale con esa lista, salvo que el cliente tenga otra.</p>}
+                        <p><b>En la venta:</b> arriba se ve «Precios» con la lista que se está usando. El administrador la puede cambiar en el momento.</p>
+                        <p><b>Bultos:</b> si el producto tiene unidad de compra (ej.: Caja de 12), en la venta se puede elegir «Caja ×12» en la columna de unidad. El precio es por caja y el stock descuenta las 12 unidades.</p>
+                      </div>
+                    </GrupoAjuste>
+                  </>
+                );
+              })()}
               {activa === 'sucursales' && SUCURSALES_DISPONIBLE && (() => {
                 const cfg = configuracion?.sucursales && typeof configuracion.sucursales === 'object' ? configuracion.sucursales : {};
                 const lista = Array.isArray(cfg.lista) ? cfg.lista : [];
@@ -46973,7 +47109,7 @@ function obtenerCategoriaProducto(producto) {
                           <p className="sf-suc-vacio">Todavía no hay sucursales. {editandoConfiguracion ? 'Agregá la primera con el botón de abajo.' : 'Tocá «Editar» para cargarlas.'}</p>
                         ) : (
                           <table>
-                            <thead><tr><th>Nombre</th><th>Dirección</th><th>Tipo</th><th>Punto de venta ARCA</th>{editandoConfiguracion && <th aria-label="Quitar" />}</tr></thead>
+                            <thead><tr><th>Nombre</th><th>Dirección</th><th>Tipo</th><th>Stock</th><th>Lista de precios</th><th>Punto de venta ARCA</th>{editandoConfiguracion && <th aria-label="Quitar" />}</tr></thead>
                             <tbody>
                               {lista.map((fila) => (
                                 <tr key={fila.id}>
@@ -46984,6 +47120,17 @@ function obtenerCategoriaProducto(producto) {
                                       <option value="sucursal">Sucursal</option><option value="deposito">Depósito central</option>
                                     </SelectSF>
                                   ) : (fila.tipo === 'deposito' ? 'Depósito central' : 'Sucursal')}</td>
+                                  <td>{fila.tipo === 'deposito' ? 'Propio' : (editandoConfiguracion ? (
+                                    <SelectSF aria-label="Stock" value={fila.stockDe === 'deposito' ? 'deposito' : ''} onChange={(e) => cambiarFila(fila.id, 'stockDe', e.target.value)}>
+                                      <option value="">Propio</option><option value="deposito">Del depósito central</option>
+                                    </SelectSF>
+                                  ) : (fila.stockDe === 'deposito' ? 'Del depósito central' : 'Propio'))}</td>
+                                  <td>{editandoConfiguracion ? (
+                                    <SelectSF aria-label="Lista de precios" value={fila.listaPreciosId || ''} onChange={(e) => cambiarFila(fila.id, 'listaPreciosId', e.target.value)}>
+                                      <option value="">General</option>
+                                      {normalizarListasPrecios(configuracion).map((l) => <option key={l.id} value={l.id}>{l.nombre}</option>)}
+                                    </SelectSF>
+                                  ) : (normalizarListasPrecios(configuracion).find((l) => l.id === fila.listaPreciosId)?.nombre || 'General')}</td>
                                   <td>{editandoConfiguracion ? <input aria-label="Punto de venta ARCA" inputMode="numeric" value={fila.puntoVenta || ''} placeholder="Ej.: 3" onChange={(e) => cambiarFila(fila.id, 'puntoVenta', e.target.value.replace(/\D/g, '').slice(0, 5))} /> : (fila.puntoVenta || 'El general')}</td>
                                   {editandoConfiguracion && <td className="sf-r"><button type="button" className="sf-bud-btn is-peligro" onClick={() => quitar(fila)}>Quitar</button></td>}
                                 </tr>
@@ -51412,13 +51559,13 @@ function obtenerCategoriaProducto(producto) {
               <div className="sf-trf-cab">
                 <label className="sf-vnd-field"><span>Sale de</span>
                   <SelectSF value={f.origenId} disabled={origenFijo} onChange={(e) => set({ origenId: e.target.value, destinoId: f.destinoId === e.target.value ? (sucursalesConfig.lista.find((x) => x.id !== e.target.value)?.id || '') : f.destinoId })}>
-                    {sucursalesConfig.lista.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+                    {sucursalesConfig.lista.filter((x) => x.stockDe !== 'deposito').map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
                   </SelectSF>
                 </label>
                 <ArrowRight size={18} className="sf-trf-flecha" aria-hidden="true" />
                 <label className="sf-vnd-field"><span>Va a</span>
                   <SelectSF value={f.destinoId} onChange={(e) => set({ destinoId: e.target.value })}>
-                    {sucursalesConfig.lista.filter((x) => x.id !== f.origenId).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+                    {sucursalesConfig.lista.filter((x) => x.id !== f.origenId && x.stockDe !== 'deposito').map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
                   </SelectSF>
                 </label>
               </div>
@@ -51744,6 +51891,19 @@ function obtenerCategoriaProducto(producto) {
                   <input type="number" min="0" step="1" value={formCliente.plazoCuentaCorrienteDias} onChange={(e) => actualizarFormCliente({ plazoCuentaCorrienteDias: e.target.value })} placeholder="0 = sin vencimiento" />
                 </label>
                 <p className="sf-cf-hint sf-cf-span-2">El monto bloquea nuevas ventas a crédito cuando se supera. El plazo se cuenta desde la fecha de cada factura o remito: con él se calculan el atraso, las notificaciones y los recordatorios de WhatsApp.</p>
+                <label className="sf-cf-switch sf-cf-span-2">
+                  <input type="checkbox" checked={Boolean(formCliente.bloquearConVencidos)} onChange={(e) => actualizarFormCliente({ bloquearConVencidos: e.target.checked })} />
+                  <span>No venderle a cuenta si tiene remitos o facturas vencidas</span>
+                </label>
+                {normalizarListasPrecios(configuracion).length > 0 && (
+                  <label className="sf-cf-field sf-cf-span-2">
+                    <span>Lista de precios</span>
+                    <SelectSF value={formCliente.listaPreciosId || ''} onChange={(e) => actualizarFormCliente({ listaPreciosId: e.target.value })}>
+                      <option value="">General (la de la sucursal donde compra)</option>
+                      {normalizarListasPrecios(configuracion).map((l) => <option key={l.id} value={l.id}>{`${l.nombre} (${textoPorcentajeLista(l)})`}</option>)}
+                    </SelectSF>
+                  </label>
+                )}
                 {(usuarioActual?.rol || '').toLowerCase() === 'admin' && (
                   <label className="sf-cf-switch sf-cf-span-2">
                     <input type="checkbox" checked={Boolean(formCliente.esEspecial)} onChange={(e) => actualizarFormCliente({ esEspecial: e.target.checked })} />
@@ -53104,6 +53264,15 @@ function obtenerCategoriaProducto(producto) {
                         : 'Elegir tarjeta y plan'}
                   </button>
                 )}
+                {listasPrecios.length > 0 && (
+                  <label className="sf-pv-lista" title={listaClientePv ? 'Lista del cliente' : (listaSucursalPv ? 'Lista de la sucursal' : 'Precio general')}>
+                    <span>Precios</span>
+                    <SelectSF aria-label="Lista de precios" value={listaPuntoVentaId || 'general'} disabled={(usuarioActual?.rol || '').toLowerCase() !== 'admin'} onChange={(e) => setFormPuntoVenta((prev) => ({ ...prev, listaPreciosManual: e.target.value }))}>
+                      <option value="general">General</option>
+                      {listasPrecios.map((l) => <option key={l.id} value={l.id}>{`${l.nombre} ${textoPorcentajeLista(l)}`}</option>)}
+                    </SelectSF>
+                  </label>
+                )}
                 {normalizarMetodoPago(formPuntoVenta.metodoPago) === 'cuenta_corriente' && clienteSeleccionadoPuntoVenta && (
                   <span className="sf-pvw-hint" style={{ color: remitosVencidosPuntoVenta.length > 0 ? '#c42b1c' : undefined, fontWeight: remitosVencidosPuntoVenta.length > 0 ? 600 : undefined, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '55%' }}
                     title={remitosVencidosPuntoVenta.length > 0 ? `Tiene ${remitosVencidosPuntoVenta.length} remito(s) vencido(s)` : ''}>
@@ -53223,13 +53392,30 @@ function obtenerCategoriaProducto(producto) {
                             />
                           </td>
                           <td className="sf-c-uni">
-                            <SelectSF value={item.unidad} disabled={esItemDevolucionVinculada} onChange={(e) => actualizarItemPuntoVenta(item.id, 'unidad', e.target.value)}>
-                              <option value="unid">Unid.</option>
-                              <option value="mts">Mts</option>
-                              <option value="lts">Lts</option>
-                              <option value="kg">Kg</option>
-                              <option value="cm">Cm</option>
-                            </SelectSF>
+                            {(() => {
+                              const prodPres = item.productoId ? productosStockBase.get(item.productoId) : null;
+                              const unidadesBulto = Math.max(1, parseNumeroBasico(prodPres?.unidadesPorCompra) || 1);
+                              const nombreBulto = unidadesBulto > 1 ? textoSeguroTrim(prodPres?.unidadCompra, 'Bulto') : '';
+                              const valorPres = item.presentacion?.unidades > 1 ? '__bulto' : item.unidad;
+                              return (
+                                <SelectSF value={valorPres} disabled={esItemDevolucionVinculada} onChange={(e) => cambiarPresentacionItemPuntoVenta(item, e.target.value, prodPres)}>
+                                  {nombreBulto ? (
+                                    <>
+                                      <option value={prodPres.unidad || 'unid'}>{({ unid: 'Unid.', mts: 'Mts', lts: 'Lts', kg: 'Kg', cm: 'Cm' })[prodPres.unidad || 'unid'] || 'Unid.'}</option>
+                                      <option value="__bulto">{`${nombreBulto} ×${formatearCantidad(unidadesBulto)}`}</option>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <option value="unid">Unid.</option>
+                                      <option value="mts">Mts</option>
+                                      <option value="lts">Lts</option>
+                                      <option value="kg">Kg</option>
+                                      <option value="cm">Cm</option>
+                                    </>
+                                  )}
+                                </SelectSF>
+                              );
+                            })()}
                           </td>
                           <td className="sf-c-precio">
                             <PrecioUnitarioNetoPuntoVenta
