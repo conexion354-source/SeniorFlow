@@ -10,7 +10,7 @@ import {
   Eye, EyeOff, Copy, Monitor, Smartphone, ShoppingCart, Layers, BookOpen,
   Camera, Pencil, FileDown, Receipt, Banknote, ChevronsUpDown, ScanBarcode, ArrowDownCircle, Mail, MapPin, Globe, History, Download, Upload, Paperclip, ChevronDown, ChevronUp, ChevronRight, Bell, Landmark, Undo2, RefreshCw,
   Percent, Boxes, PiggyBank, CalendarClock, ArrowUp, ArrowDown, ArrowUpDown, MessageSquare,
-  MoreVertical, Menu as IconoMenuLateral, Palette, Building2, ScanSearch
+  MoreVertical, Menu as IconoMenuLateral, Palette, Building2, ScanSearch, Tag
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTableBase from 'jspdf-autotable';
@@ -590,6 +590,72 @@ const aplicarListaPrecio = (precio = 0, lista = null) => {
   return Math.max(0, valor);
 };
 const textoPorcentajeLista = (lista) => (lista ? `${lista.porcentaje > 0 ? '+' : lista.porcentaje < 0 ? '−' : ''}${Math.abs(lista.porcentaje).toLocaleString('es-AR')} %` : '');
+
+// ---------- Promociones ----------
+// Una promoción dice qué productos, cuándo (fechas, días y horario) y cuánto:
+// % de descuento, precio fijo, llevá X pagá Y o descuento desde N unidades.
+const DIAS_PROMO = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const fechaLocalISO = (f = new Date()) => `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`;
+const minutosHora = (h = '') => { const m = /^(\d{1,2}):(\d{2})/.exec(String(h || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+const promoVigente = (promo, ahora = new Date()) => {
+  if (!promo || promo.activa === false) return false;
+  const hoy = fechaLocalISO(ahora);
+  if (promo.desde && hoy < promo.desde) return false;
+  if (promo.hasta && hoy > promo.hasta) return false;
+  const dias = Array.isArray(promo.dias) ? promo.dias.map(Number) : [];
+  if (dias.length && !dias.includes(ahora.getDay())) return false;
+  const d = minutosHora(promo.horaDesde); const h = minutosHora(promo.horaHasta);
+  const ya = ahora.getHours() * 60 + ahora.getMinutes();
+  if (d !== null && ya < d) return false;
+  if (h !== null && ya > h) return false;
+  return true;
+};
+const estadoPromo = (promo, ahora = new Date()) => {
+  if (promo?.activa === false) return 'pausada';
+  const hoy = fechaLocalISO(ahora);
+  if (promo?.hasta && hoy > promo.hasta) return 'vencida';
+  if (promoVigente(promo, ahora)) return 'vigente';
+  return 'programada';
+};
+const promoAlcanzaProducto = (promo, producto = {}) => {
+  const a = promo?.alcance || {};
+  const n = (v) => String(v || '').trim().toLowerCase();
+  if (a.tipo === 'categoria') return Boolean(a.categoria) && n(producto.categoria) === n(a.categoria);
+  if (a.tipo === 'marca') return Boolean(a.marca) && n(producto.marca) === n(a.marca);
+  return Array.isArray(a.productos) && a.productos.includes(producto.id);
+};
+// Cuánto % de descuento le corresponde a un renglón con esa promoción (0 si no aplica).
+const descuentoPromoRenglon = (promo, precioUnitario = 0, cantidad = 0) => {
+  const precio = Number(precioUnitario) || 0; const q = Number(cantidad) || 0;
+  if (!(precio > 0) || !(q > 0)) return 0;
+  if (promo.tipo === 'porcentaje') return Math.min(100, Math.max(0, Number(promo.valor) || 0));
+  if (promo.tipo === 'precio') { const fijo = Number(promo.valor) || 0; return fijo > 0 && fijo < precio ? (1 - fijo / precio) * 100 : 0; }
+  if (promo.tipo === 'desde') return q + 0.0001 >= (Number(promo.desdeCantidad) || 0) ? Math.min(100, Math.max(0, Number(promo.valor) || 0)) : 0;
+  if (promo.tipo === 'nxm') {
+    const lleva = Math.floor(Number(promo.lleva) || 0); const paga = Math.floor(Number(promo.paga) || 0);
+    if (!(lleva > paga) || paga < 1) return 0;
+    const gratis = Math.floor(q / lleva) * (lleva - paga);
+    return gratis > 0 ? (gratis / q) * 100 : 0;
+  }
+  return 0;
+};
+const textoTipoPromo = (promo = {}) => {
+  if (promo.tipo === 'precio') return `Precio ${formatearDinero(Number(promo.valor) || 0)}`;
+  if (promo.tipo === 'nxm') return `${promo.lleva || 0}x${promo.paga || 0}`;
+  if (promo.tipo === 'desde') return `−${Number(promo.valor) || 0} % desde ${promo.desdeCantidad || 0}`;
+  return `−${Number(promo.valor) || 0} %`;
+};
+const textoVigenciaPromo = (promo = {}) => {
+  const partes = [];
+  const dias = Array.isArray(promo.dias) ? promo.dias.map(Number).sort() : [];
+  partes.push(dias.length === 0 || dias.length === 7 ? 'Todos los días' : dias.map((d) => DIAS_PROMO[d]).join(', '));
+  if (promo.horaDesde || promo.horaHasta) partes.push(`${promo.horaDesde || '00:00'} a ${promo.horaHasta || '23:59'}`);
+  const f = (v) => (v ? `${v.slice(8, 10)}/${v.slice(5, 7)}` : '');
+  if (promo.desde && promo.hasta) partes.push(`del ${f(promo.desde)} al ${f(promo.hasta)}`);
+  else if (promo.desde) partes.push(`desde el ${f(promo.desde)}`);
+  else if (promo.hasta) partes.push(`hasta el ${f(promo.hasta)}`);
+  return partes.join(' · ');
+};
 
 // ---------- Modo Sucursales ----------
 // Solo existe en las instalaciones que lo traen habilitado en
@@ -13041,6 +13107,15 @@ function AppInterna() {
     return () => bajas.forEach((baja) => baja());
   }, [idsSucursalesConCaja]);
   const [transferencias, setTransferencias] = useState([]);
+  const [promociones, setPromociones] = useState([]);
+  const [formPromo, setFormPromo] = useState(null);
+  const [busquedaPromoProducto, setBusquedaPromoProducto] = useState('');
+  const [filtroPromos, setFiltroPromos] = useState('todas');
+  useEffect(() => onSnapshot(collection(db, 'promociones'), (snap) => {
+    const lista = []; snap.forEach((d) => lista.push({ id: d.id, ...d.data() }));
+    lista.sort((a, b) => textoSeguroTrim(a.nombre, '').localeCompare(textoSeguroTrim(b.nombre, ''), 'es', { sensitivity: 'base' }));
+    setPromociones(lista);
+  }, (err) => console.error('Promociones', err)), []);
   const [formTransferencia, setFormTransferencia] = useState(null);
   const [transferenciaRecibir, setTransferenciaRecibir] = useState(null);
   const [busquedaTransferencia, setBusquedaTransferencia] = useState('');
@@ -18824,6 +18899,38 @@ function AppInterna() {
       return cambio ? { ...prev, items } : prev;
     });
   }, [formPuntoVenta.items, listaPuntoVentaId, listasPrecios]);
+  // ---- Promociones vigentes: bajan el precio solas con el descuento del renglón ----
+  const promosParaVenta = useMemo(() => (promociones || []).filter((pr) => pr.activa !== false), [promociones]);
+  useEffect(() => {
+    if (!promosParaVenta.length && !(formPuntoVenta.items || []).some((it) => it?.promoId)) return;
+    setFormPuntoVenta((prev) => {
+      if (prev.idMovimiento) return prev;
+      const ahora = new Date();
+      const esMayorista = Boolean(listaPuntoVentaId);
+      const candidatas = promosParaVenta.filter((pr) => promoVigente(pr, ahora)
+        && (!esMayorista || pr.mayoristas)
+        && (!modoSucursales || !Array.isArray(pr.sucursales) || !pr.sucursales.length || pr.sucursales.includes(sucursalOperacion)));
+      let cambio = false;
+      const items = (prev.items || []).map((item) => {
+        if (!item?.productoId || item.esItemServicio || item.promoManual) return item;
+        const producto = productosStockBase.get(item.productoId);
+        const precio = parseNumeroBasico(item.precio) || 0;
+        const cantidad = (parseNumeroBasico(item.cantidad) || 0) * Math.max(1, Number(item?.presentacion?.unidades) || 1);
+        const precioUnidad = precio / Math.max(1, Number(item?.presentacion?.unidades) || 1);
+        let mejor = null; let mejorDesc = 0;
+        if (producto) candidatas.forEach((pr) => { if (!promoAlcanzaProducto(pr, producto)) return; const d = descuentoPromoRenglon(pr, precioUnidad, cantidad); if (d > mejorDesc + 1e-9) { mejor = pr; mejorDesc = d; } });
+        const desc = Math.round(mejorDesc * 10000) / 10000;
+        if (mejor) {
+          if (item.promoId === mejor.id && Math.abs((parseNumeroBasico(item.descuento) || 0) - desc) < 1e-6) return item;
+          cambio = true;
+          return { ...item, descuento: String(desc), promoId: mejor.id, promoNombre: textoSeguroTrim(mejor.nombre, 'Promoción'), promoTexto: textoTipoPromo(mejor) };
+        }
+        if (item.promoId) { cambio = true; const { promoId, promoNombre, promoTexto, ...resto } = item; return { ...resto, descuento: '0' }; }
+        return item;
+      });
+      return cambio ? { ...prev, items } : prev;
+    });
+  }, [formPuntoVenta.items, promosParaVenta, listaPuntoVentaId, sucursalOperacion]);
   const condicionIvaVentaEfectiva = condicionIvaVenta || claveCondicionFiscalCliente(clienteSeleccionadoPuntoVenta);
   // ---- Razón social con la que se factura la venta ----
   const razonesVentaPv = normalizarConfigArca(configuracion).activa ? listaRazonesArca(configuracion) : [];
@@ -20240,6 +20347,11 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
           // Precio escrito a mano: pasa a ser el precio base (sin comisión sumada).
           const { precioSinRedondear, precioAntesComisionVendedor, ...itemSinRedondeo } = item;
           return { ...itemSinRedondeo, precio: valorNormalizado };
+        }
+        if (campo === 'descuento' && item.promoId) {
+          // Descuento escrito a mano: la promoción deja de aplicarse en este renglón.
+          const { promoId, promoNombre, promoTexto, ...sinPromo } = item;
+          return { ...sinPromo, descuento: valorNormalizado, promoManual: true };
         }
         const itemActualizado = { ...item, [campo]: valorNormalizado };
         // La descripción es libre para servicios y cargas manuales. Solo el código
@@ -40723,6 +40835,43 @@ function obtenerCategoriaProducto(producto) {
   // permiso aparte (no es información de negocio sensible).
   const mensajesChatInternoNoLeidos = mensajesChatInterno.filter((m) => m?.autorId !== usuarioActual?.id && (m?.fecha || '') > (chatInternoUltimaLectura || '')).length;
 
+  // ---------- Promociones: alta, edición y estado ----------
+  const abrirPromo = (promo = null, duplicar = false) => {
+    setBusquedaPromoProducto('');
+    setFormPromo(promo ? { ...promo, id: duplicar ? null : promo.id, nombre: duplicar ? `${promo.nombre} (copia)` : promo.nombre, alcance: { tipo: 'productos', productos: [], ...(promo.alcance || {}) }, dias: Array.isArray(promo.dias) ? promo.dias : [], sucursales: Array.isArray(promo.sucursales) ? promo.sucursales : [] }
+      : { id: null, nombre: '', tipo: 'porcentaje', valor: '', lleva: '3', paga: '2', desdeCantidad: '6', alcance: { tipo: 'productos', productos: [], categoria: '', marca: '' }, desde: fechaLocalISO(), hasta: '', dias: [], horaDesde: '', horaHasta: '', sucursales: [], mayoristas: false, activa: true });
+  };
+  const guardarPromo = async () => {
+    const f = formPromo; if (!f) return;
+    const aviso = (t) => notificarSistema(t, { tipo: 'warning', titulo: 'Promoción' });
+    if (!textoSeguroTrim(f.nombre, '')) { await aviso('Ponele un nombre a la promoción, ej.: «Sábados bebidas 20 %».'); return; }
+    const a = f.alcance || {};
+    if ((a.tipo === 'productos' && !(a.productos || []).length) || (a.tipo === 'categoria' && !a.categoria) || (a.tipo === 'marca' && !a.marca)) { await aviso('Elegí a qué productos se aplica.'); return; }
+    const valor = parseNumeroBasico(f.valor) || 0;
+    if ((f.tipo === 'porcentaje' || f.tipo === 'desde') && !(valor > 0 && valor < 100)) { await aviso('El descuento tiene que ser entre 1 y 99 %.'); return; }
+    if (f.tipo === 'precio' && !(valor > 0)) { await aviso('Poné el precio de la promoción.'); return; }
+    if (f.tipo === 'nxm' && !(Number(f.lleva) > Number(f.paga) && Number(f.paga) >= 1)) { await aviso('En «Llevá X, pagá Y», X tiene que ser mayor que Y. Ej.: llevá 3, pagá 2.'); return; }
+    if (f.tipo === 'desde' && !(parseNumeroBasico(f.desdeCantidad) > 1)) { await aviso('Poné desde cuántas unidades vale el descuento.'); return; }
+    if (f.desde && f.hasta && f.hasta < f.desde) { await aviso('La fecha «hasta» es anterior a «desde».'); return; }
+    if (f.horaDesde && f.horaHasta && minutosHora(f.horaHasta) <= minutosHora(f.horaDesde)) { await aviso('El horario de fin tiene que ser después del de inicio.'); return; }
+    const datos = {
+      nombre: textoSeguroTrim(f.nombre, ''), tipo: f.tipo, valor, lleva: Math.floor(Number(f.lleva) || 0), paga: Math.floor(Number(f.paga) || 0), desdeCantidad: parseNumeroBasico(f.desdeCantidad) || 0,
+      alcance: { tipo: a.tipo || 'productos', productos: a.tipo === 'productos' ? (a.productos || []) : [], categoria: a.tipo === 'categoria' ? a.categoria : '', marca: a.tipo === 'marca' ? a.marca : '' },
+      desde: f.desde || '', hasta: f.hasta || '', dias: (f.dias || []).map(Number), horaDesde: f.horaDesde || '', horaHasta: f.horaHasta || '',
+      sucursales: f.sucursales || [], mayoristas: Boolean(f.mayoristas), activa: f.activa !== false, actualizado: new Date().toISOString()
+    };
+    await ejecutarConCarga('Guardando promoción…', async () => {
+      if (f.id) await setDoc(doc(db, 'promociones', f.id), datos);
+      else await addDoc(collection(db, 'promociones'), { ...datos, creado: new Date().toISOString(), usuario: usuarioActual?.nombre || '' });
+      setFormPromo(null);
+    });
+  };
+  const pausarPromo = async (promo) => { await updateDoc(doc(db, 'promociones', promo.id), { activa: promo.activa === false }); };
+  const eliminarPromo = async (promo) => {
+    if (!(await confirmarSistema(`Se borra la promoción «${promo.nombre}». Las ventas que ya se hicieron con ella no cambian.`, { titulo: 'Borrar promoción', textoAceptar: 'Borrar', tipo: 'danger' }))) return;
+    await deleteDoc(doc(db, 'promociones', promo.id));
+  };
+
   // ---------- Transferencias entre sucursales ----------
   // El stock se graba directo (sin pasar por la sucursal que se está mirando):
   // al enviar sale del origen y queda «en camino»; al recibir entra al destino
@@ -40834,6 +40983,7 @@ function obtenerCategoriaProducto(producto) {
     { visible: puedeVerCompras, vista: 'compras', etiqueta: 'Pedidos', Icono: FileSpreadsheet, color: 'orange' },
     { visible: puedeVerProveedores, vista: 'proveedores', etiqueta: 'Proveedores', Icono: Building2, color: 'sky' },
     { visible: puedeVerModMasiva, vista: 'mod_masiva', etiqueta: 'Modificación masiva', Icono: Edit2, color: 'fuchsia' },
+    { visible: puedeVerInventario, vista: 'promociones', etiqueta: 'Promociones', Icono: Tag, color: 'rose' },
     { visible: modoSucursales && (puedeVerInventario || Boolean(sucursalUsuarioId)), vista: 'transferencias', etiqueta: 'Transferencias', Icono: Truck, color: 'sky' },
     { visible: modoSucursales && puedeVerInventario, vista: 'stock_sucursales', etiqueta: 'Stock por sucursal', Icono: MapPin, color: 'sky' },
     { visible: puedeVerVariacionPrecios, vista: 'variacion_precios', etiqueta: 'Variación de precio', Icono: History, color: 'amber' },
@@ -40848,7 +40998,7 @@ function obtenerCategoriaProducto(producto) {
   const obtenerRutaSidebar = (vistaRuta) => opcionesNavegacionVisibles.find((opcion) => opcion.vista === vistaRuta);
   const gruposSidebar = [
     { id: 'ventas', etiqueta: 'Ventas', Icono: ShoppingCart, rutas: ['ventas', 'vendedores', 'caja', 'clientes', 'presupuestos'] },
-    { id: 'inventario', etiqueta: 'Inventario', Icono: Package, rutas: ['inventario', 'stock_bajo', 'stock_sucursales', 'transferencias', 'compras', 'variacion_precios', 'mod_masiva'] }
+    { id: 'inventario', etiqueta: 'Inventario', Icono: Package, rutas: ['inventario', 'stock_bajo', 'promociones', 'stock_sucursales', 'transferencias', 'compras', 'variacion_precios', 'mod_masiva'] }
   ].map((grupo) => ({ ...grupo, hijos: grupo.rutas.map(obtenerRutaSidebar).filter(Boolean) })).filter((grupo) => grupo.hijos.length > 0);
   const entradasSidebarGestion = ['notificaciones', 'clientes_directorio', 'proveedores', 'flyer', 'comparativa_paralela', 'rastreo', 'buscador_avanzado'].map(obtenerRutaSidebar).filter(Boolean);
   const entradasSidebarSistema = ['reportes', 'ajustes', 'ayuda'].map(obtenerRutaSidebar).filter(Boolean);
@@ -44645,6 +44795,56 @@ function obtenerCategoriaProducto(producto) {
         })()}
 
         {/* --- VISTA: VARIACIÓN DE PRECIOS --- */}
+        {vista === 'promociones' && (() => {
+          const ahora = new Date();
+          const ESTADOS = { vigente: 'Vigente ahora', programada: 'Programada', vencida: 'Vencida', pausada: 'Pausada' };
+          const lista = (promociones || []).filter((pr) => filtroPromos === 'todas' || estadoPromo(pr, ahora) === filtroPromos);
+          const vigentes = (promociones || []).filter((pr) => estadoPromo(pr, ahora) === 'vigente').length;
+          const alcanceTexto = (pr) => { const a = pr.alcance || {}; if (a.tipo === 'categoria') return `Categoría ${a.categoria}`; if (a.tipo === 'marca') return `Marca ${a.marca}`; const n = (a.productos || []).length; const primero = productosStockBase.get((a.productos || [])[0])?.descripcion; return n === 1 ? (primero || '1 producto') : `${n} productos${primero ? ` · ${primero}…` : ''}`; };
+          return (
+            <section className="sf-module-page sf-trk sf-bud h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
+              <div className="sf-trk-bar sf-screen-header shrink-0">
+                <div className="sf-trk-title"><span className="sf-trk-ico"><Tag size={16} /></span><h2>Promociones</h2><small className="sf-vnd-sub">{vigentes ? `${vigentes} vigente${vigentes === 1 ? '' : 's'} ahora` : 'Ninguna vigente ahora'}</small></div>
+                <div className="sf-bud-tools">
+                  <div className="sf-suc-seg" role="group" aria-label="Estado">
+                    {[['todas', 'Todas'], ['vigente', 'Vigentes'], ['programada', 'Programadas'], ['pausada', 'Pausadas'], ['vencida', 'Vencidas']].map(([k, t]) => <button key={k} type="button" className={filtroPromos === k ? 'is-on' : ''} aria-pressed={filtroPromos === k} onClick={() => setFiltroPromos(k)}>{t}</button>)}
+                  </div>
+                  <button type="button" className="sf-bud-new" onClick={() => abrirPromo()}><Plus size={15} /> Nueva promoción</button>
+                </div>
+              </div>
+              <div className="sf-suc-panel flex-1 min-h-0">
+                {lista.length === 0 ? (
+                  <div className="sf-suc-vacio-grande"><Tag size={28} /><b>No hay promociones</b><span>Con «Nueva promoción» armás, por ejemplo, «Sábados de 8 a 13, bebidas 20 % off» o un 3x2. En la venta se aplica sola cuando está vigente.</span></div>
+                ) : (
+                  <table className="sf-suc-lista">
+                    <thead><tr><th>Promoción</th><th>Qué</th><th>Cuándo</th><th>Descuento</th><th>Estado</th><th aria-label="Acciones" /></tr></thead>
+                    <tbody>
+                      {lista.map((pr) => {
+                        const est = estadoPromo(pr, ahora);
+                        return (
+                          <tr key={pr.id}>
+                            <td><b className="sf-promo-nombre">{pr.nombre}</b>{pr.mayoristas ? <small> · también mayoristas</small> : null}{modoSucursales && (pr.sucursales || []).length ? <small> · {(pr.sucursales || []).map(nombreSucursal).join(', ')}</small> : null}</td>
+                            <td className="sf-suc-items">{alcanceTexto(pr)}</td>
+                            <td>{textoVigenciaPromo(pr)}</td>
+                            <td><span className="sf-promo-tipo">{textoTipoPromo(pr)}</span></td>
+                            <td><span className={`sf-suc-tag is-promo-${est}`}>{ESTADOS[est]}</span></td>
+                            <td className="sf-r sf-suc-acc">
+                              <button type="button" className="sf-bud-btn" onClick={() => abrirPromo(pr)}>Editar</button>
+                              <button type="button" className="sf-bud-btn" onClick={() => pausarPromo(pr)}>{pr.activa === false ? 'Activar' : 'Pausar'}</button>
+                              <button type="button" className="sf-bud-btn" onClick={() => abrirPromo(pr, true)}>Duplicar</button>
+                              <button type="button" className="sf-bud-btn is-peligro" onClick={() => eliminarPromo(pr)} aria-label={`Borrar ${pr.nombre}`}><Trash2 size={13} /></button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </section>
+          );
+        })()}
+
         {modoSucursales && vista === 'transferencias' && (() => {
           const estadoTexto = { enviada: 'En camino', recibida: 'Recibida', anulada: 'Anulada' };
           const misSucursales = usuarioEligeSucursal ? null : (sucursalUsuarioId || sucursalPrincipalId);
@@ -51602,6 +51802,90 @@ function obtenerCategoriaProducto(producto) {
         </Modal>
       )}
 
+      {formPromo && (() => {
+        const f = formPromo;
+        const set = (c) => setFormPromo((prev) => ({ ...prev, ...c }));
+        const setA = (c) => setFormPromo((prev) => ({ ...prev, alcance: { ...(prev.alcance || {}), ...c } }));
+        const a = f.alcance || {};
+        const categorias = Array.from(new Set((productosBase || []).map((p) => textoSeguroTrim(p.categoria, '')).filter(Boolean))).sort((x, y) => x.localeCompare(y, 'es'));
+        const marcas = Array.from(new Set((productosBase || []).map((p) => textoSeguroTrim(p.marca, '')).filter(Boolean))).sort((x, y) => x.localeCompare(y, 'es'));
+        const q = normalizarTextoBusqueda(busquedaPromoProducto || '');
+        const resultados = q.length >= 2 ? (productosBase || []).filter((p) => !(a.productos || []).includes(p.id) && normalizarTextoBusqueda(`${p.descripcion || ''} ${p.codigo || ''} ${p.marca || ''}`).includes(q)).slice(0, 8) : [];
+        const alcanzados = (productosBase || []).filter((p) => promoAlcanzaProducto({ alcance: a }, p));
+        const ejemplo = alcanzados[0];
+        const precioEj = ejemplo ? obtenerPrecioVentaProductoActualizado(ejemplo) : 0;
+        const promoEj = { ...f, valor: parseNumeroBasico(f.valor) || 0 };
+        const cantEj = f.tipo === 'nxm' ? (Number(f.lleva) || 1) : (f.tipo === 'desde' ? (parseNumeroBasico(f.desdeCantidad) || 1) : 1);
+        const descEj = ejemplo ? descuentoPromoRenglon(promoEj, precioEj, cantEj) : 0;
+        const toggleDia = (d) => set({ dias: (f.dias || []).includes(d) ? f.dias.filter((x) => x !== d) : [...(f.dias || []), d] });
+        return (
+          <Modal titulo={f.id ? 'Editar promoción' : 'Nueva promoción'} customWidth="max-w-4xl" altoFijo={ALTO_VENTANA.grande} onClose={() => setFormPromo(null)}>
+            <div className="sf-trf sf-promo">
+              <label className="sf-vnd-field"><span>Nombre</span><input type="text" autoFocus value={f.nombre} onChange={(e) => set({ nombre: e.target.value })} placeholder="Ej.: Sábados bebidas 20 %" /></label>
+              <section className="sf-promo-bloque">
+                <h4>Descuento</h4>
+                <div className="sf-suc-seg" role="group" aria-label="Tipo de promoción">
+                  {[['porcentaje', '% de descuento'], ['precio', 'Precio fijo'], ['nxm', 'Llevá X, pagá Y'], ['desde', 'Desde N unidades']].map(([k, t]) => <button key={k} type="button" className={f.tipo === k ? 'is-on' : ''} aria-pressed={f.tipo === k} onClick={() => set({ tipo: k })}>{t}</button>)}
+                </div>
+                <div className="sf-promo-fila">
+                  {f.tipo === 'porcentaje' && <label className="sf-vnd-field"><span>Descuento</span><span className="sf-trf-cant"><input inputMode="decimal" value={f.valor} onChange={(e) => set({ valor: e.target.value.replace(/[^\d.,]/g, '') })} placeholder="20" /><em>%</em></span></label>}
+                  {f.tipo === 'precio' && <label className="sf-vnd-field"><span>Precio de la promoción (con IVA)</span><span className="sf-trf-cant"><em>$</em><input inputMode="decimal" value={f.valor} onChange={(e) => set({ valor: e.target.value.replace(/[^\d.,]/g, '') })} placeholder="2990" /></span></label>}
+                  {f.tipo === 'nxm' && <><label className="sf-vnd-field"><span>Llevá</span><input inputMode="numeric" value={f.lleva} onChange={(e) => set({ lleva: e.target.value.replace(/\D/g, '') })} /></label><label className="sf-vnd-field"><span>Pagá</span><input inputMode="numeric" value={f.paga} onChange={(e) => set({ paga: e.target.value.replace(/\D/g, '') })} /></label></>}
+                  {f.tipo === 'desde' && <><label className="sf-vnd-field"><span>Desde (unidades)</span><input inputMode="decimal" value={f.desdeCantidad} onChange={(e) => set({ desdeCantidad: e.target.value.replace(/[^\d.,]/g, '') })} /></label><label className="sf-vnd-field"><span>Descuento</span><span className="sf-trf-cant"><input inputMode="decimal" value={f.valor} onChange={(e) => set({ valor: e.target.value.replace(/[^\d.,]/g, '') })} placeholder="10" /><em>%</em></span></label></>}
+                  {ejemplo && descEj > 0 && <p className="sf-promo-ej">Ej.: {cantEj > 1 ? `${cantEj} × ` : ''}{ejemplo.descripcion}: <s>{formatearDinero(precioEj * cantEj)}</s> <b>{formatearDinero(precioEj * cantEj * (1 - descEj / 100))}</b></p>}
+                </div>
+              </section>
+              <section className="sf-promo-bloque">
+                <h4>Productos</h4>
+                <div className="sf-suc-seg" role="group" aria-label="A qué se aplica">
+                  {[['productos', 'Productos'], ['categoria', 'Una categoría'], ['marca', 'Una marca']].map(([k, t]) => <button key={k} type="button" className={(a.tipo || 'productos') === k ? 'is-on' : ''} aria-pressed={(a.tipo || 'productos') === k} onClick={() => setA({ tipo: k })}>{t}</button>)}
+                </div>
+                {(a.tipo || 'productos') === 'productos' && (
+                  <>
+                    <div className="sf-trf-buscar">
+                      <div className="sf-trk-search"><Search size={15} /><input type="text" value={busquedaPromoProducto} onChange={(e) => setBusquedaPromoProducto(e.target.value)} placeholder="Buscar producto para agregar" onKeyDown={(e) => { if (e.key === 'Enter' && resultados[0]) { e.preventDefault(); setA({ productos: [...(a.productos || []), resultados[0].id] }); setBusquedaPromoProducto(''); } }} /></div>
+                      {resultados.length > 0 && <div className="sf-trf-resultados" role="listbox">{resultados.map((p) => <button key={p.id} type="button" role="option" aria-selected="false" onClick={() => { setA({ productos: [...(a.productos || []), p.id] }); setBusquedaPromoProducto(''); }}><span><b>{p.descripcion}</b><small>{p.codigo}</small></span><em>{formatearDinero(obtenerPrecioVentaProductoActualizado(p))}</em></button>)}</div>}
+                    </div>
+                    <div className="sf-promo-chips">{(a.productos || []).map((id) => <span key={id} className="sf-promo-chip">{productosStockBase.get(id)?.descripcion || 'Producto'}<button type="button" aria-label="Quitar" onClick={() => setA({ productos: a.productos.filter((x) => x !== id) })}><X size={12} /></button></span>)}{!(a.productos || []).length && <span className="sf-np-ayuda">Todavía no agregaste productos.</span>}</div>
+                  </>
+                )}
+                {a.tipo === 'categoria' && <label className="sf-vnd-field sf-promo-sel"><span>Categoría</span><SelectSF value={a.categoria || ''} onChange={(e) => setA({ categoria: e.target.value })}><option value="">Elegí una categoría</option>{categorias.map((c) => <option key={c} value={c}>{c}</option>)}</SelectSF></label>}
+                {a.tipo === 'marca' && <label className="sf-vnd-field sf-promo-sel"><span>Marca</span><SelectSF value={a.marca || ''} onChange={(e) => setA({ marca: e.target.value })}><option value="">Elegí una marca</option>{marcas.map((c) => <option key={c} value={c}>{c}</option>)}</SelectSF></label>}
+                {a.tipo && a.tipo !== 'productos' && <p className="sf-np-ayuda">{alcanzados.length} producto{alcanzados.length === 1 ? '' : 's'} entran en esta promoción.</p>}
+              </section>
+              <section className="sf-promo-bloque">
+                <h4>Cuándo</h4>
+                <div className="sf-promo-fila">
+                  <label className="sf-vnd-field"><span>Desde</span><input type="date" value={f.desde || ''} onChange={(e) => set({ desde: e.target.value })} /></label>
+                  <label className="sf-vnd-field"><span>Hasta (opcional)</span><input type="date" value={f.hasta || ''} onChange={(e) => set({ hasta: e.target.value })} /></label>
+                  <label className="sf-vnd-field"><span>De (hora)</span><input type="time" value={f.horaDesde || ''} onChange={(e) => set({ horaDesde: e.target.value })} /></label>
+                  <label className="sf-vnd-field"><span>A (hora)</span><input type="time" value={f.horaHasta || ''} onChange={(e) => set({ horaHasta: e.target.value })} /></label>
+                </div>
+                <div className="sf-promo-dias" role="group" aria-label="Días de la semana">
+                  <span className="sf-np-ayuda">Días:</span>
+                  {[1, 2, 3, 4, 5, 6, 0].map((d) => <button key={d} type="button" className={`sf-bud-btn ${(f.dias || []).includes(d) ? 'is-on' : ''}`} aria-pressed={(f.dias || []).includes(d)} onClick={() => toggleDia(d)}>{DIAS_PROMO[d]}</button>)}
+                  <span className="sf-np-ayuda">{(f.dias || []).length ? '' : 'Sin días marcados = todos los días.'} {!f.horaDesde && !f.horaHasta ? 'Sin horario = todo el día.' : ''}</span>
+                </div>
+                <p className="sf-promo-resumen">{textoVigenciaPromo(f)}</p>
+              </section>
+              <section className="sf-promo-bloque">
+                <h4>Para quién</h4>
+                <label className="sf-promo-check"><input type="checkbox" checked={Boolean(f.mayoristas)} onChange={(e) => set({ mayoristas: e.target.checked })} /> También para clientes mayoristas y ventas con otra lista de precios</label>
+                {modoSucursales && (
+                  <div className="sf-promo-dias"><span className="sf-np-ayuda">Sucursales:</span>
+                    {sucursalesConfig.lista.filter((x) => x.tipo !== 'deposito').map((x) => <button key={x.id} type="button" className={`sf-bud-btn ${(f.sucursales || []).includes(x.id) ? 'is-on' : ''}`} onClick={() => set({ sucursales: (f.sucursales || []).includes(x.id) ? f.sucursales.filter((y) => y !== x.id) : [...(f.sucursales || []), x.id] })}>{x.nombre}</button>)}
+                    <span className="sf-np-ayuda">{(f.sucursales || []).length ? '' : 'Ninguna marcada = todas.'}</span>
+                  </div>
+                )}
+              </section>
+              <PieVentanaSF onCancelar={() => setFormPromo(null)}>
+                <button type="button" className="sf-bud-new" onClick={guardarPromo}>{f.id ? 'Guardar cambios' : 'Crear promoción'}</button>
+              </PieVentanaSF>
+            </div>
+          </Modal>
+        );
+      })()}
+
       {modoSucursales && formTransferencia && (() => {
         const f = formTransferencia;
         const set = (cambios) => setFormTransferencia((prev) => ({ ...prev, ...cambios }));
@@ -53434,6 +53718,7 @@ function obtenerCategoriaProducto(producto) {
                               className="sf-pvw-desc"
                               placeholder={codigoSinProducto ? 'Ese código no está en el inventario' : 'Producto / Servicio'}
                             />
+                            {item.promoId && <span className="sf-pvw-promo" title={`${item.promoNombre} · ${item.promoTexto}. Para quitarla, cambiá el descuento del renglón.`}><Tag size={11} aria-hidden="true" />{item.promoTexto}</span>}
                             </div>
                           </td>
                           <td className="sf-c-cant">
