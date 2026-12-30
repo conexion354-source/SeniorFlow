@@ -45103,7 +45103,7 @@ function obtenerCategoriaProducto(producto) {
                             <td className="sf-r sf-suc-acc">
                               <button type="button" className="sf-bud-btn" onClick={() => abrirPromo(pr)}>Editar</button>
                               <button type="button" className="sf-bud-btn" onClick={() => pausarPromo(pr)}>{pr.activa === false ? 'Activar' : 'Pausar'}</button>
-                              <button type="button" className="sf-bud-btn" onClick={() => abrirPromo(pr, true)}>Duplicar</button>
+                              <button type="button" className="sf-bud-btn" onClick={() => abrirPromo(pr, true)} title="Duplicar" aria-label={`Duplicar ${pr.nombre}`}><Copy size={13} /></button>
                               <button type="button" className="sf-bud-btn is-peligro" onClick={() => eliminarPromo(pr)} aria-label={`Borrar ${pr.nombre}`}><Trash2 size={13} /></button>
                             </td>
                           </tr>

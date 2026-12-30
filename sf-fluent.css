@@ -6973,3 +6973,5 @@ html body .sf-app-shell:not(#_z) .sf-promo-ayuda { margin: 0; font-size: 12px; c
 html body .sf-app-shell:not(#_z) .sf-promo-resumen b { font-weight: 600; color: var(--sfw-text, #111827); }
 html body .sf-app-shell:not(#_z) .sf-promo-dias .sf-bud-btn { min-width: 44px; padding: 0 8px; }
 html body .sf-app-shell:not(#_z) .sf-promo > .sf-w-pie { position: sticky; bottom: -20px; background: var(--sfw-surface, #fff); z-index: 2; }
+html body .sf-app-shell:not(#_z) .sf-suc-lista td.sf-suc-acc .sf-bud-btn { padding: 0 8px; }
+html body .sf-app-shell:not(#_z) .sf-suc-lista td.sf-suc-items { max-width: 220px; }
