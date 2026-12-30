@@ -2326,6 +2326,47 @@ const construirHtmlTicket = ({
     ${pie ? `${linea}<div class="c peq">${escTicket(pie).replace(/\n/g, '<br>')}</div>` : ''}
   </div>${autoPrint ? AUTO_PRINT_READY_SCRIPT : ''}</body></html>`;
 };
+// Ticket de resumen (cierre de caja, recibo de cobro): secciones con filas «concepto … importe».
+const construirHtmlTicketResumen = ({ ancho = '80', empresa = '', lineasEmpresa = [], titulo = '', lineasCab = [], secciones = [], firma = '', pie = '', autoPrint = false } = {}) => {
+  const anchoMm = ancho === '58' ? 58 : 80;
+  const util = anchoMm === 58 ? 48 : 72;
+  const fuente = anchoMm === 58 ? 10.5 : 11.5;
+  const fila = ([a, b, clase = '']) => `<div class="fd ${clase}"><span>${escTicket(a)}</span><b>${escTicket(b)}</b></div>`;
+  const cuerpo = secciones.filter((sec) => sec && (sec.filas || []).length).map((sec) => `
+    <div class="sep"></div>
+    ${sec.titulo ? `<div class="st">${escTicket(sec.titulo)}</div>` : ''}
+    ${sec.filas.map(fila).join('')}`).join('');
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8" /><title>${escTicket(titulo)}</title>
+  <style>
+    @page { size: ${anchoMm}mm auto; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #fff; }
+    body { font-family: "Segoe UI", Arial, Helvetica, sans-serif; color: #000; font-size: ${fuente}px; line-height: 1.32; }
+    .tk { width: ${util}mm; margin: 0 auto; padding: 3mm 0 6mm; }
+    .c { text-align: center; }
+    .emp { font-size: ${fuente + 3}px; font-weight: 700; }
+    .peq { font-size: ${fuente - 1.5}px; }
+    .tit { margin-top: 4px; font-size: ${fuente + 1}px; font-weight: 700; }
+    .sep { border-top: 1px dashed #000; margin: 5px 0; }
+    .st { font-weight: 700; margin: 2px 0 1px; }
+    .fd { display: flex; justify-content: space-between; gap: 6px; }
+    .fd b { font-weight: 600; white-space: nowrap; }
+    .fd.sub span { padding-left: 8px; }
+    .fd.fuerte { font-weight: 800; font-size: ${fuente + 2}px; }
+    .fd.fuerte b { font-weight: 800; }
+    .firma { margin-top: 26px; border-top: 1px solid #000; padding-top: 3px; text-align: center; font-size: ${fuente - 1}px; }
+    @media screen { body { background: #f3f3f3; } .tk { background: #fff; margin: 12px auto; padding: 4mm 3mm 6mm; width: ${anchoMm}mm; box-shadow: 0 1px 4px rgba(0,0,0,.18); } }
+  </style></head><body><div class="tk">
+    <div class="c emp">${escTicket(empresa)}</div>
+    ${lineasEmpresa.filter(Boolean).map((l) => `<div class="c peq">${escTicket(l)}</div>`).join('')}
+    <div class="sep"></div>
+    <div class="c tit">${escTicket(titulo)}</div>
+    ${lineasCab.filter(Boolean).map((l) => `<div class="c peq">${escTicket(l)}</div>`).join('')}
+    ${cuerpo}
+    ${firma ? `<div class="firma">${escTicket(firma)}</div>` : ''}
+    ${pie ? `<div class="sep"></div><div class="c peq">${escTicket(pie).replace(/\n/g, '<br>')}</div>` : ''}
+  </div>${autoPrint ? AUTO_PRINT_READY_SCRIPT : ''}</body></html>`;
+};
 // Formato de impresión: el que eligió el negocio en Ajustes, o el de esta computadora si lo cambió.
 const CLAVE_FORMATO_IMPRESION_EQUIPO = 'sf_formato_impresion';
 const formatoImpresionEquipo = () => { try { return localStorage.getItem(CLAVE_FORMATO_IMPRESION_EQUIPO) || ''; } catch { return ''; } };
@@ -23001,6 +23042,86 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     document.body.appendChild(marco);
   };
 
+  const imprimirHtmlEnTicket = (html = '') => {
+    if (!html || typeof document === 'undefined') return;
+    const marco = document.createElement('iframe');
+    marco.setAttribute('aria-hidden', 'true');
+    marco.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+    marco.srcdoc = html;
+    marco.onload = () => {
+      setTimeout(() => {
+        try { marco.contentWindow.focus(); marco.contentWindow.print(); } catch (error) { console.error('No se pudo imprimir el ticket', error); }
+        setTimeout(() => marco.remove(), 60000);
+      }, 350);
+    };
+    document.body.appendChild(marco);
+  };
+  const datosEmpresaTicket = () => ({
+    empresa: textoSeguroTrim(configuracion?.nombre, NOMBRE_EMPRESA_FALLBACK),
+    lineasEmpresa: [textoSeguroTrim(configuracion?.direccion, ''), textoSeguroTrim(configuracion?.whatsapp, '') ? `WhatsApp ${textoSeguroTrim(configuracion?.whatsapp, '')}` : '']
+  });
+  // Ticket de cierre (o parcial) de caja: el resumen para firmar y dejar con la plata.
+  const htmlTicketCaja = ({ inicio, fin = null, cierre = null, parcial = false, sucursalId = null, cajaDatos = null } = {}) => {
+    const cfgT = configImpresionTicket(configuracion);
+    const sucT = modoSucursales ? (sucursalId || cierre?.sucursalId || sucursalOperacion) : null;
+    const d = armarDatosPdfCaja({ inicio, fin, cierre, sucursalId: sucT });
+    const din = (v) => formatearDinero(Number(v || 0));
+    const hora24 = (v) => { const f = new Date(v); return Number.isNaN(f.getTime()) ? '-' : f.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false }); };
+    const fondo = parcial ? parseImporteCajaHistorico((cajaDatos || caja)?.efectivoInicial) : parseImporteCajaHistorico(cierre?.efectivoApertura);
+    const esperado = parcial ? fondo + d.efectivoEntra - d.efectivoSale - d.efectivoRetiros : parseImporteCajaHistorico(cierre?.efectivoEsperado);
+    const medios = d.medios.map((k) => { const r = d.porMedio[k]; return [obtenerEtiquetaMetodoPago(k), din(r.ventas + r.cobros + r.otros - r.devoluciones), 'sub']; });
+    const totalMedios = d.medios.reduce((a, k) => { const r = d.porMedio[k]; return a + r.ventas + r.cobros + r.otros - r.devoluciones; }, 0);
+    const totalCc = d.cuentaCorriente.reduce((a, x) => a + x.monto, 0);
+    const totalCobros = d.cobrosCuenta.reduce((a, x) => a + x.monto, 0);
+    const totalGastos = d.gastos.reduce((a, x) => a + x.monto, 0);
+    const totalProv = Object.values(d.proveedores).reduce((a, v) => a + v.total, 0);
+    const totalRetiros = d.retiros.reduce((a, x) => a + x.monto, 0);
+    const totalDevol = d.devoluciones.reduce((a, x) => a + x.monto, 0);
+    const finTurno = parcial ? new Date().toISOString() : fin;
+    const efectivo = [['Fondo inicial', din(fondo)], ['Entradas', `+ ${din(d.efectivoEntra)}`], ['Salidas', `- ${din(d.efectivoSale)}`], ['Retiros', `- ${din(d.efectivoRetiros)}`], ['Esperado', din(esperado), 'fuerte']];
+    if (!parcial && cierre) efectivo.push(['Contado', din(cierre.efectivoCierre), 'fuerte'], ['Diferencia', din(cierre.diferencia), 'fuerte']);
+    return construirHtmlTicketResumen({
+      ancho: cfgT.ancho, ...datosEmpresaTicket(),
+      titulo: parcial ? 'CORTE DE CAJA (PARCIAL)' : 'CIERRE DE CAJA',
+      lineasCab: [
+        modoSucursales && sucT ? nombreSucursal(sucT) : '',
+        `${formatearFecha(inicio)} · ${hora24(inicio)} a ${hora24(finTurno)}`,
+        `${parcial ? 'Pidió' : 'Cerró'}: ${textoSeguroTrim(cierre?.usuarioCierre, usuarioActual?.nombre || usuarioActual?.username || '-')}`
+      ],
+      secciones: [
+        { titulo: 'Ventas', filas: [['Cantidad', String(d.cantidadVentas)], ['Total vendido', din(d.totalVendido)], ['Ticket promedio', din(d.ticketPromedio)], ...(totalDevol ? [['Devoluciones', `- ${din(totalDevol)}`]] : [])] },
+        { titulo: 'Ingresos por medio de pago', filas: [...medios, ['Total', din(totalMedios), 'fuerte']] },
+        { titulo: 'Cuenta corriente', filas: [['Vendido a cuenta', din(totalCc)], ['Cobrado de cuentas', din(totalCobros)]] },
+        { titulo: 'Salidas', filas: [['Gastos', `- ${din(totalGastos)}`], ['Pagos a proveedores', `- ${din(totalProv)}`], ['Retiros', `- ${din(totalRetiros)}`]] },
+        { titulo: 'Efectivo en caja', filas: efectivo }
+      ],
+      firma: 'Firma del cajero',
+      pie: `Impreso ${formatearFecha(new Date())} ${hora24(new Date())}`
+    });
+  };
+  const imprimirTicketCaja = (opciones = {}) => imprimirHtmlEnTicket(htmlTicketCaja(opciones));
+  // Recibo de cobro de cuenta corriente en ticket, para dárselo al cliente en el mostrador.
+  const imprimirTicketReciboCobro = (mov = null) => {
+    const r = construirResumenReciboCobro(mov);
+    if (!r) return;
+    const cfgT = configImpresionTicket(configuracion);
+    const din = (v) => formatearDinero(Number(v || 0));
+    const aplicados = (r.itemsAplicados || []).filter((it) => Number(it.aplicado) > 0.004).map((it) => [it.numeroRemito ? `Remito ${it.numeroRemito}` : (it.descripcion || 'Comprobante'), din(it.aplicado), 'sub']);
+    imprimirHtmlEnTicket(construirHtmlTicketResumen({
+      ancho: cfgT.ancho, ...datosEmpresaTicket(),
+      titulo: 'RECIBO DE COBRO',
+      lineasCab: [`N° ${r.numeroRecibo}`, r.fechaPago ? `${formatearFecha(r.fechaPago)} ${formatearHora(r.fechaPago)}` : '', modoSucursales && mov?.sucursalId ? nombreSucursal(mov.sucursalId) : ''],
+      secciones: [
+        { titulo: 'Cliente', filas: [[r.clienteNombre || '-', r.clienteDocumento || '']] },
+        { titulo: 'Pago', filas: [['Recibimos', din(r.montoCobro), 'fuerte'], ['Forma de pago', obtenerEtiquetaMetodoPago(r.metodoPago)], ...(r.esCheque ? [['Cheque N°', r.numeroCheque || '-'], ['Banco', r.banco || '-'], ...(r.fechaCobro ? [['Fecha de cobro', formatearFecha(`${r.fechaCobro}T12:00:00`)]] : [])] : [])] },
+        { titulo: aplicados.length ? 'Aplicado a' : '', filas: aplicados },
+        { titulo: 'Cuenta corriente', filas: [['Saldo anterior', din(r.saldoAntes)], ['Este pago', `- ${din(r.montoCobro)}`], ['Saldo actual', din(r.saldoDespues), 'fuerte']] }
+      ],
+      firma: 'Firma y aclaración',
+      pie: cfgT.pie || 'Gracias por su pago'
+    }));
+  };
+
   const imprimirPreviewVenta = () => {
     try {
       const frame = ventaPreviewIframeRef.current;
@@ -23618,6 +23739,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
   };
 
   const cerrarCaja = async (e) => { 
+    let ticketCierre = null;
     e.preventDefault(); 
     if (caja.estado !== 'abierta' || operacionCajaRef.current) {
       await notificarSistema('La caja ya está cerrada o hay otra operación de caja en curso.', { tipo: 'warning', titulo: 'Caja no disponible' });
@@ -23684,11 +23806,18 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       });
       setCaja((actual) => ({ ...actual, estado: 'cerrada', fechaApertura: null, ultimoCierreEfectivo: cierreReal, ultimoCierreCheques: parseMontoCaja(caja.chequesInicial), ultimoCierreEsperado: parseMontoCaja(saldoActual), ultimoCierreDiferencia: diferencia, ultimoCierreFecha: ahora }));
       setMontoCierreReal(''); setModalActivo(null); setVista('caja');
+      ticketCierre = { inicio: caja.fechaApertura || ahora, fin: ahora, cierre: { efectivoApertura: parseImporteCajaHistorico(caja.efectivoInicial), efectivoEsperado: parseImporteCajaHistorico(saldoActual), efectivoCierre: cierreReal, diferencia, usuarioCierre: usuarioActual?.nombre || usuarioActual?.username || 'Sistema', sucursalId: modoSucursales ? sucursalOperacion : null } };
     } catch (error) {
       console.error('Error al cerrar caja', error);
       await notificarSistema('No se pudo guardar el cierre ni actualizar la caja. Intentá nuevamente.', { tipo: 'error', titulo: 'Error al cerrar caja' });
     } finally {
       operacionCajaRef.current = null;
+    }
+    // Con impresora de tickets: el resumen del cierre para firmar y dejar con la plata.
+    const cfgTicketCierre = configImpresionTicket(configuracion);
+    if (ticketCierre && cfgTicketCierre.activo && cfgTicketCierre.alGuardar !== 'nunca') {
+      const imprimir = cfgTicketCierre.alGuardar === 'siempre' || await confirmarSistema(`Diferencia: ${formatearDinero(ticketCierre.cierre.diferencia)}.`, { titulo: 'Caja cerrada', textoAceptar: 'Imprimir ticket de cierre', textoCancelar: 'No imprimir', tipo: 'success' });
+      if (imprimir) imprimirTicketCaja(ticketCierre);
     }
   };
 
@@ -41090,6 +41219,9 @@ function obtenerCategoriaProducto(producto) {
                 </div>
 
                 <div className="sf-receipt-preview-actions flex flex-wrap justify-end gap-2">
+                  {configImpresionTicket(configuracion).activo && (
+                    <button type="button" className="sf-bud-btn" onClick={() => imprimirTicketReciboCobro(movimientoRecibo)} title="Imprimir en la impresora de tickets"><Printer size={15} /> Ticket</button>
+                  )}
                   <button
                     type="button"
                     onClick={() => ejecutarConCarga('Generando el recibo…', () => descargarReciboCobro(movimientoRecibo))}
@@ -41880,6 +42012,7 @@ function obtenerCategoriaProducto(producto) {
                       <p className="sf-suc-cerrada">{cj?.ultimoCierreFecha ? `Último cierre: ${formatearFecha(cj.ultimoCierreFecha)} ${formatearHora(cj.ultimoCierreFecha)}` : 'Sin turno abierto.'}</p>
                     )}
                     <footer>
+                      {abierta && configImpresionTicket(configuracion).activo && <button type="button" className="sf-bud-btn" onClick={() => imprimirTicketCaja({ inicio: cj.fechaApertura, parcial: true, sucursalId: suc.id, cajaDatos: cj })}><Printer size={13} /> Ticket</button>}
                       {abierta && <button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfCajaCompleta({ inicio: cj.fechaApertura, parcial: true, sucursalId: suc.id, cajaDatos: cj }))}><Download size={13} /> PDF parcial</button>}
                       <button type="button" className="sf-bud-new" onClick={() => setSucursalElegida(suc.id)}>Ver caja</button>
                     </footer>
@@ -51379,6 +51512,7 @@ function obtenerCategoriaProducto(producto) {
         const visibles = fechaCajasAnteriores ? cierres : cierres.slice(0, 30);
         const cajaAbierta = !cajaTodasSucursales && !sucursalOperacionEsDeposito && cajaSegura.estado === 'abierta' && caja.fechaApertura;
         const verSucursal = elegirSucursal && !sucFiltro;
+        const ticketActivoCaja = configImpresionTicket(configuracion).activo;
         return (
           <Modal titulo="Cajas anteriores" customWidth="max-w-5xl" altoFijo={ALTO_VENTANA.media} onClose={() => setModalActivo(null)}>
             <div className="sf-cajant">
@@ -51398,7 +51532,10 @@ function obtenerCategoriaProducto(producto) {
               {cajaAbierta && !fechaCajasAnteriores && (
                 <div className="sf-cajant-hoy">
                   <div><b>Caja abierta</b><span>Desde {formatearFecha(caja.fechaApertura)} {hora24(caja.fechaApertura)} · Efectivo esperado {formatearDinero(saldoActual)}</span></div>
-                  <button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfCajaCompleta({ inicio: caja.fechaApertura, parcial: true }))}><Download size={13} /> PDF parcial</button>
+                  <div className="sf-cajant-btns">
+                    {ticketActivoCaja && <button type="button" className="sf-bud-btn" onClick={() => imprimirTicketCaja({ inicio: caja.fechaApertura, parcial: true })}><Printer size={13} /> Ticket parcial</button>}
+                    <button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfCajaCompleta({ inicio: caja.fechaApertura, parcial: true }))}><Download size={13} /> PDF parcial</button>
+                  </div>
                 </div>
               )}
               <div className="sf-cajant-lista">
@@ -51421,7 +51558,10 @@ function obtenerCategoriaProducto(producto) {
                             <td className="sf-r">{formatearDinero(c.efectivoCierre || 0)}</td>
                             <td className={`sf-r ${Math.abs(dif) < 0.01 ? '' : (dif < 0 ? 'is-neg' : 'is-pos')}`}>{formatearDinero(dif)}</td>
                             <td className="sf-cajant-corto" title={c.usuarioCierre || ''}>{c.usuarioCierre || '-'}</td>
-                            <td className="sf-r"><button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfHistorialCaja(c))}><Download size={13} /> PDF</button></td>
+                            <td className="sf-r sf-cajant-btns">
+                              {ticketActivoCaja && <button type="button" className="sf-bud-btn" onClick={() => imprimirTicketCaja({ inicio: c.aperturaFecha, fin: c.cierreFecha || c.fechaCierre, cierre: c })}><Printer size={13} /> Ticket</button>}
+                              <button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfHistorialCaja(c))}><Download size={13} /> PDF</button>
+                            </td>
                           </tr>
                         );
                       })}

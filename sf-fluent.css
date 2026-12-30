@@ -6892,3 +6892,4 @@ html body .sf-app-shell:not(#_z) .sf-cajant-lista td.sf-cajant-hora { color: var
 html body .sf-app-shell:not(#_z) .sf-cajant-lista td .sf-bud-btn { height: 28px; padding: 0 10px; }
 html body .sf-app-shell:not(#_z) .sf-cajant-lista th, html body .sf-app-shell:not(#_z) .sf-cajant-lista td { padding-left: 9px; padding-right: 9px; }
 html body .sf-app-shell:not(#_z) .sf-cajant-lista td.is-neg { color: #c42b1c !important; } html body .sf-app-shell:not(#_z) .sf-cajant-lista td.is-pos { color: #0f7b0f !important; }
+html body .sf-app-shell:not(#_z) .sf-cajant-btns { display: inline-flex; gap: 6px; justify-content: flex-end; }
