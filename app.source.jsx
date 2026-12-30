@@ -52526,7 +52526,7 @@ function obtenerCategoriaProducto(producto) {
                   {pasos.map((k, i) => {
                     const h = cuando(k);
                     return (
-                      <li key={k} className={`${i < iPaso ? 'is-hecho' : ''} ${i === iPaso ? 'is-actual' : ''}`}>
+                      <li key={k} className={`${i < iPaso || (i === iPaso && k === 'entregado') ? 'is-hecho' : ''} ${i === iPaso && k !== 'entregado' ? 'is-actual' : ''}`}>
                         <span className="sf-ped-punto">{i < iPaso || (i === iPaso && k === 'entregado') ? <Check size={12} /> : i + 1}</span>
                         <b>{ESTADOS_PEDIDO_CENTRAL[k]}</b>
                         <small>{h ? `${formatearFecha(h.fecha)} ${formatearHora(h.fecha)}` : ''}</small>
