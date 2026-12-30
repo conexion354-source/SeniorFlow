@@ -6902,3 +6902,10 @@ html body .sf-app-shell:not(#_z) .sf-pv-lista { display: inline-flex; align-item
 html body .sf-app-shell:not(#_z) .sf-pv-lista select { height: 26px !important; min-width: 150px; font-size: 12.5px !important; padding: 0 24px 0 8px !important; }
 html body .sf-app-shell:not(#_z) .sf-suc-tabla tr.is-general td { color: var(--sfw-text-2, #6b7280); background: var(--sfw-bg-2, #fafafa); }
 html body .sf-app-shell table.sf-pvw-table .sf-c-uni { width: 112px !important; }
+/* Producto en 4 pasos */
+html body .sf-app-shell:not(#_z) .sf-np .sf-np-pasos .sf-np-pestana { display: inline-flex; align-items: center; gap: 8px; }
+html body .sf-app-shell:not(#_z) .sf-np .sf-np-paso-num { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--sfw-border-strong, #8a8a8a); font-size: 11px; font-weight: 600; color: var(--sfw-text-2, #616161); background: transparent; flex: none; }
+html body .sf-app-shell:not(#_z) .sf-np .sf-np-pestana[aria-selected="true"] .sf-np-paso-num { background: var(--sfw-accent, #0067c0); border-color: var(--sfw-accent, #0067c0); color: #fff; }
+html body .sf-app-shell:not(#_z) .sf-np .sf-np-pasos.es-asistente .sf-np-pestana.es-hecho .sf-np-paso-num { background: var(--sfw-accent, #0067c0); border-color: var(--sfw-accent, #0067c0); color: #fff; opacity: .75; }
+html body .sf-app-shell:not(#_z) .sf-np .sf-np-cuerpo.sin-precio .sf-np-precio { display: none !important; }
+html body .sf-app-shell:not(#_z) .sf-np .sf-np-span-2 { grid-column: span 2; align-self: end; margin: 0 0 8px; }

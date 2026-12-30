@@ -13235,6 +13235,15 @@ function AppInterna() {
   const [detallesProductoAbiertos, setDetallesProductoAbiertos] = useState(false);
   const [verProveedoresProducto, setVerProveedoresProducto] = useState(false);
   const [pestanaProducto, setPestanaProducto] = useState('general');
+  // Producto nuevo: se carga en 4 pasos en orden. Al editar, los mismos 4 son pestañas libres.
+  const pasosFormularioProducto = (cantidadProveedores = 0) => [
+    ['general', 'Producto'],
+    ['proveedores', formProducto?.esProductoCompuesto ? 'Componentes' : `Compra y costo${cantidadProveedores ? ` (${cantidadProveedores})` : ''}`],
+    ['precio', 'Precio de venta'],
+    ['imagen', 'Stock e imagen']
+  ];
+  const ORDEN_PASOS_PRODUCTO = ['general', 'proveedores', 'precio', 'imagen'];
+  const pasoSiguienteProducto = (actual = 'general', delta = 1) => ORDEN_PASOS_PRODUCTO[Math.min(ORDEN_PASOS_PRODUCTO.length - 1, Math.max(0, ORDEN_PASOS_PRODUCTO.indexOf(actual) + delta))];
   const fotoInicialProductoRef = useRef(null);
   const seguirCargandoProductoRef = useRef(false);
   const mantenerPrecioAlCargarCostoRef = useRef(false);
@@ -13246,6 +13255,20 @@ function AppInterna() {
   }, [modalActivo]);
   const [productoAEditar, setProductoAEditar] = useState(null);
   const [modoFormularioProducto, setModoFormularioProducto] = useState('nuevo');
+  const esAsistenteProducto = !productoAEditar && modoFormularioProducto !== 'duplicado';
+  const irAPasoProducto = (id = 'general') => {
+    const desde = ORDEN_PASOS_PRODUCTO.indexOf(pestanaProducto);
+    const hasta = ORDEN_PASOS_PRODUCTO.indexOf(id);
+    if (esAsistenteProducto && hasta > 0 && desde <= 0 && !textoSeguroTrim(formProducto?.descripcion, '')) {
+      setPestanaProducto('general');
+      notificarSistema('Escribí la descripción del producto para seguir.', { tipo: 'warning', titulo: 'Falta la descripción' })
+        .then(() => document.querySelector('[data-np-descripcion]')?.focus());
+      return;
+    }
+    setProveedorProductoEditor?.(null);
+    setPestanaProducto(id);
+    setTimeout(() => document.querySelector('.sf-np-cuerpo')?.closest('.sf-modal-body')?.scrollTo?.({ top: 0 }), 0);
+  };
   const [menuContextualCheque, setMenuContextualCheque] = useState(null);
   const [productoCompuestoDetalle, setProductoCompuestoDetalle] = useState(null);
   const [productoHistorialVentas, setProductoHistorialVentas] = useState(null);
@@ -50152,18 +50175,28 @@ function obtenerCategoriaProducto(producto) {
           customWidth="max-w-[1180px]"
           modalVariant={modoFormularioProducto === 'duplicado' ? 'sf-product-duplicate-modal' : (productoAEditar ? 'sf-product-edit-modal' : 'sf-product-new-modal')}
         >
-          <form ref={formularioProductoRef} onSubmit={(e) => { setPestanaProducto('general'); return guardarProducto(e); }} noValidate className="sf-np" onFocusCapture={recordarFormularioProducto} onPointerDownCapture={recordarFormularioProducto} onKeyDownCapture={recordarFormularioProducto} onDragEnterCapture={recordarFormularioProducto}>
+          <form ref={formularioProductoRef} onSubmit={(e) => {
+            // En el asistente, Enter avanza al paso siguiente; se guarda en el último.
+            if (esAsistenteProducto && pestanaProducto !== 'imagen' && !seguirCargandoProductoRef.current) { e.preventDefault(); irAPasoProducto(pasoSiguienteProducto(pestanaProducto)); return undefined; }
+            if (!textoSeguroTrim(formProducto?.descripcion, '')) setPestanaProducto('general');
+            return guardarProducto(e);
+          }} noValidate className="sf-np" onFocusCapture={recordarFormularioProducto} onPointerDownCapture={recordarFormularioProducto} onKeyDownCapture={recordarFormularioProducto} onDragEnterCapture={recordarFormularioProducto}>
             <style>{ESTILOS_PRODUCTO}</style>
             {(() => {
               const cantidadProveedores = (formProducto.proveedoresCostos || []).filter((c) => c.proveedor || parseNumeroBasico(c.costo) > 0).length;
-              const pestanas = [['general', 'General'], !formProducto.esProductoCompuesto && ['proveedores', `Proveedores${cantidadProveedores ? ` (${cantidadProveedores})` : ''}`], ['imagen', 'Imagen de producto']].filter(Boolean);
+              const pasos = pasosFormularioProducto(cantidadProveedores);
+              const actual = pasos.findIndex(([id]) => id === pestanaProducto);
               return (
-                <div className="sf-np-pestanas" role="tablist" aria-label="Secciones del producto">
-                  {pestanas.map(([id, nombre]) => <button key={id} type="button" role="tab" aria-selected={pestanaProducto === id} className="sf-np-pestana" onClick={() => setPestanaProducto(id)}>{nombre}</button>)}
+                <div className={`sf-np-pestanas sf-np-pasos ${esAsistenteProducto ? 'es-asistente' : ''}`} role="tablist" aria-label="Pasos del producto">
+                  {pasos.map(([id, nombre], i) => (
+                    <button key={id} type="button" role="tab" aria-selected={pestanaProducto === id} className={`sf-np-pestana ${i < actual ? 'es-hecho' : ''}`} onClick={() => irAPasoProducto(id)}>
+                      <span className="sf-np-paso-num" aria-hidden="true">{i < actual && esAsistenteProducto ? <Check size={12} /> : i + 1}</span>{nombre}
+                    </button>
+                  ))}
                 </div>
               );
             })()}
-            <div className="sf-np-cuerpo">
+            <div className={`sf-np-cuerpo ${esAsistenteProducto && ['general', 'imagen'].includes(pestanaProducto) ? 'sin-precio' : ''}`}>
               <div className="sf-np-datos">
                 <div className="sf-np-tab" hidden={pestanaProducto !== 'general'}>
                 <section className="sf-np-card">
@@ -50185,8 +50218,61 @@ function obtenerCategoriaProducto(producto) {
                       </div>
                     </div>
                   </div>
+                  <div className="sf-np-fila" style={{ '--cols': 3 }}>
+                    <label className="sf-np-campo"><span>Se vende por</span>
+                      <SelectSF value={formProducto.unidad} onChange={(e) => setFormProducto({ ...formProducto, unidad: e.target.value })}>
+                        <option value="unid">Unidad</option><option value="mts">Metros</option><option value="lts">Litros</option><option value="kg">Kilos</option><option value="cm">Cm</option>
+                      </SelectSF>
+                    </label>
+                    <p className="sf-np-ayuda sf-np-span-2">Definí primero cómo se vende: con eso se calculan el costo por unidad, los bultos y el stock.</p>
+                  </div>
+                  <div className="sf-np-fila" style={{ '--cols': 2 }}>
+                    <div className="sf-np-campo">
+                      <span>Código de barras</span>
+                      <div className="sf-np-conboton">
+                        <input type="text" aria-label="Código de barras" value={formProducto.codigoBarras || ''} placeholder="Escaneá o escribí"
+                          // Los lectores USB escriben muy rápido y suelen mandar Enter: no debe guardar el producto.
+                          onChange={(e) => setFormProducto((prev) => ({ ...prev, codigoBarras: e.target.value }))}
+                          onKeyDown={(e) => { if (e.key !== 'Enter') return; e.preventDefault(); e.stopPropagation(); }} />
+                        <button type="button" className="sf-np-mas" title="Escanear con la cámara" aria-label="Escanear con la cámara" onClick={() => { setDestinoScannerCodigo('producto'); setModalActivo('scanner_codigo'); }}><ScanBarcode size={18} /></button>
+                      </div>
+                    </div>
+                    <label className="sf-np-campo"><span>Código interno</span><input type="text" value={formProducto.codigoInterno || ''} placeholder="Automático" onChange={(e) => actualizarFormProducto({ codigoInterno: e.target.value })} /></label>
+                  </div>
                 </section>
 
+
+
+
+                </div>
+                <div className="sf-np-tab" hidden={pestanaProducto !== 'precio'}>
+                  {!formProducto.esProductoCompuesto && (
+                  <section className="sf-np-card">
+                    <h3 className="sf-np-titulo">Ganancia e IVA</h3>
+                    <div className="sf-np-fila" style={{ '--cols': 2 }}>
+                    <label className="sf-np-campo"><span>Ganancia %</span>
+                      <CampoNumeroSF data-np-ganancia value={String(formProducto.ganancia ?? '')} placeholder="0"
+                        onValor={(val) => setFormProducto((prev) => { const sig = recalcularFormularioProducto({ ...prev, ganancia: val }, 'ganancia', { conservarGananciaVacia: true }); saltarRecalculoPrecioRef.current = sig.precio !== prev.precio || sig.ganancia !== prev.ganancia; return sig; })} />
+                    </label>
+                    <label className="sf-np-campo"><span>IVA</span>
+                      <SelectSF value={formProducto.iva} onChange={(e) => { const val = e.target.value; setFormProducto((prev) => recalcularFormularioProducto({ ...prev, iva: val }, campoPrecioProductoPreferido)); }}>
+                        <option value="sin_iva">Sin IVA</option><option value="exento">Exento</option><option value="10.5">10,5%</option><option value="21">21%</option>
+                      </SelectSF>
+                    </label>
+                    </div>
+                    <p className="sf-np-ayuda">Poné la ganancia y se calcula el precio, o escribí el precio final a la derecha y se calcula la ganancia.</p>
+                  {(() => {
+                    const conCosto = (formProducto.proveedoresCostos || []).filter((c) => c.proveedor && parseNumeroBasico(c.costo) > 0);
+                    if (!conCosto.length) return null;
+                    if (usaPromedioCostosFormulario) return <p className="sf-np-ayuda">El costo es el promedio de los proveedores. Para cambiarlo, <button type="button" className="sf-np-link" onClick={() => setPestanaProducto('proveedores')}>abrí Proveedores</button>.</p>;
+                    const vigente = elegirProveedorVigente(conCosto);
+                    return <p className="sf-np-ayuda">El costo viene del proveedor en uso{vigente?.proveedor ? <>, <b>{vigente.proveedor}</b></> : ''}. Para cambiarlo, <button type="button" className="sf-np-link" onClick={() => setPestanaProducto('proveedores')}>abrí Proveedores</button>.</p>;
+                  })()}
+                  </section>
+                  )}
+                  {formProducto.esProductoCompuesto && <section className="sf-np-card"><h3 className="sf-np-titulo">Precio</h3><p className="sf-np-ayuda">El precio de un producto compuesto sale de sus componentes y la mano de obra. Lo ves a la derecha.</p></section>}
+                </div>
+                <div className="sf-np-tab" hidden={pestanaProducto !== 'proveedores' || !formProducto.esProductoCompuesto}>
             {formProducto.esProductoCompuesto && (
               <div className="sf-product-components border border-fuchsia-200 bg-fuchsia-50/60 rounded-xl p-3 space-y-3">
                 <div className="flex items-start justify-between gap-3">
@@ -50270,84 +50356,15 @@ function obtenerCategoriaProducto(producto) {
                 </div>
               </div>
             )}
-
-                {!formProducto.esProductoCompuesto && (
-                <section className="sf-np-card">
-                  <h3 className="sf-np-titulo">Costo y ganancia</h3>
-                  <div className="sf-np-fila" style={{ '--cols': 4 }}>
-                    <label className="sf-np-campo"><span>Moneda</span>
-                      <SelectSF value={formProducto.monedaCosto || 'ARS'} disabled={usaPromedioCostosFormulario} onChange={(e) => actualizarMonedaCostoProducto(e.target.value)}>
-                        <option value="ARS">Pesos</option><option value="USD_BNA">Dólar oficial</option><option value="USD_BLUE">Dólar blue</option>
-                      </SelectSF>
-                    </label>
-                    <label className="sf-np-campo" onFocus={() => { mantenerPrecioAlCargarCostoRef.current = !(parseNumeroBasico(formProducto.costo) > 0) && parseNumeroBasico(formProducto.precio) > 0; }}><span>{['USD_BNA', 'USD_BLUE'].includes(formProducto.monedaCosto) ? 'Costo US$' : 'Costo neto $'}</span>
-                      <CampoNumeroSF data-np-costo value={String(formProducto.costo ?? '')} decimales={2} maxDecimales={2} placeholder="Opcional"
-                        disabled={usaPromedioCostosFormulario || (formProducto.proveedoresCostos || []).some((c) => parseNumeroBasico(c.costo) > 0)}
-                        onValor={(val) => setFormProducto((prev) => {
-                          // Si el precio ya estaba puesto y todavía no había costo, se respeta el precio y se calcula la ganancia.
-                          if (!mantenerPrecioAlCargarCostoRef.current) return recalcularFormularioProducto({ ...prev, costo: val, costoOriginal: val }, campoPrecioProductoPreferido);
-                          const sig = recalcularFormularioProducto({ ...prev, costo: val, costoOriginal: val, ganancia: '' }, 'precio');
-                          saltarRecalculoPrecioRef.current = sig.costo !== prev.costo || sig.ganancia !== prev.ganancia;
-                          return sig;
-                        })} />
-                    </label>
-                    <label className="sf-np-campo"><span>Ganancia %</span>
-                      <CampoNumeroSF data-np-ganancia value={String(formProducto.ganancia ?? '')} placeholder="0"
-                        onValor={(val) => setFormProducto((prev) => { const sig = recalcularFormularioProducto({ ...prev, ganancia: val }, 'ganancia', { conservarGananciaVacia: true }); saltarRecalculoPrecioRef.current = sig.precio !== prev.precio || sig.ganancia !== prev.ganancia; return sig; })} />
-                    </label>
-                    <label className="sf-np-campo"><span>IVA</span>
-                      <SelectSF value={formProducto.iva} onChange={(e) => { const val = e.target.value; setFormProducto((prev) => recalcularFormularioProducto({ ...prev, iva: val }, campoPrecioProductoPreferido)); }}>
-                        <option value="sin_iva">Sin IVA</option><option value="exento">Exento</option><option value="10.5">10,5%</option><option value="21">21%</option>
-                      </SelectSF>
-                    </label>
-
-                  </div>
-                  {(() => {
-                    const conCosto = (formProducto.proveedoresCostos || []).filter((c) => c.proveedor && parseNumeroBasico(c.costo) > 0);
-                    if (!conCosto.length) return null;
-                    if (usaPromedioCostosFormulario) return <p className="sf-np-ayuda">El costo es el promedio de los proveedores. Para cambiarlo, <button type="button" className="sf-np-link" onClick={() => setPestanaProducto('proveedores')}>abrí Proveedores</button>.</p>;
-                    const vigente = elegirProveedorVigente(conCosto);
-                    return <p className="sf-np-ayuda">El costo viene del proveedor en uso{vigente?.proveedor ? <>, <b>{vigente.proveedor}</b></> : ''}. Para cambiarlo, <button type="button" className="sf-np-link" onClick={() => setPestanaProducto('proveedores')}>abrí Proveedores</button>.</p>;
-                  })()}
-                  {['USD_BNA', 'USD_BLUE'].includes(formProducto.monedaCosto) && (
-                    <p className="sf-np-ayuda">
-                      {formProducto.monedaCosto === 'USD_BNA'
-                        ? (cotizacionDolarBnaCargando ? 'Consultando BNA...' : (cotizacionDolarBnaEstado || 'Se usa el dólar venta del Banco Nación.'))
-                        : (cotizacionDolarBlueCargando ? 'Consultando dólar blue...' : (cotizacionDolarBlueEstado || 'Se usa el dólar blue venta de DolarHoy.'))}
-                      {formProducto.costo && obtenerTasaDolarProducto(formProducto) > 0 ? ` · Costo en pesos: ${formatearDinero(obtenerCostoProductoEnPesos(formProducto.costo, formProducto.monedaCosto, obtenerTasaDolarProducto(formProducto)))}` : ''}
-                    </p>
-                  )}
-                </section>
-                )}
-
-                <section className="sf-np-card">
-                  <h3 className="sf-np-titulo">Stock y códigos</h3>
-                  <div className="sf-np-fila" style={{ '--cols': 3 }}>
-                    <label className="sf-np-campo"><span>Se vende por</span>
-                      <SelectSF value={formProducto.unidad} onChange={(e) => setFormProducto({ ...formProducto, unidad: e.target.value })}>
-                        <option value="unid">Unidad</option><option value="mts">Metros</option><option value="lts">Litros</option><option value="kg">Kilos</option><option value="cm">Cm</option>
-                      </SelectSF>
-                    </label>
-                    <label className="sf-np-campo"><span>{productoAEditar ? 'Stock actual' : 'Stock inicial'}</span><CampoNumeroSF data-np-stock value={String(formProducto.cantidad ?? '')} placeholder="Opcional" onValor={(val) => actualizarFormProducto({ cantidad: val })} /></label>
-                    <label className="sf-np-campo"><span>Avisar con stock de</span><CampoNumeroSF data-np-minimo value={String(formProducto.stockMinimo ?? '')} placeholder="Sin alerta" onValor={(val) => actualizarFormProducto({ stockMinimo: val })} /></label>
-                  </div>
-                  <div className="sf-np-fila" style={{ '--cols': 2 }}>
-                    <div className="sf-np-campo">
-                      <span>Código de barras</span>
-                      <div className="sf-np-conboton">
-                        <input type="text" aria-label="Código de barras" value={formProducto.codigoBarras || ''} placeholder="Escaneá o escribí"
-                          // Los lectores USB escriben muy rápido y suelen mandar Enter: no debe guardar el producto.
-                          onChange={(e) => setFormProducto((prev) => ({ ...prev, codigoBarras: e.target.value }))}
-                          onKeyDown={(e) => { if (e.key !== 'Enter') return; e.preventDefault(); e.stopPropagation(); }} />
-                        <button type="button" className="sf-np-mas" title="Escanear con la cámara" aria-label="Escanear con la cámara" onClick={() => { setDestinoScannerCodigo('producto'); setModalActivo('scanner_codigo'); }}><ScanBarcode size={18} /></button>
-                      </div>
-                    </div>
-                    <label className="sf-np-campo"><span>Código interno</span><input type="text" value={formProducto.codigoInterno || ''} placeholder="Automático" onChange={(e) => actualizarFormProducto({ codigoInterno: e.target.value })} /></label>
-                  </div>
-                </section>
-
                 </div>
                 <div className="sf-np-tab" hidden={pestanaProducto !== 'imagen'}>
+                  <section className="sf-np-card">
+                    <h3 className="sf-np-titulo">Stock</h3>
+                    <div className="sf-np-fila" style={{ '--cols': 2 }}>
+                    <label className="sf-np-campo"><span>{productoAEditar ? 'Stock actual' : 'Stock inicial'}</span><CampoNumeroSF data-np-stock value={String(formProducto.cantidad ?? '')} placeholder="Opcional" onValor={(val) => actualizarFormProducto({ cantidad: val })} /></label>
+                    <label className="sf-np-campo"><span>Avisar con stock de</span><CampoNumeroSF data-np-minimo value={String(formProducto.stockMinimo ?? '')} placeholder="Sin alerta" onValor={(val) => actualizarFormProducto({ stockMinimo: val })} /></label>
+                    </div>
+                  </section>
                   {(() => {
                     const imagenes = obtenerImagenesProducto(formProducto);
                     const principal = formProducto.imagen || imagenes[0] || '';
@@ -50425,6 +50442,38 @@ function obtenerCategoriaProducto(producto) {
                   // Enter dentro de esta pantalla no debe guardar el producto.
                   if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); if (proveedorProductoEditor) guardarEditorProveedorProducto(); }
                 }}>
+                  {!filas.some((f) => f.neto > 0) && !editando && (
+                    <section className="sf-np-card">
+                      <h3 className="sf-np-titulo">Costo</h3>
+                      <p className="sf-np-ayuda">Si lo comprás a un proveedor, agregalo abajo: el costo sale de su lista, con descuentos, flete y unidad de compra. Si no, poné el costo acá.</p>
+                      <div className="sf-np-fila" style={{ '--cols': 2 }}>
+                    <label className="sf-np-campo"><span>Moneda</span>
+                      <SelectSF value={formProducto.monedaCosto || 'ARS'} disabled={usaPromedioCostosFormulario} onChange={(e) => actualizarMonedaCostoProducto(e.target.value)}>
+                        <option value="ARS">Pesos</option><option value="USD_BNA">Dólar oficial</option><option value="USD_BLUE">Dólar blue</option>
+                      </SelectSF>
+                    </label>
+                    <label className="sf-np-campo" onFocus={() => { mantenerPrecioAlCargarCostoRef.current = !(parseNumeroBasico(formProducto.costo) > 0) && parseNumeroBasico(formProducto.precio) > 0; }}><span>{['USD_BNA', 'USD_BLUE'].includes(formProducto.monedaCosto) ? 'Costo US$' : 'Costo neto $'}</span>
+                      <CampoNumeroSF data-np-costo value={String(formProducto.costo ?? '')} decimales={2} maxDecimales={2} placeholder="Opcional"
+                        disabled={usaPromedioCostosFormulario || (formProducto.proveedoresCostos || []).some((c) => parseNumeroBasico(c.costo) > 0)}
+                        onValor={(val) => setFormProducto((prev) => {
+                          // Si el precio ya estaba puesto y todavía no había costo, se respeta el precio y se calcula la ganancia.
+                          if (!mantenerPrecioAlCargarCostoRef.current) return recalcularFormularioProducto({ ...prev, costo: val, costoOriginal: val }, campoPrecioProductoPreferido);
+                          const sig = recalcularFormularioProducto({ ...prev, costo: val, costoOriginal: val, ganancia: '' }, 'precio');
+                          saltarRecalculoPrecioRef.current = sig.costo !== prev.costo || sig.ganancia !== prev.ganancia;
+                          return sig;
+                        })} />
+                    </label>
+                      </div>
+                  {['USD_BNA', 'USD_BLUE'].includes(formProducto.monedaCosto) && (
+                    <p className="sf-np-ayuda">
+                      {formProducto.monedaCosto === 'USD_BNA'
+                        ? (cotizacionDolarBnaCargando ? 'Consultando BNA...' : (cotizacionDolarBnaEstado || 'Se usa el dólar venta del Banco Nación.'))
+                        : (cotizacionDolarBlueCargando ? 'Consultando dólar blue...' : (cotizacionDolarBlueEstado || 'Se usa el dólar blue venta de DolarHoy.'))}
+                      {formProducto.costo && obtenerTasaDolarProducto(formProducto) > 0 ? ` · Costo en pesos: ${formatearDinero(obtenerCostoProductoEnPesos(formProducto.costo, formProducto.monedaCosto, obtenerTasaDolarProducto(formProducto)))}` : ''}
+                    </p>
+                  )}
+                    </section>
+                  )}
                   <div className="sf-np-prov-barra">
                     <p className="sf-np-ayuda">El precio se calcula con el costo <b>actualizado más recientemente</b>.</p>
                     <button type="button" className="sf-np-btn es-sutil" title="Cierra este producto y abre la lista de proveedores" onClick={async () => { if (!(await puedeSalirDelProducto())) return; setModalActivo(null); setVista('proveedores'); }}><Users size={15} /> Lista de proveedores</button>
@@ -50668,12 +50717,14 @@ function obtenerCategoriaProducto(producto) {
             <div className="sf-np-pie">
               <p>{modoFormularioProducto === 'duplicado' ? 'Es una copia: el producto original no se modifica.' : '* Datos obligatorios'}</p>
               <button type="button" className="sf-np-btn es-secundario" onClick={cerrarVentanaProducto}>Cancelar</button>
-              {!productoAEditar && (
+              {esAsistenteProducto && pestanaProducto !== 'general' && <button type="button" className="sf-np-btn es-secundario" onClick={() => irAPasoProducto(pasoSiguienteProducto(pestanaProducto, -1))}>Atrás</button>}
+              {esAsistenteProducto && pestanaProducto !== 'imagen' && <button type="button" className="sf-np-btn es-principal" onClick={() => irAPasoProducto(pasoSiguienteProducto(pestanaProducto))}>Siguiente</button>}
+              {(!esAsistenteProducto || pestanaProducto === 'imagen') && !productoAEditar && (
                 <button type="button" className="sf-np-btn es-borde es-secundario" disabled={guardandoProducto} onClick={() => { seguirCargandoProductoRef.current = true; formularioProductoRef.current?.requestSubmit(); }}>Guardar y cargar otro</button>
               )}
-              <button type="submit" disabled={guardandoProducto} className="sf-np-btn es-principal">
+              {(!esAsistenteProducto || pestanaProducto === 'imagen') && <button type="submit" disabled={guardandoProducto} className="sf-np-btn es-principal">
                 {guardandoProducto ? 'Guardando...' : (modoFormularioProducto === 'duplicado' ? 'Crear producto duplicado' : (productoAEditar ? 'Guardar cambios' : 'Guardar producto'))}
-              </button>
+              </button>}
             </div>
 
 
