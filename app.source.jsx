@@ -2613,6 +2613,23 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-339',
+    fecha: '2026-12-30',
+    titulo: 'Promociones, listas de precios, productos en 4 pasos y tickets de caja',
+    cambios: [
+      'Inventario → Promociones: % de descuento, precio fijo, llevá X pagá Y y desde N unidades, con fechas, días y horario. En la venta se aplican solas y, si el cliente lleva menos de lo necesario para una promo por cantidad, el sistema avisa y ofrece completarla.',
+      'Ajustes → Listas de precios: precios para mayoristas a partir del precio general (ej.: −15 %, redondeado). Cada cliente puede tener su lista; en la venta se ve «Precios» con la lista que se usa.',
+      'Venta por bulto: si el producto tiene unidad de compra (ej.: Caja de 10), en la venta se elige «Caja ×10»; el precio es por caja y el stock descuenta las unidades.',
+      'Clientes: nueva opción «No venderle a cuenta si tiene remitos o facturas vencidas». El administrador puede autorizar la venta igual.',
+      'Producto nuevo en 4 pasos en orden: Producto, Compra y costo, Precio de venta, Stock e imagen. Al editar, las mismas 4 secciones son pestañas.',
+      'Producto → Compra y costo: «Guardar proveedor» queda siempre a la vista en pantallas chicas.',
+      'Con impresora de tickets: ticket de cierre de caja (al cerrar pregunta si se imprime), ticket parcial y recibo de cobro en ticket.',
+      'Cajas anteriores: lista más compacta, sin datos cortados.',
+      'Listas desplegables: tocar el título abre la lista del sistema y no la del navegador.',
+      'Celular: las promociones se ven y se aplican en la venta, y se puede elegir vender por caja.'
+    ]
+  },
+  {
     version: '2026.12.22-338',
     fecha: '2026-12-29',
     titulo: 'Cajas anteriores y PDF de caja completo',
