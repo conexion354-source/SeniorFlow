@@ -6957,3 +6957,5 @@ html body .sf-app-shell:not(#_z) .sf-promo .sf-promo-bloque .sf-suc-seg { align-
 .sf-m .sf-m-switch { display: flex; align-items: center; gap: 12px; }
 .sf-m .sf-m-switch input { width: 22px; height: 22px; flex: none; }
 html body .sf-app-shell:not(#_z) .sf-pvw-promo.is-fuera { background: #f3f4f6; color: #6b7280; font-weight: 500; }
+.sf-m .sf-m-trf-item input { height: 40px; padding: 0 10px; border: 1px solid var(--sfw-border, #d1d5db); border-radius: 8px; background: var(--sfw-surface, #fff); font-size: 16px; }
+.sf-m .sf-m-cont > .sf-m-btn + .sf-m-btn { margin-top: 8px; }

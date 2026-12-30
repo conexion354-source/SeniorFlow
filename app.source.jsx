@@ -12734,8 +12734,8 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               ))}
             </div>
             {t.notas && <p className="sf-m-nota">{t.notas}</p>}
-            <button type="button" className="sf-m-btn is-secundario" onClick={() => abrirDocumento('transferencia', t, `Remito interno N° ${t.numero}`)}><FileText size={20} /> Ver remito interno</button>
-            {t.estado === 'enviada' && suc.esAdmin && !recibiendo && <button type="button" className="sf-m-btn is-secundario" onClick={async () => { await acciones.transferenciaAnular(t); }}>Anular</button>}
+            <button type="button" className="sf-m-btn is-suave" onClick={() => abrirDocumento('transferencia', t, `Remito interno N° ${t.numero}`)}><FileText size={20} /> Ver remito interno</button>
+            {t.estado === 'enviada' && suc.esAdmin && !recibiendo && <button type="button" className="sf-m-btn is-suave" onClick={async () => { await acciones.transferenciaAnular(t); }}>Anular</button>}
           </div>
           {suc.puedeRecibir(t) && (
             <div className="sf-m-pie-fijo">
@@ -12818,7 +12818,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               {editando.tipo !== 'deposito' && <section><h2>Stock</h2>{chips([['', 'Propio'], ['deposito', 'Del depósito central']], editando.stockDe === 'deposito' ? 'deposito' : '', (v) => cambiarFila(editando.id, 'stockDe', v))}</section>}
               {(suc.listas || []).length > 0 && <section><h2>Lista de precios</h2>{chips([['', 'General'], ...suc.listas.map((l) => [l.id, l.nombre])], editando.listaPreciosId || '', (v) => cambiarFila(editando.id, 'listaPreciosId', v))}</section>}
               <label className="sf-m-campo-txt">Punto de venta ARCA<input type="text" inputMode="numeric" value={editando.puntoVenta || ''} onChange={(e) => cambiarFila(editando.id, 'puntoVenta', e.target.value.replace(/\D/g, '').slice(0, 5))} placeholder="El general" /></label>
-              <button type="button" className="sf-m-btn is-secundario" onClick={async () => { if (await acciones.confirmar(`Se quita «${editando.nombre || 'esta sucursal'}». Se aplica al tocar Guardar.`, { titulo: 'Quitar sucursal', textoAceptar: 'Quitar', tipo: 'danger' })) { set({ lista: cfg.lista.filter((x) => x.id !== editando.id) }); volver(); } }}>Quitar sucursal</button>
+              <button type="button" className="sf-m-btn is-suave" onClick={async () => { if (await acciones.confirmar(`Se quita «${editando.nombre || 'esta sucursal'}». Se aplica al tocar Guardar.`, { titulo: 'Quitar sucursal', textoAceptar: 'Quitar', tipo: 'danger' })) { set({ lista: cfg.lista.filter((x) => x.id !== editando.id) }); volver(); } }}>Quitar sucursal</button>
             </div>
             <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn" onClick={volver}>Listo</button></div>
           </>
