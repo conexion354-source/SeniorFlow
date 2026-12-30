@@ -6894,4 +6894,4 @@ html body .sf-app-shell:not(#_z) .sf-cajant-lista th, html body .sf-app-shell:no
 html body .sf-app-shell:not(#_z) .sf-cajant-lista td.is-neg { color: #c42b1c !important; } html body .sf-app-shell:not(#_z) .sf-cajant-lista td.is-pos { color: #0f7b0f !important; }
 html body .sf-app-shell:not(#_z) .sf-cajant-btns { display: inline-flex; gap: 6px; justify-content: flex-end; }
 /* Producto → Proveedores: en pantallas bajas, «Guardar proveedor» queda siempre a la vista */
-html body .sf-app-shell:not(#_z) .sf-np-editor .sf-np-prov-pie { position: sticky; bottom: -20px; z-index: 3; background: var(--sfw-surface, #fff); padding: 10px 0 8px; margin-bottom: -8px; box-shadow: 0 -8px 10px -8px rgba(0,0,0,.14); }
+html body .sf-app-shell:not(#_z) .sf-np-editor .sf-np-prov-pie { position: sticky; bottom: 0; z-index: 3; background: var(--sfw-surface, #fff); padding: 10px 0 8px; margin-bottom: -8px; box-shadow: 0 -8px 10px -8px rgba(0,0,0,.14); }
