@@ -53876,13 +53876,13 @@ function obtenerCategoriaProducto(producto) {
                   </button>
                 )}
                 {listasPrecios.length > 0 && (
-                  <label className="sf-pv-lista" title={listaClientePv ? 'Lista del cliente' : (listaSucursalPv ? 'Lista de la sucursal' : 'Precio general')}>
+                  <div className="sf-pv-lista" title={listaClientePv ? 'Lista del cliente' : (listaSucursalPv ? 'Lista de la sucursal' : 'Precio general')}>
                     <span>Precios</span>
                     <SelectSF aria-label="Lista de precios" value={listaPuntoVentaId || 'general'} disabled={(usuarioActual?.rol || '').toLowerCase() !== 'admin'} onChange={(e) => setFormPuntoVenta((prev) => ({ ...prev, listaPreciosManual: e.target.value }))}>
                       <option value="general">General</option>
                       {listasPrecios.map((l) => <option key={l.id} value={l.id}>{`${l.nombre} ${textoPorcentajeLista(l)}`}</option>)}
                     </SelectSF>
-                  </label>
+                  </div>
                 )}
                 {normalizarMetodoPago(formPuntoVenta.metodoPago) === 'cuenta_corriente' && clienteSeleccionadoPuntoVenta && (
                   <span className="sf-pvw-hint" style={{ color: remitosVencidosPuntoVenta.length > 0 ? '#c42b1c' : undefined, fontWeight: remitosVencidosPuntoVenta.length > 0 ? 600 : undefined, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '55%' }}

@@ -36,6 +36,7 @@ const SelectSF = ({ children, onChange, value, disabled, multiple, size, onMouse
   const [posicion, setPosicion] = useState({ top: 0, left: 0, ancho: 0, arriba: false, maxAlto: 280 });
   const [resaltado, setResaltado] = useState(-1);
   const busquedaRef = useRef({ texto: '', t: 0 });
+  const tocoConMouse = useRef(false);
 
   const opciones = useMemo(() => aplanarOpciones(children, []), [children]);
   const valorTexto = value === undefined || value === null ? '' : String(value);
@@ -150,12 +151,22 @@ const SelectSF = ({ children, onChange, value, disabled, multiple, size, onMouse
         disabled={disabled}
         onChange={() => {}}
         onMouseDown={(e) => {
+          tocoConMouse.current = true;
           if (typeof onMouseDown === 'function') onMouseDown(e);
           if (e.defaultPrevented || disabled) return;
           // Evita que se abra la lista del navegador y abre la del sistema.
           e.preventDefault();
           refSelect.current?.focus();
           if (abierto) cerrar(); else abrir();
+        }}
+        onClick={(e) => {
+          // Un clic en la etiqueta («Precios», «Sucursal»…) llega como clic al campo
+          // sin pasar por mousedown: ahí el navegador abriría su propia lista.
+          if (tocoConMouse.current) { tocoConMouse.current = false; return; }
+          e.preventDefault();
+          if (disabled) return;
+          refSelect.current?.focus();
+          if (!abierto) abrir();
         }}
         onKeyDown={manejarTeclado}
         aria-haspopup="listbox"
