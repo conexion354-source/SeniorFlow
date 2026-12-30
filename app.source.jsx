@@ -40597,7 +40597,7 @@ function obtenerCategoriaProducto(producto) {
     { visible: puedeVerCompras, vista: 'compras', etiqueta: 'Pedidos', Icono: FileSpreadsheet, color: 'orange' },
     { visible: puedeVerProveedores, vista: 'proveedores', etiqueta: 'Proveedores', Icono: Building2, color: 'sky' },
     { visible: puedeVerModMasiva, vista: 'mod_masiva', etiqueta: 'Modificación masiva', Icono: Edit2, color: 'fuchsia' },
-    { visible: modoSucursales && puedeVerInventario, vista: 'transferencias', etiqueta: 'Transferencias', Icono: Truck, color: 'sky' },
+    { visible: modoSucursales && (puedeVerInventario || Boolean(sucursalUsuarioId)), vista: 'transferencias', etiqueta: 'Transferencias', Icono: Truck, color: 'sky' },
     { visible: modoSucursales && puedeVerInventario, vista: 'stock_sucursales', etiqueta: 'Stock por sucursal', Icono: MapPin, color: 'sky' },
     { visible: puedeVerVariacionPrecios, vista: 'variacion_precios', etiqueta: 'Variación de precio', Icono: History, color: 'amber' },
     { visible: puedeVerComparativa, vista: 'comparativa_paralela', etiqueta: 'Logística', Icono: Truck, color: 'violet' },
