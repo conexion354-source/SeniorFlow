@@ -52419,7 +52419,7 @@ function obtenerCategoriaProducto(producto) {
                 <label className="sf-vnd-field"><span>Notas</span><input type="text" value={f.notas} onChange={(e) => set({ notas: e.target.value })} placeholder="Ej.: llevar en conservadora" /></label>
               </div>
               <PieVentanaSF onCancelar={() => setFormTransferencia(null)}>
-                <button type="button" className="sf-bud-new" onClick={enviarTransferencia} disabled={!f.items.length}>Enviar transferencia</button>
+                <button type="button" className="sf-bud-new" onClick={() => enviarTransferencia()} disabled={!f.items.length}>Enviar transferencia</button>
               </PieVentanaSF>
             </div>
           </Modal>
@@ -52594,7 +52594,7 @@ function obtenerCategoriaProducto(producto) {
                 </table>
               </div>
               <PieVentanaSF onCancelar={() => setTransferenciaRecibir(null)}>
-                <button type="button" className="sf-bud-new" onClick={confirmarRecepcionTransferencia}>Confirmar recepción</button>
+                <button type="button" className="sf-bud-new" onClick={() => confirmarRecepcionTransferencia()}>Confirmar recepción</button>
               </PieVentanaSF>
             </div>
           </Modal>
