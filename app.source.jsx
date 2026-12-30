@@ -45088,15 +45088,16 @@ function obtenerCategoriaProducto(producto) {
                   <div className="sf-suc-vacio-grande"><Tag size={28} /><b>No hay promociones</b><span>Con «Nueva promoción» armás, por ejemplo, «Sábados de 8 a 13, bebidas 20 % off» o un 3x2. En la venta se aplica sola cuando está vigente.</span></div>
                 ) : (
                   <table className="sf-suc-lista">
-                    <thead><tr><th>Promoción</th><th>Qué</th><th>Cuándo</th><th>Descuento</th><th>Estado</th><th aria-label="Acciones" /></tr></thead>
+                    <thead><tr><th>Promoción</th><th>Qué</th><th>Cuándo</th>{modoSucursales && <th>Dónde</th>}<th>Descuento</th><th>Estado</th><th aria-label="Acciones" /></tr></thead>
                     <tbody>
                       {lista.map((pr) => {
                         const est = estadoPromo(pr, ahora);
                         return (
                           <tr key={pr.id}>
-                            <td><b className="sf-promo-nombre">{pr.nombre}</b>{pr.mayoristas ? <small> · también mayoristas</small> : null}{modoSucursales && (pr.sucursales || []).length ? <small> · {(pr.sucursales || []).map(nombreSucursal).join(', ')}</small> : null}</td>
+                            <td><b className="sf-promo-nombre">{pr.nombre}</b>{pr.mayoristas ? <small> · también mayoristas</small> : null}</td>
                             <td className="sf-suc-items">{alcanceTexto(pr)}</td>
                             <td>{textoVigenciaPromo(pr)}</td>
+                            {modoSucursales && <td>{(pr.sucursales || []).length ? (pr.sucursales || []).map(nombreSucursal).join(', ') : 'Todas'}</td>}
                             <td><span className="sf-promo-tipo">{textoTipoPromo(pr)}</span></td>
                             <td><span className={`sf-suc-tag is-promo-${est}`}>{ESTADOS[est]}</span></td>
                             <td className="sf-r sf-suc-acc">
@@ -52090,9 +52091,11 @@ function obtenerCategoriaProducto(producto) {
         const descEj = ejemplo ? descuentoPromoRenglon(promoEj, precioEj, cantEj) : 0;
         const toggleDia = (d) => set({ dias: (f.dias || []).includes(d) ? f.dias.filter((x) => x !== d) : [...(f.dias || []), d] });
         return (
-          <Modal titulo={f.id ? 'Editar promoción' : 'Nueva promoción'} customWidth="max-w-4xl" altoFijo={ALTO_VENTANA.grande} onClose={() => setFormPromo(null)}>
+          <Modal titulo={f.id ? 'Editar promoción' : 'Nueva promoción'} customWidth="max-w-6xl" altoFijo={ALTO_VENTANA.grande} onClose={() => setFormPromo(null)}>
             <div className="sf-trf sf-promo">
               <label className="sf-vnd-field"><span>Nombre</span><input type="text" autoFocus value={f.nombre} onChange={(e) => set({ nombre: e.target.value })} placeholder="Ej.: Sábados bebidas 20 %" /></label>
+              <div className="sf-promo-cols">
+              <div className="sf-promo-col">
               <section className="sf-promo-bloque">
                 <h4>Descuento</h4>
                 <div className="sf-suc-seg" role="group" aria-label="Tipo de promoción">
@@ -52117,13 +52120,15 @@ function obtenerCategoriaProducto(producto) {
                       <div className="sf-trk-search"><Search size={15} /><input type="text" value={busquedaPromoProducto} onChange={(e) => setBusquedaPromoProducto(e.target.value)} placeholder="Buscar producto para agregar" onKeyDown={(e) => { if (e.key === 'Enter' && resultados[0]) { e.preventDefault(); setA({ productos: [...(a.productos || []), resultados[0].id] }); setBusquedaPromoProducto(''); } }} /></div>
                       {resultados.length > 0 && <div className="sf-trf-resultados" role="listbox">{resultados.map((p) => <button key={p.id} type="button" role="option" aria-selected="false" onClick={() => { setA({ productos: [...(a.productos || []), p.id] }); setBusquedaPromoProducto(''); }}><span><b>{p.descripcion}</b><small>{p.codigo}</small></span><em>{formatearDinero(obtenerPrecioVentaProductoActualizado(p))}</em></button>)}</div>}
                     </div>
-                    <div className="sf-promo-chips">{(a.productos || []).map((id) => <span key={id} className="sf-promo-chip">{productosStockBase.get(id)?.descripcion || 'Producto'}<button type="button" aria-label="Quitar" onClick={() => setA({ productos: a.productos.filter((x) => x !== id) })}><X size={12} /></button></span>)}{!(a.productos || []).length && <span className="sf-np-ayuda">Todavía no agregaste productos.</span>}</div>
+                    <div className="sf-promo-chips">{(a.productos || []).map((id) => <span key={id} className="sf-promo-chip">{productosStockBase.get(id)?.descripcion || 'Producto'}<button type="button" aria-label="Quitar" onClick={() => setA({ productos: a.productos.filter((x) => x !== id) })}><X size={12} /></button></span>)}{!(a.productos || []).length && <span className="sf-promo-ayuda">Todavía no agregaste productos.</span>}</div>
                   </>
                 )}
                 {a.tipo === 'categoria' && <label className="sf-vnd-field sf-promo-sel"><span>Categoría</span><SelectSF value={a.categoria || ''} onChange={(e) => setA({ categoria: e.target.value })}><option value="">Elegí una categoría</option>{categorias.map((c) => <option key={c} value={c}>{c}</option>)}</SelectSF></label>}
                 {a.tipo === 'marca' && <label className="sf-vnd-field sf-promo-sel"><span>Marca</span><SelectSF value={a.marca || ''} onChange={(e) => setA({ marca: e.target.value })}><option value="">Elegí una marca</option>{marcas.map((c) => <option key={c} value={c}>{c}</option>)}</SelectSF></label>}
-                {a.tipo && a.tipo !== 'productos' && <p className="sf-np-ayuda">{alcanzados.length} producto{alcanzados.length === 1 ? '' : 's'} entran en esta promoción.</p>}
+                {a.tipo && a.tipo !== 'productos' && <p className="sf-promo-ayuda">{alcanzados.length} producto{alcanzados.length === 1 ? '' : 's'} entran en esta promoción.</p>}
               </section>
+              </div>
+              <div className="sf-promo-col">
               <section className="sf-promo-bloque">
                 <h4>Cuándo</h4>
                 <div className="sf-promo-fila">
@@ -52133,22 +52138,28 @@ function obtenerCategoriaProducto(producto) {
                   <label className="sf-vnd-field"><span>A (hora)</span><input type="time" value={f.horaHasta || ''} onChange={(e) => set({ horaHasta: e.target.value })} /></label>
                 </div>
                 <div className="sf-promo-dias" role="group" aria-label="Días de la semana">
-                  <span className="sf-np-ayuda">Días:</span>
+                  <span className="sf-promo-etq">Días</span>
+                  <button type="button" className={`sf-bud-btn ${!(f.dias || []).length ? 'is-on' : ''}`} aria-pressed={!(f.dias || []).length} onClick={() => set({ dias: [] })}>Todos</button>
                   {[1, 2, 3, 4, 5, 6, 0].map((d) => <button key={d} type="button" className={`sf-bud-btn ${(f.dias || []).includes(d) ? 'is-on' : ''}`} aria-pressed={(f.dias || []).includes(d)} onClick={() => toggleDia(d)}>{DIAS_PROMO[d]}</button>)}
-                  <span className="sf-np-ayuda">{(f.dias || []).length ? '' : 'Sin días marcados = todos los días.'} {!f.horaDesde && !f.horaHasta ? 'Sin horario = todo el día.' : ''}</span>
                 </div>
-                <p className="sf-promo-resumen">{textoVigenciaPromo(f)}</p>
+                <p className="sf-promo-resumen"><b>Vale:</b> {textoVigenciaPromo(f)}{!f.horaDesde && !f.horaHasta ? ' · todo el día' : ''}</p>
               </section>
               <section className="sf-promo-bloque">
-                <h4>Para quién</h4>
-                <label className="sf-promo-check"><input type="checkbox" checked={Boolean(f.mayoristas)} onChange={(e) => set({ mayoristas: e.target.checked })} /> También para clientes mayoristas y ventas con otra lista de precios</label>
+                <h4>Dónde y para quién</h4>
                 {modoSucursales && (
-                  <div className="sf-promo-dias"><span className="sf-np-ayuda">Sucursales:</span>
-                    {sucursalesConfig.lista.filter((x) => x.tipo !== 'deposito').map((x) => <button key={x.id} type="button" className={`sf-bud-btn ${(f.sucursales || []).includes(x.id) ? 'is-on' : ''}`} onClick={() => set({ sucursales: (f.sucursales || []).includes(x.id) ? f.sucursales.filter((y) => y !== x.id) : [...(f.sucursales || []), x.id] })}>{x.nombre}</button>)}
-                    <span className="sf-np-ayuda">{(f.sucursales || []).length ? '' : 'Ninguna marcada = todas.'}</span>
-                  </div>
+                  <>
+                    <div className="sf-promo-dias" role="group" aria-label="Sucursales">
+                      <span className="sf-promo-etq">Sucursales</span>
+                      <button type="button" className={`sf-bud-btn ${!(f.sucursales || []).length ? 'is-on' : ''}`} aria-pressed={!(f.sucursales || []).length} onClick={() => set({ sucursales: [] })}>Todas</button>
+                      {sucursalesConfig.lista.filter((x) => x.tipo !== 'deposito').map((x) => <button key={x.id} type="button" className={`sf-bud-btn ${(f.sucursales || []).includes(x.id) ? 'is-on' : ''}`} aria-pressed={(f.sucursales || []).includes(x.id)} onClick={() => set({ sucursales: (f.sucursales || []).includes(x.id) ? f.sucursales.filter((y) => y !== x.id) : [...(f.sucursales || []), x.id] })}>{x.nombre}</button>)}
+                    </div>
+                    <p className="sf-promo-resumen"><b>Vale en:</b> {(f.sucursales || []).length ? f.sucursales.map(nombreSucursal).join(', ') : 'todas las sucursales'}</p>
+                  </>
                 )}
+                <label className="sf-promo-check"><input type="checkbox" checked={Boolean(f.mayoristas)} onChange={(e) => set({ mayoristas: e.target.checked })} /> También para clientes mayoristas y ventas con otra lista de precios</label>
               </section>
+              </div>
+              </div>
               <PieVentanaSF onCancelar={() => setFormPromo(null)}>
                 <button type="button" className="sf-bud-new" onClick={guardarPromo}>{f.id ? 'Guardar cambios' : 'Crear promoción'}</button>
               </PieVentanaSF>

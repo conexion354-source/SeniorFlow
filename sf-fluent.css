@@ -6962,3 +6962,14 @@ html body .sf-app-shell:not(#_z) .sf-pvw-promo.is-fuera { background: #f3f4f6; c
 html body .sf-app-shell:not(#_z) .sf-pv-lista { flex: none; margin-left: 8px; }
 html body .sf-app-shell:not(#_z) .sf-pv-lista > span { flex: none; }
 html body .sf-app-shell:not(#_z) .sf-pv-lista select { width: auto !important; }
+html body .sf-app-shell:not(#_z) .sf-modal-body.is-alto-fijo:has(> .sf-promo) { overflow-y: auto !important; }
+html body .sf-app-shell:not(#_z) .sf-modal-body.is-alto-fijo > .sf-promo { min-height: 100%; height: auto; }
+html body .sf-app-shell:not(#_z) .sf-promo-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+html body .sf-app-shell:not(#_z) .sf-promo-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+@media (max-width: 900px) { html body .sf-app-shell:not(#_z) .sf-promo-cols { grid-template-columns: 1fr; } }
+html body .sf-app-shell:not(#_z) .sf-promo-fila .sf-vnd-field { width: 140px; }
+html body .sf-app-shell:not(#_z) .sf-promo-etq { font-size: 12px; color: var(--sfw-text-2, #6b7280); margin-right: 2px; }
+html body .sf-app-shell:not(#_z) .sf-promo-ayuda { margin: 0; font-size: 12px; color: var(--sfw-text-2, #6b7280); }
+html body .sf-app-shell:not(#_z) .sf-promo-resumen b { font-weight: 600; color: var(--sfw-text, #111827); }
+html body .sf-app-shell:not(#_z) .sf-promo-dias .sf-bud-btn { min-width: 44px; padding: 0 8px; }
+html body .sf-app-shell:not(#_z) .sf-promo > .sf-w-pie { position: sticky; bottom: -20px; background: var(--sfw-surface, #fff); z-index: 2; }
