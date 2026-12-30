@@ -10,7 +10,7 @@ import {
   Eye, EyeOff, Copy, Monitor, Smartphone, ShoppingCart, Layers, BookOpen,
   Camera, Pencil, FileDown, Receipt, Banknote, ChevronsUpDown, ScanBarcode, ArrowDownCircle, Mail, MapPin, Globe, History, Download, Upload, Paperclip, ChevronDown, ChevronUp, ChevronRight, Bell, Landmark, Undo2, RefreshCw,
   Percent, Boxes, PiggyBank, CalendarClock, ArrowUp, ArrowDown, ArrowUpDown, MessageSquare,
-  MoreVertical, Menu as IconoMenuLateral, Palette, Building2, ScanSearch, Tag
+  MoreVertical, Menu as IconoMenuLateral, Palette, Building2, ScanSearch, Tag, Pause, Play
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTableBase from 'jspdf-autotable';
@@ -45102,7 +45102,7 @@ function obtenerCategoriaProducto(producto) {
                             <td><span className={`sf-suc-tag is-promo-${est}`}>{ESTADOS[est]}</span></td>
                             <td className="sf-r sf-suc-acc">
                               <button type="button" className="sf-bud-btn" onClick={() => abrirPromo(pr)}>Editar</button>
-                              <button type="button" className="sf-bud-btn" onClick={() => pausarPromo(pr)}>{pr.activa === false ? 'Activar' : 'Pausar'}</button>
+                              <button type="button" className="sf-bud-btn" onClick={() => pausarPromo(pr)} title={pr.activa === false ? 'Activar' : 'Pausar'} aria-label={`${pr.activa === false ? 'Activar' : 'Pausar'} ${pr.nombre}`}>{pr.activa === false ? <Play size={13} /> : <Pause size={13} />}</button>
                               <button type="button" className="sf-bud-btn" onClick={() => abrirPromo(pr, true)} title="Duplicar" aria-label={`Duplicar ${pr.nombre}`}><Copy size={13} /></button>
                               <button type="button" className="sf-bud-btn is-peligro" onClick={() => eliminarPromo(pr)} aria-label={`Borrar ${pr.nombre}`}><Trash2 size={13} /></button>
                             </td>
