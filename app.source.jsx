@@ -19100,15 +19100,43 @@ function AppInterna() {
   }, [formPuntoVenta.items, listaPuntoVentaId, listasPrecios]);
   // ---- Promociones vigentes: bajan el precio solas con el descuento del renglón ----
   const promosParaVenta = useMemo(() => (promociones || []).filter((pr) => pr.activa !== false), [promociones]);
+  const promosVigentesVenta = (ahora = new Date()) => promosParaVenta.filter((pr) => promoVigente(pr, ahora)
+    && (!listaPuntoVentaId || pr.mayoristas)
+    && (!modoSucursales || !Array.isArray(pr.sucursales) || !pr.sucursales.length || pr.sucursales.includes(sucursalOperacion)));
+  // Si el producto está en una promo por cantidad (3x2, desde 6), se le avisa al cajero
+  // al cargarlo y, si el cliente acepta, se completa la cantidad.
+  const promoOfrecidaRef = useRef(new Set());
+  useEffect(() => {
+    if (!promosParaVenta.length || formPuntoVenta.idMovimiento) return;
+    const candidatas = promosVigentesVenta().filter((pr) => pr.tipo === 'nxm' || pr.tipo === 'desde');
+    if (!candidatas.length) return;
+    for (const item of formPuntoVenta.items || []) {
+      if (!item?.productoId || item.esItemServicio || item.promoManual || item.presentacion?.unidades > 1) continue;
+      const clave = `${formPuntoVenta.numeroComprobante || ''}|${item.id}|${item.productoId}`;
+      if (promoOfrecidaRef.current.has(clave)) continue;
+      const producto = productosStockBase.get(item.productoId);
+      if (!producto) continue;
+      const cantidad = parseNumeroBasico(item.cantidad) || 0;
+      const promo = candidatas.find((pr) => promoAlcanzaProducto(pr, producto));
+      promoOfrecidaRef.current.add(clave);
+      if (!promo) continue;
+      const necesita = promo.tipo === 'nxm' ? Math.floor(Number(promo.lleva) || 0) : Math.ceil(parseNumeroBasico(promo.desdeCantidad) || 0);
+      if (!(necesita > cantidad)) continue;
+      const precio = parseNumeroBasico(item.precio) || 0;
+      const conPromo = precio * necesita * (1 - descuentoPromoRenglon(promo, precio, necesita) / 100);
+      const texto = promo.tipo === 'nxm'
+        ? `${producto.descripcion} está hoy en promo ${promo.lleva}x${promo.paga}: llevando ${promo.lleva} paga ${promo.paga}.`
+        : `${producto.descripcion} está hoy en promo: llevando ${necesita} o más, ${Number(promo.valor) || 0} % de descuento.`;
+      confirmarSistema(`${texto}\n\n${necesita} unidades salen ${formatearDinero(conPromo)} en vez de ${formatearDinero(precio * necesita)}.\n¿El cliente lleva ${necesita}?`, { titulo: `Promo: ${textoSeguroTrim(promo.nombre, 'Promoción')}`, textoAceptar: `Cargar ${necesita}`, textoCancelar: `Dejar ${formatearCantidad(cantidad)}`, tipo: 'success' })
+        .then((ok) => { if (ok) actualizarItemPuntoVenta(item.id, 'cantidad', String(necesita)); });
+      break;
+    }
+  }, [formPuntoVenta.items, promosParaVenta, listaPuntoVentaId, sucursalOperacion]);
   useEffect(() => {
     if (!promosParaVenta.length && !(formPuntoVenta.items || []).some((it) => it?.promoId)) return;
     setFormPuntoVenta((prev) => {
       if (prev.idMovimiento) return prev;
-      const ahora = new Date();
-      const esMayorista = Boolean(listaPuntoVentaId);
-      const candidatas = promosParaVenta.filter((pr) => promoVigente(pr, ahora)
-        && (!esMayorista || pr.mayoristas)
-        && (!modoSucursales || !Array.isArray(pr.sucursales) || !pr.sucursales.length || pr.sucursales.includes(sucursalOperacion)));
+      const candidatas = promosVigentesVenta();
       let cambio = false;
       const items = (prev.items || []).map((item) => {
         if (!item?.productoId || item.esItemServicio || item.promoManual) return item;
@@ -53962,6 +53990,11 @@ function obtenerCategoriaProducto(producto) {
                               placeholder={codigoSinProducto ? 'Ese código no está en el inventario' : 'Producto / Servicio'}
                             />
                             {item.promoId && <span className="sf-pvw-promo" title={`${item.promoNombre} · ${item.promoTexto}. Para quitarla, cambiá el descuento del renglón.`}><Tag size={11} aria-hidden="true" />{item.promoTexto}</span>}
+                            {!item.promoId && listaPuntoVentaId && item.productoId && (() => {
+                              const prod = productosStockBase.get(item.productoId);
+                              const fuera = prod && promosParaVenta.find((pr) => !pr.mayoristas && promoVigente(pr) && promoAlcanzaProducto(pr, prod));
+                              return fuera ? <span className="sf-pvw-promo is-fuera" title={`«${fuera.nombre}» no vale con precios mayoristas. Se puede habilitar en la promoción.`}><Tag size={11} aria-hidden="true" />{textoTipoPromo(fuera)} solo público</span> : null;
+                            })()}
                             </div>
                           </td>
                           <td className="sf-c-cant">

@@ -6956,3 +6956,4 @@ html body .sf-app-shell:not(#_z) .sf-promo .sf-promo-bloque .sf-suc-seg { align-
 .sf-m .sf-m-promo { font-style: normal; color: #a4262c; font-weight: 600; }
 .sf-m .sf-m-switch { display: flex; align-items: center; gap: 12px; }
 .sf-m .sf-m-switch input { width: 22px; height: 22px; flex: none; }
+html body .sf-app-shell:not(#_z) .sf-pvw-promo.is-fuera { background: #f3f4f6; color: #6b7280; font-weight: 500; }
