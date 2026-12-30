@@ -13345,6 +13345,22 @@ function AppInterna() {
       setTransferencias(lista);
     }, (err) => console.error('Transferencias', err));
   }, [modoSucursales]);
+  // Pedidos que una sucursal le hace a la central. Estados: nuevo → recibido
+  // (la central lo abrió) → preparacion → enviado (sale con una transferencia)
+  // → entregado (la sucursal recibió esa transferencia). También cancelado.
+  const [pedidosSucursal, setPedidosSucursal] = useState([]);
+  const [formPedidoCentral, setFormPedidoCentral] = useState(null);
+  const [pedidoCentralVer, setPedidoCentralVer] = useState(null);
+  const [filtroPedidosCentral, setFiltroPedidosCentral] = useState('abiertos');
+  const [elegirTipoPedido, setElegirTipoPedido] = useState(false);
+  useEffect(() => {
+    if (!modoSucursales) return undefined;
+    return onSnapshot(collection(db, 'pedidos_sucursal'), (snap) => {
+      const lista = []; snap.forEach((d) => lista.push({ id: d.id, ...d.data() }));
+      lista.sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
+      setPedidosSucursal(lista);
+    }, (err) => console.error('Pedidos de sucursal', err));
+  }, [modoSucursales]);
   const [loginForm, setLoginForm] = useState({ username: '', password: '', error: '' });
   const [recordarme, setRecordarme] = useState(MODO_MOVIL);
   const [verClaveLogin, setVerClaveLogin] = useState(false);
@@ -41136,7 +41152,7 @@ function obtenerCategoriaProducto(producto) {
     const origen = usuarioEligeSucursal ? sucursalPrincipalId : (sucursalUsuarioId || sucursalPrincipalId);
     const destino = (usuarioEligeSucursal && sucursalStockVista && sucursalStockVista !== origen ? sucursalStockVista : '') || sucursalesConfig.lista.find((x) => x.id !== origen && x.stockDe !== 'deposito')?.id || '';
     setBusquedaTransferencia('');
-    setFormTransferencia({ origenId: origen, destinoId: destino, items: [], notas: '' });
+    setFormTransferencia({ origenId: origen, destinoId: destino, items: [], notas: '', chofer: '', patente: '' });
   };
   const agregarItemTransferencia = (producto) => setFormTransferencia((f) => {
     if (!f || f.items.some((it) => it.productoId === producto.id)) return f;
@@ -41151,14 +41167,25 @@ function obtenerCategoriaProducto(producto) {
     const faltan = items.filter((it) => it.cantidad > stockEnSucursal(productosStockBase.get(it.productoId), f.origenId, sucursalPrincipalId) + 0.0005);
     if (faltan.length && !(await confirmarSistema(`${faltan.slice(0, 5).map((it) => `• ${it.descripcion}`).join('\n')}\n\nNo alcanza el stock en ${nombreSucursal(f.origenId)}. Si seguís, queda en 0.`, { titulo: 'No alcanza el stock', textoAceptar: 'Enviar igual', tipo: 'warning' }))) return;
     let enviada = 0;
+    let datosRemito = null;
     await ejecutarConCarga('Enviando transferencia…', async () => {
       const numero = (transferencias || []).reduce((m, t) => Math.max(m, Number(t.numero) || 0), 0) + 1;
       for (const it of items) await grabarStockSucursalDirecto(it.productoId, f.origenId, -it.cantidad);
-      await addDoc(collection(db, 'transferencias'), { numero, fecha: new Date().toISOString(), origenId: f.origenId, destinoId: f.destinoId, items, notas: textoSeguroTrim(f.notas, ''), estado: 'enviada', usuario: usuarioActual?.nombre || usuarioActual?.username || '' });
+      const datos = { numero, fecha: new Date().toISOString(), origenId: f.origenId, destinoId: f.destinoId, items, notas: textoSeguroTrim(f.notas, ''), chofer: textoSeguroTrim(f.chofer, ''), patente: textoSeguroTrim(f.patente, '').toUpperCase(), estado: 'enviada', usuario: usuarioActual?.nombre || usuarioActual?.username || '' };
+      if (f.pedidoId) { datos.pedidoId = f.pedidoId; datos.pedidoNumero = f.pedidoNumero || 0; }
+      const ref = await addDoc(collection(db, 'transferencias'), datos);
+      if (f.pedidoId) {
+        const ped = (pedidosSucursal || []).find((x) => x.id === f.pedidoId);
+        if (ped) await grabarEstadoPedidoCentral(ped, 'enviado', { transferenciaId: ref?.id || '', transferenciaNumero: numero });
+      }
       setFormTransferencia(null);
       enviada = numero;
+      datosRemito = { id: ref?.id || '', ...datos };
     });
-    if (enviada) await notificarSistema(`Transferencia N° ${enviada} enviada a ${nombreSucursal(f.destinoId)}. Queda en camino hasta que la reciban.`, { tipo: 'success', titulo: 'Transferencia enviada' });
+    if (enviada && !formDesdeMovil) {
+      const imprimir = await confirmarSistema(`Transferencia N° ${enviada} enviada a ${nombreSucursal(f.destinoId)}. Queda en camino hasta que la reciban.\n\n¿Imprimís el remito para el chofer?`, { titulo: 'Transferencia enviada', textoAceptar: 'Imprimir remito', textoCancelar: 'Ahora no', tipo: 'success' });
+      if (imprimir && datosRemito) await ejecutarConCarga('Generando remito…', () => descargarPdfTransferencia(datosRemito));
+    } else if (enviada) await notificarSistema(`Transferencia N° ${enviada} enviada a ${nombreSucursal(f.destinoId)}. Queda en camino hasta que la reciban.`, { tipo: 'success', titulo: 'Transferencia enviada' });
     return enviada;
   };
   const confirmarRecepcionTransferencia = async (desdeMovil = null) => {
@@ -41169,6 +41196,8 @@ function obtenerCategoriaProducto(producto) {
       for (const it of items) if (it.recibido > 0) await grabarStockSucursalDirecto(it.productoId, t.destinoId, it.recibido);
       const merma = items.reduce((a, it) => a + Math.max(0, it.cantidad - it.recibido), 0);
       await updateDoc(doc(db, 'transferencias', t.id), { items, estado: 'recibida', fechaRecepcion: new Date().toISOString(), usuarioRecepcion: usuarioActual?.nombre || usuarioActual?.username || '', hayDiferencia: items.some((it) => Math.abs(it.cantidad - it.recibido) > 0.0005), merma });
+      const ped = t.pedidoId ? (pedidosSucursal || []).find((x) => x.id === t.pedidoId) : null;
+      if (ped && ped.estado !== 'cancelado') await grabarEstadoPedidoCentral(ped, 'entregado');
       setTransferenciaRecibir(null);
     });
   };
@@ -41177,16 +41206,18 @@ function obtenerCategoriaProducto(producto) {
     await ejecutarConCarga('Anulando…', async () => {
       for (const it of t.items || []) await grabarStockSucursalDirecto(it.productoId, t.origenId, Number(it.cantidad) || 0);
       await updateDoc(doc(db, 'transferencias', t.id), { estado: 'anulada', fechaAnulacion: new Date().toISOString(), usuarioAnulacion: usuarioActual?.nombre || '' });
+      const ped = t.pedidoId ? (pedidosSucursal || []).find((x) => x.id === t.pedidoId) : null;
+      if (ped && ped.estado === 'enviado') await grabarEstadoPedidoCentral(ped, 'preparacion', { transferenciaId: '', transferenciaNumero: 0 });
     });
   };
   const descargarPdfTransferencia = async (t, { soloArchivo = false } = {}) => {
     const docPdf = crearPdfA4('portrait', { titulo: 'Remito interno' });
     const fh = (v) => (v ? `${formatearFecha(v)} ${formatearHora(v)}` : '-');
-    dibujarEncabezadoDocumentoApp(docPdf, { tipo: 'Remito interno', numero: `N° ${String(t.numero || 0).padStart(6, '0')}`, lineasDoc: [`Fecha: ${fh(t.fecha)}`] });
+    dibujarEncabezadoDocumentoApp(docPdf, { tipo: 'Remito interno', numero: `N° ${String(t.numero || 0).padStart(6, '0')}`, lineasDoc: [`Fecha: ${fh(t.fecha)}`, ...(t.pedidoNumero ? [`Pedido N° ${String(t.pedidoNumero).padStart(6, '0')}`] : [])] });
     const y = dibujarPanelDatosPdf(docPdf, { y: 38, columnas: [
       { etiqueta: 'Sale de', valor: nombreSucursal(t.origenId), sub: sucursalesConfig.lista.find((x) => x.id === t.origenId)?.direccion || '' },
       { etiqueta: 'Va a', valor: nombreSucursal(t.destinoId), sub: sucursalesConfig.lista.find((x) => x.id === t.destinoId)?.direccion || '' },
-      { etiqueta: 'Envió', valor: t.usuario || '-' },
+      { etiqueta: 'Chofer', valor: t.chofer || '____________________', sub: t.patente ? `Patente ${t.patente}` : (t.chofer ? '' : 'Patente __________') },
       { etiqueta: 'Estado', valor: t.estado === 'recibida' ? 'Recibida' : t.estado === 'anulada' ? 'Anulada' : 'En camino', sub: t.estado === 'recibida' ? `${fh(t.fechaRecepcion)} · ${t.usuarioRecepcion || ''}` : '' }
     ] }) + 8;
     const recibida = t.estado === 'recibida';
@@ -41203,18 +41234,104 @@ function obtenerCategoriaProducto(producto) {
       columnStyles: recibida ? { 0: { cellWidth: 22 }, 2: { halign: 'right', cellWidth: 26 }, 3: { halign: 'right', cellWidth: 26 }, 4: { halign: 'right', cellWidth: 26 } } : { 0: { cellWidth: 22 }, 2: { halign: 'right', cellWidth: 26 }, 3: { cellWidth: 20 } },
       margin: { left: 14, right: 14 }
     });
-    let yy = (docPdf.lastAutoTable?.finalY || y) + 10;
+    let yy = (docPdf.lastAutoTable?.finalY || y) + 6;
+    const totalUnidades = (t.items || []).reduce((a, it) => a + (Number(it.cantidad) || 0), 0);
+    docPdf.setFont('helvetica', 'bold'); docPdf.setFontSize(8.6); docPdf.setTextColor(55, 65, 81);
+    docPdf.text(`${(t.items || []).length} producto${(t.items || []).length === 1 ? '' : 's'} · ${formatearCantidad(totalUnidades)} en total · Preparó: ${t.usuario || '-'}`, 14, yy);
+    yy += 8;
     if (t.notas) { yy = dibujarCajaTextoPdf(docPdf, { y: yy, titulo: 'Notas', texto: t.notas }) + 10; }
-    if (yy > 250) { docPdf.addPage(); yy = 30; }
+    if (yy > 245) { docPdf.addPage(); yy = 30; }
     docPdf.setDrawColor(156, 163, 175); docPdf.setLineWidth(0.25);
-    docPdf.line(20, yy + 18, 90, yy + 18); docPdf.line(120, yy + 18, 190, yy + 18);
-    docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(8); docPdf.setTextColor(107, 114, 128);
-    docPdf.text('Firma de quien envía', 55, yy + 23, { align: 'center' }); docPdf.text('Firma de quien recibe', 155, yy + 23, { align: 'center' });
+    [['Entregó', 16], ['Chofer', 79], ['Recibió', 142]].forEach(([titulo, x]) => {
+      docPdf.line(x, yy + 18, x + 52, yy + 18);
+      docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(8); docPdf.setTextColor(107, 114, 128);
+      docPdf.text(`${titulo} · firma`, x + 26, yy + 23, { align: 'center' });
+      docPdf.line(x, yy + 34, x + 52, yy + 34);
+      docPdf.text('Aclaración y hora', x + 26, yy + 39, { align: 'center' });
+    });
     dibujarPiePaginasPdf(docPdf, `Remito interno N° ${t.numero}`);
     const nombreArchivo = `remito_interno_${String(t.numero || 0).padStart(6, '0')}.pdf`;
     if (soloArchivo) return new File([docPdf.output('blob')], nombreArchivo, { type: 'application/pdf' });
     guardarPdfConPreview(docPdf, nombreArchivo);
     return null;
+  };
+
+  // ---------- Pedidos de sucursal a la central ----------
+  const ESTADOS_PEDIDO_CENTRAL = { nuevo: 'Nuevo', recibido: 'Recibido', preparacion: 'En preparación', enviado: 'Enviado', entregado: 'Entregado', cancelado: 'Cancelado' };
+  const esCentralDePedido = (p) => Boolean(p) && (usuarioEligeSucursal || sucursalUsuarioId === p.centralId);
+  const grabarEstadoPedidoCentral = async (p, estado, extra = {}) => {
+    const ahora = new Date().toISOString();
+    const quien = usuarioActual?.nombre || usuarioActual?.username || '';
+    const historial = [...(Array.isArray(p.historial) ? p.historial : []), { estado, fecha: ahora, usuario: quien }];
+    await updateDoc(doc(db, 'pedidos_sucursal', p.id), { estado, [`fecha_${estado}`]: ahora, historial, ...extra });
+    setPedidoCentralVer((v) => (v && v.id === p.id ? { ...v, estado, historial, ...extra } : v));
+  };
+  const abrirNuevoPedidoCentral = () => {
+    setElegirTipoPedido(false);
+    const centralId = sucursalPrincipalId;
+    const pide = (sucursalUsuarioId && sucursalUsuarioId !== centralId ? sucursalUsuarioId : '')
+      || (sucursalStockVista && sucursalStockVista !== centralId ? sucursalStockVista : '')
+      || sucursalesConfig.lista.find((x) => x.id !== centralId && x.stockDe !== 'deposito')?.id || '';
+    setBusquedaTransferencia('');
+    setFormPedidoCentral({ sucursalId: pide, centralId, items: [], notas: '' });
+  };
+  const enviarPedidoCentral = async () => {
+    const f = formPedidoCentral;
+    if (!f) return;
+    if (!f.sucursalId || f.sucursalId === f.centralId) { await notificarSistema('Elegí qué sucursal hace el pedido.', { tipo: 'warning', titulo: 'Pedido a la central' }); return; }
+    const items = f.items.map((it) => ({ ...it, cantidad: Math.round((parseNumeroBasico(it.cantidad) || 0) * 1000) / 1000 })).filter((it) => it.cantidad > 0);
+    if (!items.length) { await notificarSistema('Cargá al menos un producto con cantidad.', { tipo: 'warning', titulo: 'Pedido a la central' }); return; }
+    let numero = 0;
+    await ejecutarConCarga('Enviando pedido…', async () => {
+      const n = (pedidosSucursal || []).reduce((m, x) => Math.max(m, Number(x.numero) || 0), 0) + 1;
+      const ahora = new Date().toISOString();
+      const quien = usuarioActual?.nombre || usuarioActual?.username || '';
+      await addDoc(collection(db, 'pedidos_sucursal'), { numero: n, fecha: ahora, sucursalId: f.sucursalId, centralId: f.centralId, items, notas: textoSeguroTrim(f.notas, ''), estado: 'nuevo', usuario: quien, historial: [{ estado: 'nuevo', fecha: ahora, usuario: quien }] });
+      setFormPedidoCentral(null);
+      numero = n;
+    });
+    if (numero) await notificarSistema(`Pedido N° ${numero} enviado a ${nombreSucursal(f.centralId)}. Vas a ver cuando lo reciban, lo preparen y lo envíen.`, { tipo: 'success', titulo: 'Pedido enviado' });
+  };
+  const abrirPedidoCentral = async (p) => {
+    setPedidoCentralVer(p);
+    // Al abrirlo alguien de la central, queda «Recibido» solo.
+    const yo = usuarioActual?.nombre || usuarioActual?.username || '';
+    if (p.estado === 'nuevo' && esCentralDePedido(p) && p.usuario !== yo) {
+      try { await grabarEstadoPedidoCentral(p, 'recibido'); } catch (err) { console.error('Pedido recibido', err); }
+    }
+  };
+  const prepararEnvioPedidoCentral = (p) => {
+    // Arma la transferencia con lo pedido; la central ajusta lo que manda de verdad.
+    setPedidoCentralVer(null);
+    setBusquedaTransferencia('');
+    setFormTransferencia({ origenId: p.centralId || sucursalPrincipalId, destinoId: p.sucursalId, items: (p.items || []).map((it) => ({ ...it, cantidad: String(it.cantidad ?? '') })), notas: `Pedido N° ${String(p.numero || 0).padStart(6, '0')}${p.notas ? ` · ${p.notas}` : ''}`, chofer: '', patente: '', pedidoId: p.id, pedidoNumero: p.numero || 0 });
+  };
+  const cancelarPedidoCentral = async (p) => {
+    if (!(await confirmarSistema(`El pedido N° ${p.numero} de ${nombreSucursal(p.sucursalId)} queda cancelado.`, { titulo: 'Cancelar pedido', textoAceptar: 'Cancelar pedido', textoCancelar: 'Volver', tipo: 'danger' }))) return;
+    await ejecutarConCarga('Cancelando…', () => grabarEstadoPedidoCentral(p, 'cancelado'));
+  };
+  const descargarPdfPedidoCentral = async (p) => {
+    const docPdf = crearPdfA4('portrait', { titulo: 'Pedido a la central' });
+    const fh = (v) => (v ? `${formatearFecha(v)} ${formatearHora(v)}` : '-');
+    dibujarEncabezadoDocumentoApp(docPdf, { tipo: 'Pedido a la central', numero: `N° ${String(p.numero || 0).padStart(6, '0')}`, lineasDoc: [`Fecha: ${fh(p.fecha)}`] });
+    const y = dibujarPanelDatosPdf(docPdf, { y: 38, columnas: [
+      { etiqueta: 'Pide', valor: nombreSucursal(p.sucursalId), sub: p.usuario || '' },
+      { etiqueta: 'Prepara', valor: nombreSucursal(p.centralId) },
+      { etiqueta: 'Estado', valor: ESTADOS_PEDIDO_CENTRAL[p.estado] || p.estado },
+      { etiqueta: 'Transferencia', valor: p.transferenciaNumero ? `N° ${String(p.transferenciaNumero).padStart(6, '0')}` : '-' }
+    ] }) + 8;
+    autoTable(docPdf, {
+      startY: y,
+      head: [['✓', 'Código', 'Producto', 'Pedido', 'Unidad']],
+      body: (p.items || []).map((it) => ['', it.codigo || '-', it.descripcion || '-', formatearCantidad(it.cantidad), it.unidad || 'unid']),
+      styles: { fontSize: 8.6, cellPadding: 2.2 },
+      columnStyles: { 0: { cellWidth: 9 }, 1: { cellWidth: 22 }, 3: { halign: 'right', cellWidth: 24 }, 4: { cellWidth: 20 } },
+      margin: { left: 14, right: 14 }
+    });
+    let yy = (docPdf.lastAutoTable?.finalY || y) + 10;
+    if (p.notas) yy = dibujarCajaTextoPdf(docPdf, { y: yy, titulo: 'Notas', texto: p.notas }) + 10;
+    dibujarPiePaginasPdf(docPdf, `Pedido a la central N° ${p.numero}`);
+    guardarPdfConPreview(docPdf, `pedido_central_${String(p.numero || 0).padStart(6, '0')}.pdf`);
   };
 
   const opcionesNavegacion = [
@@ -41233,6 +41350,7 @@ function obtenerCategoriaProducto(producto) {
     { visible: puedeVerModMasiva, vista: 'mod_masiva', etiqueta: 'Modificación masiva', Icono: Edit2, color: 'fuchsia' },
     { visible: puedeVerInventario, vista: 'promociones', etiqueta: 'Promociones', Icono: Tag, color: 'rose' },
     { visible: modoSucursales && (puedeVerInventario || Boolean(sucursalUsuarioId)), vista: 'transferencias', etiqueta: 'Transferencias', Icono: Truck, color: 'sky' },
+    { visible: modoSucursales && (puedeVerInventario || puedeVerCompras || Boolean(sucursalUsuarioId)), vista: 'pedidos_central', etiqueta: 'Pedidos a la central', Icono: ClipboardList, color: 'orange', contador: (pedidosSucursal || []).filter((p) => p.estado === 'nuevo' && esCentralDePedido(p) && p.usuario !== (usuarioActual?.nombre || usuarioActual?.username || '')).length },
     { visible: modoSucursales && puedeVerInventario, vista: 'stock_sucursales', etiqueta: 'Stock por sucursal', Icono: MapPin, color: 'sky' },
     { visible: puedeVerVariacionPrecios, vista: 'variacion_precios', etiqueta: 'Variación de precio', Icono: History, color: 'amber' },
     { visible: puedeVerComparativa, vista: 'comparativa_paralela', etiqueta: 'Logística', Icono: Truck, color: 'violet' },
@@ -41246,7 +41364,7 @@ function obtenerCategoriaProducto(producto) {
   const obtenerRutaSidebar = (vistaRuta) => opcionesNavegacionVisibles.find((opcion) => opcion.vista === vistaRuta);
   const gruposSidebar = [
     { id: 'ventas', etiqueta: 'Ventas', Icono: ShoppingCart, rutas: ['ventas', 'vendedores', 'caja', 'clientes', 'presupuestos'] },
-    { id: 'inventario', etiqueta: 'Inventario', Icono: Package, rutas: ['inventario', 'stock_bajo', 'promociones', 'stock_sucursales', 'transferencias', 'compras', 'variacion_precios', 'mod_masiva'] }
+    { id: 'inventario', etiqueta: 'Inventario', Icono: Package, rutas: ['inventario', 'stock_bajo', 'promociones', 'stock_sucursales', 'transferencias', 'compras', 'pedidos_central', 'variacion_precios', 'mod_masiva'] }
   ].map((grupo) => ({ ...grupo, hijos: grupo.rutas.map(obtenerRutaSidebar).filter(Boolean) })).filter((grupo) => grupo.hijos.length > 0);
   const entradasSidebarGestion = ['notificaciones', 'clientes_directorio', 'proveedores', 'flyer', 'comparativa_paralela', 'rastreo', 'buscador_avanzado'].map(obtenerRutaSidebar).filter(Boolean);
   const entradasSidebarSistema = ['reportes', 'ajustes', 'ayuda'].map(obtenerRutaSidebar).filter(Boolean);
@@ -42245,7 +42363,7 @@ function obtenerCategoriaProducto(producto) {
                   const b = e.currentTarget.getBoundingClientRect();
                   setGrupoFlotanteMenu({ id: grupo.id, lugar: { left: b.right + 8, top: b.top, maxHeight: window.innerHeight - b.top - 16 } });
                 }} className={`sf-sidebar-group-trigger ${activoEnGrupo && !abierto ? 'sf-nav-active' : ''} ${activoEnGrupo ? 'sf-sidebar-group-active' : ''}`}><IconoGrupo size={17} strokeWidth={2.1} /><span>{grupo.etiqueta}</span><ChevronDown size={15} className={`ml-auto transition-transform duration-200 ${abierto ? 'rotate-0' : '-rotate-90'}`} /></button>
-                {abierto && <div className="sf-sidebar-children">{grupo.hijos.map(({ vista: vistaOpcion, etiqueta }) => <button key={`side-${vistaOpcion}`} type="button" onClick={() => setVista(vistaOpcion)} className={`sf-sidebar-child ${vista === vistaOpcion ? 'sf-sidebar-child-active' : ''}`}>{etiqueta}</button>)}</div>}
+                {abierto && <div className="sf-sidebar-children">{grupo.hijos.map(({ vista: vistaOpcion, etiqueta, contador }) => <button key={`side-${vistaOpcion}`} type="button" onClick={() => setVista(vistaOpcion)} className={`sf-sidebar-child ${vista === vistaOpcion ? 'sf-sidebar-child-active' : ''}`}>{etiqueta}{contador > 0 && <span className="sf-side-cont" aria-label={`${contador} nuevos`}>{contador}</span>}</button>)}</div>}
                 {menuLateralCompacto && grupoFlotanteMenu?.id === grupo.id && <ListaMenuSF lugar={grupoFlotanteMenu.lugar} etiqueta={grupo.etiqueta} onCerrar={() => setGrupoFlotanteMenu(null)}>{grupo.hijos.map(({ vista: vistaOpcion, etiqueta, Icono }) => <button key={`flot-${vistaOpcion}`} type="button" role="menuitem" className={vista === vistaOpcion ? 'is-actual' : ''} onClick={() => setVista(vistaOpcion)}><Icono size={16} /> {etiqueta}</button>)}</ListaMenuSF>}
               </div>;
             })}
@@ -44122,7 +44240,7 @@ function obtenerCategoriaProducto(producto) {
                 <button type="button" onClick={abrirModalCompraDirecta} className="sf-bud-new is-ancho">
                   <Plus size={16} /> Cargar compra
                 </button>
-                <button type="button" onClick={abrirModalNuevaCompra} className="sf-bud-btn is-ancho">
+                <button type="button" onClick={modoSucursales ? () => setElegirTipoPedido(true) : abrirModalNuevaCompra} className="sf-bud-btn is-ancho">
                   <FileSpreadsheet size={16} /> Nuevo pedido
                 </button>
               </div>
@@ -45175,6 +45293,55 @@ function obtenerCategoriaProducto(producto) {
                           </td>
                         </tr>
                       ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </section>
+          );
+        })()}
+
+        {modoSucursales && vista === 'pedidos_central' && (() => {
+          const yo = usuarioActual?.nombre || usuarioActual?.username || '';
+          const mia = usuarioEligeSucursal ? null : (sucursalUsuarioId || sucursalPrincipalId);
+          const abiertos = ['nuevo', 'recibido', 'preparacion', 'enviado'];
+          const lista = (pedidosSucursal || []).filter((p) => (filtroPedidosCentral === 'todos' || (filtroPedidosCentral === 'abiertos' ? abiertos.includes(p.estado) : p.estado === filtroPedidosCentral))
+            && (!sucursalVista || sucursalVista === sucursalPrincipalId || p.sucursalId === sucursalVista)
+            && (!mia || p.sucursalId === mia || p.centralId === mia));
+          const nuevos = (pedidosSucursal || []).filter((p) => p.estado === 'nuevo' && esCentralDePedido(p) && p.usuario !== yo).length;
+          const puedePedir = usuarioEligeSucursal || (sucursalUsuarioId && sucursalUsuarioId !== sucursalPrincipalId);
+          return (
+            <section className="sf-module-page sf-trk sf-bud h-full min-h-0 flex flex-col gap-4 overflow-hidden animate-in fade-in duration-300 print:hidden">
+              <div className="sf-trk-bar sf-screen-header shrink-0">
+                <div className="sf-trk-title"><span className="sf-trk-ico"><ClipboardList size={16} /></span><h2>Pedidos a la central</h2><small className="sf-vnd-sub">Lo que piden las sucursales{nuevos ? ` · ${nuevos} sin leer` : ''}</small></div>
+                <div className="sf-bud-tools">
+                  <div className="sf-suc-seg" role="group" aria-label="Estado">
+                    {[['abiertos', 'En curso'], ['nuevo', 'Nuevos'], ['preparacion', 'En preparación'], ['enviado', 'Enviados'], ['entregado', 'Entregados'], ['todos', 'Todos']].map(([k, t]) => <button key={k} type="button" className={filtroPedidosCentral === k ? 'is-on' : ''} aria-pressed={filtroPedidosCentral === k} onClick={() => setFiltroPedidosCentral(k)}>{t}</button>)}
+                  </div>
+                  {puedePedir && <button type="button" className="sf-bud-new" onClick={abrirNuevoPedidoCentral}><Plus size={15} /> Nuevo pedido</button>}
+                </div>
+              </div>
+              <div className="sf-suc-panel flex-1 min-h-0">
+                {lista.length === 0 ? (
+                  <div className="sf-suc-vacio-grande"><ClipboardList size={28} /><b>No hay pedidos</b><span>Cada sucursal le pide mercadería a la central con «Nuevo pedido». La central lo prepara y lo manda con una transferencia.</span></div>
+                ) : (
+                  <table className="sf-suc-lista">
+                    <thead><tr><th>N°</th><th>Fecha</th><th>Pide</th><th>Productos</th><th>Estado</th><th>Transferencia</th><th aria-label="Acciones" /></tr></thead>
+                    <tbody>
+                      {lista.map((p) => {
+                        const sinLeer = p.estado === 'nuevo' && esCentralDePedido(p) && p.usuario !== yo;
+                        return (
+                          <tr key={p.id} className={sinLeer ? 'is-sin-leer' : ''}>
+                            <td className="sf-num">{String(p.numero || 0).padStart(6, '0')}</td>
+                            <td>{formatearFecha(p.fecha)} <small>{formatearHora(p.fecha)}</small></td>
+                            <td>{nombreSucursal(p.sucursalId)}<small className="sf-trf-cod">{p.usuario || ''}</small></td>
+                            <td className="sf-suc-items">{(p.items || []).length} · <span>{(p.items || []).slice(0, 2).map((it) => it.descripcion).join(', ')}{(p.items || []).length > 2 ? '…' : ''}</span></td>
+                            <td><span className={`sf-suc-tag is-ped-${p.estado}`}>{ESTADOS_PEDIDO_CENTRAL[p.estado] || p.estado}</span></td>
+                            <td>{p.transferenciaNumero ? `N° ${String(p.transferenciaNumero).padStart(6, '0')}` : '—'}</td>
+                            <td className="sf-r sf-suc-acc"><button type="button" className={sinLeer ? 'sf-bud-new' : 'sf-bud-btn'} onClick={() => abrirPedidoCentral(p)}>{sinLeer ? 'Abrir' : 'Ver'}</button></td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 )}
@@ -52193,7 +52360,7 @@ function obtenerCategoriaProducto(producto) {
         const resultados = q.length >= 2 ? (productosBase || []).filter((p) => normalizarTextoBusqueda(`${p.descripcion || ''} ${p.codigo || ''} ${p.codigoBarras || ''} ${p.marca || ''}`).includes(q)).slice(0, 8) : [];
         const origenFijo = !usuarioEligeSucursal;
         return (
-          <Modal titulo="Nueva transferencia" customWidth="max-w-4xl" altoFijo={ALTO_VENTANA.grande} onClose={() => setFormTransferencia(null)}>
+          <Modal titulo={f.pedidoId ? `Enviar pedido N° ${String(f.pedidoNumero || 0).padStart(6, '0')}` : 'Nueva transferencia'} customWidth="max-w-4xl" altoFijo={ALTO_VENTANA.grande} onClose={() => setFormTransferencia(null)}>
             <div className="sf-trf">
               <div className="sf-trf-cab">
                 <label className="sf-vnd-field"><span>Sale de</span>
@@ -52246,9 +52413,155 @@ function obtenerCategoriaProducto(producto) {
                   </table>
                 )}
               </div>
-              <label className="sf-vnd-field"><span>Notas</span><input type="text" value={f.notas} onChange={(e) => set({ notas: e.target.value })} placeholder="Ej.: llevar en conservadora, chofer Juan" /></label>
+              <div className="sf-trf-chofer">
+                <label className="sf-vnd-field"><span>Chofer</span><input type="text" value={f.chofer || ''} onChange={(e) => set({ chofer: e.target.value })} placeholder="Quién lo lleva" /></label>
+                <label className="sf-vnd-field"><span>Patente</span><input type="text" value={f.patente || ''} onChange={(e) => set({ patente: e.target.value.toUpperCase() })} placeholder="AB 123 CD" /></label>
+                <label className="sf-vnd-field"><span>Notas</span><input type="text" value={f.notas} onChange={(e) => set({ notas: e.target.value })} placeholder="Ej.: llevar en conservadora" /></label>
+              </div>
               <PieVentanaSF onCancelar={() => setFormTransferencia(null)}>
                 <button type="button" className="sf-bud-new" onClick={enviarTransferencia} disabled={!f.items.length}>Enviar transferencia</button>
+              </PieVentanaSF>
+            </div>
+          </Modal>
+        );
+      })()}
+
+      {modoSucursales && elegirTipoPedido && (
+        <Modal titulo="Nuevo pedido" customWidth="max-w-lg" onClose={() => setElegirTipoPedido(false)}>
+          <div className="sf-ped-tipo">
+            <p>¿A quién le hacés el pedido?</p>
+            <button type="button" className="sf-ped-tipo-op" onClick={() => { setElegirTipoPedido(false); abrirModalNuevaCompra(); }}>
+              <Building2 size={20} /><span><b>A un proveedor</b><small>El pedido de siempre: se manda al proveedor y se recibe como compra.</small></span><ChevronRight size={16} />
+            </button>
+            <button type="button" className="sf-ped-tipo-op" onClick={() => { abrirNuevoPedidoCentral(); }}>
+              <Store size={20} /><span><b>A la central</b><small>La sucursal le pide mercadería a {nombreSucursal(sucursalPrincipalId)}. Lo ves recibido, en preparación y enviado.</small></span><ChevronRight size={16} />
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {modoSucursales && formPedidoCentral && (() => {
+        const f = formPedidoCentral;
+        const set = (cambios) => setFormPedidoCentral((prev) => ({ ...prev, ...cambios }));
+        const unidadCorta = (u) => ({ kg: 'kg', mts: 'm', m: 'm', lts: 'l', cm: 'cm' })[u] || 'u.';
+        const q = normalizarTextoBusqueda(busquedaTransferencia || '');
+        const resultados = q.length >= 2 ? (productosBase || []).filter((p) => normalizarTextoBusqueda(`${p.descripcion || ''} ${p.codigo || ''} ${p.codigoBarras || ''} ${p.marca || ''}`).includes(q)).slice(0, 8) : [];
+        const agregar = (p) => { if (!f.items.some((it) => it.productoId === p.id)) set({ items: [...f.items, { productoId: p.id, codigo: textoSeguroTrim(p.codigo, ''), descripcion: textoSeguroTrim(p.descripcion, ''), unidad: textoSeguroTrim(p.unidad, 'unid'), cantidad: '' }] }); setBusquedaTransferencia(''); };
+        const sucursalFija = !usuarioEligeSucursal;
+        return (
+          <Modal titulo="Pedido a la central" customWidth="max-w-4xl" altoFijo={ALTO_VENTANA.grande} onClose={() => setFormPedidoCentral(null)}>
+            <div className="sf-trf">
+              <div className="sf-trf-cab">
+                <label className="sf-vnd-field"><span>Pide</span>
+                  <SelectSF value={f.sucursalId} disabled={sucursalFija} onChange={(e) => set({ sucursalId: e.target.value })}>
+                    {sucursalesConfig.lista.filter((x) => x.id !== f.centralId && x.stockDe !== 'deposito').map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+                  </SelectSF>
+                </label>
+                <ArrowRight size={18} className="sf-trf-flecha" aria-hidden="true" />
+                <label className="sf-vnd-field"><span>Lo prepara</span>
+                  <SelectSF value={f.centralId} disabled>
+                    <option value={f.centralId}>{nombreSucursal(f.centralId)}</option>
+                  </SelectSF>
+                </label>
+              </div>
+              <div className="sf-trf-buscar">
+                <div className="sf-trk-search">
+                  <Search size={15} />
+                  <input type="text" autoFocus value={busquedaTransferencia} onChange={(e) => setBusquedaTransferencia(e.target.value)} placeholder="Buscar producto por nombre, código o código de barras" onKeyDown={(e) => { if (e.key === 'Enter' && resultados[0]) { e.preventDefault(); agregar(resultados[0]); } }} />
+                </div>
+                {resultados.length > 0 && (
+                  <div className="sf-trf-resultados" role="listbox">
+                    {resultados.map((p) => (
+                      <button key={p.id} type="button" role="option" aria-selected="false" onClick={() => agregar(p)}>
+                        <span><b>{p.descripcion}</b><small>{p.codigo}</small></span>
+                        <em>{formatearCantidad(stockEnSucursal(p, f.sucursalId, sucursalPrincipalId))} {unidadCorta(p.unidad)} en {nombreSucursal(f.sucursalId)}</em>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="sf-trf-items">
+                {f.items.length === 0 ? <p className="sf-suc-vacio">Buscá los productos que necesitás.</p> : (
+                  <table>
+                    <thead><tr><th>Código</th><th>Producto</th><th className="sf-r">Hay en la sucursal</th><th className="sf-r">Pido</th><th aria-label="Quitar" /></tr></thead>
+                    <tbody>
+                      {f.items.map((it, i) => (
+                        <tr key={it.productoId}>
+                          <td className="sf-num">{it.codigo}</td>
+                          <td>{it.descripcion}</td>
+                          <td className="sf-r">{formatearCantidad(stockEnSucursal(productosStockBase.get(it.productoId), f.sucursalId, sucursalPrincipalId))} {unidadCorta(it.unidad)}</td>
+                          <td className="sf-r"><span className="sf-trf-cant"><input aria-label={`Cantidad de ${it.descripcion}`} inputMode="decimal" value={it.cantidad} placeholder="0" onChange={(e) => set({ items: f.items.map((x, j) => (j === i ? { ...x, cantidad: e.target.value.replace(/[^\d.,]/g, '') } : x)) })} /><em>{unidadCorta(it.unidad)}</em></span></td>
+                          <td className="sf-r"><button type="button" className="sf-w-link" onClick={() => set({ items: f.items.filter((_, j) => j !== i) })}>Quitar</button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+              <label className="sf-vnd-field"><span>Notas para la central</span><input type="text" value={f.notas} onChange={(e) => set({ notas: e.target.value })} placeholder="Ej.: lo necesitamos para el sábado" /></label>
+              <PieVentanaSF onCancelar={() => setFormPedidoCentral(null)}>
+                <button type="button" className="sf-bud-new" onClick={enviarPedidoCentral} disabled={!f.items.length}>Enviar pedido</button>
+              </PieVentanaSF>
+            </div>
+          </Modal>
+        );
+      })()}
+
+      {modoSucursales && pedidoCentralVer && (() => {
+        const p = (pedidosSucursal || []).find((x) => x.id === pedidoCentralVer.id) || pedidoCentralVer;
+        const central = esCentralDePedido(p);
+        const unidadCorta = (u) => ({ kg: 'kg', mts: 'm', m: 'm', lts: 'l', cm: 'cm' })[u] || 'u.';
+        const pasos = ['nuevo', 'recibido', 'preparacion', 'enviado', 'entregado'];
+        const iPaso = pasos.indexOf(p.estado);
+        const cuando = (k) => (p.historial || []).filter((h) => h.estado === k).slice(-1)[0];
+        const trf = p.transferenciaId ? (transferencias || []).find((t) => t.id === p.transferenciaId) : null;
+        const puedeCancelar = ['nuevo', 'recibido', 'preparacion'].includes(p.estado) && (central || p.sucursalId === sucursalUsuarioId);
+        return (
+          <Modal titulo={`Pedido N° ${String(p.numero || 0).padStart(6, '0')} · ${nombreSucursal(p.sucursalId)}`} customWidth="max-w-3xl" altoFijo={ALTO_VENTANA.media} onClose={() => setPedidoCentralVer(null)}>
+            <div className="sf-trf">
+              {p.estado === 'cancelado' ? (
+                <p className="sf-trf-info">Este pedido está <b>cancelado</b>{cuando('cancelado') ? ` desde el ${formatearFecha(cuando('cancelado').fecha)} ${formatearHora(cuando('cancelado').fecha)} (${cuando('cancelado').usuario || '-'})` : ''}.</p>
+              ) : (
+                <ol className="sf-ped-pasos" aria-label="Estado del pedido">
+                  {pasos.map((k, i) => {
+                    const h = cuando(k);
+                    return (
+                      <li key={k} className={`${i < iPaso ? 'is-hecho' : ''} ${i === iPaso ? 'is-actual' : ''}`}>
+                        <span className="sf-ped-punto">{i < iPaso || (i === iPaso && k === 'entregado') ? <Check size={12} /> : i + 1}</span>
+                        <b>{ESTADOS_PEDIDO_CENTRAL[k]}</b>
+                        <small>{h ? `${formatearFecha(h.fecha)} ${formatearHora(h.fecha)}` : ''}</small>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+              <p className="sf-trf-info">Lo pidió <b>{p.usuario || '-'}</b> desde <b>{nombreSucursal(p.sucursalId)}</b> a <b>{nombreSucursal(p.centralId)}</b>.{p.notas ? <> Nota: «{p.notas}».</> : null}{trf ? <> Sale con la transferencia <b>N° {String(trf.numero || 0).padStart(6, '0')}</b>{trf.chofer ? ` · chofer ${trf.chofer}` : ''}.</> : null}</p>
+              <div className="sf-trf-items">
+                <table>
+                  <thead><tr><th>Código</th><th>Producto</th><th className="sf-r">Pedido</th>{trf && <th className="sf-r">Enviado</th>}{trf && trf.estado === 'recibida' && <th className="sf-r">Llegó</th>}</tr></thead>
+                  <tbody>
+                    {(p.items || []).map((it) => {
+                      const enviado = trf ? (trf.items || []).find((x) => x.productoId === it.productoId) : null;
+                      return (
+                        <tr key={it.productoId}>
+                          <td className="sf-num">{it.codigo}</td>
+                          <td>{it.descripcion}</td>
+                          <td className="sf-r">{formatearCantidad(it.cantidad)} {unidadCorta(it.unidad)}</td>
+                          {trf && <td className={`sf-r ${enviado && Number(enviado.cantidad) < Number(it.cantidad) ? 'is-falta' : ''}`}>{enviado ? `${formatearCantidad(enviado.cantidad)} ${unidadCorta(it.unidad)}` : '—'}</td>}
+                          {trf && trf.estado === 'recibida' && <td className="sf-r">{enviado ? `${formatearCantidad(enviado.recibido)} ${unidadCorta(it.unidad)}` : '—'}</td>}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <PieVentanaSF onCancelar={() => setPedidoCentralVer(null)} textoCancelar="Cerrar">
+                {puedeCancelar && <button type="button" className="sf-bud-btn is-peligro" onClick={() => cancelarPedidoCentral(p)}>Cancelar pedido</button>}
+                <button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfPedidoCentral(p))}><FileText size={13} /> Imprimir</button>
+                {trf && <button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Generando remito…', () => descargarPdfTransferencia(trf))}><Truck size={13} /> Remito</button>}
+                {central && p.estado === 'recibido' && <button type="button" className="sf-bud-new" onClick={() => ejecutarConCarga('Guardando…', () => grabarEstadoPedidoCentral(p, 'preparacion'))}>Empezar a preparar</button>}
+                {central && p.estado === 'preparacion' && <button type="button" className="sf-bud-new" onClick={() => prepararEnvioPedidoCentral(p)}><Truck size={13} /> Enviar con transferencia</button>}
+                {!central && trf && trf.estado === 'enviada' && trf.destinoId === sucursalUsuarioId && <button type="button" className="sf-bud-new" onClick={() => { setPedidoCentralVer(null); setTransferenciaRecibir({ ...trf, items: (trf.items || []).map((it) => ({ ...it, recibido: String(it.cantidad ?? '') })) }); }}>Recibir mercadería</button>}
               </PieVentanaSF>
             </div>
           </Modal>

@@ -6976,3 +6976,36 @@ html body .sf-app-shell:not(#_z) .sf-promo > .sf-w-pie { position: sticky; botto
 html body .sf-app-shell:not(#_z) .sf-suc-lista td.sf-suc-acc .sf-bud-btn { padding: 0 8px; }
 html body .sf-app-shell:not(#_z) .sf-suc-lista td.sf-suc-items { max-width: 220px; }
 html body .sf-app-shell:not(#_z) .sf-suc-lista td:first-child { white-space: normal; }
+
+/* ---------- Pedidos de sucursal a la central / remito con chofer ---------- */
+html body .sf-app-shell:not(#_z) .sf-side-cont { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: auto; padding: 0 5px; border-radius: 9px; background: var(--sfw-accent, #0067c0); color: #fff; font-size: 11px; font-weight: 600; line-height: 1; }
+html body .sf-app-shell:not(#_z) .sf-sidebar .sf-sidebar-child:has(.sf-side-cont) { display: flex !important; align-items: center; gap: 6px; }
+html body .sf-app-shell:not(#_z) .sf-trf-chofer { display: grid; grid-template-columns: 1fr 150px 1.4fr; gap: 12px; }
+@media (max-width: 760px) { html body .sf-app-shell:not(#_z) .sf-trf-chofer { grid-template-columns: 1fr 1fr; } html body .sf-app-shell:not(#_z) .sf-trf-chofer > :last-child { grid-column: 1 / -1; } }
+html body .sf-app-shell:not(#_z) .sf-suc-tag.is-ped-nuevo { background: #e5f1fb; color: #0b5394; font-weight: 600; }
+html body .sf-app-shell:not(#_z) .sf-suc-tag.is-ped-recibido { background: #eef2ff; color: #3730a3; }
+html body .sf-app-shell:not(#_z) .sf-suc-tag.is-ped-preparacion { background: #fff4ce; color: #7a5600; }
+html body .sf-app-shell:not(#_z) .sf-suc-tag.is-ped-enviado { background: #e0f2fe; color: #075985; }
+html body .sf-app-shell:not(#_z) .sf-suc-tag.is-ped-entregado { background: #dff6dd; color: #0f5a0f; }
+html body .sf-app-shell:not(#_z) .sf-suc-tag.is-ped-cancelado { background: #f3f4f6; color: #6b7280; text-decoration: line-through; }
+html body .sf-app-shell:not(#_z) .sf-suc-lista tr.is-sin-leer td { font-weight: 600; }
+html body .sf-app-shell:not(#_z) .sf-suc-lista tr.is-sin-leer td:first-child { box-shadow: inset 3px 0 0 var(--sfw-accent, #0067c0); }
+html body .sf-app-shell:not(#_z) .sf-ped-tipo { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 8px; }
+html body .sf-app-shell:not(#_z) .sf-ped-tipo > p { margin: 0 0 2px; font-size: 14px; color: var(--sfw-text-2, #4b5563); }
+html body .sf-app-shell:not(#_z) .sf-ped-tipo-op { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border: 1px solid var(--sfw-border, #e5e7eb); border-radius: 6px; background: #fff; text-align: left; color: #1f2937; cursor: pointer; }
+html body .sf-app-shell:not(#_z) .sf-ped-tipo-op:hover { background: #f5f5f5; border-color: #d1d5db; }
+html body .sf-app-shell:not(#_z) .sf-ped-tipo-op > svg:first-child { color: var(--sfw-accent, #0067c0); flex: none; }
+html body .sf-app-shell:not(#_z) .sf-ped-tipo-op > span { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+html body .sf-app-shell:not(#_z) .sf-ped-tipo-op b { font-size: 14px; font-weight: 600; }
+html body .sf-app-shell:not(#_z) .sf-ped-tipo-op small { font-size: 12px; color: #6b7280; }
+html body .sf-app-shell:not(#_z) .sf-ped-pasos { display: grid; grid-template-columns: repeat(5, 1fr); margin: 0 0 4px; padding: 0; list-style: none; }
+html body .sf-app-shell:not(#_z) .sf-ped-pasos li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; }
+html body .sf-app-shell:not(#_z) .sf-ped-pasos li::before { content: ''; position: absolute; top: 11px; left: calc(-50% + 14px); right: calc(50% + 14px); height: 2px; background: #e5e7eb; }
+html body .sf-app-shell:not(#_z) .sf-ped-pasos li:first-child::before { display: none; }
+html body .sf-app-shell:not(#_z) .sf-ped-pasos li:is(.is-hecho, .is-actual)::before { background: var(--sfw-accent, #0067c0); }
+html body .sf-app-shell:not(#_z) .sf-ped-punto { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #d1d5db; background: #fff; color: #6b7280; font-size: 11px; font-weight: 600; }
+html body .sf-app-shell:not(#_z) .sf-ped-pasos li.is-hecho .sf-ped-punto { background: var(--sfw-accent, #0067c0); border-color: var(--sfw-accent, #0067c0); color: #fff; }
+html body .sf-app-shell:not(#_z) .sf-ped-pasos li.is-actual .sf-ped-punto { border-color: var(--sfw-accent, #0067c0); color: var(--sfw-accent, #0067c0); }
+html body .sf-app-shell:not(#_z) .sf-ped-pasos b { font-size: 12px; font-weight: 600; color: #374151; }
+html body .sf-app-shell:not(#_z) .sf-ped-pasos li:not(.is-hecho):not(.is-actual) b { color: #9ca3af; font-weight: 400; }
+html body .sf-app-shell:not(#_z) .sf-ped-pasos small { font-size: 11px; color: #6b7280; min-height: 14px; }
