@@ -12860,6 +12860,7 @@ function AppInterna() {
   const [cajasSucursal, setCajasSucursal] = useState({});
   const [historialCajaBase, setHistorialCaja] = useState([]);
   const [fechaCajasAnteriores, setFechaCajasAnteriores] = useState('');
+  const [filtroSucursalCajas, setFiltroSucursalCajas] = useState('');
   const [movimientosBase, setMovimientos] = useState([]);
   const [clientes, setClientes] = useState([]); 
   const [presupuestos, setPresupuestos] = useState([]); 
@@ -51370,41 +51371,56 @@ function obtenerCategoriaProducto(producto) {
 
       {modalActivo === 'cajas_anteriores' && (() => {
         const diaDe = (v) => (v ? fechaISOLocal(new Date(v)) : '');
-        const cierres = (historialCaja || []).filter((c) => !fechaCajasAnteriores || diaDe(c.cierreFecha || c.fechaCierre) === fechaCajasAnteriores || diaDe(c.aperturaFecha) === fechaCajasAnteriores);
+        const hora24 = (v) => { const f = new Date(v); return Number.isNaN(f.getTime()) ? '' : f.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false }); };
+        const elegirSucursal = cajaTodasSucursales;
+        const sucFiltro = elegirSucursal ? filtroSucursalCajas : '';
+        const cierres = (historialCaja || []).filter((c) => (!fechaCajasAnteriores || diaDe(c.cierreFecha || c.fechaCierre) === fechaCajasAnteriores || diaDe(c.aperturaFecha) === fechaCajasAnteriores)
+          && (!sucFiltro || (c.sucursalId || sucursalPrincipalId) === sucFiltro));
         const visibles = fechaCajasAnteriores ? cierres : cierres.slice(0, 30);
         const cajaAbierta = !cajaTodasSucursales && !sucursalOperacionEsDeposito && cajaSegura.estado === 'abierta' && caja.fechaApertura;
+        const verSucursal = elegirSucursal && !sucFiltro;
         return (
-          <Modal titulo="Cajas anteriores" customWidth="max-w-4xl" altoFijo={ALTO_VENTANA.media} onClose={() => setModalActivo(null)}>
+          <Modal titulo="Cajas anteriores" customWidth="max-w-5xl" altoFijo={ALTO_VENTANA.media} onClose={() => setModalActivo(null)}>
             <div className="sf-cajant">
               <div className="sf-cajant-barra">
                 <label className="sf-vnd-field"><span>Día</span><input type="date" value={fechaCajasAnteriores} max={fechaISOLocal(new Date())} onChange={(e) => setFechaCajasAnteriores(e.target.value)} /></label>
+                {elegirSucursal && (
+                  <label className="sf-vnd-field sf-cajant-suc"><span>Sucursal</span>
+                    <SelectSF value={filtroSucursalCajas} onChange={(e) => setFiltroSucursalCajas(e.target.value)}>
+                      <option value="">Todas</option>
+                      {sucursalesConfig.lista.filter((x) => x.tipo !== 'deposito').map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+                    </SelectSF>
+                  </label>
+                )}
                 {fechaCajasAnteriores && <button type="button" className="sf-w-link" onClick={() => setFechaCajasAnteriores('')}>Ver las últimas</button>}
-                {fechaCajasAnteriores && <button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfCajaCompleta({ inicio: `${fechaCajasAnteriores}T00:00:00`, fin: `${fechaCajasAnteriores}T23:59:59.999`, titulo: 'Caja del día' }))}><Download size={13} /> PDF del día completo</button>}
+                {fechaCajasAnteriores && <button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfCajaCompleta({ inicio: `${fechaCajasAnteriores}T00:00:00`, fin: `${fechaCajasAnteriores}T23:59:59.999`, titulo: 'Caja del día', sucursalId: sucFiltro || null }))}><Download size={13} /> PDF del día completo</button>}
               </div>
               {cajaAbierta && !fechaCajasAnteriores && (
                 <div className="sf-cajant-hoy">
-                  <div><b>Caja abierta</b><span>Desde {formatearFecha(caja.fechaApertura)} {formatearHora(caja.fechaApertura)} · Efectivo esperado {formatearDinero(saldoActual)}</span></div>
+                  <div><b>Caja abierta</b><span>Desde {formatearFecha(caja.fechaApertura)} {hora24(caja.fechaApertura)} · Efectivo esperado {formatearDinero(saldoActual)}</span></div>
                   <button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfCajaCompleta({ inicio: caja.fechaApertura, parcial: true }))}><Download size={13} /> PDF parcial</button>
                 </div>
               )}
               <div className="sf-cajant-lista">
                 {visibles.length === 0 ? (
-                  <div className="sf-cajant-vacio">{fechaCajasAnteriores ? 'No hay cierres de caja ese día.' : 'Todavía no hay cierres de caja guardados.'}</div>
+                  <div className="sf-cajant-vacio">{fechaCajasAnteriores || sucFiltro ? 'No hay cierres de caja con ese filtro.' : 'Todavía no hay cierres de caja guardados.'}</div>
                 ) : (
                   <table>
-                    <thead><tr>{cajaTodasSucursales && <th>Sucursal</th>}<th>Apertura</th><th>Cierre</th><th className="sf-r">Esperado</th><th className="sf-r">Contado</th><th className="sf-r">Diferencia</th><th>Cerró</th><th></th></tr></thead>
+                    <thead><tr><th>Día</th>{verSucursal && <th>Sucursal</th>}<th>Horario</th><th className="sf-r">Esperado</th><th className="sf-r">Contado</th><th className="sf-r">Diferencia</th><th>Cerró</th><th aria-label="PDF" /></tr></thead>
                     <tbody>
                       {visibles.map((c) => {
                         const dif = Number(c.diferencia || 0);
+                        const ap = c.aperturaFecha; const ci = c.cierreFecha || c.fechaCierre;
+                        const otroDia = ap && ci && diaDe(ap) !== diaDe(ci);
                         return (
                           <tr key={c.id}>
-                            {cajaTodasSucursales && <td>{nombreSucursal(c.sucursalId)}</td>}
-                            <td>{c.aperturaFecha ? `${formatearFecha(c.aperturaFecha)} ${formatearHora(c.aperturaFecha)}` : '-'}</td>
-                            <td>{(c.cierreFecha || c.fechaCierre) ? `${formatearFecha(c.cierreFecha || c.fechaCierre)} ${formatearHora(c.cierreFecha || c.fechaCierre)}` : '-'}</td>
+                            <td>{ap ? formatearFecha(ap) : (ci ? formatearFecha(ci) : '-')}</td>
+                            {verSucursal && <td className="sf-cajant-corto" title={nombreSucursal(c.sucursalId)}>{nombreSucursal(c.sucursalId)}</td>}
+                            <td className="sf-cajant-hora">{ap ? hora24(ap) : '-'} a {ci ? `${otroDia ? `${formatearFecha(ci).slice(0, 5)} ` : ''}${hora24(ci)}` : '-'}</td>
                             <td className="sf-r">{formatearDinero(c.efectivoEsperado || 0)}</td>
                             <td className="sf-r">{formatearDinero(c.efectivoCierre || 0)}</td>
                             <td className={`sf-r ${Math.abs(dif) < 0.01 ? '' : (dif < 0 ? 'is-neg' : 'is-pos')}`}>{formatearDinero(dif)}</td>
-                            <td>{c.usuarioCierre || '-'}</td>
+                            <td className="sf-cajant-corto" title={c.usuarioCierre || ''}>{c.usuarioCierre || '-'}</td>
                             <td className="sf-r"><button type="button" className="sf-bud-btn" onClick={() => ejecutarConCarga('Generando PDF…', () => descargarPdfHistorialCaja(c))}><Download size={13} /> PDF</button></td>
                           </tr>
                         );
