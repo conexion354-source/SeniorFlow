@@ -18800,7 +18800,6 @@ function AppInterna() {
       });
       return cambio ? { ...prev, items } : prev;
     });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formPuntoVenta.items, listaPuntoVentaId, listasPrecios]);
   const condicionIvaVentaEfectiva = condicionIvaVenta || claveCondicionFiscalCliente(clienteSeleccionadoPuntoVenta);
   // ---- Razón social con la que se factura la venta ----
