@@ -41985,7 +41985,7 @@ function obtenerCategoriaProducto(producto) {
               <div className="sf-screen-header sf-cash-header shrink-0">
                 <div className="sf-cash-title"><span className="sf-cash-ico"><Wallet size={16} /></span><h1>Cajas de las sucursales</h1></div>
                 <div className="sf-cash-actions">
-                  {usuarioPuedeVerHistorialCaja() && <button type="button" onClick={() => { setFechaCajasAnteriores(''); setModalActivo('cajas_anteriores'); }} className="sf-cash-action sf-cash-action-secondary flex items-center justify-center gap-2"><History size={16} /> Cajas anteriores</button>}
+                  {usuarioPuedeVerHistorialCaja() && <button type="button" onClick={() => { setFechaCajasAnteriores(''); setFiltroSucursalCajas(sucursalVista || ''); setModalActivo('cajas_anteriores'); }} className="sf-cash-action sf-cash-action-secondary flex items-center justify-center gap-2"><History size={16} /> Cajas anteriores</button>}
                 </div>
               </div>
               {sucursalOperacionEsDeposito && !cajaTodasSucursales && <p className="sf-suc-aviso">El depósito central no tiene caja. Elegí una sucursal arriba para vender o ver su caja.</p>}
@@ -42039,7 +42039,7 @@ function obtenerCategoriaProducto(producto) {
           <div className="sf-cash-history print:hidden">
             <div className="sf-cash-history-head">
               <h3>Historial de cierres</h3>
-              <button type="button" className="sf-bud-btn" onClick={() => { setFechaCajasAnteriores(''); setModalActivo('cajas_anteriores'); }}><History size={13} /> Cajas anteriores</button>
+              <button type="button" className="sf-bud-btn" onClick={() => { setFechaCajasAnteriores(''); setFiltroSucursalCajas(sucursalVista || ''); setModalActivo('cajas_anteriores'); }}><History size={13} /> Cajas anteriores</button>
             </div>
             <table>
               <thead><tr><th>Fecha</th><th className="sf-r">Apertura</th><th className="sf-r">Esperado</th><th className="sf-r">Cierre</th><th className="sf-r">Diferencia</th><th className="sf-r"></th></tr></thead>
@@ -42079,7 +42079,7 @@ function obtenerCategoriaProducto(producto) {
               <button onClick={() => abrirModalMovimiento('ingreso_extra')} className="sf-cash-action sf-cash-action-secondary flex items-center justify-center gap-2"><PlusCircle size={17} /> Ingreso</button>
               <button onClick={() => abrirModalMovimiento('gasto')} className="sf-cash-action sf-cash-action-danger text-white flex items-center justify-center gap-2"><Minus size={17} /> Gasto</button>
               <button onClick={() => abrirModalMovimiento('retiro_caja')} className="sf-cash-action sf-cash-action-warning text-white flex items-center justify-center gap-2"><ArrowDownCircle size={17} /> Retiro</button>
-              {usuarioPuedeVerHistorialCaja() && <button type="button" onClick={() => { setFechaCajasAnteriores(''); setModalActivo('cajas_anteriores'); }} className="sf-cash-action sf-cash-action-secondary flex items-center justify-center gap-2"><History size={16} /> Cajas anteriores</button>}
+              {usuarioPuedeVerHistorialCaja() && <button type="button" onClick={() => { setFechaCajasAnteriores(''); setFiltroSucursalCajas(sucursalVista || ''); setModalActivo('cajas_anteriores'); }} className="sf-cash-action sf-cash-action-secondary flex items-center justify-center gap-2"><History size={16} /> Cajas anteriores</button>}
               <button onClick={() => setModalActivo('cerrar')} className="sf-cash-action sf-cash-action-secondary flex items-center justify-center gap-2"><Lock size={16} /> Cerrar caja</button>
             </div>
             </div>
@@ -51505,9 +51505,9 @@ function obtenerCategoriaProducto(producto) {
       {modalActivo === 'cajas_anteriores' && (() => {
         const diaDe = (v) => (v ? fechaISOLocal(new Date(v)) : '');
         const hora24 = (v) => { const f = new Date(v); return Number.isNaN(f.getTime()) ? '' : f.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false }); };
-        const elegirSucursal = cajaTodasSucursales;
+        const elegirSucursal = usuarioEligeSucursal;
         const sucFiltro = elegirSucursal ? filtroSucursalCajas : '';
-        const cierres = (historialCaja || []).filter((c) => (!fechaCajasAnteriores || diaDe(c.cierreFecha || c.fechaCierre) === fechaCajasAnteriores || diaDe(c.aperturaFecha) === fechaCajasAnteriores)
+        const cierres = ((elegirSucursal ? historialCajaBase : historialCaja) || []).filter((c) => (!fechaCajasAnteriores || diaDe(c.cierreFecha || c.fechaCierre) === fechaCajasAnteriores || diaDe(c.aperturaFecha) === fechaCajasAnteriores)
           && (!sucFiltro || (c.sucursalId || sucursalPrincipalId) === sucFiltro));
         const visibles = fechaCajasAnteriores ? cierres : cierres.slice(0, 30);
         const cajaAbierta = !cajaTodasSucursales && !sucursalOperacionEsDeposito && cajaSegura.estado === 'abierta' && caja.fechaApertura;
