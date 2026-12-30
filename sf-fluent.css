@@ -6909,3 +6909,7 @@ html body .sf-app-shell:not(#_z) .sf-np .sf-np-pestana[aria-selected="true"] .sf
 html body .sf-app-shell:not(#_z) .sf-np .sf-np-pasos.es-asistente .sf-np-pestana.es-hecho .sf-np-paso-num { background: var(--sfw-accent, #0067c0); border-color: var(--sfw-accent, #0067c0); color: #fff; opacity: .75; }
 html body .sf-app-shell:not(#_z) .sf-np .sf-np-cuerpo.sin-precio .sf-np-precio { display: none !important; }
 html body .sf-app-shell:not(#_z) .sf-np .sf-np-span-2 { grid-column: span 2; align-self: end; margin: 0 0 8px; }
+html body .sf-app-shell:not(#_z) .sf-np .sf-np-listas { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--sfw-border, #eee); display: grid; gap: 4px; }
+html body .sf-app-shell:not(#_z) .sf-np .sf-np-listas > div { display: flex; justify-content: space-between; font-size: 13px; }
+html body .sf-app-shell:not(#_z) .sf-np .sf-np-listas small { color: var(--sfw-text-2, #6b7280); }
+html body .sf-app-shell:not(#_z) .sf-np .sf-np-listas b { font-weight: 600; }

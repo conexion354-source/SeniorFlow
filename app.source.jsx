@@ -50261,6 +50261,12 @@ function obtenerCategoriaProducto(producto) {
                     </label>
                     </div>
                     <p className="sf-np-ayuda">Poné la ganancia y se calcula el precio, o escribí el precio final a la derecha y se calcula la ganancia.</p>
+                    {listasPrecios.length > 0 && parseNumeroBasico(formProducto.precio) > 0 && (
+                      <div className="sf-np-listas">
+                        <span className="sf-np-ayuda">Con las listas de precios queda así:</span>
+                        {listasPrecios.map((l) => <div key={l.id}><span>{l.nombre} <small>{textoPorcentajeLista(l)}</small></span><b>{formatearDinero(aplicarListaPrecio(parseNumeroBasico(formProducto.precio), l))}</b></div>)}
+                      </div>
+                    )}
                   {(() => {
                     const conCosto = (formProducto.proveedoresCostos || []).filter((c) => c.proveedor && parseNumeroBasico(c.costo) > 0);
                     if (!conCosto.length) return null;
