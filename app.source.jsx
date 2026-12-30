@@ -53276,7 +53276,7 @@ function obtenerCategoriaProducto(producto) {
                   <span className="sf-pvw-hint" style={{ color: remitosVencidosPuntoVenta.length > 0 ? '#c42b1c' : undefined, fontWeight: remitosVencidosPuntoVenta.length > 0 ? 600 : undefined, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '55%' }}
                     title={remitosVencidosPuntoVenta.length > 0 ? `Tiene ${remitosVencidosPuntoVenta.length} remito(s) vencido(s)` : ''}>
                     {remitosVencidosPuntoVenta.length > 0
-                      ? `Deuda vencida: ${remitosVencidosPuntoVenta.length} remito(s) por ${formatearDinero(remitosVencidosPuntoVenta.reduce((total, ticket) => total + Number(ticket.pendiente || 0), 0))}`
+                      ? `Deuda vencida: ${remitosVencidosPuntoVenta.length} remito(s) por ${formatearDinero(remitosVencidosPuntoVenta.reduce((total, ticket) => total + Number(ticket.pendiente || 0), 0))}${clienteSeleccionadoPuntoVenta?.bloquearConVencidos ? ' · No se le vende a cuenta hasta que pague' : ''}`
                       : (saldoFavorPuntoVenta > 0.009 ? `Saldo a favor ${formatearDinero(saldoFavorPuntoVenta)}` : `Saldo ${formatearDinero(saldoCuentaPuntoVenta)}`)}
                     {limiteCuentaPuntoVenta > 0 ? ` · Límite ${formatearDinero(limiteCuentaPuntoVenta)} · Disponible ${formatearDinero(Math.max(0, limiteCuentaPuntoVenta - saldoCuentaPuntoVenta))}` : ''}
                   </span>
