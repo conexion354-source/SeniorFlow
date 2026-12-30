@@ -9397,7 +9397,7 @@ const CantidadMovil = ({ cantidad, onCambio, onQuitar, onEditar = null }) => (
     <button type="button" className="sf-m-tacho" aria-label="Sacar de la lista" onClick={onQuitar}><Trash2 size={19} /></button>
   </span>
 );
-const EditorItemMovil = ({ item, onGuardar, onQuitar, onCerrar, manual = false }) => {
+const EditorItemMovil = ({ item, onGuardar, onQuitar, onCerrar, manual = false, bulto = null, onBulto = null }) => {
   const [nombre, setNombre] = useState('');
   const [cantidad, setCantidad] = useState(importeCampo(parseNumeroBasico(item.cantidad)));
   const [precio, setPrecio] = useState(importeCampo(parseNumeroBasico(item.precio)));
@@ -9411,6 +9411,8 @@ const EditorItemMovil = ({ item, onGuardar, onQuitar, onCerrar, manual = false }
       <form className="sf-m-dialogo" onSubmit={guardar}>
         <h2>{manual ? 'Agregar a mano' : item.descripcion}</h2>
         {manual && <label className="sf-m-campo-txt">Descripción<input type="text" autoComplete="off" value={nombre} onChange={(e) => setNombre(e.target.value)} /></label>}
+        {bulto && onBulto && <div className="sf-m-chips" role="group" aria-label="Se vende por"><button type="button" aria-pressed={!(item.presentacion?.unidades > 1)} onClick={() => onBulto('unid')}>Unidad</button><button type="button" aria-pressed={item.presentacion?.unidades > 1} onClick={() => onBulto('__bulto')}>{`${bulto.nombre} ×${formatearCantidad(bulto.unidades)}`}</button></div>}
+        {item.promoId && <p className="sf-m-nota">Promoción: {item.promoNombre} ({item.promoTexto}). Si cambiás el descuento, deja de aplicarse.</p>}
         <div className="sf-m-campos">
           <label>Cantidad<input type="text" inputMode="decimal" value={cantidad} onFocus={(e) => e.target.select()} onChange={(e) => setCantidad(e.target.value)} /></label>
           <label>Precio<input type="text" inputMode="decimal" value={precio} onFocus={(e) => e.target.select()} onChange={(e) => setPrecio(e.target.value)} /></label>
@@ -11536,7 +11538,7 @@ const CSS_SISTEMA = `
           .sf-enterprise-shell .sf-screen-header { padding-top:.75rem !important; padding-bottom:.75rem !important; }
         }
 `;
-const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo, proveedores, puede, acciones, dialogo, onResolverDialogo, sinInternet, eventoInstalar }) => {
+const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo, proveedores, puede, acciones, dialogo, onResolverDialogo, sinInternet, eventoInstalar, sucursales: suc = { disponible: false, modo: false }, promos = [] }) => {
   useTecladoMovil();
   const [pila, setPila] = useState([{ p: 'inicio' }]);
   const [visor, setVisor] = useState(null);
@@ -11561,6 +11563,9 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
   const [textoProveedores, setTextoProveedores] = useState('');
   const [filtroProveedores, setFiltroProveedores] = useState('');
   const [menu, setMenu] = useState(null);
+  const [trfMovil, setTrfMovil] = useState(null);
+  const [recMovil, setRecMovil] = useState(null);
+  const [sucCfgMovil, setSucCfgMovil] = useState(null);
   const menuRef = useRef(null);
   menuRef.current = menu;
   const pantalla = pila[pila.length - 1];
@@ -11965,6 +11970,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             {!datos.caja.abierta ? avisoCaja() : (
               <>
                     <button type="button" className="sf-m-cliente" onClick={() => { setClienteNuevo(null); ir('elegirCliente'); }}><span><small>Cliente</small><b>{nombreClienteVenta}</b></span><em>Cambiar</em></button>
+                    {(suc.listaVenta || suc.modo) && <p className="sf-m-nota">{suc.modo ? `${suc.nombre(suc.operacion)} · ` : ''}Precios: {suc.listaVenta ? `${suc.listaVenta.nombre} ${textoPorcentajeLista(suc.listaVenta)}` : 'General'}</p>}
                     <div className="sf-m-agregar"><button type="button" onClick={() => { setTextoVenta(''); ir('agregar'); }}><Plus size={22} />Agregar producto</button><button type="button" aria-label="Escanear código" onClick={() => ir('escanear', { para: 'venta' })}><ScanBarcode size={24} /></button></div>
                     {!itemsVenta.length ? <p className="sf-m-vacio">Agregá un producto o escaneá su código para empezar.</p> : (
                       <div className="sf-m-tarjeta">{itemsVenta.map((item) => {
@@ -11974,7 +11980,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
                         const descuento = parseNumeroBasico(item.descuento) || 0;
                         return (
                           <ItemMovil key={item.id} alMantener={() => setMenu({ titulo: item.descripcion, opciones: [{ texto: 'Cambiar cantidad o precio', icono: <Pencil size={20} />, hacer: () => setItemEditado(item.id) }, { texto: 'Quitar', peligro: true, icono: <Trash2 size={20} />, hacer: () => acciones.ventaQuitar(item.id) }] })}>
-                            <button type="button" onClick={() => setItemEditado(item.id)}><span>{item.descripcion}</span><small>{formatearDinero(parseNumeroBasico(item.precio))} c/u{descuento > 0 ? ` − ${formatearPorcentaje(descuento)}%` : ''}</small>{falta && <small className="is-aviso">En stock hay {formatearCantidad(Math.max(0, obtenerStockActualProducto(producto)))}</small>}</button>
+                            <button type="button" onClick={() => setItemEditado(item.id)}><span>{item.descripcion}</span><small>{formatearDinero(parseNumeroBasico(item.precio))} {item.presentacion?.unidades > 1 ? `x ${item.presentacion.nombre.toLowerCase()} de ${item.presentacion.unidades}` : 'c/u'}{item.promoId ? '' : (descuento > 0 ? ` − ${formatearPorcentaje(descuento)}%` : '')}{item.promoId && <em className="sf-m-promo"> {item.promoTexto}</em>}</small>{falta && <small className="is-aviso">En stock hay {formatearCantidad(Math.max(0, obtenerStockActualProducto(producto)))}</small>}</button>
                             <div><CantidadMovil cantidad={cantidad} onCambio={(n) => acciones.ventaItem(item.id, { cantidad: n })} onQuitar={() => acciones.ventaQuitar(item.id)} onEditar={() => setItemEditado(item.id)} /><b>{formatearDinero(subtotalItemVenta(item))}</b></div>
                           </ItemMovil>
                         );
@@ -11983,7 +11989,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
               </>
             )}
           </div>
-          {editado && <EditorItemMovil key={editado.id} item={editado} onCerrar={() => setItemEditado('')} onGuardar={(valores) => { acciones.ventaItem(editado.id, valores); setItemEditado(''); }} onQuitar={() => { acciones.ventaQuitar(editado.id); setItemEditado(''); }} />}
+          {editado && <EditorItemMovil key={`${editado.id}-${editado.presentacion?.unidades || 1}`} item={editado} bulto={(() => { const pr = (suc.productosBase || datos.productos || []).find((p) => p.id === editado.productoId); const n = parseNumeroBasico(pr?.unidadesPorCompra) || 1; return n > 1 && (pr?.unidad || 'unid') === 'unid' ? { nombre: textoSeguroTrim(pr.unidadCompra, 'Bulto'), unidades: n } : null; })()} onBulto={(v) => acciones.ventaPresentacion(editado, v)} onCerrar={() => setItemEditado('')} onGuardar={(valores) => { acciones.ventaItem(editado.id, valores); setItemEditado(''); }} onQuitar={() => { acciones.ventaQuitar(editado.id); setItemEditado(''); }} />}
         </>
       );
     },
@@ -12241,6 +12247,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             {puede.caja && <button type="button" className="sf-m-portada-caja" onClick={() => ir('caja')}><span><small>{puede.resumenes ? 'Vendido en este turno' : 'Efectivo en caja'}</small><em className={datos.caja.abierta ? 'is-abierta' : ''}>{datos.caja.abierta ? 'Caja abierta' : 'Caja cerrada'}</em></span><MontoMovil maximo={36}>{datos.caja.abierta ? formatearDinero(puede.resumenes ? datos.caja.ventas : datos.caja.efectivo) : '—'}</MontoMovil></button>}
           </header>
           <div className="sf-m-cont">
+            {suc.modo && <button type="button" className="sf-m-sucursal" onClick={suc.elige ? () => ir('sucursalElegir') : undefined} disabled={!suc.elige}><MapPin size={16} /><span>{suc.vista ? suc.nombre(suc.vista) : 'Todas las sucursales'}</span>{suc.elige && <em>Cambiar</em>}</button>}
             <div className="sf-m-accesos">{accesos.map(([texto, Icono, accion], i) => <button key={texto} type="button" className={i === 0 ? 'is-principal' : ''} onClick={accion}><Icono size={26} strokeWidth={1.8} />{texto}</button>)}</div>
             {pendientes.length > 0 && <section><h2>Para resolver</h2><div className="sf-m-tarjeta">{pendientes.map(([k, t, d, a]) => <FilaMovil key={k} titulo={t} detalle={d} onClick={a} />)}</div></section>}
             {sinInstalar && <div className="sf-m-instalar"><button type="button" onClick={instalar}><Download size={20} /><span>Tenela como una app<small>Queda en la pantalla de inicio del celular</small></span></button><button type="button" aria-label="Ya la tengo, no mostrar más" onClick={marcarInstalada}><X size={20} /></button></div>}
@@ -12664,6 +12671,188 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
         </>
       );
     },
+    // ---------- Modo Sucursales ----------
+    sucursalElegir: () => (
+      <>
+        {cab('Elegí la sucursal')}
+        <div className="sf-m-cont">
+          <div className="sf-m-tarjeta">
+            <FilaMovil titulo="Todas las sucursales" detalle="Ventas, reportes y cajas juntas" nota={!suc.vista ? 'Elegida' : ''} onClick={() => { acciones.sucursalElegir('todas'); volver(); }} />
+            {(suc.lista || []).map((x) => <FilaMovil key={x.id} titulo={x.nombre} detalle={x.tipo === 'deposito' ? 'Depósito central' : (x.stockDe === 'deposito' ? 'Vende con el stock del depósito' : x.direccion)} nota={suc.vista === x.id ? 'Elegida' : ''} onClick={() => { acciones.sucursalElegir(x.id); volver(); }} />)}
+          </div>
+        </div>
+      </>
+    ),
+    cajasSucursales: () => (
+      <>
+        {cab('Cajas de las sucursales')}
+        <div className="sf-m-cont">
+          {datosPares([['Vendido en los turnos abiertos', formatearDinero((suc.cajas || []).reduce((a, c) => a + c.ventas, 0)), true], ['Efectivo en las cajas', formatearDinero((suc.cajas || []).filter((c) => c.abierta).reduce((a, c) => a + c.efectivo, 0))], ['Cajas abiertas', `${(suc.cajas || []).filter((c) => c.abierta).length} de ${(suc.cajas || []).length}`]])}
+          <div className="sf-m-tarjeta">
+            {(suc.cajas || []).map((c) => <FilaMovil key={c.id} titulo={c.nombre} detalle={c.abierta ? `Abierta ${formatearHora(c.desde)} · ${c.cantidad} ventas · efectivo ${formatearDinero(c.efectivo)}` : 'Cerrada'} importe={c.abierta ? formatearDinero(c.ventas) : ''} onClick={suc.elige ? () => { acciones.sucursalElegir(c.id); reemplazar('caja'); } : undefined} />)}
+          </div>
+          {suc.elige && <p className="sf-m-pie">Tocá una sucursal para ver su caja.</p>}
+        </div>
+      </>
+    ),
+    transferencias: () => {
+      const lista = suc.transferencias || [];
+      const texto = { enviada: 'En camino', recibida: 'Recibida', anulada: 'Anulada' };
+      const tono = { enviada: 'aviso', recibida: 'ok', anulada: '' };
+      return (
+        <>
+          {cab('Transferencias')}
+          <div className="sf-m-cont">
+            <ListaMovil items={lista} vacio="No hay transferencias.">{(t) => <FilaMovil key={t.id} titulo={`${suc.nombre(t.origenId)} → ${suc.nombre(t.destinoId)}`} detalle={`N° ${String(t.numero || 0).padStart(6, '0')} · ${formatearFecha(t.fecha)} · ${(t.items || []).length} productos`} nota={texto[t.estado] || t.estado} tono={tono[t.estado]} onClick={() => ir('transferencia', { id: t.id })} />}</ListaMovil>
+          </div>
+          <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn" onClick={() => {
+            const origen = suc.elige ? suc.principal : (suc.operacion || suc.principal);
+            const destino = (suc.elige && suc.stockVista && suc.stockVista !== origen ? suc.stockVista : '') || (suc.conStock || []).find((x) => x.id !== origen)?.id || '';
+            setTrfMovil({ origenId: origen, destinoId: destino, items: [], notas: '' }); setTextoLista(''); ir('transferenciaNueva');
+          }}><Plus size={22} /> Nueva transferencia</button></div>
+        </>
+      );
+    },
+    transferencia: () => {
+      const t = (suc.transferencias || []).find((x) => x.id === pantalla.id);
+      if (!t) return <>{cab('Transferencia')}<div className="sf-m-cont"><p className="sf-m-vacio">No se encontró la transferencia.</p></div></>;
+      const recibiendo = recMovil?.id === t.id;
+      const cambiar = (i, v) => setRecMovil((prev) => ({ ...prev, items: prev.items.map((x, j) => (j === i ? { ...x, recibido: v } : x)) }));
+      const unidad = (u) => ({ kg: 'kg', mts: 'm', m: 'm', lts: 'l' })[u] || 'u.';
+      return (
+        <>
+          {cab(`Transferencia N° ${String(t.numero || 0).padStart(6, '0')}`)}
+          <div className="sf-m-cont">
+            {datosPares([['Sale de', suc.nombre(t.origenId)], ['Va a', suc.nombre(t.destinoId)], ['Fecha', `${formatearFecha(t.fecha)} ${formatearHora(t.fecha)}`], ['Envió', t.usuario || '-'], ['Estado', t.estado === 'recibida' ? `Recibida por ${t.usuarioRecepcion || '-'}` : t.estado === 'anulada' ? 'Anulada' : 'En camino', true]])}
+            {recibiendo && <p className="sf-m-nota">Cargá lo que llegó de verdad. Si pesó distinto, poné los kilos reales.</p>}
+            <div className="sf-m-tarjeta">
+              {(recibiendo ? recMovil.items : (t.items || [])).map((it, i) => (
+                <div key={it.productoId} className="sf-m-trf-item">
+                  <span><b>{it.descripcion}</b><small>Enviado {formatearCantidad(it.cantidad)} {unidad(it.unidad)}{t.estado === 'recibida' ? ` · llegó ${formatearCantidad(it.recibido)} ${unidad(it.unidad)}` : ''}</small></span>
+                  {recibiendo && <NumeroMovil valor={it.recibido} onCambio={(v) => cambiar(i, v)} aria-label={`Llegó de ${it.descripcion}`} />}
+                </div>
+              ))}
+            </div>
+            {t.notas && <p className="sf-m-nota">{t.notas}</p>}
+            <button type="button" className="sf-m-btn is-secundario" onClick={() => abrirDocumento('transferencia', t, `Remito interno N° ${t.numero}`)}><FileText size={20} /> Ver remito interno</button>
+            {t.estado === 'enviada' && suc.esAdmin && !recibiendo && <button type="button" className="sf-m-btn is-secundario" onClick={async () => { await acciones.transferenciaAnular(t); }}>Anular</button>}
+          </div>
+          {suc.puedeRecibir(t) && (
+            <div className="sf-m-pie-fijo">
+              {!recibiendo
+                ? <button type="button" className="sf-m-btn" onClick={() => setRecMovil({ ...t, items: (t.items || []).map((x) => ({ ...x, recibido: String(x.cantidad ?? '') })) })}>Recibir</button>
+                : <button type="button" className="sf-m-btn" disabled={Boolean(trabajando)} onClick={async () => { setTrabajando('Guardando…'); try { await acciones.transferenciaRecibir(recMovil); setRecMovil(null); } finally { setTrabajando(''); } }}>Confirmar recepción</button>}
+            </div>
+          )}
+        </>
+      );
+    },
+    transferenciaNueva: () => {
+      const f = trfMovil || { origenId: '', destinoId: '', items: [], notas: '' };
+      const set = (c) => setTrfMovil((prev) => ({ ...prev, ...c }));
+      const unidad = (u) => ({ kg: 'kg', mts: 'm', m: 'm', lts: 'l' })[u] || 'u.';
+      const q = normalizarTextoBusqueda(textoLista || '');
+      const resultados = q.length >= 2 ? (suc.productosBase || []).filter((p) => !f.items.some((it) => it.productoId === p.id) && normalizarTextoBusqueda(`${p.descripcion || ''} ${p.codigo || ''} ${p.codigoBarras || ''}`).includes(q)).slice(0, 6) : [];
+      const hay = (id) => (suc.stockDe(id).find((x) => x.id === f.origenId)?.cantidad ?? 0);
+      return (
+        <>
+          {cab('Nueva transferencia')}
+          <div className="sf-m-cont">
+            <section><h2>Sale de</h2>{chips((suc.conStock || []).map((x) => [x.id, x.nombre]), f.origenId, (v) => (suc.elige ? set({ origenId: v, destinoId: f.destinoId === v ? '' : f.destinoId }) : null))}</section>
+            <section><h2>Va a</h2>{chips((suc.conStock || []).filter((x) => x.id !== f.origenId).map((x) => [x.id, x.nombre]), f.destinoId, (v) => set({ destinoId: v }))}</section>
+            <BuscadorMovil valor={textoLista} onCambio={setTextoLista} texto="Buscar producto para mandar" />
+            {resultados.length > 0 && <div className="sf-m-tarjeta">{resultados.map((p) => <FilaMovil key={p.id} titulo={p.descripcion} detalle={`Hay ${formatearCantidad(hay(p.id))} ${unidad(p.unidad)} en ${suc.nombre(f.origenId)}`} onClick={() => { set({ items: [...f.items, { productoId: p.id, codigo: p.codigo || '', descripcion: p.descripcion || '', unidad: p.unidad || 'unid', cantidad: '' }] }); setTextoLista(''); }} />)}</div>}
+            {f.items.length > 0 && (
+              <div className="sf-m-tarjeta">
+                {f.items.map((it, i) => (
+                  <div key={it.productoId} className="sf-m-trf-item">
+                    <span><b>{it.descripcion}</b><small>Hay {formatearCantidad(hay(it.productoId))} {unidad(it.unidad)} · <button type="button" className="sf-m-link" onClick={() => set({ items: f.items.filter((_, j) => j !== i) })}>Quitar</button></small></span>
+                    <NumeroMovil valor={it.cantidad} onCambio={(v) => set({ items: f.items.map((x, j) => (j === i ? { ...x, cantidad: v } : x)) })} aria-label={`Cantidad de ${it.descripcion}`} />
+                  </div>
+                ))}
+              </div>
+            )}
+            <label className="sf-m-campo-txt">Notas<input type="text" value={f.notas} onChange={(e) => set({ notas: e.target.value })} placeholder="Opcional" /></label>
+          </div>
+          <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn" disabled={!f.items.length || !f.destinoId || Boolean(trabajando)} onClick={async () => { setTrabajando('Enviando…'); try { const n = await acciones.transferenciaEnviar(f); if (n) { setTrfMovil(null); volver(); } } finally { setTrabajando(''); } }}>Enviar transferencia</button></div>
+        </>
+      );
+    },
+    stockSucursales: () => {
+      const tokens = tokenizarBusquedaCompuesta(textoLista);
+      const todos = suc.productosBase || [];
+      const lista = (tokens.length ? todos.filter((p) => coincidePreparado(prepararCamposBusqueda([p.descripcion, p.codigo, p.marca]), tokens)) : todos).slice(0, 200);
+      const unidad = (u) => ({ kg: 'kg', mts: 'm', m: 'm', lts: 'l' })[u] || 'u.';
+      return (
+        <>
+          {cab('Stock por sucursal')}
+          <div className="sf-m-cont">
+            <BuscadorMovil valor={textoLista} onCambio={setTextoLista} texto="Buscar producto" />
+            <ListaMovil key={textoLista} items={lista} vacio="No hay productos que coincidan.">{(p) => <FilaMovil key={p.id} titulo={p.descripcion} detalle={suc.stockDe(p.id).map((x) => `${x.nombre} ${formatearCantidad(x.cantidad)}`).join(' · ')} importe={`${formatearCantidad(p.cantidad)} ${unidad(p.unidad)}`} quieta />}</ListaMovil>
+          </div>
+        </>
+      );
+    },
+    promosMovil: () => (
+      <>
+        {cab('Promociones')}
+        <div className="sf-m-cont">
+          <ListaMovil items={promos} vacio="No hay promociones cargadas.">{(pr) => <FilaMovil key={pr.id} titulo={pr.nombre} detalle={pr.cuando} importe={pr.tipoTexto} nota={{ vigente: 'Vigente ahora', programada: 'Programada', pausada: 'Pausada', vencida: 'Vencida' }[pr.estado]} tono={pr.estado === 'vigente' ? 'ok' : ''} quieta />}</ListaMovil>
+          <p className="sf-m-pie">En la venta se aplican solas cuando están vigentes. Se arman desde la versión completa.</p>
+        </div>
+      </>
+    ),
+    sucursalesAjustes: () => {
+      const cfg = sucCfgMovil || { activo: suc.cfg?.activo === true, lista: Array.isArray(suc.cfg?.lista) ? suc.cfg.lista : [] };
+      const set = (c) => setSucCfgMovil({ ...cfg, ...c });
+      const cambiarFila = (id, campo, valor) => set({ lista: cfg.lista.map((x) => (x.id === id ? { ...x, [campo]: valor } : (campo === 'tipo' && valor === 'deposito' ? { ...x, tipo: 'sucursal' } : x))) });
+      const editando = pantalla.editar ? cfg.lista.find((x) => x.id === pantalla.editar) : null;
+      if (editando) {
+        return (
+          <>
+            {cab(editando.nombre || 'Sucursal nueva')}
+            <div className="sf-m-cont">
+              <label className="sf-m-campo-txt">Nombre<input type="text" value={editando.nombre || ''} onChange={(e) => cambiarFila(editando.id, 'nombre', e.target.value)} placeholder="Ej.: Sucursal Centro" /></label>
+              <label className="sf-m-campo-txt">Dirección<input type="text" value={editando.direccion || ''} onChange={(e) => cambiarFila(editando.id, 'direccion', e.target.value)} /></label>
+              <section><h2>Tipo</h2>{chips([['sucursal', 'Sucursal'], ['deposito', 'Depósito central']], editando.tipo === 'deposito' ? 'deposito' : 'sucursal', (v) => cambiarFila(editando.id, 'tipo', v))}</section>
+              {editando.tipo !== 'deposito' && <section><h2>Stock</h2>{chips([['', 'Propio'], ['deposito', 'Del depósito central']], editando.stockDe === 'deposito' ? 'deposito' : '', (v) => cambiarFila(editando.id, 'stockDe', v))}</section>}
+              {(suc.listas || []).length > 0 && <section><h2>Lista de precios</h2>{chips([['', 'General'], ...suc.listas.map((l) => [l.id, l.nombre])], editando.listaPreciosId || '', (v) => cambiarFila(editando.id, 'listaPreciosId', v))}</section>}
+              <label className="sf-m-campo-txt">Punto de venta ARCA<input type="text" inputMode="numeric" value={editando.puntoVenta || ''} onChange={(e) => cambiarFila(editando.id, 'puntoVenta', e.target.value.replace(/\D/g, '').slice(0, 5))} placeholder="El general" /></label>
+              <button type="button" className="sf-m-btn is-secundario" onClick={async () => { if (await acciones.confirmar(`Se quita «${editando.nombre || 'esta sucursal'}». Se aplica al tocar Guardar.`, { titulo: 'Quitar sucursal', textoAceptar: 'Quitar', tipo: 'danger' })) { set({ lista: cfg.lista.filter((x) => x.id !== editando.id) }); volver(); } }}>Quitar sucursal</button>
+            </div>
+            <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn" onClick={volver}>Listo</button></div>
+          </>
+        );
+      }
+      return (
+        <>
+          {cab('Sucursales')}
+          <div className="sf-m-cont">
+            <div className="sf-m-tarjeta">
+              <label className="sf-m-fila sf-m-switch"><span className="sf-m-fila-txt"><span>Modo Sucursales</span><small>Cada sucursal con su caja y su stock</small></span><input type="checkbox" checked={cfg.activo === true} onChange={(e) => set({ activo: e.target.checked })} /></label>
+            </div>
+            <section><h2>Sucursales y depósito</h2>
+              <div className="sf-m-tarjeta">
+                {cfg.lista.map((x) => <FilaMovil key={x.id} titulo={x.nombre || 'Sin nombre'} detalle={[x.tipo === 'deposito' ? 'Depósito central' : 'Sucursal', x.stockDe === 'deposito' ? 'stock del depósito' : '', (suc.listas || []).find((l) => l.id === x.listaPreciosId)?.nombre || '', x.puntoVenta ? `PV ${x.puntoVenta}` : ''].filter(Boolean).join(' · ')} onClick={() => ir('sucursalesAjustes', { editar: x.id })} />)}
+                <FilaMovil titulo="Agregar sucursal" onClick={() => { const id = `suc-${Date.now().toString(36)}`; set({ lista: [...cfg.lista, { id, nombre: '', direccion: '', tipo: cfg.lista.length ? 'sucursal' : 'deposito', puntoVenta: '' }] }); ir('sucursalesAjustes', { editar: id }); }} />
+              </div>
+            </section>
+            {sucCfgMovil === null && (suc.lista || []).length > 0 && (
+              <section><h2>Dónde trabaja cada usuario</h2>
+                <div className="sf-m-tarjeta">
+                  {(suc.usuarios || []).map((u) => <FilaMovil key={u.id} titulo={u.nombre} detalle={u.rol === 'admin' ? 'Administrador' : 'Vendedor'} nota={u.sucursalId ? suc.nombre(u.sucursalId) : (u.rol === 'admin' ? 'Elige' : 'Principal')} onClick={() => setMenu({ titulo: `¿Dónde trabaja ${u.nombre}?`, opciones: [{ texto: u.rol === 'admin' ? 'Elige en el selector' : 'Depósito central (principal)', hacer: () => acciones.usuarioSucursal(u, '') }, ...(suc.lista || []).map((x) => ({ texto: x.nombre, hacer: () => acciones.usuarioSucursal(u, x.id) }))] })} />)}
+                </div>
+              </section>
+            )}
+            {sucCfgMovil !== null && <p className="sf-m-nota">Guardá los cambios para asignar usuarios.</p>}
+          </div>
+          {sucCfgMovil !== null && <div className="sf-m-pie-fijo"><button type="button" className="sf-m-btn" disabled={Boolean(trabajando)} onClick={async () => {
+            if (cfg.lista.some((x) => !textoSeguroTrim(x.nombre, ''))) { acciones.notificar('Hay una sucursal sin nombre.', { tipo: 'warning', titulo: 'Sucursales' }); return; }
+            setTrabajando('Guardando…'); try { await acciones.sucursalesGuardar(cfg); setSucCfgMovil(null); acciones.notificar('Sucursales guardadas.', { tipo: 'success', titulo: 'Sucursales' }); } finally { setTrabajando(''); }
+          }}>Guardar</button></div>}
+        </>
+      );
+    },
     pedidos: () => {
       const tokens = tokenizarBusquedaCompuesta(textoPedidos);
       const todos = proveedores.pedidos || [];
@@ -12737,6 +12926,7 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
       return <>{cab('Presupuestos', <button type="button" className="sf-m-texto" onClick={() => ir('presupuestoNuevo')}>{itemsPresupuesto.length ? 'Seguir' : <><Plus size={20} />Nuevo</>}</button>)}<div className="sf-m-cont"><BuscadorMovil valor={textoPresupuestos} onCambio={setTextoPresupuestos} texto="Buscar cliente o número" /><ListaMovil key={textoPresupuestos} items={lista} vacio={textoPresupuestos ? 'No hay presupuestos que coincidan.' : 'Todavía no hay presupuestos.'}>{({ p }) => <FilaMovil key={p.id} titulo={textoSeguroTrim(p.clienteNombre, 'Sin cliente')} detalle={`${acciones.numeroPresupuesto(p)} · ${formatearFecha(p.fecha)}`} importe={formatearDinero(p.total)} nota={etiquetaEstadoPresupuesto(acciones.estadoPresupuesto(p))} onClick={() => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`)} alMantener={alMantener(() => ({ titulo: `Presupuesto ${acciones.numeroPresupuesto(p)}`, detalle: `${textoSeguroTrim(p.clienteNombre, 'Sin cliente')} · ${formatearDinero(p.total)}`, opciones: [{ texto: 'Ver presupuesto', icono: <Eye size={20} />, hacer: () => abrirDocumento('presupuesto', p, `Presupuesto ${acciones.numeroPresupuesto(p)}`) }, { texto: 'Editar', icono: <Pencil size={20} />, hacer: () => editarPresupuesto(p) }, opcionEliminar('Eliminar presupuesto', () => acciones.eliminarPresupuesto(p.id))] }))} />}</ListaMovil></div></>;
     },
     caja: () => {
+      if (suc.modo && (!suc.vista || (suc.lista || []).find((x) => x.id === suc.operacion)?.tipo === 'deposito')) return pantallas.cajasSucursales();
       const movs = datos.caja.movimientos;
       const abre = (m) => (m.informativo ? () => abrirDocumento('factura', m.factura, m.titulo) : m.tipo === 'cobro' && !m.detallesPago?.proveedor ? () => abrirDocumento('recibo', m, 'Recibo de pago') : m.tipo === 'venta' && m.detallesPago?.tipoComprobante && puede.vender ? () => abrirDocumento('venta', m, etiquetaVenta(m)) : undefined);
       const nombre = (m) => (m.informativo ? m.titulo : m.tipo === 'venta' && m.detallesPago?.tipoComprobante ? etiquetaVenta(m) : { venta: 'Venta', cobro: 'Cobro', gasto: esMovimientoPagoProveedor(m) ? 'Pago a proveedor' : 'Gasto', ingreso_extra: 'Ingreso', retiro_caja: 'Retiro' }[m.tipo] || 'Movimiento');
@@ -12770,7 +12960,16 @@ const AppMovil = ({ datos, venta, arca, facturacion, presupuesto, productoNuevo,
             {puede.compras && <FilaMovil titulo="Pedidos a proveedores" detalle={compra.esPedido && compra.items.length ? 'Hay uno sin guardar' : ''} onClick={() => ir('pedidos')} />}
             {puede.compras && <FilaMovil titulo="Cargar una compra" detalle={compra.items.length && !compra.esPedido ? 'Hay una sin terminar' : ''} onClick={() => empezarCompra()} />}
             {puede.avisos && <FilaMovil titulo="Avisos" detalle={datos.avisos.length ? `${datos.avisos.length} pendientes` : ''} onClick={() => ir('avisos')} />}
+            {promos.length > 0 && <FilaMovil titulo="Promociones" detalle={`${promos.filter((p) => p.estado === 'vigente').length} vigentes ahora`} onClick={() => ir('promosMovil')} />}
           </div>
+          {suc.disponible && (suc.modo || suc.esAdmin) && (
+            <div className="sf-m-tarjeta">
+              {suc.modo && <FilaMovil titulo={`Sucursal: ${suc.vista ? suc.nombre(suc.vista) : 'Todas'}`} detalle={suc.elige ? 'Tocá para cambiar' : 'Es donde trabajás'} onClick={suc.elige ? () => ir('sucursalElegir') : undefined} />}
+              {suc.modo && <FilaMovil titulo="Transferencias" detalle={(() => { const n = (suc.transferencias || []).filter((t) => t.estado === 'enviada').length; return n ? `${n} en camino` : ''; })()} onClick={() => ir('transferencias')} />}
+              {suc.modo && puede.productos && <FilaMovil titulo="Stock por sucursal" onClick={() => { setTextoLista(''); ir('stockSucursales'); }} />}
+              {suc.esAdmin && <FilaMovil titulo="Ajustes de sucursales" detalle={suc.modo ? `${(suc.lista || []).length} lugares` : 'Apagado'} onClick={() => { setSucCfgMovil(null); ir('sucursalesAjustes'); }} />}
+            </div>
+          )}
           <div className="sf-m-tarjeta">
             {!estaInstalada() && <FilaMovil titulo="Tenerla como una app" onClick={instalar} />}
             <FilaMovil titulo="Abrir la versión completa" detalle="Cobros de clientes, reportes y ajustes" onClick={() => { window.location.href = urlDeApp('completa'); }} />
@@ -40898,8 +41097,8 @@ function obtenerCategoriaProducto(producto) {
     if (!f || f.items.some((it) => it.productoId === producto.id)) return f;
     return { ...f, items: [...f.items, { productoId: producto.id, codigo: textoSeguroTrim(producto.codigo, ''), descripcion: textoSeguroTrim(producto.descripcion, ''), unidad: textoSeguroTrim(producto.unidad, 'unid'), cantidad: '' }] };
   });
-  const enviarTransferencia = async () => {
-    const f = formTransferencia;
+  const enviarTransferencia = async (formDesdeMovil = null) => {
+    const f = formDesdeMovil || formTransferencia;
     if (!f) return;
     if (!f.origenId || !f.destinoId || f.origenId === f.destinoId) { await notificarSistema('Elegí de dónde sale y a dónde va. Tienen que ser lugares distintos.', { tipo: 'warning', titulo: 'Transferencia' }); return; }
     const items = f.items.map((it) => ({ ...it, cantidad: Math.round((parseNumeroBasico(it.cantidad) || 0) * 1000) / 1000 })).filter((it) => it.cantidad > 0);
@@ -40915,9 +41114,10 @@ function obtenerCategoriaProducto(producto) {
       enviada = numero;
     });
     if (enviada) await notificarSistema(`Transferencia N° ${enviada} enviada a ${nombreSucursal(f.destinoId)}. Queda en camino hasta que la reciban.`, { tipo: 'success', titulo: 'Transferencia enviada' });
+    return enviada;
   };
-  const confirmarRecepcionTransferencia = async () => {
-    const t = transferenciaRecibir;
+  const confirmarRecepcionTransferencia = async (desdeMovil = null) => {
+    const t = desdeMovil || transferenciaRecibir;
     if (!t) return;
     await ejecutarConCarga('Guardando recepción…', async () => {
       const items = t.items.map((it) => ({ ...it, recibido: Math.max(0, Math.round((parseNumeroBasico(it.recibido) || 0) * 1000) / 1000) }));
@@ -40934,7 +41134,7 @@ function obtenerCategoriaProducto(producto) {
       await updateDoc(doc(db, 'transferencias', t.id), { estado: 'anulada', fechaAnulacion: new Date().toISOString(), usuarioAnulacion: usuarioActual?.nombre || '' });
     });
   };
-  const descargarPdfTransferencia = async (t) => {
+  const descargarPdfTransferencia = async (t, { soloArchivo = false } = {}) => {
     const docPdf = crearPdfA4('portrait', { titulo: 'Remito interno' });
     const fh = (v) => (v ? `${formatearFecha(v)} ${formatearHora(v)}` : '-');
     dibujarEncabezadoDocumentoApp(docPdf, { tipo: 'Remito interno', numero: `N° ${String(t.numero || 0).padStart(6, '0')}`, lineasDoc: [`Fecha: ${fh(t.fecha)}`] });
@@ -40966,7 +41166,10 @@ function obtenerCategoriaProducto(producto) {
     docPdf.setFont('helvetica', 'normal'); docPdf.setFontSize(8); docPdf.setTextColor(107, 114, 128);
     docPdf.text('Firma de quien envía', 55, yy + 23, { align: 'center' }); docPdf.text('Firma de quien recibe', 155, yy + 23, { align: 'center' });
     dibujarPiePaginasPdf(docPdf, `Remito interno N° ${t.numero}`);
-    guardarPdfConPreview(docPdf, `remito_interno_${String(t.numero || 0).padStart(6, '0')}.pdf`);
+    const nombreArchivo = `remito_interno_${String(t.numero || 0).padStart(6, '0')}.pdf`;
+    if (soloArchivo) return new File([docPdf.output('blob')], nombreArchivo, { type: 'application/pdf' });
+    guardarPdfConPreview(docPdf, nombreArchivo);
+    return null;
   };
 
   const opcionesNavegacion = [
@@ -41565,6 +41768,7 @@ function obtenerCategoriaProducto(producto) {
       };
       if (tipo === 'cuenta') return { archivo: await generarPdfResumenCuentaClienteFile(dato, { orientacion: 'portrait' }), lectura: null };
       if (tipo === 'cuentaProveedor') return { archivo: await imprimirCuentaProveedor(dato, { soloArchivo: true }), lectura: null };
+      if (tipo === 'transferencia') return { archivo: await descargarPdfTransferencia(dato, { soloArchivo: true }), lectura: null };
       if (tipo === 'pedido') {
         const archivo = await descargarPdfPedidoCompraGuardado(dato, { soloArchivo: true });
         if (!archivo) throw new Error('El pedido no tiene productos.');
@@ -41603,6 +41807,30 @@ function obtenerCategoriaProducto(producto) {
     return (
       <div className="sf-m-raiz" onClickCapture={protegerDobleClick}>
         <AppMovil
+          sucursales={(() => {
+            if (!SUCURSALES_DISPONIBLE) return { disponible: false, modo: false };
+            const conCaja = sucursalesConfig.lista.filter((x) => x.tipo !== 'deposito');
+            const cajas = modoSucursales ? conCaja.map((suc) => {
+              const cj = suc.id === sucursalPrincipalId ? cajaPrincipal : (cajasSucursal[suc.id] || CAJA_CERRADA_SUCURSAL);
+              const abierta = cj?.estado === 'abierta' && cj?.fechaApertura;
+              const delTurno = abierta ? (movimientosBase || []).filter((m) => !m?.noImpactaCaja && (m?.sucursalId || sucursalPrincipalId) === suc.id && new Date(m.fecha) >= new Date(cj.fechaApertura)) : [];
+              const t = calcularTotalesMovimientosCaja(delTurno);
+              return { id: suc.id, nombre: suc.nombre, abierta: Boolean(abierta), desde: cj?.fechaApertura || '', ventas: t.ventas, cantidad: delTurno.filter((m) => m.tipo === 'venta').length, efectivo: parseImporteCajaHistorico(cj?.efectivoInicial) + parseImporteCajaHistorico(t.balanceEfectivo) };
+            }) : [];
+            const mia = usuarioEligeSucursal ? null : (sucursalUsuarioId || sucursalPrincipalId);
+            const conStock = sucursalesConfig.lista.filter((x) => x.stockDe !== 'deposito');
+            return {
+              disponible: true, modo: modoSucursales, lista: sucursalesConfig.lista, conStock, vista: sucursalVista, operacion: sucursalOperacion, stockVista: sucursalStockVista, elige: usuarioEligeSucursal, principal: sucursalPrincipalId,
+              esAdmin: usuarioTieneRolAdministrador(usuarioActual), cfg: configuracion?.sucursales || {}, listas: listasPrecios,
+              usuarios: (usuarios || []).filter((u) => u?.id).map((u) => ({ id: u.id, nombre: u.nombre || u.username, rol: u.rol, sucursalId: u.sucursalId || '' })),
+              listaVenta: listaPuntoVenta, cajas,
+              transferencias: (transferencias || []).filter((t) => (!sucursalVista || t.origenId === sucursalVista || t.destinoId === sucursalVista) && (!mia || t.origenId === mia || t.destinoId === mia)),
+              puedeRecibir: (t) => t.estado === 'enviada' && (usuarioEligeSucursal || t.destinoId === mia),
+              stockDe: (id) => { const base = productosStockBase.get(id); return base ? conStock.map((x) => ({ id: x.id, nombre: x.nombre, cantidad: stockEnSucursal(base, x.id, sucursalPrincipalId) })) : []; },
+              nombre: nombreSucursal, productosBase
+            };
+          })()}
+          promos={(promociones || []).map((pr) => ({ ...pr, estado: estadoPromo(pr), tipoTexto: textoTipoPromo(pr), cuando: textoVigenciaPromo(pr) }))}
           datos={{ usuario: usuarioActualSeguro.nombre, empresa: textoSeguroTrim(configuracion?.nombre, ''), productos, movimientos, stockBajo: puedeVerStockBajo ? productosStockBajo : [], clientes: verCuentas ? clientesVisiblesSegunAcceso : [], estados: estadoCuentaClientes, ventas: puedeVerVentas ? movimientosPuntoVenta : [], facturas: puedeVerVentas ? (facturasEmitidas || []) : [], presupuestos, avisos: puedeVerNotificaciones ? notificacionesSistema : [],
             caja: { movimientos: puedeVerCaja ? [...movimientos, ...renglonesFacturasCaja].filter((m) => m?.fecha && obtenerFechaInputLocal(new Date(m.fecha)) === obtenerFechaInputLocal()).sort((a, b) => new Date(b.fecha) - new Date(a.fecha)) : [], abierta: cajaSegura.estado === 'abierta', efectivo: saldoActual, inicial: cajaSegura.efectivoInicial, desde: cajaSegura.fechaApertura, ventas: totales.ventas, gastos: totales.gastos, pagosProveedores: totales.pagosProveedores, otrosIngresos: totales.otrosIngresos } }}
           venta={{ form: formPuntoVenta, total: totalCobroPuntoVentaVisible, contado: totalFormularioPuntoVenta, recibido: efectivoRecibidoPuntoVenta, vuelto: Math.max(0, recibidoEfectivoPuntoVentaNumero - totalCobroPuntoVentaVisible), planes: esTarjetaPuntoVenta ? planesTarjetaActivos : [], alias: textoSeguroTrim(configuracion?.pagoAlias, ''), apertura: formData.efectivo }}
@@ -41681,10 +41909,25 @@ function obtenerCategoriaProducto(producto) {
           }}
           puede={{ admin: usuarioTieneRolAdministrador(usuarioActual), proveedores: puedeVerProveedores, compras: usuarioPuedeVerModulo('compras', usuarioActual), crearProductos: puedeVerInventario, vender: puedeVerVentas, productos: puedeVerInventario || puedeVerVentas, costos: puedeVerInventario, stockBajo: puedeVerStockBajo, clientes: verCuentas, comprobantes: puedeVerVentas, presupuestos: puedeVerPresupuestos, caja: puedeVerCaja, resumenes: usuarioPuedeVerResumenes(), avisos: puedeVerNotificaciones }}
           acciones={{
+            // Modo Sucursales desde el celular.
+            sucursalElegir: setSucursalElegida,
+            transferenciaEnviar: (form) => enviarTransferencia(form),
+            transferenciaRecibir: (t) => confirmarRecepcionTransferencia(t),
+            transferenciaAnular: (t) => anularTransferencia(t),
+            sucursalesGuardar: async (cfg) => { await setDoc(doc(db, 'sistema', 'configuracion'), { sucursales: cfg }, { merge: true }); setConfiguracion((prev) => ({ ...prev, sucursales: cfg })); },
+            usuarioSucursal: async (u, id) => { await updateDoc(doc(db, 'usuarios', u.id), { sucursalId: id || '' }); setUsuarios((prev) => prev.map((x) => (x.id === u.id ? { ...x, sucursalId: id || '' } : x))); },
             // La venta usa el mismo formulario y el mismo guardado que la computadora. El
             // número queda vacío a propósito: se toma recién al guardar.
             ventaAgregar: agregarProductoDirectoAPuntoVenta,
-            ventaItem: (id, cambios) => Object.entries(cambios).forEach(([campo, valor]) => actualizarItemPuntoVenta(id, campo, String(valor))),
+            ventaItem: (id, cambios) => {
+              const actual = (formPuntoVenta.items || []).find((it) => it.id === id);
+              Object.entries(cambios).forEach(([campo, valor]) => {
+                // El descuento que no cambió no saca la promoción del renglón.
+                if (campo === 'descuento' && actual && Math.abs((parseNumeroBasico(actual.descuento) || 0) - (Number(valor) || 0)) < 0.01) return;
+                actualizarItemPuntoVenta(id, campo, String(valor));
+              });
+            },
+            ventaPresentacion: (item, valor) => cambiarPresentacionItemPuntoVenta(item, valor, productosStockBase.get(item?.productoId)),
             ventaQuitar: (id) => setFormPuntoVenta((prev) => { const items = (prev.items || []).filter((item) => item.id !== id); return { ...prev, items: items.length ? items : [crearItemPuntoVentaVacio()] }; }),
             ventaCambiar: (cambios) => setFormPuntoVenta((prev) => ({ ...prev, ...cambios })),
             ventaMedio: seleccionarMetodoPagoPuntoVenta,

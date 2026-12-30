@@ -6940,3 +6940,19 @@ html body .sf-app-shell:not(#_z) .sf-suc-tag.is-promo-programada { background: #
 html body .sf-app-shell:not(#_z) .sf-suc-tag.is-promo-pausada { background: #f3f4f6; color: #6b7280; }
 html body .sf-app-shell:not(#_z) .sf-suc-tag.is-promo-vencida { background: #f3f4f6; color: #9ca3af; text-decoration: line-through; }
 html body .sf-app-shell:not(#_z) .sf-promo .sf-promo-bloque .sf-suc-seg { align-self: flex-start; }
+/* Celular: sucursales, transferencias y promociones */
+.sf-m .sf-m-sucursal { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 14px; margin-bottom: 12px; border: 1px solid var(--sfw-border, #e5e7eb); border-radius: 10px; background: var(--sfw-surface, #fff); font-size: 15px; color: var(--sfw-text, #111827); text-align: left; }
+.sf-m .sf-m-sucursal svg { color: var(--sfw-accent, #0067c0); flex: none; }
+.sf-m .sf-m-sucursal span { flex: 1; font-weight: 600; }
+.sf-m .sf-m-sucursal em { font-style: normal; color: var(--sfw-accent, #0067c0); font-size: 14px; }
+.sf-m .sf-m-sucursal:disabled { opacity: 1; }
+.sf-m .sf-m-trf-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--sfw-border, #eef0f3); }
+.sf-m .sf-m-trf-item:last-child { border-bottom: 0; }
+.sf-m .sf-m-trf-item > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sf-m .sf-m-trf-item b { font-weight: 500; font-size: 15px; }
+.sf-m .sf-m-trf-item small { font-size: 13px; color: var(--sfw-text-2, #6b7280); }
+.sf-m .sf-m-trf-item input { width: 96px; text-align: right; }
+.sf-m .sf-m-link { border: 0; background: none; padding: 0; color: var(--sfw-accent, #0067c0); font: inherit; }
+.sf-m .sf-m-promo { font-style: normal; color: #a4262c; font-weight: 600; }
+.sf-m .sf-m-switch { display: flex; align-items: center; gap: 12px; }
+.sf-m .sf-m-switch input { width: 22px; height: 22px; flex: none; }
