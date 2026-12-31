@@ -7015,3 +7015,7 @@ html body .sf-app-shell:not(#_z) label.sf-vnd-field > span.sf-trf-cant { display
 html body .sf-app-shell:not(#_z) label.sf-vnd-field > span.sf-trf-cant:focus-within { border-bottom: 2px solid var(--sfw-accent); }
 html body .sf-app-shell:not(#_z) label.sf-vnd-field > span.sf-trf-cant input { flex: 1; min-width: 0; width: auto !important; height: 100% !important; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; outline: none; font-size: 14px !important; text-align: left; }
 html body .sf-app-shell:not(#_z) label.sf-vnd-field > span.sf-trf-cant em { width: auto; font-size: 13px; color: var(--sfw-text-2, #6b7280); }
+/* Pie de botones de las ventanas: se estira justo hasta el borde (según el
+   margen interior real de cada ventana), sin sobresalir ni generar barras. */
+html body .sf-app-shell:not(#_z) .sf-modal-body .sf-w-pie { margin: 16px calc(-1 * var(--sf-mb-r, 20px)) calc(-1 * var(--sf-mb-b, 20px)) calc(-1 * var(--sf-mb-l, 20px)) !important; padding-left: var(--sf-mb-l, 20px); padding-right: var(--sf-mb-r, 20px); bottom: calc(-1 * var(--sf-mb-b, 20px)); }
+html body .sf-app-shell:not(#_z) .sf-modal-body.is-alto-fijo > :only-child > .sf-w-pie { margin-top: auto !important; }
