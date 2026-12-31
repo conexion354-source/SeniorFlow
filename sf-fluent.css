@@ -6976,3 +6976,8 @@ html body .sf-app-shell:not(#_z) .sf-promo > .sf-w-pie { position: sticky; botto
 html body .sf-app-shell:not(#_z) .sf-suc-lista td.sf-suc-acc .sf-bud-btn { padding: 0 8px; }
 html body .sf-app-shell:not(#_z) .sf-suc-lista td.sf-suc-items { max-width: 220px; }
 html body .sf-app-shell:not(#_z) .sf-suc-lista td:first-child { white-space: normal; }
+
+/* Pie de botones de las ventanas: se estira justo hasta el borde (según el
+   margen interior real de cada ventana), sin sobresalir ni generar barras. */
+html body .sf-app-shell:not(#_z) .sf-modal-body .sf-w-pie { margin: 16px calc(-1 * var(--sf-mb-r, 20px)) calc(-1 * var(--sf-mb-b, 20px)) calc(-1 * var(--sf-mb-l, 20px)) !important; padding-left: var(--sf-mb-l, 20px); padding-right: var(--sf-mb-r, 20px); bottom: calc(-1 * var(--sf-mb-b, 20px)); }
+html body .sf-app-shell:not(#_z) .sf-modal-body.is-alto-fijo > :only-child > .sf-w-pie { margin-top: auto !important; }

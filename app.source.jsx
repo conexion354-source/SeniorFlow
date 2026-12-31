@@ -2613,6 +2613,16 @@ const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'J
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
   {
+    version: '2026.12.22-340',
+    fecha: '2026-12-31',
+    titulo: 'Costos en dólar blue, stock sin pisarse y ventanas sin barras',
+    cambios: [
+      'Productos con costo en dólar blue: al guardarlos, el costo ya no se multiplica de nuevo por la cotización. Los que habían quedado con precios enormes se corrigen solos al entrar un administrador.',
+      'Stock: ventas, compras y la carga rápida suman o restan sobre el stock guardado en ese momento, aunque otra computadora o el celular lo haya cambiado recién.',
+      'Ventanas: el pie con los botones ya no sobresale, así que no aparecen barras de desplazamiento de más.'
+    ]
+  },
+  {
     version: '2026.12.22-339',
     fecha: '2026-12-30',
     titulo: 'Promociones, listas de precios, productos en 4 pasos y tickets de caja',
@@ -5853,7 +5863,10 @@ const crearFormularioProducto = (producto = {}) => {
   return {
   // Este constructor se ejecuta durante la inicialización del componente.
   // No debe depender de funciones declaradas más adelante dentro de AppInterna.
-  costo: (producto?.monedaCosto === 'USD_BNA' && producto?.costoOriginal !== undefined)
+  // En dólares (oficial o blue) el formulario trabaja con el costo en dólares.
+  // Antes el blue cargaba el costo en pesos y, al guardar, lo volvía a pasar a
+  // pesos: cada guardado multiplicaba el costo por la cotización.
+  costo: (['USD_BNA', 'USD_BLUE'].includes(producto?.monedaCosto) && producto?.costoOriginal !== undefined && producto?.costoOriginal !== null && producto?.costoOriginal !== '')
     ? producto?.costoOriginal
     : (producto?.costo ?? ''),
   monedaCosto: producto?.monedaCosto ?? 'ARS',
@@ -7853,6 +7866,17 @@ const Modal = ({ titulo, children, onClose, customWidth = 'max-w-md', extraClase
     window.addEventListener('resize', alRedimensionar);
     return () => { observador?.disconnect(); window.removeEventListener('resize', alRedimensionar); };
   }, [fullScreen]);
+  // El pie de botones se estira hasta los bordes con márgenes negativos: se
+  // toman del margen interior real, así no sobresale y no aparecen barras.
+  const cuerpoModalRef = useRef(null);
+  useLayoutEffect(() => {
+    const cuerpo = cuerpoModalRef.current;
+    if (!cuerpo || typeof window === 'undefined') return;
+    const cs = window.getComputedStyle(cuerpo);
+    cuerpo.style.setProperty('--sf-mb-l', cs.paddingLeft);
+    cuerpo.style.setProperty('--sf-mb-r', cs.paddingRight);
+    cuerpo.style.setProperty('--sf-mb-b', cs.paddingBottom);
+  });
   const anclado = !fullScreen && anclaSuperior !== null;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -7926,7 +7950,7 @@ const Modal = ({ titulo, children, onClose, customWidth = 'max-w-md', extraClase
           <button type="button" aria-label="Cerrar" onClick={onClose} className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors"><X size={20} /></button>
         )}
       </div>
-      <div className={`sf-modal-body overflow-y-auto custom-scrollbar ${fullScreen ? 'flex-1 min-h-0 min-w-0 p-3' : (altoFijo ? 'flex-1 min-h-0 p-5 is-alto-fijo' : 'p-5')}`}>{children}</div>
+      <div ref={cuerpoModalRef} className={`sf-modal-body overflow-y-auto custom-scrollbar ${fullScreen ? 'flex-1 min-h-0 min-w-0 p-3' : (altoFijo ? 'flex-1 min-h-0 p-5 is-alto-fijo' : 'p-5')}`}>{children}</div>
       {footer && <div className="sf-modal-footer shrink-0 border-t border-slate-200 bg-white px-4 py-3">{footer}</div>}
     </div>
   </div>
@@ -21020,15 +21044,43 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     });
     return { cambios, faltantes: multiplicadorNuevo < 0 ? Object.fromEntries(cambios.filter((c) => c.falta > 0.0009).map((c) => [c.producto.id, c.falta])) : {} };
   };
+  // Suma o resta stock leyendo el valor guardado en ese momento (no el que
+  // tenía la pantalla): si otro equipo cargó stock recién, no se pisa.
+  const ajustarStockProductoFresco = async (productoId, delta, { minimo = null, extra = {}, stockLocal = 0 } = {}) => {
+    const calcular = (actual) => {
+      const n = Math.round(((Number(actual) || 0) + delta) * 1000) / 1000;
+      return minimo === null ? n : Math.max(minimo, n);
+    };
+    if (!CTX_SUCURSAL.activo) {
+      try {
+        return await promesaConTimeout(runTransaction(db, async (tx) => {
+          const ref = doc(db, 'productos', productoId);
+          const snap = await tx.get(ref);
+          const datos = (snap && typeof snap.exists === 'function' && snap.exists()) ? (snap.data() || {}) : null;
+          if (!datos) throw new Error('SF_PRODUCTO_INEXISTENTE');
+          const nuevo = calcular(parseNumeroBasico(datos.cantidad ?? datos.stock ?? 0));
+          tx.update(ref, limpiarDatoFirestore({ ...extra, cantidad: nuevo, stock: nuevo }));
+          return nuevo;
+        }), 20000, 'SF_STOCK_TIMEOUT');
+      } catch (err) {
+        // Si no se sabe si se grabó (demora), no se repite para no sumar dos veces.
+        if (String(err?.message || err).includes('SF_STOCK_TIMEOUT')) throw new Error('Firebase tardó demasiado en actualizar el stock.');
+        if (String(err?.message || err).includes('SF_PRODUCTO_INEXISTENTE')) return null;
+        console.warn('Stock: no se pudo leer el valor guardado; se usa el de pantalla.', err);
+      }
+    }
+    const nuevo = calcular(stockLocal);
+    await updateDoc(doc(db, 'productos', productoId), limpiarDatoFirestore({ ...extra, cantidad: nuevo, stock: nuevo }));
+    return nuevo;
+  };
   const aplicarImpactoStockPuntoVenta = async (opciones = {}) => {
     const actualizaciones = calcularImpactoStockPuntoVenta(opciones).cambios
       .filter(({ delta }) => Math.abs(delta) > 0.0001)
-      .map(({ producto, stockNuevo }) => updateDoc(doc(db, 'productos', producto.id), limpiarDatoFirestore({
-        cantidad: stockNuevo,
-        stock: stockNuevo,
-        fechaActualizacionStock: new Date().toISOString(),
-        fechaActualizacion: new Date().toISOString()
-      })));
+      .map(({ producto, delta, stockActual }) => ajustarStockProductoFresco(producto.id, delta, {
+        minimo: 0,
+        stockLocal: stockActual,
+        extra: { fechaActualizacionStock: new Date().toISOString(), fechaActualizacion: new Date().toISOString() }
+      }));
     if (actualizaciones.length) await Promise.all(actualizaciones);
   };
   // Stock a la vista en cada renglón de la venta que se está armando.
@@ -29378,6 +29430,41 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     return aplicarRedondeoInventario(parseNumeroBasico(calcularPrecioVenta(costoBase, producto?.ganancia, producto?.iva, moneda, cotizacion, null, Boolean(producto?.costoIvaIncluido))) || parseNumeroBasico(producto?.precio));
   }
 
+  // Reparación: productos en dólar blue que quedaron con el costo multiplicado
+  // por la cotización (error al guardar). El costo en dólares del proveedor
+  // sigue bien, así que se toma de ahí. Lo hace un administrador, una vez.
+  const reparacionCostoDolarRef = useRef(false);
+  useEffect(() => {
+    if (reparacionCostoDolarRef.current) return;
+    if ((usuarioActual?.rol || '').toLowerCase() !== 'admin') return;
+    if (!(productosBase || []).length || !(proveedores || []).length) return;
+    const tasaGlobal = parseNumeroBasico(cotizacionDolarBlue?.venta);
+    const candidatos = [];
+    (productosBase || []).forEach((p) => {
+      const moneda = p?.monedaCosto;
+      if (!['USD_BNA', 'USD_BLUE'].includes(moneda)) return;
+      const costos = Array.isArray(p?.proveedoresCostos) ? p.proveedoresCostos : [];
+      const principal = elegirProveedorVigente(costos) || costos[0];
+      if (!principal || principal.moneda !== moneda) return;
+      const neto = obtenerCostoProveedorNetoMoneda(principal);
+      const original = parseNumeroBasico(p?.costoOriginal);
+      if (!(neto > 0) || !(original > neto * 20)) return;
+      const tasa = (moneda === 'USD_BLUE' ? (tasaGlobal || parseNumeroBasico(p?.cotizacionDolarBlue)) : (parseNumeroBasico(cotizacionDolarBna?.venta) || parseNumeroBasico(p?.cotizacionDolarBna)));
+      if (!(tasa > 0)) return;
+      candidatos.push({ id: p.id, costoOriginal: Math.round(neto * 10000) / 10000, costo: Math.round(neto * tasa * 100) / 100 });
+    });
+    if (!tasaGlobal && candidatos.length === 0) return; // espera la cotización
+    reparacionCostoDolarRef.current = true;
+    if (!candidatos.length) return;
+    (async () => {
+      let ok = 0;
+      for (const c of candidatos) {
+        try { await updateDoc(doc(db, 'productos', c.id), { costoOriginal: c.costoOriginal, costo: c.costo }); ok += 1; } catch (err) { console.error('Reparar costo en dólares', c.id, err); }
+      }
+      if (ok) await notificarSistema(`Se corrigió el costo de ${ok} producto${ok === 1 ? '' : 's'} en dólares que había quedado multiplicado por la cotización. Los precios vuelven a mostrarse bien.`, { tipo: 'success', titulo: 'Costos en dólares corregidos' });
+    })();
+  }, [productosBase, proveedores, usuarioActual, cotizacionDolarBlue, cotizacionDolarBna]);
+
   const consultarCotizacionDolarBna = async ({ silencioso = false } = {}) => {
     if (cotizacionDolarBnaPromiseRef.current) return cotizacionDolarBnaPromiseRef.current;
 
@@ -32083,6 +32170,7 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     try {
       const stockActual = parseNumeroBasico(producto.cantidad ?? producto.stock ?? 0);
       const stockNuevo = stockActual + cantidadIngreso;
+      let stockNuevoGrabado = stockNuevo;
       const fecha = new Date().toISOString();
       const codigoNuevo = textoSeguroTrim(formStockRapido.codigoNuevo, '');
       const codigoProveedorNuevo = textoSeguroTrim(formStockRapido.codigoProveedorNuevo, '');
@@ -32151,12 +32239,10 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
         }
       }
 
-      await promesaConTimeout(
-        updateDoc(doc(db, 'productos', producto.id), limpiarDatoFirestore(payloadStock)),
-        15000,
-        'Firebase tardó demasiado en actualizar el stock.'
-      );
-      await notificarSistema(`${producto.descripcion || 'Producto'} ahora tiene ${stockNuevo} ${producto.unidad || 'unid'}.`, {
+      const { cantidad: _cantRapida, stock: _stockRapido, ...restoStockRapido } = payloadStock;
+      const stockGrabado = await ajustarStockProductoFresco(producto.id, cantidadIngreso, { stockLocal: stockActual, extra: restoStockRapido });
+      if (stockGrabado !== null && stockGrabado !== undefined) stockNuevoGrabado = stockGrabado;
+      await notificarSistema(`${producto.descripcion || 'Producto'} ahora tiene ${formatearCantidad(stockNuevoGrabado)} ${producto.unidad || 'unid'}.`, {
         tipo: 'success',
         titulo: 'Stock actualizado'
       });
@@ -38195,12 +38281,7 @@ function obtenerCategoriaProducto(producto) {
     for (const [productoId, cantidadTotal] of cantidadPorProducto.entries()) {
       const producto = productoPorId.get(productoId);
       const stockActual = parseNumeroBasico(producto?.cantidad ?? producto?.stock ?? producto?.stockDisponible ?? 0);
-      const stockNuevo = stockActual + cantidadTotal;
-      await updateDoc(doc(db, 'productos', productoId), {
-        cantidad: stockNuevo,
-        stock: stockNuevo,
-        fechaActualizacionStock: new Date().toISOString()
-      });
+      await ajustarStockProductoFresco(productoId, cantidadTotal, { stockLocal: stockActual, extra: { fechaActualizacionStock: new Date().toISOString() } });
     }
     return true;
   };
@@ -38228,12 +38309,7 @@ function obtenerCategoriaProducto(producto) {
     for (const [productoId, cantidadTotal] of cantidadPorProducto.entries()) {
       const producto = productoPorId.get(productoId);
       const stockActual = parseNumeroBasico(producto?.cantidad ?? producto?.stock ?? producto?.stockDisponible ?? 0);
-      const stockNuevo = stockActual - cantidadTotal;
-      await updateDoc(doc(db, 'productos', productoId), {
-        cantidad: stockNuevo,
-        stock: stockNuevo,
-        fechaActualizacionStock: new Date().toISOString()
-      });
+      await ajustarStockProductoFresco(productoId, -cantidadTotal, { stockLocal: stockActual, extra: { fechaActualizacionStock: new Date().toISOString() } });
     }
     return true;
   };
@@ -38260,12 +38336,7 @@ function obtenerCategoriaProducto(producto) {
     const diferencias = calcularDiferenciasStockCompra(itemsAnteriores, itemsNuevos);
     for (const { producto, diferencia } of diferencias) {
       const stockActual = parseNumeroBasico(producto?.cantidad ?? producto?.stock ?? producto?.stockDisponible ?? 0);
-      const stockNuevo = stockActual + diferencia;
-      await updateDoc(doc(db, 'productos', producto.id), {
-        cantidad: stockNuevo,
-        stock: stockNuevo,
-        fechaActualizacionStock: new Date().toISOString()
-      });
+      await ajustarStockProductoFresco(producto.id, diferencia, { stockLocal: stockActual, extra: { fechaActualizacionStock: new Date().toISOString() } });
     }
     return diferencias.length;
   };
