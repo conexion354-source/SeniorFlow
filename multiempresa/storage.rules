@@ -1,0 +1,35 @@
+rules_version = '2';
+
+// Fotos de productos del Firebase compartido de SeniorFlow (multiempresa).
+// Cada empresa solo ve y sube archivos dentro de empresas/{empresaId}/.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function logueado() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+    function indice() {
+      return firestore.get(/databases/(default)/documents/usuariosEmpresa/$(request.auth.uid)).data;
+    }
+    function esMiembro(e) {
+      return logueado()
+        && firestore.exists(/databases/(default)/documents/usuariosEmpresa/$(request.auth.uid))
+        && indice().empresaId == e;
+    }
+    function empresaActiva(e) {
+      return firestore.get(/databases/(default)/documents/empresas/$(e)).data.estado in ['activa', 'prueba'];
+    }
+
+    match /empresas/{e}/{archivo=**} {
+      allow read: if esMiembro(e);
+      // Solo imágenes de hasta 5 MB, y solo con el sistema activo.
+      allow write: if esMiembro(e) && empresaActiva(e)
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    match /{otra=**} {
+      allow read, write: if false;
+    }
+  }
+}

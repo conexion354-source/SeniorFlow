@@ -24,7 +24,8 @@ import { COMPANY_RUNTIME_CONFIG } from './company-runtime-config.js';
 
 // --- INTEGRACIÓN FIREBASE ---
 import { auth, db, storage } from './firebase-config.js?v=seniorflow-online-firestore-20260825-33';
-import { signInWithCustomToken, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
+import { signInWithCustomToken, signInAnonymously, onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, sendPasswordResetEmail, getAuth } from 'firebase/auth';
+import { initializeApp } from 'firebase/app';
 import { collection as firestoreCollection, doc as firestoreDoc, setDoc as setDocFirestore, onSnapshot, deleteDoc as deleteDocFirestore, updateDoc as updateDocFirestore, addDoc as addDocFirestore, increment, getDoc, getDocs as getDocsFirestore, arrayUnion, arrayRemove, writeBatch, runTransaction } from 'firebase/firestore';
 import { ref as storageRef, uploadString as uploadStringStorage, getDownloadURL } from 'firebase/storage';
 
@@ -661,7 +662,48 @@ const textoVigenciaPromo = (promo = {}) => {
 // Solo existe en las instalaciones que lo traen habilitado en
 // company-runtime-config.js (modoSucursalesDisponible). En el resto no se
 // muestra ni cambia nada.
-const SUCURSALES_DISPONIBLE = COMPANY_RUNTIME_CONFIG?.modoSucursalesDisponible === true;
+let SUCURSALES_DISPONIBLE = COMPANY_RUNTIME_CONFIG?.modoSucursalesDisponible === true;
+
+// ---------- Multiempresa ----------
+// Solo en la instalación que se vende a varios clientes (multiempresa: true en
+// company-runtime-config.js). Cada empresa guarda todo en empresas/{id}/… y
+// entra con un usuario real (email y contraseña). En las instalaciones de un
+// solo cliente esto queda apagado y nada cambia.
+const MULTIEMPRESA = COMPANY_RUNTIME_CONFIG?.multiempresa === true;
+const CTX_EMPRESA = { id: '', soloLectura: false };
+const COLECCIONES_GLOBALES = new Set(['usuariosEmpresa', 'empresas', 'admins']);
+const rutaConEmpresa = (path) => {
+  if (!MULTIEMPRESA || !CTX_EMPRESA.id || !path.length) return path;
+  const primera = String(path[0]).split('/')[0];
+  return COLECCIONES_GLOBALES.has(primera) ? path : ['empresas', CTX_EMPRESA.id, ...path];
+};
+const rutaStorageEmpresa = (ruta) => (MULTIEMPRESA && CTX_EMPRESA.id ? `empresas/${CTX_EMPRESA.id}/${String(ruta || '').replace(/^\/+/, '')}` : ruta);
+const bloqueoSoloLectura = (ref) => {
+  if (!MULTIEMPRESA || !CTX_EMPRESA.soloLectura) return null;
+  const ruta = String(ref?.path || ref?.col || '');
+  return ruta.startsWith(`empresas/${CTX_EMPRESA.id}/`) ? Promise.reject(new Error('Tu sistema está suspendido: por ahora solo se puede consultar. Comunicate con SeniorFlow.')) : null;
+};
+const MENSAJES_AUTH = {
+  'auth/invalid-credential': 'Email o contraseña incorrectos.',
+  'auth/wrong-password': 'Email o contraseña incorrectos.',
+  'auth/user-not-found': 'Email o contraseña incorrectos.',
+  'auth/invalid-email': 'El email no es válido.',
+  'auth/email-already-in-use': 'Ese email ya tiene una cuenta. Usá otro.',
+  'auth/weak-password': 'La contraseña tiene que tener al menos 6 caracteres.',
+  'auth/too-many-requests': 'Demasiados intentos. Esperá unos minutos y probá de nuevo.',
+  'auth/network-request-failed': 'No hay conexión a internet.'
+};
+const mensajeAuth = (err) => MENSAJES_AUTH[err?.code] || 'No se pudo completar. Probá de nuevo.';
+// Crea la cuenta de acceso de otra persona sin cerrar la sesión de quien la da
+// de alta: se usa una segunda conexión a Firebase solo para eso.
+let authAltasSF = null;
+const crearCuentaAccesoSF = async (email, clave) => {
+  if (!authAltasSF) authAltasSF = getAuth(initializeApp(auth?.app?.options || {}, 'sf-altas'));
+  const cred = await createUserWithEmailAndPassword(authAltasSF, email, clave);
+  const uid = cred?.user?.uid;
+  try { await signOut(authAltasSF); } catch { /* sin sesión */ }
+  return uid;
+};
 // Estado vivo del modo (lo actualiza la app en cada render). Lo usan las
 // funciones de grabado para repartir el stock y marcar los movimientos.
 const CTX_SUCURSAL = { activo: false, vista: null, operacion: null, principal: null, productos: new Map() };
@@ -707,10 +749,10 @@ const marcarSucursalNuevo = (ref, datos) => {
   if (!['movimientos', 'historial_caja', 'pagos_proveedores', 'presupuestos', 'facturas_emitidas'].includes(col)) return datos;
   return CTX_SUCURSAL.operacion ? { ...datos, sucursalId: CTX_SUCURSAL.operacion } : datos;
 };
-const setDoc = (ref, datos, opciones) => seguirOperacionUsuario(setDocFirestore(ref, marcarSucursalNuevo(ref, traducirStockSucursal(ref, datos, { completo: !opciones?.merge })), opciones));
-const updateDoc = (ref, datos, ...resto) => seguirOperacionUsuario(updateDocFirestore(ref, traducirStockSucursal(ref, datos), ...resto));
-const addDoc = (ref, datos) => seguirOperacionUsuario(addDocFirestore(ref, marcarSucursalNuevo(ref, datos)));
-const deleteDoc = (...args) => seguirOperacionUsuario(deleteDocFirestore(...args));
+const setDoc = (ref, datos, opciones) => bloqueoSoloLectura(ref) || seguirOperacionUsuario(setDocFirestore(ref, marcarSucursalNuevo(ref, traducirStockSucursal(ref, datos, { completo: !opciones?.merge })), opciones));
+const updateDoc = (ref, datos, ...resto) => bloqueoSoloLectura(ref) || seguirOperacionUsuario(updateDocFirestore(ref, traducirStockSucursal(ref, datos), ...resto));
+const addDoc = (ref, datos) => bloqueoSoloLectura(ref) || seguirOperacionUsuario(addDocFirestore(ref, marcarSucursalNuevo(ref, datos)));
+const deleteDoc = (...args) => bloqueoSoloLectura(args[0]) || seguirOperacionUsuario(deleteDocFirestore(...args));
 const uploadString = (...args) => seguirOperacionUsuario(uploadStringStorage(...args), 'Subiendo imagen…');
 const getDocs = (...args) => seguirOperacionUsuario(getDocsFirestore(...args), 'Buscando datos…');
 // Para trabajo pesado que NO es una promesa de red (armar un PDF, un Excel).
@@ -792,8 +834,8 @@ const CartelCargaGlobal = () => {
 
 // Compatibilidad con los datos existentes. La separación por empresa requiere
 // una migración explícita; no se cambia la ruta hasta copiar/verificar los datos.
-const collection = (database, ...path) => firestoreCollection(database, ...path);
-const doc = (database, ...path) => firestoreDoc(database, ...path);
+const collection = (database, ...path) => firestoreCollection(database, ...(database === db ? rutaConEmpresa(path) : path));
+const doc = (database, ...path) => firestoreDoc(database, ...(database === db ? rutaConEmpresa(path) : path));
 
 
 // --- FUNCIONES UTILITARIAS ---
@@ -9334,7 +9376,7 @@ const PantallaIngresoMovil = ({ empresa, form, setForm, recordar, setRecordar, o
       <form onSubmit={onIngresar}>
         <h1>{empresa || 'SeniorFlow'}</h1>
         <p role={form.error ? 'alert' : undefined} className={form.error ? 'is-error' : ''}>{form.error || 'Ingresá con tu usuario'}</p>
-        <label className="sf-m-campo"><User size={20} /><input name="sf-login-usuario" type="text" aria-label="Usuario" placeholder="Usuario" autoComplete="username" autoCapitalize="none" autoCorrect="off" enterKeyHint="next" required value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value, error: '' })} /></label>
+        <label className="sf-m-campo"><User size={20} /><input name="sf-login-usuario" type={MULTIEMPRESA ? 'email' : 'text'} aria-label={MULTIEMPRESA ? 'Email' : 'Usuario'} placeholder={MULTIEMPRESA ? 'Email' : 'Usuario'} autoComplete="username" autoCapitalize="none" autoCorrect="off" enterKeyHint="next" required value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value, error: '' })} /></label>
         <label className="sf-m-campo"><Lock size={20} /><input name="sf-login-clave" type={ver ? 'text' : 'password'} aria-label="Contraseña" placeholder="Contraseña" autoComplete="current-password" enterKeyHint="go" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value, error: '' })} /><button type="button" aria-label={ver ? 'Ocultar contraseña' : 'Ver contraseña'} onClick={() => setVer(!ver)}>{ver ? <EyeOff size={20} /> : <Eye size={20} />}</button></label>
         <label className="sf-m-tilde"><input type="checkbox" checked={recordar} onChange={(e) => setRecordar(e.target.checked)} />Mantener la sesión abierta</label>
         <button type="submit" className="sf-m-btn">Ingresar</button>
@@ -13104,11 +13146,174 @@ const AjusteAppCelular = ({ notificar }) => {
   );
 };
 
+// ---------- Consola SeniorFlow (multiempresa) ----------
+// Solo la ven las cuentas cargadas en admins/{uid}. Da de alta empresas con su
+// administrador, prende y apaga módulos y suspende o reactiva cada sistema.
+const MODULOS_EMPRESA = [
+  { clave: 'sucursales', nombre: 'Sucursales' },
+  { clave: 'arca', nombre: 'Facturación ARCA' },
+  { clave: 'celular', nombre: 'App de celular' }
+];
+const ESTADOS_EMPRESA = { activa: 'Activa', prueba: 'De prueba', suspendida: 'Suspendida', baja: 'De baja' };
+const FORM_EMPRESA_VACIO = { nombre: '', cuit: '', adminNombre: '', adminEmail: '', clave: '', estado: 'activa', modulos: { arca: true, celular: true, sucursales: false } };
+function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
+  const [empresas, setEmpresas] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [form, setForm] = useState(FORM_EMPRESA_VACIO);
+  const [msg, setMsg] = useState({ tipo: '', texto: '' });
+  const [creando, setCreando] = useState(false);
+  const [busqueda, setBusqueda] = useState('');
+  const [acceso, setAcceso] = useState(null);
+  useEffect(() => onSnapshot(collection(db, 'empresas'), (snap) => {
+    const lista = []; snap.forEach((d) => lista.push({ id: d.id, ...d.data() }));
+    lista.sort((a, b) => String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
+    setEmpresas(lista); setCargando(false);
+  }, (err) => { console.error(err); setCargando(false); setMsg({ tipo: 'error', texto: 'No se pudieron leer las empresas. Revisá que tu cuenta esté en «admins».' }); }), []);
+  const urlSistema = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
+  const textoAcceso = (e, clave = '') => `Hola${e.adminNombre ? ` ${e.adminNombre}` : ''}, ya tenés tu sistema SeniorFlow listo.\nEntrá acá: ${urlSistema}\nUsuario: ${e.adminEmail}${clave ? `\nContraseña: ${clave}\n(Cambiala cuando entres.)` : ''}`;
+  const crear = async (ev) => {
+    ev.preventDefault();
+    const nombre = form.nombre.trim(); const email = form.adminEmail.trim().toLowerCase(); const clave = form.clave;
+    if (!nombre) { setMsg({ tipo: 'error', texto: 'Poné el nombre de la empresa.' }); return; }
+    if (!email.includes('@')) { setMsg({ tipo: 'error', texto: 'Poné el email del administrador.' }); return; }
+    if (clave.length < 6) { setMsg({ tipo: 'error', texto: 'La contraseña inicial tiene que tener al menos 6 caracteres.' }); return; }
+    setCreando(true); setMsg({ tipo: '', texto: '' });
+    try {
+      const base = nombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'empresa';
+      const id = `${base}-${Math.random().toString(36).slice(2, 6)}`;
+      let uid = '';
+      try { uid = await crearCuentaAccesoSF(email, clave); }
+      catch (err) { setMsg({ tipo: 'error', texto: mensajeAuth(err) }); setCreando(false); return; }
+      const ahora = new Date().toISOString();
+      const datos = { nombre, cuit: form.cuit.trim(), estado: form.estado, modulos: { ...form.modulos }, adminEmail: email, adminNombre: form.adminNombre.trim(), adminUid: uid, creado: ahora, creadoPor: cuenta?.email || '' };
+      await setDoc(doc(db, 'empresas', id), datos);
+      await setDoc(doc(db, 'empresas', id, 'usuarios', 'admin'), { nombre: datos.adminNombre || 'Administrador', username: email, email, rol: 'admin', authUid: uid, creado: ahora });
+      await setDoc(doc(db, 'empresas', id, 'sistema', 'configuracion'), { nombre, direccion: '', web: '', whatsapp: '', correo: email, pagoAlias: '', pagoCbu: '', pagoTitular: '', pagoBanco: '', pagoDetalle: '' }, { merge: true });
+      await setDoc(doc(db, 'usuariosEmpresa', uid), { empresaId: id, usuarioId: 'admin', email, rol: 'admin', creado: ahora });
+      setAcceso({ nombre, texto: textoAcceso(datos, clave) });
+      setForm(FORM_EMPRESA_VACIO);
+      setMsg({ tipo: 'ok', texto: `Listo: ${nombre} ya tiene su sistema.` });
+    } catch (err) {
+      console.error(err);
+      setMsg({ tipo: 'error', texto: 'Se creó la cuenta pero no se pudo terminar de armar el sistema. Revisá la conexión y probá de nuevo.' });
+    }
+    setCreando(false);
+  };
+  const cambiar = async (e, cambios) => {
+    try { await updateDoc(doc(db, 'empresas', e.id), { ...cambios, modificado: new Date().toISOString() }); }
+    catch (err) { console.error(err); setMsg({ tipo: 'error', texto: 'No se pudo guardar el cambio.' }); }
+  };
+  const mailClave = async (e) => {
+    try { await sendPasswordResetEmail(auth, e.adminEmail); setMsg({ tipo: 'ok', texto: `Le mandamos a ${e.adminEmail} un mail para elegir una contraseña nueva.` }); }
+    catch (err) { setMsg({ tipo: 'error', texto: mensajeAuth(err) }); }
+  };
+  const copiar = async (txt) => { try { await navigator.clipboard.writeText(txt); setMsg({ tipo: 'ok', texto: 'Copiado. Pegalo en WhatsApp o en un mail.' }); } catch { setMsg({ tipo: 'error', texto: 'No se pudo copiar.' }); } };
+  const q = busqueda.trim().toLowerCase();
+  const visibles = empresas.filter((e) => !q || `${e.nombre} ${e.adminEmail} ${e.cuit}`.toLowerCase().includes(q));
+  const cuenta_ = (k) => empresas.filter((e) => (e.estado || 'activa') === k).length;
+  return (
+    <div className="sfc">
+      <style>{`
+        .sfc{min-height:100vh;background:#f3f3f3;color:#1b1b1b;font:14px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+        .sfc *{box-sizing:border-box}
+        .sfc header{background:#fff;border-bottom:1px solid #e5e5e5;padding:14px 24px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+        .sfc header h1{font:600 20px/1.2 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin:0;flex:1 1 auto}
+        .sfc header small{color:#5f5f5f}
+        .sfc main{max-width:1240px;margin:0 auto;padding:20px 24px 48px;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start}
+        @media(max-width:900px){.sfc main{grid-template-columns:minmax(0,1fr)}}
+        .sfc .caja{background:#fff;border:1px solid #e5e5e5;border-radius:8px;padding:16px 18px}
+        .sfc h2{font-size:16px;font-weight:600;margin:0 0 12px}
+        .sfc .btn{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:4px 12px;border:1px solid #d1d1d1;border-radius:4px;background:#fff;color:#1b1b1b;cursor:pointer;font:inherit;font-size:13px;white-space:nowrap}
+        .sfc .btn:hover{background:#f5f5f5}.sfc .btn.pri{background:#0067c0;border-color:#0067c0;color:#fff}.sfc .btn.pri:hover{background:#005ba9}
+        .sfc .btn[disabled]{opacity:.55;cursor:default}
+        .sfc label.c{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}.sfc label.c span{font-size:12px;color:#5f5f5f}
+        .sfc input,.sfc select{font:inherit;font-size:14px;min-height:32px;border:1px solid #d1d1d1;border-bottom-color:#8a8a8a;border-radius:4px;padding:4px 10px;background:#fff;color:inherit}
+        .sfc input:focus,.sfc select:focus{outline:none;border-bottom:2px solid #0067c0}
+        .sfc .chks{display:flex;flex-wrap:wrap;gap:6px 14px;margin:2px 0 12px}.sfc .chks label{display:flex;align-items:center;gap:6px;font-size:13px}
+        .sfc .chks input{min-height:0;width:16px;height:16px;accent-color:#0067c0}
+        .sfc .msg{padding:8px 12px;border-radius:6px;margin:0 0 12px;font-size:13px}.sfc .msg.ok{background:#dff6dd;color:#0f5a0f}.sfc .msg.error{background:#fde7e9;color:#a4262c}
+        .sfc table{width:100%;border-collapse:collapse}.sfc th{text-align:left;font-weight:500;color:#5f5f5f;font-size:12px;padding:8px 10px;border-bottom:1px solid #e5e5e5;background:#fafafa}
+        .sfc td{padding:10px;border-bottom:1px solid #eee;vertical-align:top}.sfc tr:last-child td{border-bottom:0}
+        .sfc td small{display:block;color:#6b7280;font-size:12px}
+        .sfc .tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:500}
+        .sfc .t-activa{background:#dff6dd;color:#0f5a0f}.sfc .t-prueba{background:#fff4ce;color:#7a5600}.sfc .t-suspendida{background:#fde7e9;color:#a4262c}.sfc .t-baja{background:#f3f4f6;color:#6b7280}
+        .sfc .acc{display:flex;flex-wrap:wrap;gap:6px}
+        .sfc .resumen{display:flex;flex-wrap:wrap;gap:14px;color:#5f5f5f;font-size:13px;margin-bottom:10px}.sfc .resumen b{color:#1b1b1b;font-size:16px;margin-right:4px}
+        .sfc .acceso{background:#eff6fc;border:1px solid #c7e0f4;border-radius:6px;padding:10px 12px;margin-top:12px;white-space:pre-wrap;font-size:13px}
+        .sfc .scroll{overflow-x:auto}
+      `}</style>
+      <header>
+        <h1>Consola SeniorFlow</h1>
+        <small>{cuenta?.email}</small>
+        {tieneSistema && <button type="button" className="btn" onClick={onVolver}>Ir a mi sistema</button>}
+        <button type="button" className="btn" onClick={onSalir}>Cerrar sesión</button>
+      </header>
+      <main>
+        <section className="caja">
+          <h2>Empresas</h2>
+          <div className="resumen"><span><b>{empresas.length}</b>en total</span><span><b>{cuenta_('activa')}</b>activas</span><span><b>{cuenta_('prueba')}</b>de prueba</span><span><b>{cuenta_('suspendida')}</b>suspendidas</span></div>
+          <input type="search" placeholder="Buscar por nombre, email o CUIT" aria-label="Buscar empresa" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} style={{ width: '100%', marginBottom: 10 }} />
+          {cargando ? <p style={{ color: '#6b7280' }}>Cargando…</p> : visibles.length === 0 ? <p style={{ color: '#6b7280' }}>{empresas.length ? 'Nada coincide con la búsqueda.' : 'Todavía no creaste ninguna empresa. Usá el formulario de la derecha.'}</p> : (
+            <div className="scroll"><table>
+              <thead><tr><th>Empresa</th><th>Estado</th><th>Módulos</th><th>Acciones</th></tr></thead>
+              <tbody>
+                {visibles.map((e) => (
+                  <tr key={e.id}>
+                    <td><b>{e.nombre}</b><small>{e.adminEmail}</small>{e.cuit ? <small>CUIT {e.cuit}</small> : null}<small>Desde {e.creado ? new Date(e.creado).toLocaleDateString('es-AR') : '—'}</small></td>
+                    <td><span className={`tag t-${e.estado || 'activa'}`}>{ESTADOS_EMPRESA[e.estado || 'activa']}</span>
+                      <div style={{ marginTop: 6 }}><select aria-label={`Estado de ${e.nombre}`} value={e.estado || 'activa'} onChange={(ev) => cambiar(e, { estado: ev.target.value })}>{Object.entries(ESTADOS_EMPRESA).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></div></td>
+                    <td><div className="chks" style={{ flexDirection: 'column', margin: 0 }}>{MODULOS_EMPRESA.map((m) => (
+                      <label key={m.clave}><input type="checkbox" checked={Boolean(e.modulos?.[m.clave])} onChange={(ev) => cambiar(e, { modulos: { ...(e.modulos || {}), [m.clave]: ev.target.checked } })} />{m.nombre}</label>
+                    ))}</div></td>
+                    <td><div className="acc">
+                      <button type="button" className="btn" onClick={() => copiar(textoAcceso(e))}>Copiar acceso</button>
+                      <button type="button" className="btn" onClick={() => mailClave(e)}>Mail para cambiar contraseña</button>
+                    </div></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table></div>
+          )}
+        </section>
+        <section className="caja">
+          <h2>Nueva empresa</h2>
+          {msg.texto && <p className={`msg ${msg.tipo}`} role="status">{msg.texto}</p>}
+          <form onSubmit={crear}>
+            <label className="c"><span>Nombre de la empresa *</span><input value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} /></label>
+            <label className="c"><span>CUIT</span><input value={form.cuit} inputMode="numeric" onChange={(e) => setForm({ ...form, cuit: e.target.value })} /></label>
+            <label className="c"><span>Nombre del administrador</span><input value={form.adminNombre} onChange={(e) => setForm({ ...form, adminNombre: e.target.value })} /></label>
+            <label className="c"><span>Email del administrador *</span><input type="email" value={form.adminEmail} onChange={(e) => setForm({ ...form, adminEmail: e.target.value })} /></label>
+            <label className="c"><span>Contraseña inicial * (mínimo 6)</span><input type="text" autoComplete="off" value={form.clave} onChange={(e) => setForm({ ...form, clave: e.target.value })} /></label>
+            <label className="c"><span>Estado</span><select value={form.estado} onChange={(e) => setForm({ ...form, estado: e.target.value })}><option value="activa">Activa</option><option value="prueba">De prueba</option></select></label>
+            <span style={{ fontSize: 12, color: '#5f5f5f' }}>Módulos</span>
+            <div className="chks">{MODULOS_EMPRESA.map((m) => (
+              <label key={m.clave}><input type="checkbox" checked={Boolean(form.modulos[m.clave])} onChange={(e) => setForm({ ...form, modulos: { ...form.modulos, [m.clave]: e.target.checked } })} />{m.nombre}</label>
+            ))}</div>
+            <button type="submit" className="btn pri" disabled={creando}>{creando ? 'Creando…' : 'Crear sistema'}</button>
+          </form>
+          {acceso && (<>
+            <div className="acceso">{acceso.texto}</div>
+            <div className="acc" style={{ marginTop: 8 }}><button type="button" className="btn" onClick={() => copiar(acceso.texto)}>Copiar datos de acceso</button></div>
+          </>)}
+        </section>
+      </main>
+    </div>
+  );
+}
+
 function AppInterna() {
   const perfilPantalla = usarPerfilPantalla();
 
   // --- ESTADOS DE FIREBASE ---
   const [firebaseUser, setFirebaseUser] = useState(null);
+  // Multiempresa: la cuenta con la que se entró y la empresa a la que pertenece.
+  // firebaseUser recién se completa cuando la empresa está lista, así nada lee
+  // ni escribe antes de saber en qué carpeta trabajar.
+  const [authUsuario, setAuthUsuario] = useState(null);
+  const [empresaActual, setEmpresaActual] = useState(null);
+  const [esSuperAdmin, setEsSuperAdmin] = useState(false);
+  const [errorEmpresa, setErrorEmpresa] = useState('');
+  const [verConsola, setVerConsola] = useState(() => MULTIEMPRESA && typeof window !== 'undefined' && /[?&]consola\b/.test(window.location.search));
   const [isDBReady, setIsDBReady] = useState(false);
   // Las suscripciones a Firebase llegan escalonadas. Hasta que estan todas, los
   // numeros de caja son los de una lista incompleta: mostraban el efectivo
@@ -14442,6 +14647,7 @@ function AppInterna() {
 
   // --- INICIALIZACIÓN DE FIREBASE ---
   useEffect(() => {
+    if (MULTIEMPRESA) return undefined;
     let desmontado = false;
     let authResuelto = false;
     const activarModoLocal = (razon = '') => {
@@ -14485,6 +14691,60 @@ function AppInterna() {
       unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (!MULTIEMPRESA) return undefined;
+    const mostrarIngreso = () => { setEstadoConexion('conectado'); setUsuariosCargados(true); setIsDBReady(true); };
+    const espera = setTimeout(mostrarIngreso, 7000);
+    const unsub = onAuthStateChanged(auth, (user) => {
+      clearTimeout(espera);
+      const real = user && !user.isAnonymous ? user : null;
+      setAuthUsuario(real);
+      if (!real) {
+        CTX_EMPRESA.id = ''; CTX_EMPRESA.soloLectura = false;
+        SUCURSALES_DISPONIBLE = COMPANY_RUNTIME_CONFIG?.modoSucursalesDisponible === true;
+        setFirebaseUser(null); setEmpresaActual(null); setEsSuperAdmin(false); setErrorEmpresa('');
+        setUsuarioActual(null); setUsuarios([]);
+        mostrarIngreso();
+      } else {
+        setUsuariosCargados(false); setEstadoConexion('conectando');
+      }
+    });
+    return () => { clearTimeout(espera); unsub(); };
+  }, []);
+
+  useEffect(() => {
+    if (!MULTIEMPRESA || !authUsuario) return undefined;
+    let vivo = true;
+    let unsubEmpresa = () => {};
+    const terminar = (error = '') => { setErrorEmpresa(error); setUsuariosCargados(true); setIsDBReady(true); setEstadoConexion('conectado'); };
+    (async () => {
+      let admin = false;
+      try { admin = (await getDoc(doc(db, 'admins', authUsuario.uid))).exists(); } catch { admin = false; }
+      if (!vivo) return;
+      setEsSuperAdmin(admin);
+      let indice = null;
+      try { const s = await getDoc(doc(db, 'usuariosEmpresa', authUsuario.uid)); indice = s.exists() ? s.data() : null; } catch (err) { console.error('Acceso de empresa', err); }
+      if (!vivo) return;
+      if (!indice?.empresaId) {
+        if (admin) setVerConsola(true);
+        terminar(admin ? '' : 'Este usuario no tiene un sistema asignado. Pedile a quien te dio el acceso que lo revise.');
+        return;
+      }
+      unsubEmpresa = onSnapshot(doc(db, 'empresas', indice.empresaId), (s) => {
+        const e = s.exists() ? s.data() : null;
+        if (!e) { terminar('No se encontró el sistema de tu empresa.'); return; }
+        CTX_EMPRESA.id = indice.empresaId;
+        CTX_EMPRESA.soloLectura = e.estado === 'suspendida';
+        SUCURSALES_DISPONIBLE = Boolean(e.modulos?.sucursales);
+        setEmpresaActual({ ...e, id: indice.empresaId, usuarioId: indice.usuarioId || '' });
+        if (e.estado === 'baja') { terminar('Este sistema está dado de baja. Comunicate con SeniorFlow.'); return; }
+        setErrorEmpresa('');
+        setFirebaseUser((prev) => prev || authUsuario);
+      }, (err) => { console.error('Empresa', err); terminar('No se pudo abrir el sistema de tu empresa.'); });
+    })();
+    return () => { vivo = false; unsubEmpresa(); };
+  }, [authUsuario]);
 
   useEffect(() => {
     if (!firebaseUser) return;
@@ -14567,7 +14827,8 @@ function AppInterna() {
             // Un listado temporalmente vacío jamás debe crear, migrar ni borrar
             // usuarios. El acceso de respaldo existe solo en memoria para evitar
             // bloquear la pantalla, pero no se escribe en la base de datos.
-            setUsuarios([USUARIO_ADMIN_FALLBACK]);
+            // En multiempresa no hay acceso de respaldo: se entra con la cuenta.
+            setUsuarios(MULTIEMPRESA ? [] : [USUARIO_ADMIN_FALLBACK]);
         } else {
             const loaded = []; snapshot.forEach(doc => loaded.push({ id: doc.id, ...doc.data() }));
             // Los usuarios son datos administrativos: nunca se normalizan ni se
@@ -14579,7 +14840,7 @@ function AppInterna() {
         marcarDBLista();
       }, (err) => {
         console.error(err);
-        setUsuarios([USUARIO_ADMIN_FALLBACK]);
+        setUsuarios(MULTIEMPRESA ? [] : [USUARIO_ADMIN_FALLBACK]);
         setUsuariosCargados(true);
         setEstadoConexion('conectado');
         marcarDBLista();
@@ -18976,6 +19237,19 @@ function AppInterna() {
   // --- MANEJADORES DE BASE DE DATOS (FIREBASE) ---
   const manejarLogin = async (e) => {
     e.preventDefault();
+    if (MULTIEMPRESA) {
+      const email = textoSeguro(loginForm.username, '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim().toLowerCase();
+      const clave = textoSeguro(loginForm.password, '').replace(/[\u200B-\u200D\uFEFF]/g, '');
+      if (!email.includes('@')) { setLoginForm((prev) => ({ ...prev, error: 'Ingresá el email de tu usuario.' })); return; }
+      setLoginForm((prev) => ({ ...prev, error: '' }));
+      try {
+        await signInWithEmailAndPassword(auth, email, clave);
+        setLoginForm({ username: '', password: '', error: '' });
+      } catch (err) {
+        setLoginForm((prev) => ({ ...prev, error: mensajeAuth(err) }));
+      }
+      return;
+    }
     if (!usuariosCargados || !Array.isArray(usuarios) || usuarios.length === 0) {
       setLoginForm((prev) => ({ ...prev, error: 'Todavía estamos cargando los usuarios. Esperá un momento.' }));
       return;
@@ -19043,8 +19317,22 @@ function AppInterna() {
       titulo: 'Cerrar sesión',
       textoAceptar: 'Cerrar sesión'
     });
-    if (confirmar) { guardarLocal(CLAVE_SESION_MOVIL, null); setUsuarioActual(null); }
+    if (confirmar) {
+      guardarLocal(CLAVE_SESION_MOVIL, null); setUsuarioActual(null);
+      if (MULTIEMPRESA) { try { await signOut(auth); } catch (err) { console.error(err); } }
+    }
   };
+
+  // Multiempresa: al entrar con la cuenta, se abre solo el usuario de esa persona.
+  useEffect(() => {
+    if (!MULTIEMPRESA || !empresaActual || !authUsuario || !usuariosCargados || usuarioActual || empresaActual.estado === 'baja') return;
+    const email = textoSeguro(authUsuario.email, '').trim().toLowerCase();
+    const u = usuarios.find((x) => empresaActual.usuarioId && x.id === empresaActual.usuarioId)
+      || usuarios.find((x) => x.authUid && x.authUid === authUsuario.uid)
+      || (email ? usuarios.find((x) => textoSeguro(x.email || x.username, '').trim().toLowerCase() === email) : null);
+    if (u) { setUsuarioActual(u); setVista(obtenerVistaInicialUsuario(u)); }
+    else if (usuarios.length) setErrorEmpresa('Tu cuenta no está vinculada a ningún usuario de este sistema.');
+  }, [empresaActual, authUsuario, usuariosCargados, usuarios, usuarioActual]);
 
   useEffect(() => {
     if (!usuarioActual?.id) return;
@@ -25860,6 +26148,33 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
       });
       return;
     }
+    if (MULTIEMPRESA) {
+      // Cada usuario entra con su email y una cuenta real. La contraseña no se
+      // guarda en la base: la maneja el inicio de sesión.
+      const email = usernameNormalizado;
+      if (!usuarioAEditar) {
+        if (!email.includes('@')) { await notificarSistema('En este sistema cada usuario entra con su email. Escribí un email en «Usuario».', { tipo: 'warning', titulo: 'Falta el email' }); return; }
+        const clave = textoSeguro(formUsuario.password, '');
+        if (clave.length < 6) { await notificarSistema('La contraseña tiene que tener al menos 6 caracteres.', { tipo: 'warning', titulo: 'Contraseña corta' }); return; }
+        let creado = false;
+        await ejecutarConCarga('Creando el usuario…', async () => {
+          let uid = '';
+          try { uid = await crearCuentaAccesoSF(email, clave); }
+          catch (err) { await notificarSistema(mensajeAuth(err), { tipo: 'warning', titulo: 'No se pudo crear el usuario' }); return; }
+          const ref = doc(collection(db, 'usuarios'));
+          const { password: _sinClave, ...datos } = payloadUsuario;
+          await setDoc(ref, { ...datos, username: email, email, authUid: uid });
+          await setDoc(doc(db, 'usuariosEmpresa', uid), { empresaId: CTX_EMPRESA.id, usuarioId: ref.id, email, creado: new Date().toISOString() });
+          creado = true;
+        });
+        if (!creado) return;
+      } else {
+        const { password: _sinClave, username: _mismoEmail, email: _mismoMail, authUid: _mismaCuenta, ...datos } = payloadUsuario;
+        await updateDoc(doc(db, 'usuarios', usuarioAEditar.id), datos);
+      }
+      setModalActivo(null); setFormUsuario(FORM_USUARIO_VACIO); setUsuarioAEditar(null);
+      return;
+    }
     if (usuarioAEditar) {
       await updateDoc(doc(db, 'usuarios', usuarioAEditar.id), payloadUsuario);
     } else {
@@ -27810,6 +28125,9 @@ const abrirPuntoVenta = async (cajaVerificada = false) => {
     });
     if (!confirmar) return;
     await deleteDoc(doc(db, 'usuarios', id));
+    if (MULTIEMPRESA && usuarioObjetivo.authUid) {
+      try { await deleteDoc(doc(db, 'usuariosEmpresa', usuarioObjetivo.authUid)); } catch (err) { console.error('Quitar acceso', err); }
+    }
     if (id === usuarioActual.id) {
       setUsuarioActual(null);
       setLoginForm({ username: '', password: '', error: '' });
@@ -39982,7 +40300,7 @@ function obtenerCategoriaProducto(producto) {
         textoSeguroTrim(producto?.codigoInterno || producto?.codigoBarras || producto?.codigo || producto?.descripcion || 'producto', 'producto')
       );
       const nombreArchivo = `productos/${codigoBase || 'producto'}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
-      const imgRef = storageRef(storage, nombreArchivo);
+      const imgRef = storageRef(storage, rutaStorageEmpresa(nombreArchivo));
       const snapshot = await uploadString(imgRef, comprimida, 'data_url');
       return await getDownloadURL(snapshot.ref);
     } catch (error) {
@@ -41030,6 +41348,25 @@ function obtenerCategoriaProducto(producto) {
   const datosEsencialesFaltantes = DATOS_ESENCIALES.filter((dato) => !coleccionesCargadas[dato.clave]);
   const esperandoDatos = datosEsencialesFaltantes.length > 0 && !omitirEsperaDatos;
 
+  if (MULTIEMPRESA && authUsuario && esSuperAdmin && verConsola) {
+    return <ConsolaSeniorFlow cuenta={authUsuario} tieneSistema={Boolean(empresaActual)} onVolver={() => setVerConsola(false)} onSalir={() => signOut(auth)} />;
+  }
+  if (MULTIEMPRESA && authUsuario && errorEmpresa && !usuarioActual) {
+    return (
+      <div className="sf-auth-screen min-h-[calc(100*var(--sf-1vh,1dvh))] flex items-center justify-center p-4 font-sans">
+        <div className="sf-auth-backdrop" />
+        <div className="sf-auth-card relative z-10" style={{ maxWidth: 440, padding: 28 }}>
+          <h1 style={{ fontSize: 20, fontWeight: 600, margin: '0 0 8px' }}>No se pudo abrir el sistema</h1>
+          <p style={{ margin: '0 0 6px', color: '#4b5563' }}>{errorEmpresa}</p>
+          <p style={{ margin: '0 0 18px', color: '#6b7280', fontSize: 13 }}>Cuenta: {authUsuario.email}</p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {esSuperAdmin && <button type="button" className="sf-auth-submit" style={{ padding: '8px 16px', borderRadius: 6 }} onClick={() => setVerConsola(true)}>Abrir consola</button>}
+            <button type="button" className="sf-auth-submit" style={{ padding: '8px 16px', borderRadius: 6 }} onClick={() => signOut(auth)}>Cerrar sesión</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (MODO_MOVIL && (!isDBReady || !usuariosCargados || revisandoSesionMovil || (usuarioActual && esperandoDatos))) {
     return <PantallaEsperaMovil titulo={usuarioActual ? 'Cargando tus datos…' : 'Conectando…'} />;
   }
@@ -41110,7 +41447,7 @@ function obtenerCategoriaProducto(producto) {
           <form onSubmit={manejarLogin} className="space-y-3">
             {loginForm.error && <div className="bg-red-50 text-red-600 p-3 rounded-xl text-sm font-bold flex items-center gap-2 border border-red-100"><AlertCircle size={16} /> {loginForm.error}</div>}
             <div>
-              <div className="relative"><span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"><User size={18} /></span><input name="sf-login-usuario" type="text" required value={loginForm.username} onChange={(e) => setLoginForm({...loginForm, username: e.target.value})} className="sf-auth-input w-full pl-11 pr-4 py-2 outline-none font-bold text-sm" placeholder="Usuario" autoComplete={recordarme ? "username" : "off"} /></div>
+              <div className="relative"><span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"><User size={18} /></span><input name="sf-login-usuario" required value={loginForm.username} onChange={(e) => setLoginForm({...loginForm, username: e.target.value})} className="sf-auth-input w-full pl-11 pr-4 py-2 outline-none font-bold text-sm" placeholder={MULTIEMPRESA ? 'Email' : 'Usuario'} type={MULTIEMPRESA ? 'email' : 'text'} autoComplete={recordarme ? "username" : "off"} /></div>
             </div>
             <div>
               <div className="relative"><span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"><Lock size={18} /></span><input name="sf-login-clave" type={verClaveLogin ? 'text' : 'password'} required value={loginForm.password} onChange={(e) => setLoginForm({...loginForm, password: e.target.value})} className="sf-auth-input w-full pl-11 pr-11 py-2 outline-none font-bold text-sm" placeholder="Contraseña" autoComplete={recordarme ? "current-password" : "new-password"} /><button type="button" onClick={() => setVerClaveLogin((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700" title={verClaveLogin ? 'Ocultar contraseña' : 'Mostrar contraseña'} aria-label={verClaveLogin ? 'Ocultar contraseña' : 'Mostrar contraseña'}>{verClaveLogin ? <EyeOff size={18} /> : <Eye size={18} />}</button></div>
@@ -42412,6 +42749,12 @@ function obtenerCategoriaProducto(producto) {
         <div className={`fixed right-3 bottom-3 z-[80] rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-wide shadow-sm ${estadoConexion === 'sin_internet' ? 'bg-amber-100 text-amber-800 border border-amber-200' : estadoConexion === 'conectando' ? 'bg-slate-100 text-slate-600 border border-slate-200' : 'bg-emerald-100 text-emerald-800 border border-emerald-200'}`}>
           {`Sin internet · ${isDBReady ? 'datos locales listos' : 'sin datos locales'}`}
         </div>
+      )}
+      {MULTIEMPRESA && empresaActual?.estado === 'suspendida' && (
+        <div role="status" className="sf-empresa-suspendida">Tu sistema está suspendido: podés consultar todo, pero no cargar ni modificar datos. Comunicate con SeniorFlow para reactivarlo.</div>
+      )}
+      {MULTIEMPRESA && esSuperAdmin && (
+        <button type="button" className="sf-consola-atajo" onClick={() => setVerConsola(true)}>Consola SeniorFlow</button>
       )}
       <style>{CSS_SISTEMA}</style>
       

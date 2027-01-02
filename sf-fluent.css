@@ -7019,3 +7019,8 @@ html body .sf-app-shell:not(#_z) label.sf-vnd-field > span.sf-trf-cant em { widt
    margen interior real de cada ventana), sin sobresalir ni generar barras. */
 html body .sf-app-shell:not(#_z) .sf-modal-body .sf-w-pie { margin: 16px calc(-1 * var(--sf-mb-r, 20px)) calc(-1 * var(--sf-mb-b, 20px)) calc(-1 * var(--sf-mb-l, 20px)) !important; padding-left: var(--sf-mb-l, 20px); padding-right: var(--sf-mb-r, 20px); bottom: calc(-1 * var(--sf-mb-b, 20px)); }
 html body .sf-app-shell:not(#_z) .sf-modal-body.is-alto-fijo > :only-child > .sf-w-pie { margin-top: auto !important; }
+
+/* Multiempresa: aviso de sistema suspendido y atajo a la consola. */
+html body .sf-app-shell:not(#_z) .sf-empresa-suspendida { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 90; max-width: min(720px, calc(100vw - 24px)); padding: 10px 16px; border-radius: 6px; background: #fde7e9; color: #a4262c; border: 1px solid #f1bbbc; font-size: 13px; font-weight: 600; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
+html body .sf-app-shell:not(#_z) .sf-consola-atajo { position: fixed; left: 12px; bottom: 12px; z-index: 80; padding: 6px 12px; border-radius: 6px; border: 1px solid #d1d5db; background: #fff; color: #1f2937; font-size: 12px; font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+html body .sf-app-shell:not(#_z) .sf-consola-atajo:hover { background: #f5f5f5; }

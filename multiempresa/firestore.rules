@@ -1,0 +1,88 @@
+rules_version = '2';
+
+// Reglas del Firebase compartido de SeniorFlow (instalación multiempresa).
+// NO usar en los proyectos de un solo cliente (Mundo LED, Jorge, Marcos).
+//
+// Estructura:
+//   admins/{uid}                 cuentas con acceso a la Consola (se cargan a mano)
+//   usuariosEmpresa/{uid}        a qué empresa pertenece cada cuenta {empresaId, usuarioId}
+//   empresas/{empresaId}         ficha: nombre, estado, módulos
+//   empresas/{empresaId}/...     todos los datos de esa empresa
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function logueado() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+    function esSuper() {
+      return logueado() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function tieneIndice() {
+      return logueado() && exists(/databases/$(database)/documents/usuariosEmpresa/$(request.auth.uid));
+    }
+    function indice() {
+      return get(/databases/$(database)/documents/usuariosEmpresa/$(request.auth.uid)).data;
+    }
+    function esMiembro(e) {
+      return tieneIndice() && indice().empresaId == e;
+    }
+    function empresaActiva(e) {
+      return get(/databases/$(database)/documents/empresas/$(e)).data.estado in ['activa', 'prueba'];
+    }
+    function esAdminDe(e) {
+      return esMiembro(e)
+        && get(/databases/$(database)/documents/empresas/$(e)/usuarios/$(indice().usuarioId)).data.rol == 'admin';
+    }
+
+    // Consola: solo se lee la propia marca. Se agrega a mano desde la consola de Firebase.
+    match /admins/{uid} {
+      allow read: if logueado() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Índice cuenta → empresa.
+    match /usuariosEmpresa/{uid} {
+      allow read: if logueado() && (
+        request.auth.uid == uid
+        || esSuper()
+        || (tieneIndice() && resource.data.empresaId == indice().empresaId)
+      );
+      // Alta: la consola, o el administrador de la empresa para su propia empresa.
+      allow create: if esSuper() || (
+        esAdminDe(request.resource.data.empresaId) && empresaActiva(request.resource.data.empresaId)
+      );
+      // Nadie puede mover una cuenta a otra empresa.
+      allow update: if esSuper();
+      // Quitar el acceso: la consola, o un administrador de la misma empresa (no el propio).
+      allow delete: if esSuper() || (
+        tieneIndice() && resource.data.empresaId == indice().empresaId
+        && esAdminDe(indice().empresaId) && uid != request.auth.uid
+      );
+    }
+
+    match /empresas/{e} {
+      // La ficha (estado y módulos) solo la cambia la consola.
+      allow read: if esSuper() || esMiembro(e);
+      allow write: if esSuper();
+
+      // Usuarios de la empresa: solo el administrador los cambia (nadie se sube el rol solo).
+      match /usuarios/{u} {
+        allow read: if esSuper() || esMiembro(e);
+        allow write: if esSuper() || (esAdminDe(e) && empresaActiva(e));
+      }
+
+      // Todo lo demás: cualquier usuario de la empresa, mientras esté activa o de prueba.
+      // Suspendida o de baja: solo lectura.
+      match /{coleccion}/{resto=**} {
+        allow read: if esSuper() || esMiembro(e);
+        allow write: if coleccion != 'usuarios' && (esSuper() || (esMiembro(e) && empresaActiva(e)));
+      }
+    }
+
+    // Cualquier otra ruta queda cerrada.
+    match /{otra=**} {
+      allow read, write: if false;
+    }
+  }
+}
