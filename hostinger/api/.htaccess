@@ -1,0 +1,9 @@
+# Solo se puede llamar a index.php; el resto de los archivos de la API no se sirven.
+<FilesMatch "\.(sql|md|txt)$|^(sf|config|config\.ejemplo)\.php$">
+  Require all denied
+</FilesMatch>
+Options -Indexes
+# Pasa el encabezado de la sesión a PHP.
+RewriteEngine On
+RewriteCond %{HTTP:Authorization} ^(.+)$
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]

@@ -13164,6 +13164,8 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
   const [creando, setCreando] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [acceso, setAcceso] = useState(null);
+  const [claveNueva, setClaveNueva] = useState({ id: '', valor: '' });
+  const backendPropio = typeof window !== 'undefined' && window.__sfBackend?.restablecerClave;
   useEffect(() => onSnapshot(collection(db, 'empresas'), (snap) => {
     const lista = []; snap.forEach((d) => lista.push({ id: d.id, ...d.data() }));
     lista.sort((a, b) => String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
@@ -13202,6 +13204,11 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
   const cambiar = async (e, cambios) => {
     try { await updateDoc(doc(db, 'empresas', e.id), { ...cambios, modificado: new Date().toISOString() }); }
     catch (err) { console.error(err); setMsg({ tipo: 'error', texto: 'No se pudo guardar el cambio.' }); }
+  };
+  const guardarClaveNueva = async (e) => {
+    if (claveNueva.valor.length < 6) { setMsg({ tipo: 'error', texto: 'La contraseña nueva tiene que tener al menos 6 caracteres.' }); return; }
+    try { await window.__sfBackend.restablecerClave(e.adminEmail, claveNueva.valor); setAcceso({ nombre: e.nombre, texto: textoAcceso(e, claveNueva.valor) }); setClaveNueva({ id: '', valor: '' }); setMsg({ tipo: 'ok', texto: `Listo: ${e.adminEmail} ya entra con la contraseña nueva.` }); }
+    catch (err) { setMsg({ tipo: 'error', texto: err?.message || 'No se pudo cambiar la contraseña.' }); }
   };
   const mailClave = async (e) => {
     try { await sendPasswordResetEmail(auth, e.adminEmail); setMsg({ tipo: 'ok', texto: `Le mandamos a ${e.adminEmail} un mail para elegir una contraseña nueva.` }); }
@@ -13267,8 +13274,16 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
                     ))}</div></td>
                     <td><div className="acc">
                       <button type="button" className="btn" onClick={() => copiar(textoAcceso(e))}>Copiar acceso</button>
-                      <button type="button" className="btn" onClick={() => mailClave(e)}>Mail para cambiar contraseña</button>
-                    </div></td>
+                      {backendPropio
+                        ? <button type="button" className="btn" onClick={() => setClaveNueva({ id: claveNueva.id === e.id ? '' : e.id, valor: '' })}>Contraseña nueva</button>
+                        : <button type="button" className="btn" onClick={() => mailClave(e)}>Mail para cambiar contraseña</button>}
+                    </div>
+                    {backendPropio && claveNueva.id === e.id && (
+                      <div className="acc" style={{ marginTop: 6 }}>
+                        <input type="text" autoComplete="off" aria-label={`Contraseña nueva para ${e.adminEmail}`} placeholder="Mínimo 6 caracteres" value={claveNueva.valor} onChange={(ev) => setClaveNueva({ id: e.id, valor: ev.target.value })} style={{ width: 160 }} />
+                        <button type="button" className="btn pri" onClick={() => guardarClaveNueva(e)}>Guardar</button>
+                      </div>
+                    )}</td>
                   </tr>
                 ))}
               </tbody>
@@ -13556,11 +13571,16 @@ function AppInterna() {
   const [formPromo, setFormPromo] = useState(null);
   const [busquedaPromoProducto, setBusquedaPromoProducto] = useState('');
   const [filtroPromos, setFiltroPromos] = useState('todas');
-  useEffect(() => onSnapshot(collection(db, 'promociones'), (snap) => {
-    const lista = []; snap.forEach((d) => lista.push({ id: d.id, ...d.data() }));
-    lista.sort((a, b) => textoSeguroTrim(a.nombre, '').localeCompare(textoSeguroTrim(b.nombre, ''), 'es', { sensitivity: 'base' }));
-    setPromociones(lista);
-  }, (err) => console.error('Promociones', err)), []);
+  // En multiempresa se espera a saber la empresa: si no, leería fuera de su carpeta.
+  const usuarioPromos = MULTIEMPRESA ? firebaseUser : null;
+  useEffect(() => {
+    if (MULTIEMPRESA && !usuarioPromos) return undefined;
+    return onSnapshot(collection(db, 'promociones'), (snap) => {
+      const lista = []; snap.forEach((d) => lista.push({ id: d.id, ...d.data() }));
+      lista.sort((a, b) => textoSeguroTrim(a.nombre, '').localeCompare(textoSeguroTrim(b.nombre, ''), 'es', { sensitivity: 'base' }));
+      setPromociones(lista);
+    }, (err) => console.error('Promociones', err));
+  }, [usuarioPromos]);
   const [formTransferencia, setFormTransferencia] = useState(null);
   const [transferenciaRecibir, setTransferenciaRecibir] = useState(null);
   const [busquedaTransferencia, setBusquedaTransferencia] = useState('');
@@ -19319,7 +19339,11 @@ function AppInterna() {
     });
     if (confirmar) {
       guardarLocal(CLAVE_SESION_MOVIL, null); setUsuarioActual(null);
-      if (MULTIEMPRESA) { try { await signOut(auth); } catch (err) { console.error(err); } }
+      if (MULTIEMPRESA) {
+        try { await signOut(auth); } catch (err) { console.error(err); }
+        // Se recarga para que no quede en memoria nada de esta empresa.
+        if (typeof window !== 'undefined') window.location.reload();
+      }
     }
   };
 
@@ -41349,7 +41373,7 @@ function obtenerCategoriaProducto(producto) {
   const esperandoDatos = datosEsencialesFaltantes.length > 0 && !omitirEsperaDatos;
 
   if (MULTIEMPRESA && authUsuario && esSuperAdmin && verConsola) {
-    return <ConsolaSeniorFlow cuenta={authUsuario} tieneSistema={Boolean(empresaActual)} onVolver={() => setVerConsola(false)} onSalir={() => signOut(auth)} />;
+    return <ConsolaSeniorFlow cuenta={authUsuario} tieneSistema={Boolean(empresaActual)} onVolver={() => setVerConsola(false)} onSalir={() => signOut(auth).finally(() => window.location.reload())} />;
   }
   if (MULTIEMPRESA && authUsuario && errorEmpresa && !usuarioActual) {
     return (
@@ -41361,7 +41385,7 @@ function obtenerCategoriaProducto(producto) {
           <p style={{ margin: '0 0 18px', color: '#6b7280', fontSize: 13 }}>Cuenta: {authUsuario.email}</p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {esSuperAdmin && <button type="button" className="sf-auth-submit" style={{ padding: '8px 16px', borderRadius: 6 }} onClick={() => setVerConsola(true)}>Abrir consola</button>}
-            <button type="button" className="sf-auth-submit" style={{ padding: '8px 16px', borderRadius: 6 }} onClick={() => signOut(auth)}>Cerrar sesión</button>
+            <button type="button" className="sf-auth-submit" style={{ padding: '8px 16px', borderRadius: 6 }} onClick={() => signOut(auth).finally(() => window.location.reload())}>Cerrar sesión</button>
           </div>
         </div>
       </div>
