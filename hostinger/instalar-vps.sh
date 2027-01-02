@@ -120,7 +120,9 @@ if [ ${#DOMINIOS[@]} -eq 0 ]; then
   exit 0
 fi
 # El paso a https lo hace el .htaccess de SeniorFlow: certbot solo pone el certificado.
-if ! certbot --apache "${DOMINIOS[@]}" --non-interactive --agree-tos --register-unsafely-without-email --expand --cert-name "$DOMINIO"; then
+if [ -d "/etc/letsencrypt/live/$DOMINIO" ] && grep -rqs "ServerName $DOMINIO" /etc/apache2/sites-enabled/*-le-ssl.conf; then
+  echo "El certificado ya estaba puesto (se renueva solo)."
+elif ! certbot --apache "${DOMINIOS[@]}" --non-interactive --agree-tos --register-unsafely-without-email --no-redirect --expand --cert-name "$DOMINIO"; then
   apache2ctl configtest && systemctl reload apache2 || true
   printf '\n\033[1;33mEl certificado no se pudo renovar ahora; el sitio sigue con el que tenía.\033[0m\n'
 fi
