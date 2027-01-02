@@ -6981,3 +6981,6 @@ html body .sf-app-shell:not(#_z) .sf-suc-lista td:first-child { white-space: nor
    margen interior real de cada ventana), sin sobresalir ni generar barras. */
 html body .sf-app-shell:not(#_z) .sf-modal-body .sf-w-pie { margin: 16px calc(-1 * var(--sf-mb-r, 20px)) calc(-1 * var(--sf-mb-b, 20px)) calc(-1 * var(--sf-mb-l, 20px)) !important; padding-left: var(--sf-mb-l, 20px); padding-right: var(--sf-mb-r, 20px); bottom: calc(-1 * var(--sf-mb-b, 20px)); }
 html body .sf-app-shell:not(#_z) .sf-modal-body.is-alto-fijo > :only-child > .sf-w-pie { margin-top: auto !important; }
+html body .sf-app-shell:not(#_z) .sf-instalar-app { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 12px; border-radius: 4px; border: 1px solid var(--sf-win-accent, var(--sf-primary, #0f6cbd)); background: var(--sf-win-accent, var(--sf-primary, #0f6cbd)); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+html body .sf-app-shell:not(#_z) .sf-instalar-app:hover { filter: brightness(.93); }
+@media (display-mode: standalone) { html body .sf-app-shell:not(#_z) .sf-instalar-app { display: none; } }

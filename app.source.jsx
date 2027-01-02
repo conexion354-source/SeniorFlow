@@ -28,6 +28,14 @@ import { signInWithCustomToken, signInAnonymously, onAuthStateChanged } from 'fi
 import { collection as firestoreCollection, doc as firestoreDoc, setDoc as setDocFirestore, onSnapshot, deleteDoc as deleteDocFirestore, updateDoc as updateDocFirestore, addDoc as addDocFirestore, increment, getDoc, getDocs as getDocsFirestore, arrayUnion, arrayRemove, writeBatch, runTransaction } from 'firebase/firestore';
 import { ref as storageRef, uploadString as uploadStringStorage, getDownloadURL } from 'firebase/storage';
 
+// El navegador avisa que la app se puede instalar apenas carga la página: se guarda el aviso
+// para que el botón «Instalar app» lo use aunque la pantalla se arme después.
+if (typeof window !== 'undefined' && !window.__sfEscuchaInstalar) {
+  window.__sfEscuchaInstalar = true;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.__sfEventoInstalar = e; });
+  window.addEventListener('appinstalled', () => { window.__sfEventoInstalar = null; });
+}
+
 // ---------- Ventana de producto ----------
 // Piezas de la ventana de producto (crear / editar / clonar) y de sus proveedores.
 
@@ -2612,6 +2620,16 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-341',
+    fecha: '2027-01-02',
+    titulo: 'Costos de compra exactos y botón para instalar la app',
+    cambios: [
+      'Compras: un producto nuevo creado desde la compra (a mano o desde el Excel) guarda el precio de la factura tal cual. Ya no se le restan los descuentos ni se le suman los gastos de la ficha del proveedor; eso queda solo para los productos creados desde Inventario.',
+      'Compras: la ventana para revisar precios antes de guardar muestra el costo real de la factura, sin aplicarle otra vez la cascada del proveedor.',
+      'Nuevo botón «Instalar app» arriba a la derecha: instala SeniorFlow como programa en la computadora y desaparece cuando ya está instalado.'
+    ]
+  },
   {
     version: '2026.12.22-340',
     fecha: '2026-12-31',
@@ -13787,7 +13805,7 @@ function AppInterna() {
   const [formStockRapido, setFormStockRapido] = useState(() => crearFormularioStockRapidoVacio());
   const [guardandoStockRapido, setGuardandoStockRapido] = useState(false);
   const [destinoScannerCodigo, setDestinoScannerCodigo] = useState('producto');
-  const [eventoInstalacionPwa, setEventoInstalacionPwa] = useState(null);
+  const [eventoInstalacionPwa, setEventoInstalacionPwa] = useState(() => (typeof window !== 'undefined' ? window.__sfEventoInstalar || null : null));
   const [stockRapidoInstalado, setStockRapidoInstalado] = useState(() => {
     try {
       return localStorage.getItem('stockRapidoAccesoInstalado') === '1';
@@ -14839,6 +14857,7 @@ function AppInterna() {
       setEventoInstalacionPwa(event);
     };
     const manejarAppInstalled = () => {
+      window.__sfEventoInstalar = null;
       try {
         localStorage.setItem('stockRapidoAccesoInstalado', '1');
       } catch {}
@@ -36775,11 +36794,25 @@ function obtenerCategoriaProducto(producto) {
       const precio = gananciaTexto !== ''
         ? Number(calcularPrecioVenta('', gananciaTexto, item?.iva || '', 'ARS', 0, costoPesos, false)) || costoPesos
         : costoPesos;
+      // El costo sale de la factura: ya tiene sus descuentos. No se le aplican
+      // los descuentos ni los gastos cargados en la ficha del proveedor (eso
+      // solo pasa cuando el producto se crea desde Inventario).
       const costoProveedor = proveedor ? [normalizarProveedorCosto({
         proveedor,
         codigoProveedor: item?.codigoProveedor || '',
         costo: costoPesos.toFixed(2),
         moneda: 'ARS',
+        ivaIncluido: false,
+        costoEsLista: false,
+        costoConfirmadoCompra: true,
+        descuento: '',
+        descuentoProducto: '',
+        gastoCosto: '',
+        costoSinIva: '',
+        descuentosOverride: null,
+        gastosOverride: null,
+        origenActualizacion: 'compra_directa',
+        origenDetalle: 'Compra',
         recomendado: true,
         actualizado: fecha
       }, 0)] : [];
@@ -37547,6 +37580,10 @@ function obtenerCategoriaProducto(producto) {
           descuentoProducto: '',
           gastoCosto: '',
           costoSinIva: '',
+          // Igual que al guardar: el costo de factura no pasa por la cascada del proveedor.
+          costoEsLista: false,
+          descuentosOverride: null,
+          gastosOverride: null,
           costoConfirmadoCompra: true,
           recomendado: true
         });
@@ -42339,6 +42376,13 @@ function obtenerCategoriaProducto(producto) {
             <span className="sf-breadcrumb-current truncate">{opcionesNavegacion.find((opcion) => opcion.vista === vista)?.etiqueta || 'Panel general'}</span>
           </nav>
           <div className="ml-auto flex shrink-0 items-center gap-3">
+            {eventoInstalacionPwa && (
+              <button type="button" className="sf-instalar-app" title="Instalar SeniorFlow como programa en esta computadora" onClick={async () => {
+                const evento = eventoInstalacionPwa;
+                try { await evento.prompt(); const r = await evento.userChoice; if (r?.outcome === 'accepted') { window.__sfEventoInstalar = null; setEventoInstalacionPwa(null); } }
+                catch (err) { console.warn('Instalar app', err); window.__sfEventoInstalar = null; setEventoInstalacionPwa(null); }
+              }}><Download size={15} aria-hidden="true" />Instalar app</button>
+            )}
             {modoSucursales && (usuarioEligeSucursal ? (
               <label className="sf-suc-selector" title="Sucursal que estás mirando">
                 <MapPin size={14} aria-hidden="true" />
