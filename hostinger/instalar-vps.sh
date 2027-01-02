@@ -107,14 +107,15 @@ echo "Abiertos: SSH, 80 y 443."
 paso "Certificado SSL (candado)"
 IP=$(curl -4 -fsS https://api.ipify.org || hostname -I | awk '{print $1}')
 DOMINIOS=()
-[ "$(dig +short A "$DOMINIO" | tail -1)" = "$IP" ] && DOMINIOS+=(-d "$DOMINIO")
-[ "$(dig +short A "www.$DOMINIO" | tail -1)" = "$IP" ] && DOMINIOS+=(-d "www.$DOMINIO")
+apunta() { dig +short A "$1" @8.8.8.8 | grep -E '^[0-9.]+$' | grep -qx "$IP"; }
+apunta "$DOMINIO" && DOMINIOS+=(-d "$DOMINIO")
+apunta "www.$DOMINIO" && DOMINIOS+=(-d "www.$DOMINIO")
 if [ ${#DOMINIOS[@]} -eq 0 ]; then
   printf '\n\033[1;33mEl dominio %s todavía no apunta a este servidor (%s).\033[0m\n' "$DOMINIO" "$IP"
   echo "Creá el registro A en la zona DNS del dominio, esperá unos minutos y volvé a correr este instalador."
   exit 0
 fi
-certbot --apache "${DOMINIOS[@]}" --non-interactive --agree-tos --register-unsafely-without-email --redirect
+certbot --apache "${DOMINIOS[@]}" --non-interactive --agree-tos --register-unsafely-without-email --redirect --expand --cert-name "$DOMINIO"
 
 printf '\n\033[1;32mListo. SeniorFlow está instalado.\033[0m\n'
 if [ -f "$DIR/instalar.php" ]; then
