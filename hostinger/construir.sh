@@ -17,6 +17,18 @@ C="$H/cliente"
   --alias:firebase/firestore="$C/firestore.js" --alias:firebase/storage="$C/storage.js" \
   --outfile="$DIST/app.js" --log-level=error)
 cp "$TMP/sf-fluent.css" "$TMP/tailwind-sf.css" "$TMP/index.html" "$DIST/"
+# Flyer: en Hostinger guarda solo a través de SeniorFlow (sin la conexión de Firebase de otra empresa).
+python3 - "$SF/ofertas.html" "$DIST/ofertas.html" <<'PY'
+import re, sys
+s = open(sys.argv[1], encoding='utf-8').read()
+s = s.replace('const SOLO_PUENTE = false;', 'const SOLO_PUENTE = true;', 1)
+s = re.sub(r'const firebaseConfig = \{.*?\};', 'const firebaseConfig = {};', s, count=1, flags=re.S)
+# El logo de cada empresa sale de sus Ajustes, no del logo fijo de la instalación original.
+s = re.sub(r'const COMPANY_LOGO_LIGHT = "[^"]*";', 'const COMPANY_LOGO_LIGHT = "";', s, count=1)
+s = re.sub(r'const COMPANY_LOGO_DARK = "[^"]*";', 'const COMPANY_LOGO_DARK = "";', s, count=1)
+assert 'const SOLO_PUENTE = true;' in s and 'mundoledcontrol' not in s and 'const COMPANY_LOGO_LIGHT = "";' in s
+open(sys.argv[2], 'w', encoding='utf-8').write(s)
+PY
 VERSION_SF=$(grep -o "seniorflow-flyer-gestion-[0-9]\{8\}-[0-9]\+" "$SF/index.html" | head -1)
 sed "s/__SF_VERSION__/$VERSION_SF/" "$H/sw.js" > "$DIST/sw.js"
 cp "$SF/manifest.json" "$SF/manifest-movil.json" "$DIST/"

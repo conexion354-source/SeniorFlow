@@ -26,7 +26,7 @@ import { COMPANY_RUNTIME_CONFIG } from './company-runtime-config.js';
 import { auth, db, storage } from './firebase-config.js?v=seniorflow-online-firestore-20260825-33';
 import { signInWithCustomToken, signInAnonymously, onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, sendPasswordResetEmail, getAuth } from 'firebase/auth';
 import { initializeApp } from 'firebase/app';
-import { collection as firestoreCollection, doc as firestoreDoc, setDoc as setDocFirestore, onSnapshot, deleteDoc as deleteDocFirestore, updateDoc as updateDocFirestore, addDoc as addDocFirestore, increment, getDoc, getDocs as getDocsFirestore, arrayUnion, arrayRemove, writeBatch, runTransaction } from 'firebase/firestore';
+import { collection as firestoreCollection, doc as firestoreDoc, setDoc as setDocFirestore, onSnapshot, deleteDoc as deleteDocFirestore, updateDoc as updateDocFirestore, addDoc as addDocFirestore, increment, getDoc, getDocs as getDocsFirestore, arrayUnion, arrayRemove, writeBatch, runTransaction, query as queryFirestore, where as whereFirestore } from 'firebase/firestore';
 import { ref as storageRef, uploadString as uploadStringStorage, getDownloadURL } from 'firebase/storage';
 
 
@@ -41932,6 +41932,43 @@ function obtenerCategoriaProducto(producto) {
       }
     }, window.location.origin);
   };
+
+  // El Flyer guarda sus diseños a través del sistema: así usan la conexión y la empresa de quien lo abrió.
+  useEffect(() => {
+    const responder = (destino, id, ok, datos, error) => { try { destino.postMessage({ tipo: 'seniorflow-flyer-db-r', id, ok, datos, error }, window.location.origin); } catch { /* sin ventana */ } };
+    const alPedir = async (evento) => {
+      if (evento.origin !== window.location.origin || evento.data?.tipo !== 'seniorflow-flyer-db') return;
+      const destino = flyerIframeRef.current?.contentWindow;
+      if (!destino || evento.source !== destino) return;
+      const { id, op } = evento.data;
+      const did = String(evento.data.did || '');
+      try {
+        if (!puedeUsarFlyer) throw new Error('Tu usuario no tiene permiso para usar el Flyer.');
+        if (op !== 'listar' && !/^[A-Za-z0-9_-]{1,80}$/.test(did)) throw new Error('Diseño inválido.');
+        if (op === 'guardar') {
+          await setDoc(doc(db, 'ofertas', did), evento.data.base || {});
+          await setDoc(doc(db, 'ofertas', `${did}-escena`), evento.data.escena || {});
+          responder(destino, id, true, null);
+        } else if (op === 'listar') {
+          const snap = await getDocsFirestore(queryFirestore(collection(db, 'ofertas'), whereFirestore('tipo', '==', 'flyer_studio')));
+          const lista = []; snap.forEach((x) => lista.push({ id: x.id, ...x.data() }));
+          responder(destino, id, true, lista);
+        } else if (op === 'escena') {
+          const d = await getDoc(doc(db, 'ofertas', `${did}-escena`));
+          responder(destino, id, true, d.exists() ? d.data().escena || '' : '');
+        } else if (op === 'borrar') {
+          await deleteDoc(doc(db, 'ofertas', did));
+          await deleteDoc(doc(db, 'ofertas', `${did}-escena`));
+          responder(destino, id, true, null);
+        } else throw new Error('Pedido desconocido.');
+      } catch (error) {
+        console.error('Flyer', error);
+        responder(destino, id, false, null, error?.message || 'No se pudo completar.');
+      }
+    };
+    window.addEventListener('message', alPedir);
+    return () => window.removeEventListener('message', alPedir);
+  });
 
   useEffect(() => {
     const alRecibir = (evento) => {

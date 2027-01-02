@@ -233,9 +233,11 @@ try {
       $st = $pdo->prepare('SELECT ruta, id, datos, version FROM sf_docs WHERE coleccion = ? AND borrado = 0');
       $st->execute([$col]);
       $docs = [];
+      $donde = is_array($in['donde'] ?? null) ? array_slice($in['donde'], 0, 5) : [];
       while ($f = $st->fetch()) {
         $datos = sf_json_decode($f['datos'] ?? '{}');
         if (!sf_permiso($ctx, $f['ruta'], 'leer', is_array($datos) ? $datos : null)) continue;
+        foreach ($donde as $w) { if (!is_array($w) || count($w) !== 2 || !is_array($datos) || ($datos[(string)$w[0]] ?? null) !== $w[1]) continue 2; }
         $docs[] = ['id' => $f['id'], 'datos' => $datos ?: new stdClass(), 'version' => (int)$f['version']];
       }
       responder(['ok' => true, 'docs' => $docs, 'seq' => $seqGlobal]);

@@ -219,8 +219,11 @@ export const getDoc = async (ref) => {
   if (!pendientes.get(ruta)) guardarLocal(ruta, j.doc ? { datos: j.doc.datos, version: j.doc.version } : null);
   return snapDoc(ref);
 };
+// Consultas simples: solo «campo == valor» (el servidor filtra antes de mandar).
+export const where = (campo, op, valor) => ({ campo: String(campo), op, valor });
+export const query = (c, ...filtros) => ({ ...c, filtros: [...(c.filtros || []), ...filtros.filter((f) => f && f.op === '==')] });
 export const getDocs = async (c) => {
-  const j = await llamar('leerColeccion', { ruta: c.col });
+  const j = await llamar('leerColeccion', { ruta: c.col, ...(c.filtros && c.filtros.length ? { donde: c.filtros.map((f) => [f.campo, f.valor]) } : {}) });
   const lista = j.docs.map((d) => ({ id: d.id, ref: { type: 'document', col: c.col, id: d.id }, exists: () => true, data: () => copia(d.datos), metadata: meta }));
   return { docs: lista, empty: !lista.length, size: lista.length, forEach: (f) => lista.forEach(f), docChanges: () => [], metadata: meta };
 };
