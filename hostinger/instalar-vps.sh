@@ -119,7 +119,11 @@ if [ ${#DOMINIOS[@]} -eq 0 ]; then
   echo "Creá el registro A en la zona DNS del dominio, esperá unos minutos y volvé a correr este instalador."
   exit 0
 fi
-certbot --apache "${DOMINIOS[@]}" --non-interactive --agree-tos --register-unsafely-without-email --redirect --expand --cert-name "$DOMINIO"
+# El paso a https lo hace el .htaccess de SeniorFlow: certbot solo pone el certificado.
+if ! certbot --apache "${DOMINIOS[@]}" --non-interactive --agree-tos --register-unsafely-without-email --expand --cert-name "$DOMINIO"; then
+  apache2ctl configtest && systemctl reload apache2 || true
+  printf '\n\033[1;33mEl certificado no se pudo renovar ahora; el sitio sigue con el que tenía.\033[0m\n'
+fi
 
 printf '\n\033[1;32mListo. SeniorFlow está instalado.\033[0m\n'
 if [ -f "$DIR/instalar.php" ]; then
