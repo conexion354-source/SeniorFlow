@@ -674,7 +674,19 @@ const MULTIEMPRESA = COMPANY_RUNTIME_CONFIG?.multiempresa === true;
 const CTX_EMPRESA = { id: '', soloLectura: false };
 // Módulos que la Consola le habilitó a la empresa (null = instalación de una sola empresa: todo habilitado).
 let MODULOS_EMPRESA_ACTIVOS = null;
-const moduloEmpresaActivo = (clave) => !MULTIEMPRESA || !MODULOS_EMPRESA_ACTIVOS || Boolean(MODULOS_EMPRESA_ACTIVOS[clave]);
+const moduloEmpresaActivo = (clave) => {
+  if (!MULTIEMPRESA || !MODULOS_EMPRESA_ACTIVOS || !clave) return true;
+  // Empresas creadas antes de los planes no tienen los módulos nuevos: quedan habilitados.
+  return MODULOS_EMPRESA_ACTIVOS[clave] === undefined ? true : Boolean(MODULOS_EMPRESA_ACTIVOS[clave]);
+};
+// Qué módulo necesita cada pantalla (las que no figuran son de la base y están en todos los planes).
+const MODULO_POR_VISTA = {
+  vendedores: 'vendedores',
+  compras: 'compras', proveedores: 'compras',
+  mod_masiva: 'listas', variacion_precios: 'listas',
+  promociones: 'promociones', flyer: 'promociones',
+  comparativa_paralela: 'logistica', rastreo: 'logistica', buscador_avanzado: 'logistica'
+};
 // El navegador avisa que la app se puede instalar apenas carga la página: se guarda el aviso
 // para que el botón «Instalar app» lo use aunque la pantalla se arme después.
 if (typeof window !== 'undefined' && !window.__sfEscuchaInstalar) {
@@ -724,7 +736,7 @@ const MENSAJES_AUTH = {
   'auth/too-many-requests': 'Demasiados intentos. Esperá unos minutos y probá de nuevo.',
   'auth/network-request-failed': 'No hay conexión a internet.'
 };
-const mensajeAuth = (err) => MENSAJES_AUTH[err?.code] || 'No se pudo completar. Probá de nuevo.';
+const mensajeAuth = (err) => MENSAJES_AUTH[err?.code] || (err?.code === 'limite-usuarios' ? err.message : '') || 'No se pudo completar. Probá de nuevo.';
 // Crea la cuenta de acceso de otra persona sin cerrar la sesión de quien la da
 // de alta: se usa una segunda conexión a Firebase solo para eso.
 let authAltasSF = null;
@@ -7586,8 +7598,8 @@ const SECCIONES_AJUSTES = [
   { grupo: 'Empresa', items: [
     { clave: 'negocio', nombre: 'Negocio', icono: Store, detalle: 'Los datos que salen en comprobantes, presupuestos y mensajes.' },
     { clave: 'cobro', nombre: 'Datos de cobro', icono: Banknote, detalle: 'Se agregan solos al recordatorio de WhatsApp de cuenta corriente.' },
-    { clave: 'tarjetas', nombre: 'Tarjetas y planes', icono: CreditCard, detalle: 'Tarjetas, cuotas y descuentos que se ofrecen en el punto de ventas.' },
-    { clave: 'listas', nombre: 'Listas de precios', icono: Percent, detalle: 'Precios distintos para mayoristas, distribuidora o zonas, a partir del precio general.' },
+    { clave: 'tarjetas', nombre: 'Tarjetas y planes', icono: CreditCard, detalle: 'Tarjetas, cuotas y descuentos que se ofrecen en el punto de ventas.', modulo: 'vendedores' },
+    { clave: 'listas', nombre: 'Listas de precios', icono: Percent, detalle: 'Precios distintos para mayoristas, distribuidora o zonas, a partir del precio general.', modulo: 'listas' },
     { clave: 'recargos', nombre: 'Recargos por mora', icono: Percent, detalle: 'Qué pasa con los remitos que no se pagan a tiempo.' },
     { clave: 'arca', nombre: 'Facturación ARCA', icono: Receipt, detalle: 'Facturas, notas de crédito y de débito electrónicas.', modulo: 'arca' }
   ] },
@@ -13191,10 +13203,31 @@ const AjusteAppCelular = ({ notificar }) => {
 // Solo la ven las cuentas cargadas en admins/{uid}. Da de alta empresas con su
 // administrador, prende y apaga módulos y suspende o reactiva cada sistema.
 const MODULOS_EMPRESA = [
-  { clave: 'sucursales', nombre: 'Sucursales', detalle: 'Varias sucursales con stock propio, transferencias y pedidos a la central.' },
+  { clave: 'compras', nombre: 'Proveedores y compras', detalle: 'Proveedores, pedidos, compras e importación de listas de precios.' },
+  { clave: 'listas', nombre: 'Listas de precios', detalle: 'Precios por lista, modificación masiva y variación de precios.' },
+  { clave: 'promociones', nombre: 'Promociones y flyer', detalle: 'Descuentos, 2x1, precios por cantidad y flyers de ofertas.' },
+  { clave: 'vendedores', nombre: 'Vendedores y cuotas', detalle: 'Vendedores con comisiones, tarjetas y planes de cuotas.' },
+  { clave: 'celular', nombre: 'App de celular', detalle: 'Precios, stock, pedidos y ventas desde el teléfono.' },
   { clave: 'arca', nombre: 'Facturación ARCA', detalle: 'Facturas electrónicas A, B y C con CAE.' },
-  { clave: 'celular', nombre: 'App de celular', detalle: 'Precios, stock, pedidos y ventas desde el teléfono.' }
+  { clave: 'sucursales', nombre: 'Sucursales', detalle: 'Varias sucursales con stock propio, transferencias y pedidos a la central.' },
+  { clave: 'logistica', nombre: 'Logística y rastreo', detalle: 'Logística, rastreo y buscador avanzado.' }
 ];
+// La base (punto de venta, inventario, caja, clientes, cuentas corrientes, presupuestos y reportes) está en todos los planes.
+const PLANES_SF = {
+  basico: { nombre: 'Básico', detalle: 'Punto de venta, inventario, caja y cuentas corrientes', modulos: [], maxUsuarios: 2 },
+  intermedio: { nombre: 'Intermedio', detalle: 'Suma proveedores, listas, promociones, vendedores y celular', modulos: ['compras', 'listas', 'promociones', 'vendedores', 'celular'], maxUsuarios: 5 },
+  pro: { nombre: 'Pro', detalle: 'Todo: ARCA, sucursales y logística, sin límite de usuarios', modulos: MODULOS_EMPRESA.map((m) => m.clave), maxUsuarios: 0 }
+};
+const modulosDePlanSF = (plan) => Object.fromEntries(MODULOS_EMPRESA.map((m) => [m.clave, (PLANES_SF[plan]?.modulos || []).includes(m.clave)]));
+const moduloActivoEmpresaSF = (e, clave) => (e?.modulos?.[clave] === undefined ? !e?.plan : Boolean(e.modulos[clave]));
+const describirPlanSF = (e) => {
+  const plan = PLANES_SF[e?.plan];
+  if (!plan) return { nombre: 'Sin plan', extras: [], menos: [] };
+  const base = modulosDePlanSF(e.plan);
+  const extras = MODULOS_EMPRESA.filter((m) => !base[m.clave] && moduloActivoEmpresaSF(e, m.clave)).map((m) => m.nombre);
+  const menos = MODULOS_EMPRESA.filter((m) => base[m.clave] && !moduloActivoEmpresaSF(e, m.clave)).map((m) => m.nombre);
+  return { nombre: plan.nombre, extras, menos };
+};
 const ESTADOS_EMPRESA = { activa: 'Activa', prueba: 'De prueba', suspendida: 'Suspendida', baja: 'De baja' };
 const DETALLE_ESTADO_EMPRESA = {
   activa: 'Usa el sistema con normalidad.',
@@ -13202,7 +13235,7 @@ const DETALLE_ESTADO_EMPRESA = {
   suspendida: 'Puede entrar y consultar, pero no cargar ni modificar nada.',
   baja: 'No puede entrar. Sus datos se conservan.'
 };
-const FORM_EMPRESA_VACIO = { nombre: '', cuit: '', adminNombre: '', adminEmail: '', clave: '', estado: 'activa', modulos: { arca: true, celular: true, sucursales: false } };
+const FORM_EMPRESA_VACIO = { nombre: '', cuit: '', adminNombre: '', adminEmail: '', clave: '', estado: 'activa', plan: 'intermedio', maxUsuarios: String(PLANES_SF.intermedio.maxUsuarios), modulos: modulosDePlanSF('intermedio') };
 const COLORES_AVATAR_EMPRESA = ['#0f6cbd', '#107c10', '#8764b8', '#c239b3', '#ca5010', '#038387', '#4f6bed', '#986f0b'];
 const fechaDeServidorSF = (valor) => {
   if (!valor) return null;
@@ -13260,6 +13293,8 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
   const [clave, setClave] = useState('');
   const [accesoPanel, setAccesoPanel] = useState('');
   const [borrar, setBorrar] = useState(null);
+  const [cambioPlan, setCambioPlan] = useState(null);
+  const [maxUsuariosEdit, setMaxUsuariosEdit] = useState('');
   const avisoTimer = useRef(null);
 
   const avisar = useCallback((texto, tipo = 'ok') => {
@@ -13291,18 +13326,20 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
     if (!e) { setSeleccionId(''); return; }
     setEdicion((prev) => (prev && prev.id === e.id ? prev : { id: e.id, nombre: e.nombre || '', cuit: e.cuit || '', adminNombre: e.adminNombre || '', adminEmail: e.adminEmail || '' }));
   }, [seleccionId, empresas]);
-  useEffect(() => { setClave(''); setAccesoPanel(''); }, [seleccionId]);
+  useEffect(() => { setClave(''); setAccesoPanel(''); setCambioPlan(null); }, [seleccionId]);
+  useEffect(() => { setMaxUsuariosEdit(seleccion ? String(seleccion.maxUsuarios ?? '') : ''); }, [seleccionId, seleccion?.maxUsuarios]);
 
   useEffect(() => {
     const tecla = (ev) => {
       if (ev.key !== 'Escape') return;
       if (borrar) setBorrar(null);
+      else if (cambioPlan) setCambioPlan(null);
       else if (nueva) setNueva(false);
       else if (seleccionId) setSeleccionId('');
     };
     window.addEventListener('keydown', tecla);
     return () => window.removeEventListener('keydown', tecla);
-  }, [borrar, nueva, seleccionId]);
+  }, [borrar, cambioPlan, nueva, seleccionId]);
 
   const urlSistema = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
   const textoAcceso = (e, claveTexto = '') => `Hola${e.adminNombre ? ` ${e.adminNombre}` : ''}, ya tenés tu sistema SeniorFlow listo.\nEntrá acá: ${urlSistema}\nUsuario: ${e.adminEmail}${claveTexto ? `\nContraseña: ${claveTexto}\n(Cambiala cuando entres.)` : ''}`;
@@ -13311,7 +13348,7 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
     catch { avisar('No se pudo copiar.', 'error'); }
   };
 
-  const abrirNueva = () => { setForm({ ...FORM_EMPRESA_VACIO, modulos: { ...FORM_EMPRESA_VACIO.modulos } }); setErrorForm(''); setAccesoCreado(null); setNueva(true); };
+  const abrirNueva = () => { setForm({ ...FORM_EMPRESA_VACIO, modulos: modulosDePlanSF(FORM_EMPRESA_VACIO.plan) }); setErrorForm(''); setAccesoCreado(null); setNueva(true); };
   const crear = async (ev) => {
     ev.preventDefault();
     const nombre = form.nombre.trim(); const email = form.adminEmail.trim().toLowerCase(); const claveInicial = form.clave;
@@ -13326,7 +13363,7 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
       try { uid = await crearCuentaAccesoSF(email, claveInicial); }
       catch (err) { setErrorForm(mensajeAuth(err)); setCreando(false); return; }
       const ahora = new Date().toISOString();
-      const datos = { nombre, cuit: form.cuit.trim(), estado: form.estado, modulos: { ...form.modulos }, adminEmail: email, adminNombre: form.adminNombre.trim(), adminUid: uid, creado: ahora, creadoPor: cuenta?.email || '' };
+      const datos = { nombre, cuit: form.cuit.trim(), estado: form.estado, plan: form.plan, maxUsuarios: Math.max(0, parseInt(form.maxUsuarios, 10) || 0), modulos: { ...form.modulos }, adminEmail: email, adminNombre: form.adminNombre.trim(), adminUid: uid, creado: ahora, creadoPor: cuenta?.email || '' };
       await setDoc(doc(db, 'empresas', id), datos);
       await setDoc(doc(db, 'empresas', id, 'usuarios', 'admin'), { nombre: datos.adminNombre || 'Administrador', username: email, email, rol: 'admin', authUid: uid, creado: ahora });
       await setDoc(doc(db, 'empresas', id, 'sistema', 'configuracion'), { nombre, direccion: '', web: '', whatsapp: '', correo: email, pagoAlias: '', pagoCbu: '', pagoTitular: '', pagoBanco: '', pagoDetalle: '' }, { merge: true });
@@ -13399,6 +13436,26 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
     const w = window.open(url, '_blank');
     if (!w) window.location.href = url;
   };
+  const pedirCambioPlan = (e, plan) => {
+    if (e.plan === plan && !describirPlanSF(e).extras.length && !describirPlanSF(e).menos.length) return;
+    const nuevos = modulosDePlanSF(plan);
+    const seApagan = MODULOS_EMPRESA.filter((m) => moduloActivoEmpresaSF(e, m.clave) && !nuevos[m.clave]).map((m) => m.nombre);
+    const usados = resumen[e.id]?.usuarios ?? null;
+    const max = PLANES_SF[plan].maxUsuarios;
+    setCambioPlan({ plan, seApagan, exceso: max && usados !== null && usados > max ? usados - max : 0 });
+  };
+  const confirmarCambioPlan = async () => {
+    if (!seleccion || !cambioPlan) return;
+    const plan = cambioPlan.plan;
+    setCambioPlan(null);
+    await cambiar(seleccion, { plan, modulos: modulosDePlanSF(plan), maxUsuarios: PLANES_SF[plan].maxUsuarios }, `${seleccion.nombre}: plan ${PLANES_SF[plan].nombre}.`);
+  };
+  const guardarMaxUsuarios = async () => {
+    if (!seleccion) return;
+    const valor = Math.max(0, parseInt(maxUsuariosEdit, 10) || 0);
+    if (valor === (seleccion.maxUsuarios ?? 0)) return;
+    await cambiar(seleccion, { maxUsuarios: valor }, valor ? `Hasta ${valor} usuarios.` : 'Usuarios sin límite.');
+  };
   const confirmarBorrado = async () => {
     if (!borrar || !seleccion) return;
     setBorrar({ ...borrar, trabajando: true, error: '' });
@@ -13454,6 +13511,7 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
           <div className="sfc-kpi"><span><i className="dot activa" />Activas</span><b>{contar('activa')}</b></div>
           <div className="sfc-kpi"><span><i className="dot prueba" />De prueba</span><b>{contar('prueba')}</b></div>
           <div className="sfc-kpi"><span><i className="dot suspendida" />Suspendidas</span><b>{contar('suspendida')}</b></div>
+          <div className="sfc-kpi"><span>Por plan</span><div className="sfc-kpi-planes">{Object.entries(PLANES_SF).map(([k, pl]) => <span key={k}><b>{empresas.filter((e) => e.plan === k).length}</b>{pl.nombre}</span>)}</div></div>
           {propio && <div className="sfc-kpi"><span>Usuarios en total</span><b>{totalUsuarios}</b></div>}
         </div>
 
@@ -13486,7 +13544,7 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
           ) : (
             <div className="sfc-tabla-env">
               <table className="sfc-tabla">
-                <thead><tr><th>Empresa</th><th>Administrador</th><th>Estado</th><th className="c-mod">Módulos</th>{propio && <th className="c-num">Usuarios</th>}{propio && <th className="c-act">Última actividad</th>}<th className="c-alta">Alta</th><th aria-label="Abrir" /></tr></thead>
+                <thead><tr><th>Empresa</th><th>Administrador</th><th>Estado</th><th className="c-mod">Plan</th>{propio && <th className="c-num">Usuarios</th>}{propio && <th className="c-act">Última actividad</th>}<th className="c-alta">Alta</th><th aria-label="Abrir" /></tr></thead>
                 <tbody>
                   {visibles.map((e) => {
                     const r = resumen[e.id] || {};
@@ -13496,8 +13554,8 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
                         <td><div className="sfc-emp"><span className="sfc-av" style={{ background: colorEmpresaSF(e.id) }}>{inicialesEmpresaSF(e.nombre)}</span><span><b>{e.nombre}</b><small>{e.cuit ? `CUIT ${e.cuit}` : 'Sin CUIT'}</small></span></div></td>
                         <td><span className="sfc-dos"><span>{e.adminNombre || '—'}</span><small>{e.adminEmail}</small></span></td>
                         <td><span className={`sfc-tag ${estado}`}><i className={`dot ${estado}`} />{ESTADOS_EMPRESA[estado]}</span></td>
-                        <td className="c-mod"><span className="sfc-chips">{MODULOS_EMPRESA.filter((m) => e.modulos?.[m.clave]).map((m) => <span key={m.clave}>{m.nombre}</span>)}{!MODULOS_EMPRESA.some((m) => e.modulos?.[m.clave]) && <small>Ninguno</small>}</span></td>
-                        {propio && <td className="c-num">{r.usuarios ?? '—'}</td>}
+                        <td className="c-mod">{(() => { const d = describirPlanSF(e); return <span className="sfc-plan-celda"><span className={`sfc-plan-tag ${e.plan || 'sin'}`}>{d.nombre}</span>{d.extras.length > 0 && <small>+ {d.extras.join(', ')}</small>}{d.menos.length > 0 && <small>sin {d.menos.join(', ')}</small>}</span>; })()}</td>
+                        {propio && <td className="c-num">{r.usuarios ?? '—'}{e.maxUsuarios ? <small className="sfc-de"> / {e.maxUsuarios}</small> : null}</td>}
                         {propio && <td className="c-act" title={fechaDeServidorSF(r.ultimaActividad)?.toLocaleString('es-AR') || ''}>{haceCuantoSF(fechaDeServidorSF(r.ultimaActividad))}</td>}
                         <td className="c-alta">{e.creado ? new Date(e.creado).toLocaleDateString('es-AR') : '—'}</td>
                         <td className="c-flecha" aria-hidden="true">›</td>
@@ -13540,6 +13598,22 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
             </section>
 
             <section className="sfc-sec">
+              <h3>Plan</h3>
+              <div className="sfc-planes" role="radiogroup" aria-label="Plan de la empresa">
+                {Object.entries(PLANES_SF).map(([k, pl]) => (
+                  <button key={k} type="button" role="radio" aria-checked={seleccion.plan === k} className={seleccion.plan === k ? 'on' : ''} onClick={() => pedirCambioPlan(seleccion, k)}>
+                    <b>{pl.nombre}</b><small>{pl.detalle}</small>
+                  </button>
+                ))}
+              </div>
+              {(() => { const d = describirPlanSF(seleccion); return (d.extras.length || d.menos.length) ? <p className="sfc-nota">Personalizado{d.extras.length ? `: con ${d.extras.join(', ')}` : ''}{d.menos.length ? `${d.extras.length ? ';' : ':'} sin ${d.menos.join(', ')}` : ''}. Tocá el plan para volver a sus módulos.</p> : null; })()}
+              <div className="sfc-fila sfc-max">
+                <label className="sfc-campo"><span>Usuarios máximos (0 = sin límite)</span><input type="number" min="0" inputMode="numeric" value={maxUsuariosEdit} onChange={(e) => setMaxUsuariosEdit(e.target.value)} onBlur={guardarMaxUsuarios} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
+                {propio && <span className="sfc-nota">Usa {datosSel.usuarios ?? 0}</span>}
+              </div>
+            </section>
+
+            <section className="sfc-sec">
               <h3>Estado</h3>
               <div className="sfc-seg" role="radiogroup" aria-label="Estado de la empresa">
                 {Object.entries(ESTADOS_EMPRESA).map(([k, t]) => (
@@ -13551,8 +13625,9 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
 
             <section className="sfc-sec">
               <h3>Módulos</h3>
+              <p className="sfc-nota sfc-nota-arriba">Punto de venta, inventario, caja, clientes, cuentas corrientes, presupuestos y reportes están en todos los planes. Apagar un módulo esconde sus pantallas; los datos no se borran.</p>
               {MODULOS_EMPRESA.map((m) => (
-                <InterruptorConsolaSF key={m.clave} etiqueta={m.nombre} detalle={m.detalle} activo={seleccion.modulos?.[m.clave]}
+                <InterruptorConsolaSF key={m.clave} etiqueta={m.nombre} detalle={m.detalle} activo={moduloActivoEmpresaSF(seleccion, m.clave)}
                   onCambiar={(v) => cambiar(seleccion, { modulos: { ...(seleccion.modulos || {}), [m.clave]: v } }, `${m.nombre} ${v ? 'activado' : 'desactivado'}.`)} />
               ))}
             </section>
@@ -13621,7 +13696,18 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
                   <label className="sfc-campo"><span>Estado</span><select value={form.estado} onChange={(e) => setForm({ ...form, estado: e.target.value })}><option value="activa">Activa</option><option value="prueba">De prueba</option></select></label>
                 </div>
                 <div className="sfc-modal-mod">
-                  <span>Módulos</span>
+                  <span>Plan</span>
+                  <div className="sfc-planes" role="radiogroup" aria-label="Plan">
+                    {Object.entries(PLANES_SF).map(([k, pl]) => (
+                      <button key={k} type="button" role="radio" aria-checked={form.plan === k} className={form.plan === k ? 'on' : ''} onClick={() => setForm({ ...form, plan: k, modulos: modulosDePlanSF(k), maxUsuarios: String(pl.maxUsuarios) })}>
+                        <b>{pl.nombre}</b><small>{pl.detalle}</small>
+                      </button>
+                    ))}
+                  </div>
+                  <label className="sfc-campo sfc-max"><span>Usuarios máximos (0 = sin límite)</span><input type="number" min="0" inputMode="numeric" value={form.maxUsuarios} onChange={(e) => setForm({ ...form, maxUsuarios: e.target.value })} /></label>
+                </div>
+                <div className="sfc-modal-mod">
+                  <span>Módulos (podés sumar o quitar alguno)</span>
                   {MODULOS_EMPRESA.map((m) => (
                     <InterruptorConsolaSF key={m.clave} etiqueta={m.nombre} detalle={m.detalle} activo={form.modulos[m.clave]} onCambiar={(v) => setForm({ ...form, modulos: { ...form.modulos, [m.clave]: v } })} />
                   ))}
@@ -13633,6 +13719,21 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {cambioPlan && seleccion && (
+        <div className="sfc-modal-fondo alto" onClick={(ev) => { if (ev.target === ev.currentTarget) setCambioPlan(null); }}>
+          <div className="sfc-modal chico" role="alertdialog" aria-modal="true" aria-labelledby="sfc-plan-tit">
+            <h2 id="sfc-plan-tit">Pasar a {PLANES_SF[cambioPlan.plan].nombre}</h2>
+            <p className="sfc-modal-sub">{seleccion.nombre} queda con los módulos del plan {PLANES_SF[cambioPlan.plan].nombre}{PLANES_SF[cambioPlan.plan].maxUsuarios ? ` y hasta ${PLANES_SF[cambioPlan.plan].maxUsuarios} usuarios` : ' y usuarios sin límite'}.</p>
+            {cambioPlan.seApagan.length > 0 && <p className="sfc-aviso">Se apagan: <b>{cambioPlan.seApagan.join(', ')}</b>. Sus pantallas se esconden, pero los datos quedan guardados y vuelven si sube de plan.</p>}
+            {cambioPlan.exceso > 0 && <p className="sfc-aviso">Tiene {cambioPlan.exceso} usuario{cambioPlan.exceso === 1 ? '' : 's'} de más: los que ya existen siguen entrando, pero no va a poder crear nuevos.</p>}
+            <div className="sfc-modal-pie">
+              <button type="button" className="sfc-btn" onClick={() => setCambioPlan(null)}>Cancelar</button>
+              <button type="button" className="sfc-btn pri" onClick={confirmarCambioPlan}>Cambiar plan</button>
+            </div>
           </div>
         </div>
       )}
@@ -13723,6 +13824,20 @@ const CSS_CONSOLA_SF = `
 .sfc-tag{display:inline-flex;align-items:center;gap:6px;padding:2px 10px 2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:#f0f0f0;color:#424242}
 .sfc-tag.activa{background:#f1faf1;color:#0e700e}.sfc-tag.prueba{background:#fef7e0;color:#835b00}.sfc-tag.suspendida{background:#fdf3f4;color:#b10e1c}
 .sfc-chips{display:flex;flex-wrap:wrap;gap:4px}
+.sfc-kpi-planes{display:flex;gap:14px;flex-wrap:wrap}.sfc-kpi-planes span{display:flex;align-items:baseline;gap:5px;color:var(--txt2);font-size:13px}.sfc-kpi-planes b{font:600 20px/1 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;color:var(--txt)}
+.sfc-plan-celda{display:flex;flex-direction:column;gap:2px}.sfc-plan-celda small{color:var(--txt2);font-size:12px;white-space:normal;max-width:240px}
+.sfc-plan-tag{align-self:flex-start;padding:1px 8px;border-radius:4px;font-size:12px;font-weight:600;border:1px solid var(--borde);background:#fafafa;color:#424242}
+.sfc-plan-tag.basico{background:#f5f5f5}.sfc-plan-tag.intermedio{background:#ebf3fc;border-color:#b4d6fa;color:#0f548c}.sfc-plan-tag.pro{background:#f7f0fd;border-color:#d9c3f0;color:#5b2d90}.sfc-plan-tag.sin{color:#8a8a8a;font-weight:400}
+.sfc-de{color:var(--txt2);font-size:12px}
+.sfc-planes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 4px}
+.sfc-planes button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:10px 12px;border:1px solid #d1d1d1;border-radius:6px;background:#fff;color:var(--txt);cursor:pointer}
+.sfc-planes button:hover{background:#f7f7f7}
+.sfc-planes button.on{border-color:var(--ac);box-shadow:inset 0 0 0 1px var(--ac);background:#f3f9fd}
+.sfc-planes b{font-size:14px;font-weight:600}.sfc-planes small{font-size:12px;color:var(--txt2);line-height:1.35}
+@media(max-width:560px){.sfc-planes{grid-template-columns:1fr}}
+.sfc-max{margin-top:10px;align-items:flex-end}.sfc .sfc-max input{width:140px;flex:none}.sfc .sfc-max .sfc-campo{flex:none}.sfc .sfc-max>.sfc-nota{margin:0 0 7px}
+.sfc-nota-arriba{margin:-4px 0 6px}
+.sfc-aviso{margin:0 0 10px;padding:8px 12px;border-radius:4px;background:#fff8e6;border:1px solid #f4dba0;color:#6b4a00;font-size:13px}
 .sfc-chips span{padding:1px 8px;border:1px solid var(--borde);border-radius:4px;font-size:12px;color:#424242;background:#fafafa}
 .sfc-chips small{color:#9e9e9e;font-size:12px}
 .sfc-vacio{display:flex;flex-direction:column;align-items:center;gap:8px;padding:56px 16px;color:var(--txt2);text-align:center}
@@ -42302,7 +42417,7 @@ function obtenerCategoriaProducto(producto) {
     { visible: puedeVerAjustes, vista: 'ajustes', etiqueta: 'Ajustes', Icono: Settings, color: 'gray' },
     { visible: puedeVerAyuda, vista: 'ayuda', etiqueta: 'Ayuda', Icono: BookOpen, color: 'blue' }
   ];
-  const opcionesNavegacionVisibles = opcionesNavegacion.filter((opcion) => opcion.visible);
+  const opcionesNavegacionVisibles = opcionesNavegacion.filter((opcion) => opcion.visible && moduloEmpresaActivo(MODULO_POR_VISTA[opcion.vista]));
   const obtenerRutaSidebar = (vistaRuta) => opcionesNavegacionVisibles.find((opcion) => opcion.vista === vistaRuta);
   const gruposSidebar = [
     { id: 'ventas', etiqueta: 'Ventas', Icono: ShoppingCart, rutas: ['ventas', 'vendedores', 'caja', 'clientes', 'presupuestos'] },
@@ -42310,6 +42425,8 @@ function obtenerCategoriaProducto(producto) {
   ].map((grupo) => ({ ...grupo, hijos: grupo.rutas.map(obtenerRutaSidebar).filter(Boolean) })).filter((grupo) => grupo.hijos.length > 0);
   const entradasSidebarGestion = ['notificaciones', 'clientes_directorio', 'proveedores', 'flyer', 'comparativa_paralela', 'rastreo', 'buscador_avanzado'].map(obtenerRutaSidebar).filter(Boolean);
   const entradasSidebarSistema = ['reportes', 'ajustes', 'ayuda'].map(obtenerRutaSidebar).filter(Boolean);
+  // Si la Consola apagó el módulo de la pantalla abierta, se vuelve a Ventas.
+  if (MULTIEMPRESA && MODULO_POR_VISTA[vista] && !moduloEmpresaActivo(MODULO_POR_VISTA[vista])) setTimeout(() => setVista('ventas'), 0);
 
   const esAccionPersistente = (elemento) => {
     const texto = `${elemento?.textContent || ''} ${elemento?.getAttribute?.('title') || ''}`.toLowerCase();

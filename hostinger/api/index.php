@@ -67,6 +67,17 @@ try {
       $ctx = sf_contexto();
       $puede = $ctx['super'] || ($ctx['empresa'] !== '' && sf_es_admin_de($ctx, $ctx['empresa']) && sf_empresa_activa($ctx['empresa']));
       if (!$puede) throw new ErrorSF('permiso', 'No tenés permiso para crear usuarios.', 403);
+      if (!$ctx['super']) {
+        // Tope de usuarios del plan de la empresa.
+        $emp = sf_doc_leer('empresas/' . $ctx['empresa']);
+        $max = (int)($emp['datos']['maxUsuarios'] ?? 0);
+        if ($max > 0) {
+          $usados = 0;
+          $st = $pdo->query("SELECT datos FROM sf_docs WHERE coleccion = 'usuariosEmpresa' AND borrado = 0");
+          while ($f = $st->fetch()) { $d = sf_json_decode($f['datos']); if (is_array($d) && ($d['empresaId'] ?? '') === $ctx['empresa']) $usados++; }
+          if ($usados >= $max) throw new ErrorSF('limite-usuarios', "Tu plan permite hasta $max usuarios. Para sumar más, pedile a SeniorFlow que te pase a un plan mayor.", 403);
+        }
+      }
       $uid = sf_crear_cuenta_db((string)($in['email'] ?? ''), (string)($in['clave'] ?? ''));
       responder(['ok' => true, 'uid' => $uid, 'email' => strtolower(trim((string)$in['email']))]);
     }
