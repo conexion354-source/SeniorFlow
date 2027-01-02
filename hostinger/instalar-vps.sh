@@ -5,7 +5,7 @@
 set -euo pipefail
 
 DOMINIO="${1:-}"
-PAQUETE_URL="https://raw.githubusercontent.com/conexion354-source/seniorflow/modo-sucursales/hostinger/paquete/seniorflow-hostinger.zip"
+PAQUETE_URL="https://raw.githubusercontent.com/conexion354-source/SeniorFlow/modo-sucursales/hostinger/paquete/seniorflow-hostinger.zip"
 DIR=/var/www/seniorflow
 BASE=seniorflow
 USUARIO_BASE=sf
