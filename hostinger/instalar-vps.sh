@@ -1,0 +1,124 @@
+#!/bin/bash
+# Instala o actualiza SeniorFlow en un VPS con Ubuntu 24.04.
+# Uso:  sudo bash instalar-vps.sh tudominio.com
+# Se puede volver a correr para actualizar: no toca la base, config.php ni las fotos.
+set -euo pipefail
+
+DOMINIO="${1:-}"
+PAQUETE_URL="https://raw.githubusercontent.com/conexion354-source/seniorflow/modo-sucursales/hostinger/paquete/seniorflow-hostinger.zip"
+DIR=/var/www/seniorflow
+BASE=seniorflow
+USUARIO_BASE=sf
+
+paso() { printf '\n\033[1;34m==> %s\033[0m\n' "$1"; }
+error() { printf '\n\033[1;31mERROR: %s\033[0m\n' "$1"; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || error "Corré el instalador con sudo (o como root)."
+if [ -z "$DOMINIO" ]; then read -rp "Dominio (ej: seniorflows.shop): " DOMINIO; fi
+DOMINIO="${DOMINIO#http://}"; DOMINIO="${DOMINIO#https://}"; DOMINIO="${DOMINIO%%/*}"
+[[ "$DOMINIO" =~ ^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$ ]] || error "El dominio '$DOMINIO' no parece válido."
+
+paso "Instalando servidor web, PHP y base de datos (tarda unos minutos)"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q apache2 libapache2-mod-php php-mysql php-mbstring php-xml mariadb-server \
+  certbot python3-certbot-apache unzip curl rsync ufw dnsutils openssl
+a2enmod -q rewrite headers
+systemctl enable --now apache2 mariadb
+
+if ss -ltnp | grep -E ':80\s' | grep -qv apache2; then
+  error "Otro programa está usando el puerto 80 (puede ser un contenedor de Docker). Detenelo o reinstalá el VPS con Ubuntu 24.04 sin plantilla."
+fi
+
+PHPV=$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')
+cat > "/etc/php/$PHPV/apache2/conf.d/99-seniorflow.ini" <<'INI'
+upload_max_filesize = 8M
+post_max_size = 10M
+expose_php = Off
+INI
+
+paso "Descargando SeniorFlow"
+TMP=$(mktemp -d)
+curl -fsSL "$PAQUETE_URL" -o "$TMP/sf.zip" || error "No se pudo descargar el paquete."
+unzip -q "$TMP/sf.zip" -d "$TMP/sf"
+mkdir -p "$DIR/archivos"
+rsync -a --exclude 'api/config.php' --exclude 'archivos/*/' "$TMP/sf/" "$DIR/"
+rm -rf "$TMP"
+
+paso "Preparando la base de datos"
+if [ ! -f "$DIR/api/config.php" ]; then
+  CLAVE=$(openssl rand -hex 20)
+  mysql <<SQL
+CREATE DATABASE IF NOT EXISTS \`$BASE\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS '$USUARIO_BASE'@'localhost' IDENTIFIED BY '$CLAVE';
+ALTER USER '$USUARIO_BASE'@'localhost' IDENTIFIED BY '$CLAVE';
+GRANT ALL PRIVILEGES ON \`$BASE\`.* TO '$USUARIO_BASE'@'localhost';
+FLUSH PRIVILEGES;
+SQL
+  cat > "$DIR/api/config.php" <<PHP
+<?php
+return [
+  'db_host' => 'localhost',
+  'db_nombre' => '$BASE',
+  'db_usuario' => '$USUARIO_BASE',
+  'db_clave' => '$CLAVE',
+  'dias_sesion' => 30,
+];
+PHP
+  echo "Base creada. La clave quedó guardada solo en $DIR/api/config.php"
+else
+  echo "Ya estaba configurada: no se toca."
+fi
+# Si ya se instaló antes, instalar.php no debe quedar en el servidor.
+CUENTAS=$(mysql -N "$BASE" -e "SELECT COUNT(*) FROM sf_cuentas" 2>/dev/null || echo 0)
+if [ "${CUENTAS:-0}" -gt 0 ]; then rm -f "$DIR/instalar.php"; fi
+
+chown -R root:root "$DIR"
+chown root:www-data "$DIR/api/config.php"; chmod 640 "$DIR/api/config.php"
+chown -R www-data:www-data "$DIR/archivos"
+find "$DIR" -type d -exec chmod 755 {} +
+
+paso "Configurando el sitio $DOMINIO"
+cat > /etc/apache2/sites-available/seniorflow.conf <<CONF
+<VirtualHost *:80>
+  ServerName $DOMINIO
+  ServerAlias www.$DOMINIO
+  DocumentRoot $DIR
+  <Directory $DIR>
+    AllowOverride All
+    Require all granted
+  </Directory>
+  ErrorLog \${APACHE_LOG_DIR}/seniorflow-error.log
+  CustomLog \${APACHE_LOG_DIR}/seniorflow-acceso.log combined
+</VirtualHost>
+CONF
+a2dissite -q 000-default >/dev/null 2>&1 || true
+a2ensite -q seniorflow
+apache2ctl configtest
+systemctl reload apache2
+
+paso "Firewall"
+ufw allow OpenSSH >/dev/null
+ufw allow 80/tcp >/dev/null
+ufw allow 443/tcp >/dev/null
+ufw --force enable >/dev/null
+echo "Abiertos: SSH, 80 y 443."
+
+paso "Certificado SSL (candado)"
+IP=$(curl -4 -fsS https://api.ipify.org || hostname -I | awk '{print $1}')
+DOMINIOS=()
+[ "$(dig +short A "$DOMINIO" | tail -1)" = "$IP" ] && DOMINIOS+=(-d "$DOMINIO")
+[ "$(dig +short A "www.$DOMINIO" | tail -1)" = "$IP" ] && DOMINIOS+=(-d "www.$DOMINIO")
+if [ ${#DOMINIOS[@]} -eq 0 ]; then
+  printf '\n\033[1;33mEl dominio %s todavía no apunta a este servidor (%s).\033[0m\n' "$DOMINIO" "$IP"
+  echo "Creá el registro A en la zona DNS del dominio, esperá unos minutos y volvé a correr este instalador."
+  exit 0
+fi
+certbot --apache "${DOMINIOS[@]}" --non-interactive --agree-tos --register-unsafely-without-email --redirect
+
+printf '\n\033[1;32mListo. SeniorFlow está instalado.\033[0m\n'
+if [ -f "$DIR/instalar.php" ]; then
+  echo "Último paso: abrí https://$DOMINIO/instalar.php y creá tu cuenta de la Consola."
+else
+  echo "Actualizado. Entrá a https://$DOMINIO"
+fi
