@@ -13272,6 +13272,208 @@ function InterruptorConsolaSF({ activo, onCambiar, etiqueta, detalle, deshabilit
   );
 }
 
+const PRECIOS_PLAN_SF = { basico: { instalacion: 350000, mensual: 21500 }, intermedio: { instalacion: 550000, mensual: 30500 }, pro: { instalacion: 900000, mensual: 50000 } };
+const INCLUYE_PLAN_SF = {
+  basico: ['Punto de venta y caja diaria', 'Inventario y stock', 'Clientes y cuentas corrientes', 'Presupuestos y reportes', 'Hasta 2 usuarios'],
+  intermedio: ['Todo lo del plan Básico', 'Proveedores, pedidos y compras', 'Listas de precios y promociones', 'Flyer de ofertas y vendedores', 'Facturación electrónica ARCA', 'App para el celular · hasta 5 usuarios'],
+  pro: ['Todo lo del plan Intermedio', 'Sucursales y transferencias', 'Pedidos a la central y logística', 'Buscador avanzado', 'Usuarios sin límite']
+};
+const CLAVE_PAGO_COTIZADOR_SF = 'sf-cotizador-pago';
+const montoCotizSF = (v) => { const n = Number(String(v ?? '').replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+const pesosCotizSF = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR');
+const calcularCotizacionSF = (c) => {
+  const instalacion = montoCotizSF(c.instalacion);
+  const extras = (c.extras || []).filter((x) => String(x.desc || '').trim() || montoCotizSF(x.monto)).map((x) => ({ desc: String(x.desc || '').trim() || 'Adicional', monto: montoCotizSF(x.monto) }));
+  const subtotal = instalacion + extras.reduce((s, x) => s + x.monto, 0);
+  const pct = Math.min(100, Math.max(0, montoCotizSF(c.descuento)));
+  const descuento = Math.round(subtotal * pct / 100);
+  return { instalacion, extras, subtotal, pct, descuento, total: subtotal - descuento, mensual: montoCotizSF(c.mensual) };
+};
+function textoCotizacionSF(c, numero) {
+  const r = calcularCotizacionSF(c);
+  const plan = PLANES_SF[c.plan]?.nombre || '';
+  const l = [`*Cotización SeniorFlow ${numero}*`, `Para: ${c.comercio || '—'}${c.contacto ? ` (${c.contacto})` : ''}`, '', `Plan ${plan}`, `Instalación: ${pesosCotizSF(r.instalacion)}`];
+  r.extras.forEach((x) => l.push(`${x.desc}: ${pesosCotizSF(x.monto)}`));
+  if (r.descuento) l.push(`Descuento ${r.pct}%: -${pesosCotizSF(r.descuento)}`);
+  l.push(`*Total a pagar: ${pesosCotizSF(r.total)}*`);
+  if (r.mensual) l.push(`Abono mensual: ${pesosCotizSF(r.mensual)} (actualizaciones y asistencia técnica)`);
+  l.push('Capacitación gratis.');
+  const p = c.pago || {};
+  if (p.link || p.alias || p.cbu) { l.push('', '*Forma de pago*'); if (p.link) l.push(`Link de pago: ${p.link}`); if (p.alias) l.push(`Alias: ${p.alias}`); if (p.cbu) l.push(`CBU/CVU: ${p.cbu}`); if (p.titular) l.push(`Titular: ${p.titular}`); }
+  if (c.notas) l.push('', c.notas);
+  l.push('', `Válida por ${montoCotizSF(c.validez) || 7} días.`);
+  return l.join('\n');
+}
+function envolverCotizSF(ctx, texto, ancho) {
+  const palabras = String(texto || '').split(/\s+/).filter(Boolean); const lineas = []; let actual = '';
+  palabras.forEach((p) => { const prueba = actual ? actual + ' ' + p : p; if (ctx.measureText(prueba).width > ancho && actual) { lineas.push(actual); actual = p; } else actual = prueba; });
+  if (actual) lineas.push(actual);
+  return lineas.length ? lineas : [''];
+}
+function dibujarCotizacionSF(canvas, c, numero, logo) {
+  const W = 1080; const r = calcularCotizacionSF(c); const p = c.pago || {};
+  const F = '"Segoe UI", Inter, system-ui, -apple-system, sans-serif';
+  const incluye = INCLUYE_PLAN_SF[c.plan] || [];
+  const filasPago = [['Link de pago', p.link], ['Alias', p.alias], ['CBU / CVU', p.cbu], ['Titular', p.titular]].filter((x) => String(x[1] || '').trim());
+  const meta = document.createElement('canvas').getContext('2d');
+  meta.font = `400 24px ${F}`;
+  const lineasNotas = c.notas ? envolverCotizSF(meta, c.notas, W - 160) : [];
+  const filasMonto = 1 + r.extras.length + (r.descuento ? 1 : 0);
+  const H = Math.max(1350, 330 + 150 + 120 + Math.ceil(incluye.length / 2) * 44 + 60 + filasMonto * 52 + 110 + (r.mensual ? 110 : 0) + (filasPago.length ? 90 + filasPago.length * 64 : 0) + (lineasNotas.length ? 30 + lineasNotas.length * 34 : 0) + 160);
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#0f2a44'; ctx.fillRect(0, 0, W, 300);
+  if (logo && logo.complete && logo.naturalWidth) { ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(64, 56, 64, 64, 14) : ctx.rect(64, 56, 64, 64); ctx.fill(); ctx.drawImage(logo, 72, 64, 48, 48); }
+  ctx.fillStyle = '#ffffff'; ctx.font = `700 38px ${F}`; ctx.textBaseline = 'middle'; ctx.fillText('SeniorFlow', 146, 90);
+  ctx.textAlign = 'right'; ctx.font = `600 22px ${F}`; ctx.fillStyle = '#8fd3c4'; ctx.fillText('COTIZACIÓN', W - 64, 74);
+  ctx.font = `400 22px ${F}`; ctx.fillStyle = '#cfdbe7'; ctx.fillText(`${numero} · ${new Date().toLocaleDateString('es-AR')}`, W - 64, 108); ctx.textAlign = 'left';
+  ctx.fillStyle = '#8fd3c4'; ctx.font = `600 22px ${F}`; ctx.fillText('PARA', 64, 178);
+  ctx.fillStyle = '#ffffff'; ctx.font = `700 50px ${F}`;
+  const nombre = envolverCotizSF(ctx, c.comercio || 'Nombre del comercio', W - 128)[0];
+  ctx.fillText(nombre, 64, 226);
+  if (c.contacto) { ctx.font = `400 24px ${F}`; ctx.fillStyle = '#cfdbe7'; ctx.fillText(`Atención: ${c.contacto}`, 64, 270); }
+  let y = 340;
+  const plan = PLANES_SF[c.plan] || PLANES_SF.intermedio;
+  ctx.fillStyle = '#e9f3fc'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(64, y, W - 128, 110, 14) : ctx.rect(64, y, W - 128, 110); ctx.fill();
+  ctx.fillStyle = '#0f6cbd'; ctx.font = `700 36px ${F}`; ctx.fillText(`Plan ${plan.nombre}`, 92, y + 40);
+  ctx.fillStyle = '#454c55'; ctx.font = `400 22px ${F}`; ctx.fillText(envolverCotizSF(ctx, plan.detalle, W - 190)[0], 92, y + 80);
+  y += 150;
+  ctx.fillStyle = '#1b1f24'; ctx.font = `600 24px ${F}`; ctx.fillText('Incluye', 64, y); y += 44;
+  ctx.font = `400 23px ${F}`;
+  incluye.forEach((t, i) => { const x = i % 2 ? 560 : 64; const yy = y + Math.floor(i / 2) * 44; ctx.fillStyle = '#0e7c6b'; ctx.fillText('✓', x, yy); ctx.fillStyle = '#2d333a'; ctx.fillText(envolverCotizSF(ctx, t, 430)[0], x + 32, yy); });
+  y += Math.ceil(incluye.length / 2) * 44 + 30;
+  ctx.strokeStyle = '#e3e6ea'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(64, y); ctx.lineTo(W - 64, y); ctx.stroke(); y += 40;
+  const fila = (izq, der, color = '#2d333a', peso = 400) => { ctx.font = `${peso} 26px ${F}`; ctx.fillStyle = color; ctx.fillText(izq, 64, y); ctx.textAlign = 'right'; ctx.fillText(der, W - 64, y); ctx.textAlign = 'left'; y += 52; };
+  fila('Instalación y puesta en marcha', pesosCotizSF(r.instalacion));
+  r.extras.forEach((x) => fila(envolverCotizSF(ctx, x.desc, 700)[0], pesosCotizSF(x.monto)));
+  if (r.descuento) fila(`Descuento ${r.pct}%`, '-' + pesosCotizSF(r.descuento), '#107c10');
+  y += 4;
+  ctx.fillStyle = '#0e7c6b'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(64, y - 8, W - 128, 84, 14) : ctx.rect(64, y - 8, W - 128, 84); ctx.fill();
+  ctx.fillStyle = '#ffffff'; ctx.font = `600 28px ${F}`; ctx.fillText('Total a pagar', 92, y + 34); ctx.textAlign = 'right'; ctx.font = `800 40px ${F}`; ctx.fillText(pesosCotizSF(r.total), W - 92, y + 34); ctx.textAlign = 'left';
+  y += 120;
+  if (r.mensual) {
+    ctx.fillStyle = '#1b1f24'; ctx.font = `700 30px ${F}`; ctx.fillText(`+ ${pesosCotizSF(r.mensual)} por mes`, 64, y);
+    ctx.fillStyle = '#515861'; ctx.font = `400 22px ${F}`; ctx.fillText('Abono de actualizaciones y asistencia técnica · Capacitación gratis', 64, y + 38); y += 110;
+  } else { ctx.fillStyle = '#515861'; ctx.font = `400 22px ${F}`; ctx.fillText('Capacitación gratis', 64, y); y += 60; }
+  if (filasPago.length) {
+    const alto = 70 + filasPago.length * 64;
+    ctx.strokeStyle = '#cfdbe7'; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(64, y - 20, W - 128, alto, 14) : ctx.rect(64, y - 20, W - 128, alto); ctx.stroke();
+    ctx.fillStyle = '#0f6cbd'; ctx.font = `700 26px ${F}`; ctx.fillText('Forma de pago', 92, y + 16); y += 68;
+    filasPago.forEach(([k, v]) => { ctx.fillStyle = '#5c636c'; ctx.font = `400 21px ${F}`; ctx.fillText(k, 92, y); ctx.fillStyle = '#1b1f24'; ctx.font = `700 25px ${F}`; ctx.fillText(envolverCotizSF(ctx, v, 700)[0], 300, y); y += 64; });
+    y += 10;
+  }
+  if (lineasNotas.length) { y += 10; ctx.fillStyle = '#454c55'; ctx.font = `400 24px ${F}`; lineasNotas.forEach((t) => { ctx.fillText(t, 64, y); y += 34; }); }
+  ctx.fillStyle = '#f4f6f8'; ctx.fillRect(0, H - 110, W, 110);
+  ctx.fillStyle = '#515861'; ctx.font = `400 22px ${F}`; ctx.fillText(`Válida por ${montoCotizSF(c.validez) || 7} días`, 64, H - 55);
+  ctx.textAlign = 'right'; ctx.fillStyle = '#1b1f24'; ctx.font = `600 22px ${F}`; ctx.fillText('WhatsApp 3735 500082 · seniorflows.shop', W - 64, H - 55); ctx.textAlign = 'left';
+}
+
+function CotizadorSF({ avisar }) {
+  const pagoGuardado = (() => { try { return JSON.parse(localStorage.getItem(CLAVE_PAGO_COTIZADOR_SF) || '{}') || {}; } catch { return {}; } })();
+  const [c, setC] = useState(() => ({ comercio: '', contacto: '', telefono: '', plan: 'intermedio', instalacion: String(PRECIOS_PLAN_SF.intermedio.instalacion), mensual: String(PRECIOS_PLAN_SF.intermedio.mensual), extras: [], descuento: '', validez: '7', notas: '', pago: { link: '', alias: pagoGuardado.alias || '', cbu: pagoGuardado.cbu || '', titular: pagoGuardado.titular || '' } }));
+  const [numero] = useState(() => { const d = new Date(); return `N° ${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`; });
+  const [vista, setVista] = useState('');
+  const canvasRef = useRef(null);
+  const logoRef = useRef(null);
+  const r = calcularCotizacionSF(c);
+  const poner = (k, v) => setC((a) => ({ ...a, [k]: v }));
+  const ponerPago = (k, v) => setC((a) => ({ ...a, pago: { ...a.pago, [k]: v } }));
+  const elegirPlan = (plan) => setC((a) => ({ ...a, plan, instalacion: String(PRECIOS_PLAN_SF[plan].instalacion), mensual: String(PRECIOS_PLAN_SF[plan].mensual) }));
+  const ponerExtra = (i, k, v) => setC((a) => ({ ...a, extras: a.extras.map((x, j) => (j === i ? { ...x, [k]: v } : x)) }));
+  useEffect(() => { try { const { alias, cbu, titular } = c.pago; localStorage.setItem(CLAVE_PAGO_COTIZADOR_SF, JSON.stringify({ alias, cbu, titular })); } catch { /* sin almacenamiento */ } }, [c.pago]);
+  useEffect(() => {
+    if (!logoRef.current) { const img = new Image(); img.src = './assets/sf-mark.png'; logoRef.current = img; img.onload = () => setC((a) => ({ ...a })); }
+    const cv = canvasRef.current || (canvasRef.current = document.createElement('canvas'));
+    const t = setTimeout(() => { dibujarCotizacionSF(cv, c, numero, logoRef.current); setVista(cv.toDataURL('image/png')); }, 120);
+    return () => clearTimeout(t);
+  }, [c, numero]);
+  const nombreArchivo = `Cotizacion ${String(c.comercio || 'SeniorFlow').replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'SeniorFlow'}.png`;
+  const listo = () => { dibujarCotizacionSF(canvasRef.current, c, numero, logoRef.current); return canvasRef.current; };
+  const descargar = () => { const a = document.createElement('a'); a.href = listo().toDataURL('image/png'); a.download = nombreArchivo; document.body.appendChild(a); a.click(); a.remove(); };
+  const copiarImagen = () => {
+    const cv = listo();
+    if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') { avisar('Tu navegador no deja copiar imágenes. Usá «Descargar imagen».', 'error'); return; }
+    cv.toBlob((blob) => navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => avisar('Imagen copiada. Pegala en el chat de WhatsApp.')).catch(() => avisar('No se pudo copiar la imagen. Usá «Descargar imagen».', 'error')), 'image/png');
+  };
+  const copiarTexto = () => navigator.clipboard?.writeText(textoCotizacionSF(c, numero)).then(() => avisar('Texto copiado, con el link de pago.')).catch(() => avisar('No se pudo copiar el texto.', 'error'));
+  const tel = String(c.telefono || '').replace(/\D/g, '');
+  const telWa = tel ? (tel.startsWith('54') ? tel : '549' + tel.replace(/^0/, '')) : '';
+  const abrirWhatsApp = () => window.open(`https://wa.me/${telWa}?text=${encodeURIComponent(textoCotizacionSF(c, numero))}`, '_blank', 'noopener');
+  const limpiar = () => setC((a) => ({ ...a, comercio: '', contacto: '', telefono: '', extras: [], descuento: '', notas: '', pago: { ...a.pago, link: '' } }));
+  return (
+    <main className="sfc-main">
+      <div className="sfc-titulo"><div><h1>Cotizador</h1><p>Armá la cotización de un comercio y mandásela como imagen, con el link de pago o tu alias.</p></div><button type="button" className="sfc-btn" onClick={limpiar}>Nueva cotización</button></div>
+      <div className="sfc-cot">
+        <div className="sfc-cot-form">
+          <section className="sfc-card sfc-cot-sec">
+            <h2>Cliente</h2>
+            <div className="sfc-grid2">
+              <label className="sfc-campo"><span>Nombre del comercio</span><input value={c.comercio} onChange={(e) => poner('comercio', e.target.value)} placeholder="Ej.: Almacén Don José" /></label>
+              <label className="sfc-campo"><span>Contacto</span><input value={c.contacto} onChange={(e) => poner('contacto', e.target.value)} placeholder="Nombre de quien lo recibe" /></label>
+              <label className="sfc-campo"><span>WhatsApp del cliente (opcional)</span><input value={c.telefono} onChange={(e) => poner('telefono', e.target.value)} inputMode="tel" placeholder="3735 123456" /></label>
+              <label className="sfc-campo"><span>Válida por (días)</span><input value={c.validez} onChange={(e) => poner('validez', e.target.value)} inputMode="numeric" /></label>
+            </div>
+          </section>
+          <section className="sfc-card sfc-cot-sec">
+            <h2>Plan y precios</h2>
+            <div className="sfc-cot-planes" role="radiogroup" aria-label="Plan">
+              {Object.entries(PLANES_SF).map(([k, pl]) => (
+                <button key={k} type="button" role="radio" aria-checked={c.plan === k} className={`sfc-cot-plan${c.plan === k ? ' on' : ''}`} onClick={() => elegirPlan(k)}>
+                  <b>{pl.nombre}</b><span>{pesosCotizSF(PRECIOS_PLAN_SF[k].instalacion)} + {pesosCotizSF(PRECIOS_PLAN_SF[k].mensual)}/mes</span>
+                </button>
+              ))}
+            </div>
+            <div className="sfc-grid2">
+              <label className="sfc-campo"><span>Instalación ($)</span><input value={c.instalacion} onChange={(e) => poner('instalacion', e.target.value)} inputMode="numeric" /></label>
+              <label className="sfc-campo"><span>Abono mensual ($, 0 = sin abono)</span><input value={c.mensual} onChange={(e) => poner('mensual', e.target.value)} inputMode="numeric" /></label>
+              <label className="sfc-campo"><span>Descuento sobre la instalación (%)</span><input value={c.descuento} onChange={(e) => poner('descuento', e.target.value)} inputMode="numeric" placeholder="0" /></label>
+            </div>
+            <div className="sfc-cot-extras">
+              <span className="sfc-cot-sub">Adicionales</span>
+              {c.extras.map((x, i) => (
+                <div key={i} className="sfc-cot-extra">
+                  <input aria-label="Detalle del adicional" value={x.desc} onChange={(e) => ponerExtra(i, 'desc', e.target.value)} placeholder="Detalle" />
+                  <input aria-label="Monto del adicional" value={x.monto} onChange={(e) => ponerExtra(i, 'monto', e.target.value)} inputMode="numeric" placeholder="$" />
+                  <button type="button" className="sfc-btn sub" aria-label="Quitar adicional" onClick={() => setC((a) => ({ ...a, extras: a.extras.filter((_, j) => j !== i) }))}>✕</button>
+                </div>
+              ))}
+              <div className="sfc-cot-acc">
+                <button type="button" className="sfc-btn" onClick={() => setC((a) => ({ ...a, extras: [...a.extras, { desc: '', monto: '' }] }))}>＋ Agregar adicional</button>
+                {c.plan === 'basico' && !c.extras.some((x) => /arca/i.test(x.desc)) && <button type="button" className="sfc-btn" onClick={() => setC((a) => ({ ...a, extras: [...a.extras, { desc: 'Facturación electrónica ARCA', monto: '' }] }))}>＋ Facturación ARCA</button>}
+              </div>
+            </div>
+          </section>
+          <section className="sfc-card sfc-cot-sec">
+            <h2>Forma de pago</h2>
+            <p className="sfc-cot-nota">El alias, el CBU y el titular quedan guardados en esta computadora para la próxima cotización.</p>
+            <div className="sfc-grid2">
+              <label className="sfc-campo sfc-col2"><span>Link de pago (Mercado Pago u otro)</span><input value={c.pago.link} onChange={(e) => ponerPago('link', e.target.value)} placeholder="https://mpago.la/…" /></label>
+              <label className="sfc-campo"><span>Alias</span><input value={c.pago.alias} onChange={(e) => ponerPago('alias', e.target.value)} placeholder="mi.alias.mp" /></label>
+              <label className="sfc-campo"><span>CBU / CVU</span><input value={c.pago.cbu} onChange={(e) => ponerPago('cbu', e.target.value)} inputMode="numeric" /></label>
+              <label className="sfc-campo sfc-col2"><span>Titular</span><input value={c.pago.titular} onChange={(e) => ponerPago('titular', e.target.value)} /></label>
+              <label className="sfc-campo sfc-col2"><span>Nota (opcional)</span><input value={c.notas} onChange={(e) => poner('notas', e.target.value)} placeholder="Ej.: 50% al confirmar y 50% al instalar" /></label>
+            </div>
+          </section>
+        </div>
+        <aside className="sfc-cot-vista">
+          <div className="sfc-card sfc-cot-prev">
+            <div className="sfc-cot-total"><span>Total a pagar</span><b>{pesosCotizSF(r.total)}</b>{r.mensual > 0 && <em>+ {pesosCotizSF(r.mensual)} por mes</em>}</div>
+            {vista ? <img src={vista} alt={`Vista previa de la cotización para ${c.comercio || 'el comercio'}`} /> : <div className="sfc-cot-cargando">Armando la imagen…</div>}
+            <div className="sfc-cot-botones">
+              <button type="button" className="sfc-btn pri" onClick={descargar}>Descargar imagen</button>
+              <button type="button" className="sfc-btn" onClick={copiarImagen}>Copiar imagen</button>
+              <button type="button" className="sfc-btn" onClick={copiarTexto}>Copiar texto</button>
+              <button type="button" className="sfc-btn" onClick={abrirWhatsApp}>{telWa ? 'Enviar por WhatsApp' : 'Abrir WhatsApp'}</button>
+            </div>
+            <p className="sfc-cot-nota">En la imagen el link no se puede tocar: mandá también el texto, que lleva el link de pago.</p>
+          </div>
+        </aside>
+      </div>
+    </main>
+  );
+}
+
 function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
   const backend = typeof window !== 'undefined' ? window.__sfBackend : null;
   const propio = backend?.tipo === 'hostinger';
@@ -13295,6 +13497,7 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
   const [borrar, setBorrar] = useState(null);
   const [cambioPlan, setCambioPlan] = useState(null);
   const [maxUsuariosEdit, setMaxUsuariosEdit] = useState('');
+  const [seccionConsola, setSeccionConsola] = useState('empresas');
   const avisoTimer = useRef(null);
 
   const avisar = useCallback((texto, tipo = 'ok') => {
@@ -13493,6 +13696,7 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
       <style>{CSS_CONSOLA_SF}</style>
       <header className="sfc-barra">
         <div className="sfc-marca"><img src="./assets/sf-mark.png" alt="" /><span>SeniorFlow</span><em>Consola</em></div>
+        <nav className="sfc-secciones" aria-label="Secciones de la consola">{[['empresas', 'Empresas'], ['cotizador', 'Cotizador']].map(([k, t]) => <button key={k} type="button" className={seccionConsola === k ? 'on' : ''} aria-current={seccionConsola === k ? 'page' : undefined} onClick={() => setSeccionConsola(k)}>{t}</button>)}</nav>
         <div className="sfc-barra-der">
           {tieneSistema && <button type="button" className="sfc-btn sub" onClick={onVolver}>Ir a mi sistema</button>}
           <span className="sfc-cuenta" title={cuenta?.email}><span className="sfc-cuenta-av">{inicialesEmpresaSF(cuenta?.email)}</span><span className="sfc-cuenta-mail">{cuenta?.email}</span></span>
@@ -13500,6 +13704,7 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
         </div>
       </header>
 
+      {seccionConsola === 'cotizador' ? <CotizadorSF avisar={avisar} /> : (
       <main className="sfc-main">
         <div className="sfc-titulo">
           <div><h1>Empresas</h1><p>Creá y administrá los sistemas de tus clientes.</p></div>
@@ -13568,6 +13773,7 @@ function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
           )}
         </section>
       </main>
+      )}
 
       {seleccion && edicion && (<>
         <div className="sfc-velo" onClick={() => setSeleccionId('')} />
@@ -13902,6 +14108,39 @@ const CSS_CONSOLA_SF = `
 @media(max-width:1100px){.sfc-tabla .c-mod{display:none}}
 @media(max-width:860px){.sfc-tabla .c-alta,.sfc-tabla .c-num{display:none}.sfc-orden{margin-left:0}}
 @media(max-width:640px){.sfc-main{padding:18px 14px 48px}.sfc-titulo{flex-direction:column;align-items:stretch}.sfc-tabla .c-act{display:none}.sfc-cuenta-mail{display:none}.sfc-barra{padding:0 12px}}
+
+.sfc-secciones{display:flex;gap:2px;margin-right:auto}
+.sfc-secciones button{border:0;background:transparent;padding:6px 12px;border-radius:4px;cursor:pointer;color:var(--txt2);position:relative}
+.sfc-secciones button:hover{background:#f0f0f0;color:var(--txt)}
+.sfc-secciones button.on{color:var(--txt);font-weight:600}
+.sfc-secciones button.on::after{content:"";position:absolute;left:12px;right:12px;bottom:-2px;height:3px;border-radius:2px;background:var(--ac)}
+.sfc-cot{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+.sfc-cot-form{flex:999 1 520px;min-width:0;display:flex;flex-direction:column;gap:16px}
+.sfc-cot-vista{flex:1 1 360px;min-width:0;position:sticky;top:72px}
+.sfc-cot-sec{padding:18px 20px;display:flex;flex-direction:column;gap:14px;overflow:visible}
+.sfc-cot-sec h2{margin:0;font:600 16px/1.3 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+.sfc-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px 16px}
+.sfc-campo{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--txt2)}
+.sfc-col2{grid-column:1/-1}
+.sfc-cot-planes{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.sfc-cot-plan{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:10px 12px;border:1px solid #d1d1d1;border-radius:6px;background:#fff;cursor:pointer}
+.sfc-cot-plan:hover{background:#fafafa}
+.sfc-cot-plan b{font-size:15px}.sfc-cot-plan span{font-size:12px;color:var(--txt2)}
+.sfc-cot-plan.on{border:2px solid var(--ac);padding:9px 11px;background:#f0f6fc}
+.sfc-cot-sub{font-size:13px;color:var(--txt2)}
+.sfc-cot-extras{display:flex;flex-direction:column;gap:8px}
+.sfc-cot-extra{display:grid;grid-template-columns:minmax(0,1fr) 140px auto;gap:8px;align-items:center}
+.sfc-cot-acc{display:flex;flex-wrap:wrap;gap:8px}
+.sfc-cot-nota{margin:0;font-size:12px;color:var(--txt2)}
+.sfc-cot-prev{padding:16px;display:flex;flex-direction:column;gap:12px}
+.sfc-cot-prev img{width:100%;height:auto;border:1px solid var(--borde);border-radius:6px;display:block}
+.sfc-cot-cargando{aspect-ratio:1080/1350;display:grid;place-items:center;color:var(--txt2);background:#fafafa;border-radius:6px}
+.sfc-cot-total{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.sfc-cot-total span{color:var(--txt2);font-size:13px;width:100%}
+.sfc-cot-total b{font:600 26px/1.1 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+.sfc-cot-total em{font-style:normal;color:var(--txt2)}
+.sfc-cot-botones{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media (max-width:700px){.sfc-secciones button{padding:6px 8px}.sfc-cuenta-mail{display:none}.sfc-cot-vista{position:static}}
 `;
 
 function AppInterna() {
