@@ -37602,11 +37602,25 @@ function obtenerCategoriaProducto(producto) {
       const precio = gananciaTexto !== ''
         ? Number(calcularPrecioVenta('', gananciaTexto, item?.iva || '', 'ARS', 0, costoPesos, false)) || costoPesos
         : costoPesos;
+      // El costo sale de la factura: ya tiene sus descuentos. No se le aplican
+      // los descuentos ni los gastos cargados en la ficha del proveedor (eso
+      // solo pasa cuando el producto se crea desde Inventario).
       const costoProveedor = proveedor ? [normalizarProveedorCosto({
         proveedor,
         codigoProveedor: item?.codigoProveedor || '',
         costo: costoPesos.toFixed(2),
         moneda: 'ARS',
+        ivaIncluido: false,
+        costoEsLista: false,
+        costoConfirmadoCompra: true,
+        descuento: '',
+        descuentoProducto: '',
+        gastoCosto: '',
+        costoSinIva: '',
+        descuentosOverride: null,
+        gastosOverride: null,
+        origenActualizacion: 'compra_directa',
+        origenDetalle: 'Compra',
         recomendado: true,
         actualizado: fecha
       }, 0)] : [];
@@ -38374,6 +38388,10 @@ function obtenerCategoriaProducto(producto) {
           descuentoProducto: '',
           gastoCosto: '',
           costoSinIva: '',
+          // Igual que al guardar: el costo de factura no pasa por la cascada del proveedor.
+          costoEsLista: false,
+          descuentosOverride: null,
+          gastosOverride: null,
           costoConfirmadoCompra: true,
           recomendado: true
         });
