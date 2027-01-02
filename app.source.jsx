@@ -671,6 +671,9 @@ let SUCURSALES_DISPONIBLE = COMPANY_RUNTIME_CONFIG?.modoSucursalesDisponible ===
 // solo cliente esto queda apagado y nada cambia.
 const MULTIEMPRESA = COMPANY_RUNTIME_CONFIG?.multiempresa === true;
 const CTX_EMPRESA = { id: '', soloLectura: false };
+// Módulos que la Consola le habilitó a la empresa (null = instalación de una sola empresa: todo habilitado).
+let MODULOS_EMPRESA_ACTIVOS = null;
+const moduloEmpresaActivo = (clave) => !MULTIEMPRESA || !MODULOS_EMPRESA_ACTIVOS || Boolean(MODULOS_EMPRESA_ACTIVOS[clave]);
 // El navegador avisa que la app se puede instalar apenas carga la página: se guarda el aviso
 // para que el botón «Instalar app» lo use aunque la pantalla se arme después.
 if (typeof window !== 'undefined' && !window.__sfEscuchaInstalar) {
@@ -5212,7 +5215,7 @@ const ETIQUETAS_CONDICION_FISCAL = {
 const normalizarConfigArca = (config = {}) => {
   const base = config?.facturacionArca || {};
   return {
-    activa: Boolean(base.activa),
+    activa: Boolean(base.activa) && moduloEmpresaActivo('arca'),
     // Vacío = la misma dirección del sistema (servidor-local.cjs atiende /arca).
     // El servidor aparte en el puerto 8790 lo bloqueaba el navegador.
     servidorUrl: (() => {
@@ -7575,11 +7578,11 @@ const SECCIONES_AJUSTES = [
     { clave: 'tarjetas', nombre: 'Tarjetas y planes', icono: CreditCard, detalle: 'Tarjetas, cuotas y descuentos que se ofrecen en el punto de ventas.' },
     { clave: 'listas', nombre: 'Listas de precios', icono: Percent, detalle: 'Precios distintos para mayoristas, distribuidora o zonas, a partir del precio general.' },
     { clave: 'recargos', nombre: 'Recargos por mora', icono: Percent, detalle: 'Qué pasa con los remitos que no se pagan a tiempo.' },
-    { clave: 'arca', nombre: 'Facturación ARCA', icono: Receipt, detalle: 'Facturas, notas de crédito y de débito electrónicas.' }
+    { clave: 'arca', nombre: 'Facturación ARCA', icono: Receipt, detalle: 'Facturas, notas de crédito y de débito electrónicas.', modulo: 'arca' }
   ] },
   { grupo: 'Uso diario', items: [
     { clave: 'inventario', nombre: 'Inventario', icono: Package, detalle: 'Avisos de costos viejos y app de stock para el celular.' },
-    { clave: 'app', nombre: 'App para celular', icono: Smartphone, detalle: 'Escaneá el código y usá SeniorFlow en el teléfono.' },
+    { clave: 'app', nombre: 'App para celular', icono: Smartphone, detalle: 'Escaneá el código y usá SeniorFlow en el teléfono.', modulo: 'celular' },
     { clave: 'historialCaja', nombre: 'Caja', icono: History, detalle: 'Quién puede ver el historial de caja.' },
     { clave: 'impresion', nombre: 'Impresión', icono: Printer, detalle: 'Hoja A4 o ticket en impresora térmica de rollo.' },
     { clave: 'sucursales', nombre: 'Sucursales', icono: MapPin, detalle: 'Varias sucursales con su caja y su stock, y un depósito central.', soloSucursales: true },
@@ -15182,6 +15185,7 @@ function AppInterna() {
       if (!real) {
         CTX_EMPRESA.id = ''; CTX_EMPRESA.soloLectura = false;
         SUCURSALES_DISPONIBLE = COMPANY_RUNTIME_CONFIG?.modoSucursalesDisponible === true;
+        MODULOS_EMPRESA_ACTIVOS = null;
         setFirebaseUser(null); setEmpresaActual(null); setEsSuperAdmin(false); setErrorEmpresa('');
         setUsuarioActual(null); setUsuarios([]);
         mostrarIngreso();
@@ -15220,6 +15224,7 @@ function AppInterna() {
         CTX_EMPRESA.id = indice.empresaId;
         CTX_EMPRESA.soloLectura = e.estado === 'suspendida';
         SUCURSALES_DISPONIBLE = Boolean(e.modulos?.sucursales);
+        MODULOS_EMPRESA_ACTIVOS = { ...(e.modulos || {}) };
         setEmpresaActual({ ...e, id: indice.empresaId, usuarioId: indice.usuarioId || '', desdeConsola: Boolean(indice.desdeConsola) });
         if (e.estado === 'baja') { terminar('Este sistema está dado de baja. Comunicate con SeniorFlow.'); return; }
         setErrorEmpresa('');
@@ -41855,6 +41860,18 @@ function obtenerCategoriaProducto(producto) {
       </div>
     );
   }
+  if (MULTIEMPRESA && MODO_MOVIL && empresaActual && !empresaActual.desdeConsola && !moduloEmpresaActivo('celular')) {
+    return (
+      <div className="sf-auth-screen min-h-[calc(100*var(--sf-1vh,1dvh))] flex items-center justify-center p-4 font-sans">
+        <div className="sf-auth-backdrop" />
+        <div className="sf-auth-card relative z-10" style={{ maxWidth: 420, padding: 28 }}>
+          <h1 style={{ fontSize: 20, fontWeight: 600, margin: '0 0 8px' }}>App de celular no habilitada</h1>
+          <p style={{ margin: '0 0 18px', color: '#4b5563' }}>Tu plan de SeniorFlow no incluye la app para el celular. Comunicate con SeniorFlow para activarla.</p>
+          <button type="button" className="sf-auth-submit" style={{ padding: '8px 16px', borderRadius: 6 }} onClick={() => signOut(auth).finally(() => window.location.reload())}>Cerrar sesión</button>
+        </div>
+      </div>
+    );
+  }
   if (MODO_MOVIL && (!isDBReady || !usuariosCargados || revisandoSesionMovil || (usuarioActual && esperandoDatos))) {
     return <PantallaEsperaMovil titulo={usuarioActual ? 'Cargando tus datos…' : 'Conectando…'} />;
   }
@@ -48132,7 +48149,8 @@ function obtenerCategoriaProducto(producto) {
         {/* --- VISTA: AJUSTES (Solo Admin) --- */}
         {(vista === 'ajustes' || vista === 'configuracion' || vista === 'usuarios' || vista === 'tarjetas_planes') && usuarioActual.rol === 'admin' && (
           (() => {
-          const activa = seccionConfiguracionActiva;
+          const itemActivo = SECCIONES_AJUSTES.flatMap((g) => g.items).find((x) => x.clave === seccionConfiguracionActiva);
+          const activa = itemActivo && ((itemActivo.modulo && !moduloEmpresaActivo(itemActivo.modulo)) || (itemActivo.soloSucursales && !SUCURSALES_DISPONIBLE)) ? 'negocio' : seccionConfiguracionActiva;
           const seccion = SECCIONES_AJUSTES.flatMap((g) => g.items).find((item) => item.clave === activa) || SECCIONES_AJUSTES[0].items[0];
           const conEdicion = !['app', 'backup', 'diagnostico', 'actualizaciones', 'accesos'].includes(activa);
           const cambiar = (campo, valor) => setConfiguracion((prev) => ({ ...prev, [campo]: valor }));
@@ -48145,7 +48163,7 @@ function obtenerCategoriaProducto(producto) {
                 {SECCIONES_AJUSTES.map((grupo) => (
                   <div key={grupo.grupo}>
                     <p>{grupo.grupo}</p>
-                    {grupo.items.filter((item) => !item.soloSucursales || SUCURSALES_DISPONIBLE).map(({ clave, nombre, icono: Icono }) => (
+                    {grupo.items.filter((item) => (!item.soloSucursales || SUCURSALES_DISPONIBLE) && (!item.modulo || moduloEmpresaActivo(item.modulo))).map(({ clave, nombre, icono: Icono }) => (
                       <button key={clave} type="button" aria-current={activa === clave ? 'page' : undefined} className={activa === clave ? 'is-activa' : ''} onClick={() => setSeccionConfiguracionActiva(clave)}><Icono size={17} /><span>{nombre}</span></button>
                     ))}
                   </div>
@@ -48411,9 +48429,9 @@ function obtenerCategoriaProducto(producto) {
                 </GrupoAjuste>
               )}
 
-              {activa === 'app' && <AjusteAppCelular notificar={notificarSistema} />}
+              {activa === 'app' && moduloEmpresaActivo('celular') && <AjusteAppCelular notificar={notificarSistema} />}
 
-              {activa === 'arca' && (() => {
+              {activa === 'arca' && moduloEmpresaActivo('arca') && (() => {
                 const arca = normalizarConfigArca(configuracion);
                 // Los campos guardan lo escrito tal cual; se normaliza al usarlo y al guardar.
                 const arcaCrudo = { ...CONFIG_DEFAULT.facturacionArca, ...(configuracion?.facturacionArca || {}) };
