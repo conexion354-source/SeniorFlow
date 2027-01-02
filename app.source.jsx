@@ -29,6 +29,7 @@ import { initializeApp } from 'firebase/app';
 import { collection as firestoreCollection, doc as firestoreDoc, setDoc as setDocFirestore, onSnapshot, deleteDoc as deleteDocFirestore, updateDoc as updateDocFirestore, addDoc as addDocFirestore, increment, getDoc, getDocs as getDocsFirestore, arrayUnion, arrayRemove, writeBatch, runTransaction } from 'firebase/firestore';
 import { ref as storageRef, uploadString as uploadStringStorage, getDownloadURL } from 'firebase/storage';
 
+
 // ---------- Ventana de producto ----------
 // Piezas de la ventana de producto (crear / editar / clonar) y de sus proveedores.
 
@@ -2684,6 +2685,16 @@ const MOTIVOS_DEVOLUCION = ['Anulación de factura', 'Arrepentimiento', 'Product
 const NOMBRES_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DESCRIPCIONES_VENTA_PREESTABLECIDAS = ['Remito X', 'Factura A', 'Factura B'];
 const ACTUALIZACIONES_SISTEMA = [
+  {
+    version: '2026.12.22-341',
+    fecha: '2027-01-02',
+    titulo: 'Costos de compra exactos y botón para instalar la app',
+    cambios: [
+      'Compras: un producto nuevo creado desde la compra (a mano o desde el Excel) guarda el precio de la factura tal cual. Ya no se le restan los descuentos ni se le suman los gastos de la ficha del proveedor; eso queda solo para los productos creados desde Inventario.',
+      'Compras: la ventana para revisar precios antes de guardar muestra el costo real de la factura, sin aplicarle otra vez la cascada del proveedor.',
+      'Nuevo botón «Instalar app» arriba a la derecha: instala SeniorFlow como programa en la computadora y desaparece cuando ya está instalado.'
+    ]
+  },
   {
     version: '2026.12.22-340',
     fecha: '2026-12-31',
