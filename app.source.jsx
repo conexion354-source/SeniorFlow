@@ -671,6 +671,13 @@ let SUCURSALES_DISPONIBLE = COMPANY_RUNTIME_CONFIG?.modoSucursalesDisponible ===
 // solo cliente esto queda apagado y nada cambia.
 const MULTIEMPRESA = COMPANY_RUNTIME_CONFIG?.multiempresa === true;
 const CTX_EMPRESA = { id: '', soloLectura: false };
+// El navegador avisa que la app se puede instalar apenas carga la página: se guarda el aviso
+// para que el botón «Instalar app» lo use aunque la pantalla se arme después.
+if (typeof window !== 'undefined' && !window.__sfEscuchaInstalar) {
+  window.__sfEscuchaInstalar = true;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.__sfEventoInstalar = e; });
+  window.addEventListener('appinstalled', () => { window.__sfEventoInstalar = null; });
+}
 // La Consola puede abrir el sistema de una empresa en otra pestaña (?ver=ID) para ayudar al cliente.
 const CLAVE_VER_EMPRESA = 'sf-consola-ver-empresa';
 const empresaVistaDesdeConsola = () => {
@@ -14480,7 +14487,7 @@ function AppInterna() {
   const [formStockRapido, setFormStockRapido] = useState(() => crearFormularioStockRapidoVacio());
   const [guardandoStockRapido, setGuardandoStockRapido] = useState(false);
   const [destinoScannerCodigo, setDestinoScannerCodigo] = useState('producto');
-  const [eventoInstalacionPwa, setEventoInstalacionPwa] = useState(null);
+  const [eventoInstalacionPwa, setEventoInstalacionPwa] = useState(() => (typeof window !== 'undefined' ? window.__sfEventoInstalar || null : null));
   const [stockRapidoInstalado, setStockRapidoInstalado] = useState(() => {
     try {
       return localStorage.getItem('stockRapidoAccesoInstalado') === '1';
@@ -15592,6 +15599,7 @@ function AppInterna() {
       setEventoInstalacionPwa(event);
     };
     const manejarAppInstalled = () => {
+      window.__sfEventoInstalar = null;
       try {
         localStorage.setItem('stockRapidoAccesoInstalado', '1');
       } catch {}
@@ -43286,6 +43294,13 @@ function obtenerCategoriaProducto(producto) {
             <span className="sf-breadcrumb-current truncate">{opcionesNavegacion.find((opcion) => opcion.vista === vista)?.etiqueta || 'Panel general'}</span>
           </nav>
           <div className="ml-auto flex shrink-0 items-center gap-3">
+            {eventoInstalacionPwa && (
+              <button type="button" className="sf-instalar-app" title="Instalar SeniorFlow como programa en esta computadora" onClick={async () => {
+                const evento = eventoInstalacionPwa;
+                try { await evento.prompt(); const r = await evento.userChoice; if (r?.outcome === 'accepted') { window.__sfEventoInstalar = null; setEventoInstalacionPwa(null); } }
+                catch (err) { console.warn('Instalar app', err); window.__sfEventoInstalar = null; setEventoInstalacionPwa(null); }
+              }}><Download size={15} aria-hidden="true" />Instalar app</button>
+            )}
             {modoSucursales && (usuarioEligeSucursal ? (
               <label className="sf-suc-selector" title="Sucursal que estás mirando">
                 <MapPin size={14} aria-hidden="true" />
