@@ -17,7 +17,8 @@ C="$H/cliente"
   --alias:firebase/firestore="$C/firestore.js" --alias:firebase/storage="$C/storage.js" \
   --outfile="$DIST/app.js" --log-level=error)
 cp "$TMP/sf-fluent.css" "$TMP/tailwind-sf.css" "$TMP/index.html" "$DIST/"
-cp "$H/sw.js" "$DIST/sw.js"
+VERSION_SF=$(grep -o "seniorflow-flyer-gestion-[0-9]\{8\}-[0-9]\+" "$SF/index.html" | head -1)
+sed "s/__SF_VERSION__/$VERSION_SF/" "$H/sw.js" > "$DIST/sw.js"
 cp "$SF/manifest.json" "$SF/manifest-movil.json" "$DIST/"
 mkdir -p "$DIST/icons" "$DIST/assets"; cp "$SF"/icons/icon-*.png "$DIST/icons/"; cp "$SF"/assets/* "$DIST/assets/"
 mkdir -p "$DIST/api" "$DIST/archivos"
