@@ -45,6 +45,9 @@ if (typeof window !== 'undefined') {
   window.__sfBackend = {
     tipo: 'hostinger',
     restablecerClave: (email, clave) => llamar('restablecerClave', { email, clave }),
-    cambiarClave: (actual, nueva) => llamar('cambiarClave', { actual, nueva })
+    cambiarClave: (actual, nueva) => llamar('cambiarClave', { actual, nueva }),
+    resumenEmpresas: () => llamar('resumenEmpresas').then((j) => j.empresas || {}),
+    cambiarAdminEmpresa: (empresaId, email, nombre) => llamar('cambiarAdminEmpresa', { empresaId, email, nombre }),
+    eliminarEmpresa: (empresaId, confirmar) => llamar('eliminarEmpresa', { empresaId, confirmar })
   };
 }

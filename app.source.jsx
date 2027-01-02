@@ -671,6 +671,26 @@ let SUCURSALES_DISPONIBLE = COMPANY_RUNTIME_CONFIG?.modoSucursalesDisponible ===
 // solo cliente esto queda apagado y nada cambia.
 const MULTIEMPRESA = COMPANY_RUNTIME_CONFIG?.multiempresa === true;
 const CTX_EMPRESA = { id: '', soloLectura: false };
+// La Consola puede abrir el sistema de una empresa en otra pestaña (?ver=ID) para ayudar al cliente.
+const CLAVE_VER_EMPRESA = 'sf-consola-ver-empresa';
+const empresaVistaDesdeConsola = () => {
+  if (!MULTIEMPRESA || typeof window === 'undefined') return '';
+  try {
+    const url = new URL(window.location.href);
+    const pedida = url.searchParams.get('ver');
+    if (pedida && /^[A-Za-z0-9_-]{1,120}$/.test(pedida)) {
+      window.sessionStorage.setItem(CLAVE_VER_EMPRESA, pedida);
+      url.searchParams.delete('ver');
+      window.history.replaceState(null, '', url.toString());
+    }
+    return window.sessionStorage.getItem(CLAVE_VER_EMPRESA) || '';
+  } catch { return ''; }
+};
+const salirDeEmpresaVista = () => {
+  try { window.sessionStorage.removeItem(CLAVE_VER_EMPRESA); } catch { /* nada */ }
+  if (window.opener && !window.opener.closed) { window.close(); return; }
+  window.location.replace(`${window.location.pathname}?consola`);
+};
 const COLECCIONES_GLOBALES = new Set(['usuariosEmpresa', 'empresas', 'admins']);
 const rutaConEmpresa = (path) => {
   if (!MULTIEMPRESA || !CTX_EMPRESA.id || !path.length) return path;
@@ -13150,171 +13170,603 @@ const AjusteAppCelular = ({ notificar }) => {
 // Solo la ven las cuentas cargadas en admins/{uid}. Da de alta empresas con su
 // administrador, prende y apaga módulos y suspende o reactiva cada sistema.
 const MODULOS_EMPRESA = [
-  { clave: 'sucursales', nombre: 'Sucursales' },
-  { clave: 'arca', nombre: 'Facturación ARCA' },
-  { clave: 'celular', nombre: 'App de celular' }
+  { clave: 'sucursales', nombre: 'Sucursales', detalle: 'Varias sucursales con stock propio, transferencias y pedidos a la central.' },
+  { clave: 'arca', nombre: 'Facturación ARCA', detalle: 'Facturas electrónicas A, B y C con CAE.' },
+  { clave: 'celular', nombre: 'App de celular', detalle: 'Precios, stock, pedidos y ventas desde el teléfono.' }
 ];
 const ESTADOS_EMPRESA = { activa: 'Activa', prueba: 'De prueba', suspendida: 'Suspendida', baja: 'De baja' };
+const DETALLE_ESTADO_EMPRESA = {
+  activa: 'Usa el sistema con normalidad.',
+  prueba: 'Usa el sistema con normalidad; te sirve para distinguir a quien todavía no paga.',
+  suspendida: 'Puede entrar y consultar, pero no cargar ni modificar nada.',
+  baja: 'No puede entrar. Sus datos se conservan.'
+};
 const FORM_EMPRESA_VACIO = { nombre: '', cuit: '', adminNombre: '', adminEmail: '', clave: '', estado: 'activa', modulos: { arca: true, celular: true, sucursales: false } };
+const COLORES_AVATAR_EMPRESA = ['#0f6cbd', '#107c10', '#8764b8', '#c239b3', '#ca5010', '#038387', '#4f6bed', '#986f0b'];
+const fechaDeServidorSF = (valor) => {
+  if (!valor) return null;
+  const texto = String(valor);
+  const f = new Date(texto.includes('T') ? texto : `${texto.replace(' ', 'T')}Z`);
+  return Number.isNaN(f.getTime()) ? null : f;
+};
+const haceCuantoSF = (fecha) => {
+  if (!fecha) return '—';
+  const seg = Math.max(0, (Date.now() - fecha.getTime()) / 1000);
+  if (seg < 90) return 'Recién';
+  if (seg < 3600) return `Hace ${Math.round(seg / 60)} min`;
+  if (seg < 86400) return `Hace ${Math.round(seg / 3600)} h`;
+  if (seg < 172800) return 'Ayer';
+  if (seg < 30 * 86400) return `Hace ${Math.round(seg / 86400)} días`;
+  return fecha.toLocaleDateString('es-AR');
+};
+const inicialesEmpresaSF = (nombre) => String(nombre || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0] || '').join('').toUpperCase() || '?';
+const colorEmpresaSF = (id) => COLORES_AVATAR_EMPRESA[Array.from(String(id || '')).reduce((a, c) => a + c.charCodeAt(0), 0) % COLORES_AVATAR_EMPRESA.length];
+const generarClaveSF = () => {
+  const letras = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const valores = new Uint32Array(10);
+  (window.crypto || window.msCrypto).getRandomValues(valores);
+  return Array.from(valores, (v) => letras[v % letras.length]).join('');
+};
+
+function InterruptorConsolaSF({ activo, onCambiar, etiqueta, detalle, deshabilitado }) {
+  return (
+    <label className={`sfc-switch${deshabilitado ? ' off' : ''}`}>
+      <span className="sfc-switch-txt"><span>{etiqueta}</span>{detalle && <small>{detalle}</small>}</span>
+      <input type="checkbox" role="switch" checked={Boolean(activo)} disabled={deshabilitado} onChange={(e) => onCambiar(e.target.checked)} />
+      <span className="sfc-switch-pista" aria-hidden="true"><span /></span>
+    </label>
+  );
+}
+
 function ConsolaSeniorFlow({ cuenta, tieneSistema, onVolver, onSalir }) {
+  const backend = typeof window !== 'undefined' ? window.__sfBackend : null;
+  const propio = backend?.tipo === 'hostinger';
   const [empresas, setEmpresas] = useState([]);
   const [cargando, setCargando] = useState(true);
-  const [form, setForm] = useState(FORM_EMPRESA_VACIO);
-  const [msg, setMsg] = useState({ tipo: '', texto: '' });
-  const [creando, setCreando] = useState(false);
+  const [resumen, setResumen] = useState({});
   const [busqueda, setBusqueda] = useState('');
-  const [acceso, setAcceso] = useState(null);
-  const [claveNueva, setClaveNueva] = useState({ id: '', valor: '' });
-  const backendPropio = typeof window !== 'undefined' && window.__sfBackend?.restablecerClave;
+  const [filtro, setFiltro] = useState('todas');
+  const [orden, setOrden] = useState('nombre');
+  const [seleccionId, setSeleccionId] = useState('');
+  const [nueva, setNueva] = useState(false);
+  const [form, setForm] = useState(FORM_EMPRESA_VACIO);
+  const [creando, setCreando] = useState(false);
+  const [errorForm, setErrorForm] = useState('');
+  const [accesoCreado, setAccesoCreado] = useState(null);
+  const [aviso, setAviso] = useState(null);
+  const [edicion, setEdicion] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+  const [clave, setClave] = useState('');
+  const [accesoPanel, setAccesoPanel] = useState('');
+  const [borrar, setBorrar] = useState(null);
+  const avisoTimer = useRef(null);
+
+  const avisar = useCallback((texto, tipo = 'ok') => {
+    clearTimeout(avisoTimer.current);
+    setAviso({ texto, tipo });
+    avisoTimer.current = setTimeout(() => setAviso(null), tipo === 'error' ? 7000 : 4000);
+  }, []);
+  useEffect(() => () => clearTimeout(avisoTimer.current), []);
+
   useEffect(() => onSnapshot(collection(db, 'empresas'), (snap) => {
     const lista = []; snap.forEach((d) => lista.push({ id: d.id, ...d.data() }));
-    lista.sort((a, b) => String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es'));
     setEmpresas(lista); setCargando(false);
-  }, (err) => { console.error(err); setCargando(false); setMsg({ tipo: 'error', texto: 'No se pudieron leer las empresas. Revisá que tu cuenta esté en «admins».' }); }), []);
+  }, (err) => { console.error(err); setCargando(false); avisar('No se pudieron leer las empresas. Revisá que tu cuenta sea de la Consola.', 'error'); }), [avisar]);
+
+  const cargarResumen = useCallback(async () => {
+    if (!backend?.resumenEmpresas) return;
+    try { setResumen(await backend.resumenEmpresas()); } catch (err) { console.warn('Resumen de empresas', err); }
+  }, [backend]);
+  useEffect(() => {
+    cargarResumen();
+    const t = setInterval(cargarResumen, 60000);
+    return () => clearInterval(t);
+  }, [cargarResumen]);
+
+  const seleccion = empresas.find((e) => e.id === seleccionId) || null;
+  useEffect(() => {
+    if (!seleccionId) { setEdicion(null); return; }
+    const e = empresas.find((x) => x.id === seleccionId);
+    if (!e) { setSeleccionId(''); return; }
+    setEdicion((prev) => (prev && prev.id === e.id ? prev : { id: e.id, nombre: e.nombre || '', cuit: e.cuit || '', adminNombre: e.adminNombre || '', adminEmail: e.adminEmail || '' }));
+  }, [seleccionId, empresas]);
+  useEffect(() => { setClave(''); setAccesoPanel(''); }, [seleccionId]);
+
+  useEffect(() => {
+    const tecla = (ev) => {
+      if (ev.key !== 'Escape') return;
+      if (borrar) setBorrar(null);
+      else if (nueva) setNueva(false);
+      else if (seleccionId) setSeleccionId('');
+    };
+    window.addEventListener('keydown', tecla);
+    return () => window.removeEventListener('keydown', tecla);
+  }, [borrar, nueva, seleccionId]);
+
   const urlSistema = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
-  const textoAcceso = (e, clave = '') => `Hola${e.adminNombre ? ` ${e.adminNombre}` : ''}, ya tenés tu sistema SeniorFlow listo.\nEntrá acá: ${urlSistema}\nUsuario: ${e.adminEmail}${clave ? `\nContraseña: ${clave}\n(Cambiala cuando entres.)` : ''}`;
+  const textoAcceso = (e, claveTexto = '') => `Hola${e.adminNombre ? ` ${e.adminNombre}` : ''}, ya tenés tu sistema SeniorFlow listo.\nEntrá acá: ${urlSistema}\nUsuario: ${e.adminEmail}${claveTexto ? `\nContraseña: ${claveTexto}\n(Cambiala cuando entres.)` : ''}`;
+  const copiar = async (txt) => {
+    try { await navigator.clipboard.writeText(txt); avisar('Copiado. Pegalo en WhatsApp o en un mail.'); }
+    catch { avisar('No se pudo copiar.', 'error'); }
+  };
+
+  const abrirNueva = () => { setForm({ ...FORM_EMPRESA_VACIO, modulos: { ...FORM_EMPRESA_VACIO.modulos } }); setErrorForm(''); setAccesoCreado(null); setNueva(true); };
   const crear = async (ev) => {
     ev.preventDefault();
-    const nombre = form.nombre.trim(); const email = form.adminEmail.trim().toLowerCase(); const clave = form.clave;
-    if (!nombre) { setMsg({ tipo: 'error', texto: 'Poné el nombre de la empresa.' }); return; }
-    if (!email.includes('@')) { setMsg({ tipo: 'error', texto: 'Poné el email del administrador.' }); return; }
-    if (clave.length < 6) { setMsg({ tipo: 'error', texto: 'La contraseña inicial tiene que tener al menos 6 caracteres.' }); return; }
-    setCreando(true); setMsg({ tipo: '', texto: '' });
+    const nombre = form.nombre.trim(); const email = form.adminEmail.trim().toLowerCase(); const claveInicial = form.clave;
+    if (!nombre) { setErrorForm('Poné el nombre de la empresa.'); return; }
+    if (!email.includes('@')) { setErrorForm('Poné el email del administrador.'); return; }
+    if (claveInicial.length < 6) { setErrorForm('La contraseña inicial tiene que tener al menos 6 caracteres.'); return; }
+    setCreando(true); setErrorForm('');
     try {
       const base = nombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'empresa';
       const id = `${base}-${Math.random().toString(36).slice(2, 6)}`;
       let uid = '';
-      try { uid = await crearCuentaAccesoSF(email, clave); }
-      catch (err) { setMsg({ tipo: 'error', texto: mensajeAuth(err) }); setCreando(false); return; }
+      try { uid = await crearCuentaAccesoSF(email, claveInicial); }
+      catch (err) { setErrorForm(mensajeAuth(err)); setCreando(false); return; }
       const ahora = new Date().toISOString();
       const datos = { nombre, cuit: form.cuit.trim(), estado: form.estado, modulos: { ...form.modulos }, adminEmail: email, adminNombre: form.adminNombre.trim(), adminUid: uid, creado: ahora, creadoPor: cuenta?.email || '' };
       await setDoc(doc(db, 'empresas', id), datos);
       await setDoc(doc(db, 'empresas', id, 'usuarios', 'admin'), { nombre: datos.adminNombre || 'Administrador', username: email, email, rol: 'admin', authUid: uid, creado: ahora });
       await setDoc(doc(db, 'empresas', id, 'sistema', 'configuracion'), { nombre, direccion: '', web: '', whatsapp: '', correo: email, pagoAlias: '', pagoCbu: '', pagoTitular: '', pagoBanco: '', pagoDetalle: '' }, { merge: true });
       await setDoc(doc(db, 'usuariosEmpresa', uid), { empresaId: id, usuarioId: 'admin', email, rol: 'admin', creado: ahora });
-      setAcceso({ nombre, texto: textoAcceso(datos, clave) });
-      setForm(FORM_EMPRESA_VACIO);
-      setMsg({ tipo: 'ok', texto: `Listo: ${nombre} ya tiene su sistema.` });
+      setAccesoCreado({ id, nombre, texto: textoAcceso(datos, claveInicial) });
+      cargarResumen();
     } catch (err) {
       console.error(err);
-      setMsg({ tipo: 'error', texto: 'Se creó la cuenta pero no se pudo terminar de armar el sistema. Revisá la conexión y probá de nuevo.' });
+      setErrorForm('Se creó la cuenta pero no se pudo terminar de armar el sistema. Revisá la conexión y probá de nuevo.');
     }
     setCreando(false);
   };
-  const cambiar = async (e, cambios) => {
-    try { await updateDoc(doc(db, 'empresas', e.id), { ...cambios, modificado: new Date().toISOString() }); }
-    catch (err) { console.error(err); setMsg({ tipo: 'error', texto: 'No se pudo guardar el cambio.' }); }
+
+  const cambiar = async (e, cambios, texto) => {
+    try { await updateDoc(doc(db, 'empresas', e.id), { ...cambios, modificado: new Date().toISOString() }); if (texto) avisar(texto); }
+    catch (err) { console.error(err); avisar('No se pudo guardar el cambio.', 'error'); }
   };
-  const guardarClaveNueva = async (e) => {
-    if (claveNueva.valor.length < 6) { setMsg({ tipo: 'error', texto: 'La contraseña nueva tiene que tener al menos 6 caracteres.' }); return; }
-    try { await window.__sfBackend.restablecerClave(e.adminEmail, claveNueva.valor); setAcceso({ nombre: e.nombre, texto: textoAcceso(e, claveNueva.valor) }); setClaveNueva({ id: '', valor: '' }); setMsg({ tipo: 'ok', texto: `Listo: ${e.adminEmail} ya entra con la contraseña nueva.` }); }
-    catch (err) { setMsg({ tipo: 'error', texto: err?.message || 'No se pudo cambiar la contraseña.' }); }
+
+  const hayCambios = Boolean(seleccion && edicion && (
+    edicion.nombre.trim() !== (seleccion.nombre || '') || edicion.cuit.trim() !== (seleccion.cuit || '')
+    || edicion.adminNombre.trim() !== (seleccion.adminNombre || '') || edicion.adminEmail.trim().toLowerCase() !== (seleccion.adminEmail || '')
+  ));
+  const guardarDatos = async () => {
+    if (!seleccion || !edicion || !hayCambios) return;
+    const nombre = edicion.nombre.trim(); const cuit = edicion.cuit.trim();
+    const adminNombre = edicion.adminNombre.trim(); const adminEmail = edicion.adminEmail.trim().toLowerCase();
+    if (!nombre) { avisar('El nombre de la empresa no puede quedar vacío.', 'error'); return; }
+    if (!adminEmail.includes('@')) { avisar('El email del administrador no es válido.', 'error'); return; }
+    setGuardando(true);
+    try {
+      const cambiaAdmin = adminEmail !== (seleccion.adminEmail || '') || adminNombre !== (seleccion.adminNombre || '');
+      if (cambiaAdmin && propio) await backend.cambiarAdminEmpresa(seleccion.id, adminEmail, adminNombre);
+      const cambios = { nombre, cuit };
+      if (cambiaAdmin && !propio) cambios.adminNombre = adminNombre;
+      await updateDoc(doc(db, 'empresas', seleccion.id), { ...cambios, modificado: new Date().toISOString() });
+      if (nombre !== (seleccion.nombre || '')) {
+        try {
+          const ref = doc(db, 'empresas', seleccion.id, 'sistema', 'configuracion');
+          const conf = await getDoc(ref);
+          const actual = conf.exists() ? conf.data()?.nombre : '';
+          if (!actual || actual === seleccion.nombre) await setDoc(ref, { nombre }, { merge: true });
+        } catch (err) { console.warn('Nombre en la configuración', err); }
+      }
+      setEdicion({ id: seleccion.id, nombre, cuit, adminNombre, adminEmail });
+      avisar('Cambios guardados.');
+    } catch (err) {
+      console.error(err);
+      avisar(err?.message || 'No se pudieron guardar los cambios.', 'error');
+    }
+    setGuardando(false);
   };
-  const mailClave = async (e) => {
-    try { await sendPasswordResetEmail(auth, e.adminEmail); setMsg({ tipo: 'ok', texto: `Le mandamos a ${e.adminEmail} un mail para elegir una contraseña nueva.` }); }
-    catch (err) { setMsg({ tipo: 'error', texto: mensajeAuth(err) }); }
+
+  const guardarClave = async () => {
+    if (!seleccion) return;
+    if (clave.length < 6) { avisar('La contraseña nueva tiene que tener al menos 6 caracteres.', 'error'); return; }
+    try {
+      await backend.restablecerClave(seleccion.adminEmail, clave);
+      setAccesoPanel(textoAcceso(seleccion, clave));
+      setClave('');
+      avisar(`Listo: ${seleccion.adminEmail} ya entra con la contraseña nueva.`);
+    } catch (err) { avisar(err?.message || 'No se pudo cambiar la contraseña.', 'error'); }
   };
-  const copiar = async (txt) => { try { await navigator.clipboard.writeText(txt); setMsg({ tipo: 'ok', texto: 'Copiado. Pegalo en WhatsApp o en un mail.' }); } catch { setMsg({ tipo: 'error', texto: 'No se pudo copiar.' }); } };
+  const mailClave = async () => {
+    if (!seleccion) return;
+    try { await sendPasswordResetEmail(auth, seleccion.adminEmail); avisar(`Le mandamos a ${seleccion.adminEmail} un mail para elegir una contraseña nueva.`); }
+    catch (err) { avisar(mensajeAuth(err), 'error'); }
+  };
+  const entrarAlSistema = (e) => {
+    const url = `${window.location.pathname}?ver=${encodeURIComponent(e.id)}`;
+    const w = window.open(url, '_blank');
+    if (!w) window.location.href = url;
+  };
+  const confirmarBorrado = async () => {
+    if (!borrar || !seleccion) return;
+    setBorrar({ ...borrar, trabajando: true, error: '' });
+    try {
+      const r = await backend.eliminarEmpresa(seleccion.id, borrar.texto);
+      const nombre = seleccion.nombre;
+      setBorrar(null); setSeleccionId('');
+      avisar(`Se eliminó ${nombre} (${r?.documentos ?? 0} datos y ${r?.cuentas ?? 0} cuentas).`);
+      cargarResumen();
+    } catch (err) {
+      setBorrar((b) => (b ? { ...b, trabajando: false, error: err?.message || 'No se pudo eliminar.' } : b));
+    }
+  };
+
+  const contar = (k) => empresas.filter((e) => (e.estado || 'activa') === k).length;
+  const totalUsuarios = Object.values(resumen).reduce((a, r) => a + (r?.usuarios || 0), 0);
   const q = busqueda.trim().toLowerCase();
-  const visibles = empresas.filter((e) => !q || `${e.nombre} ${e.adminEmail} ${e.cuit}`.toLowerCase().includes(q));
-  const cuenta_ = (k) => empresas.filter((e) => (e.estado || 'activa') === k).length;
+  const visibles = empresas
+    .filter((e) => filtro === 'todas' || (e.estado || 'activa') === filtro)
+    .filter((e) => !q || `${e.nombre} ${e.adminEmail} ${e.adminNombre} ${e.cuit}`.toLowerCase().includes(q))
+    .sort((a, b) => {
+      if (orden === 'recientes') return String(b.creado || '').localeCompare(String(a.creado || ''));
+      if (orden === 'actividad') {
+        const fa = fechaDeServidorSF(resumen[a.id]?.ultimaActividad)?.getTime() || 0;
+        const fb = fechaDeServidorSF(resumen[b.id]?.ultimaActividad)?.getTime() || 0;
+        return fb - fa;
+      }
+      return String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es');
+    });
+  const filtros = [['todas', 'Todas', empresas.length], ['activa', 'Activas', contar('activa')], ['prueba', 'De prueba', contar('prueba')], ['suspendida', 'Suspendidas', contar('suspendida')], ['baja', 'De baja', contar('baja')]];
+  const datosSel = seleccion ? (resumen[seleccion.id] || {}) : {};
+
   return (
     <div className="sfc">
-      <style>{`
-        .sfc{min-height:100vh;background:#f3f3f3;color:#1b1b1b;font:14px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
-        .sfc *{box-sizing:border-box}
-        .sfc header{background:#fff;border-bottom:1px solid #e5e5e5;padding:14px 24px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-        .sfc header h1{font:600 20px/1.2 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin:0;flex:1 1 auto}
-        .sfc header small{color:#5f5f5f}
-        .sfc main{max-width:1240px;margin:0 auto;padding:20px 24px 48px;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start}
-        @media(max-width:900px){.sfc main{grid-template-columns:minmax(0,1fr)}}
-        .sfc .caja{background:#fff;border:1px solid #e5e5e5;border-radius:8px;padding:16px 18px}
-        .sfc h2{font-size:16px;font-weight:600;margin:0 0 12px}
-        .sfc .btn{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:4px 12px;border:1px solid #d1d1d1;border-radius:4px;background:#fff;color:#1b1b1b;cursor:pointer;font:inherit;font-size:13px;white-space:nowrap}
-        .sfc .btn:hover{background:#f5f5f5}.sfc .btn.pri{background:#0067c0;border-color:#0067c0;color:#fff}.sfc .btn.pri:hover{background:#005ba9}
-        .sfc .btn[disabled]{opacity:.55;cursor:default}
-        .sfc label.c{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}.sfc label.c span{font-size:12px;color:#5f5f5f}
-        .sfc input,.sfc select{font:inherit;font-size:14px;min-height:32px;border:1px solid #d1d1d1;border-bottom-color:#8a8a8a;border-radius:4px;padding:4px 10px;background:#fff;color:inherit}
-        .sfc input:focus,.sfc select:focus{outline:none;border-bottom:2px solid #0067c0}
-        .sfc .chks{display:flex;flex-wrap:wrap;gap:6px 14px;margin:2px 0 12px}.sfc .chks label{display:flex;align-items:center;gap:6px;font-size:13px}
-        .sfc .chks input{min-height:0;width:16px;height:16px;accent-color:#0067c0}
-        .sfc .msg{padding:8px 12px;border-radius:6px;margin:0 0 12px;font-size:13px}.sfc .msg.ok{background:#dff6dd;color:#0f5a0f}.sfc .msg.error{background:#fde7e9;color:#a4262c}
-        .sfc table{width:100%;border-collapse:collapse}.sfc th{text-align:left;font-weight:500;color:#5f5f5f;font-size:12px;padding:8px 10px;border-bottom:1px solid #e5e5e5;background:#fafafa}
-        .sfc td{padding:10px;border-bottom:1px solid #eee;vertical-align:top}.sfc tr:last-child td{border-bottom:0}
-        .sfc td small{display:block;color:#6b7280;font-size:12px}
-        .sfc .tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:500}
-        .sfc .t-activa{background:#dff6dd;color:#0f5a0f}.sfc .t-prueba{background:#fff4ce;color:#7a5600}.sfc .t-suspendida{background:#fde7e9;color:#a4262c}.sfc .t-baja{background:#f3f4f6;color:#6b7280}
-        .sfc .acc{display:flex;flex-wrap:wrap;gap:6px}
-        .sfc .resumen{display:flex;flex-wrap:wrap;gap:14px;color:#5f5f5f;font-size:13px;margin-bottom:10px}.sfc .resumen b{color:#1b1b1b;font-size:16px;margin-right:4px}
-        .sfc .acceso{background:#eff6fc;border:1px solid #c7e0f4;border-radius:6px;padding:10px 12px;margin-top:12px;white-space:pre-wrap;font-size:13px}
-        .sfc .scroll{overflow-x:auto}
-      `}</style>
-      <header>
-        <h1>Consola SeniorFlow</h1>
-        <small>{cuenta?.email}</small>
-        {tieneSistema && <button type="button" className="btn" onClick={onVolver}>Ir a mi sistema</button>}
-        <button type="button" className="btn" onClick={onSalir}>Cerrar sesión</button>
+      <style>{CSS_CONSOLA_SF}</style>
+      <header className="sfc-barra">
+        <div className="sfc-marca"><img src="./assets/sf-mark.png" alt="" /><span>SeniorFlow</span><em>Consola</em></div>
+        <div className="sfc-barra-der">
+          {tieneSistema && <button type="button" className="sfc-btn sub" onClick={onVolver}>Ir a mi sistema</button>}
+          <span className="sfc-cuenta" title={cuenta?.email}><span className="sfc-cuenta-av">{inicialesEmpresaSF(cuenta?.email)}</span><span className="sfc-cuenta-mail">{cuenta?.email}</span></span>
+          <button type="button" className="sfc-btn sub" onClick={onSalir}>Cerrar sesión</button>
+        </div>
       </header>
-      <main>
-        <section className="caja">
-          <h2>Empresas</h2>
-          <div className="resumen"><span><b>{empresas.length}</b>en total</span><span><b>{cuenta_('activa')}</b>activas</span><span><b>{cuenta_('prueba')}</b>de prueba</span><span><b>{cuenta_('suspendida')}</b>suspendidas</span></div>
-          <input type="search" placeholder="Buscar por nombre, email o CUIT" aria-label="Buscar empresa" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} style={{ width: '100%', marginBottom: 10 }} />
-          {cargando ? <p style={{ color: '#6b7280' }}>Cargando…</p> : visibles.length === 0 ? <p style={{ color: '#6b7280' }}>{empresas.length ? 'Nada coincide con la búsqueda.' : 'Todavía no creaste ninguna empresa. Usá el formulario de la derecha.'}</p> : (
-            <div className="scroll"><table>
-              <thead><tr><th>Empresa</th><th>Estado</th><th>Módulos</th><th>Acciones</th></tr></thead>
-              <tbody>
-                {visibles.map((e) => (
-                  <tr key={e.id}>
-                    <td><b>{e.nombre}</b><small>{e.adminEmail}</small>{e.cuit ? <small>CUIT {e.cuit}</small> : null}<small>Desde {e.creado ? new Date(e.creado).toLocaleDateString('es-AR') : '—'}</small></td>
-                    <td><span className={`tag t-${e.estado || 'activa'}`}>{ESTADOS_EMPRESA[e.estado || 'activa']}</span>
-                      <div style={{ marginTop: 6 }}><select aria-label={`Estado de ${e.nombre}`} value={e.estado || 'activa'} onChange={(ev) => cambiar(e, { estado: ev.target.value })}>{Object.entries(ESTADOS_EMPRESA).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></div></td>
-                    <td><div className="chks" style={{ flexDirection: 'column', margin: 0 }}>{MODULOS_EMPRESA.map((m) => (
-                      <label key={m.clave}><input type="checkbox" checked={Boolean(e.modulos?.[m.clave])} onChange={(ev) => cambiar(e, { modulos: { ...(e.modulos || {}), [m.clave]: ev.target.checked } })} />{m.nombre}</label>
-                    ))}</div></td>
-                    <td><div className="acc">
-                      <button type="button" className="btn" onClick={() => copiar(textoAcceso(e))}>Copiar acceso</button>
-                      {backendPropio
-                        ? <button type="button" className="btn" onClick={() => setClaveNueva({ id: claveNueva.id === e.id ? '' : e.id, valor: '' })}>Contraseña nueva</button>
-                        : <button type="button" className="btn" onClick={() => mailClave(e)}>Mail para cambiar contraseña</button>}
-                    </div>
-                    {backendPropio && claveNueva.id === e.id && (
-                      <div className="acc" style={{ marginTop: 6 }}>
-                        <input type="text" autoComplete="off" aria-label={`Contraseña nueva para ${e.adminEmail}`} placeholder="Mínimo 6 caracteres" value={claveNueva.valor} onChange={(ev) => setClaveNueva({ id: e.id, valor: ev.target.value })} style={{ width: 160 }} />
-                        <button type="button" className="btn pri" onClick={() => guardarClaveNueva(e)}>Guardar</button>
-                      </div>
-                    )}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table></div>
+
+      <main className="sfc-main">
+        <div className="sfc-titulo">
+          <div><h1>Empresas</h1><p>Creá y administrá los sistemas de tus clientes.</p></div>
+          <button type="button" className="sfc-btn pri" onClick={abrirNueva}><span aria-hidden="true">＋</span> Nueva empresa</button>
+        </div>
+
+        <div className="sfc-kpis">
+          <div className="sfc-kpi"><span>Empresas</span><b>{empresas.length}</b></div>
+          <div className="sfc-kpi"><span><i className="dot activa" />Activas</span><b>{contar('activa')}</b></div>
+          <div className="sfc-kpi"><span><i className="dot prueba" />De prueba</span><b>{contar('prueba')}</b></div>
+          <div className="sfc-kpi"><span><i className="dot suspendida" />Suspendidas</span><b>{contar('suspendida')}</b></div>
+          {propio && <div className="sfc-kpi"><span>Usuarios en total</span><b>{totalUsuarios}</b></div>}
+        </div>
+
+        <section className="sfc-card">
+          <div className="sfc-cmd">
+            <div className="sfc-buscar">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 3a5.5 5.5 0 0 1 4.38 8.83l4.14 4.15a.75.75 0 0 1-1.06 1.06l-4.15-4.14A5.5 5.5 0 1 1 8.5 3Zm0 1.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" /></svg>
+              <input type="search" placeholder="Buscar por nombre, email o CUIT" aria-label="Buscar empresa" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+            </div>
+            <div className="sfc-filtros" role="tablist" aria-label="Filtrar por estado">
+              {filtros.map(([k, t, n]) => (
+                <button key={k} type="button" role="tab" aria-selected={filtro === k} className={filtro === k ? 'on' : ''} onClick={() => setFiltro(k)}>{t}<span>{n}</span></button>
+              ))}
+            </div>
+            <label className="sfc-orden"><span>Ordenar</span>
+              <select value={orden} onChange={(e) => setOrden(e.target.value)}>
+                <option value="nombre">Por nombre</option>
+                <option value="recientes">Más nuevas primero</option>
+                {propio && <option value="actividad">Última actividad</option>}
+              </select>
+            </label>
+          </div>
+
+          {cargando ? (
+            <div className="sfc-vacio">Cargando empresas…</div>
+          ) : visibles.length === 0 ? (
+            <div className="sfc-vacio">
+              {empresas.length ? 'Ninguna empresa coincide con la búsqueda.' : (<><b>Todavía no hay empresas</b><span>Creá la primera con «Nueva empresa».</span><button type="button" className="sfc-btn pri" onClick={abrirNueva}>Nueva empresa</button></>)}
+            </div>
+          ) : (
+            <div className="sfc-tabla-env">
+              <table className="sfc-tabla">
+                <thead><tr><th>Empresa</th><th>Administrador</th><th>Estado</th><th className="c-mod">Módulos</th>{propio && <th className="c-num">Usuarios</th>}{propio && <th className="c-act">Última actividad</th>}<th className="c-alta">Alta</th><th aria-label="Abrir" /></tr></thead>
+                <tbody>
+                  {visibles.map((e) => {
+                    const r = resumen[e.id] || {};
+                    const estado = e.estado || 'activa';
+                    return (
+                      <tr key={e.id} className={seleccionId === e.id ? 'sel' : ''} onClick={() => setSeleccionId(e.id)} tabIndex={0} onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setSeleccionId(e.id); } }}>
+                        <td><div className="sfc-emp"><span className="sfc-av" style={{ background: colorEmpresaSF(e.id) }}>{inicialesEmpresaSF(e.nombre)}</span><span><b>{e.nombre}</b><small>{e.cuit ? `CUIT ${e.cuit}` : 'Sin CUIT'}</small></span></div></td>
+                        <td><span className="sfc-dos"><span>{e.adminNombre || '—'}</span><small>{e.adminEmail}</small></span></td>
+                        <td><span className={`sfc-tag ${estado}`}><i className={`dot ${estado}`} />{ESTADOS_EMPRESA[estado]}</span></td>
+                        <td className="c-mod"><span className="sfc-chips">{MODULOS_EMPRESA.filter((m) => e.modulos?.[m.clave]).map((m) => <span key={m.clave}>{m.nombre}</span>)}{!MODULOS_EMPRESA.some((m) => e.modulos?.[m.clave]) && <small>Ninguno</small>}</span></td>
+                        {propio && <td className="c-num">{r.usuarios ?? '—'}</td>}
+                        {propio && <td className="c-act" title={fechaDeServidorSF(r.ultimaActividad)?.toLocaleString('es-AR') || ''}>{haceCuantoSF(fechaDeServidorSF(r.ultimaActividad))}</td>}
+                        <td className="c-alta">{e.creado ? new Date(e.creado).toLocaleDateString('es-AR') : '—'}</td>
+                        <td className="c-flecha" aria-hidden="true">›</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
-        <section className="caja">
-          <h2>Nueva empresa</h2>
-          {msg.texto && <p className={`msg ${msg.tipo}`} role="status">{msg.texto}</p>}
-          <form onSubmit={crear}>
-            <label className="c"><span>Nombre de la empresa *</span><input value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} /></label>
-            <label className="c"><span>CUIT</span><input value={form.cuit} inputMode="numeric" onChange={(e) => setForm({ ...form, cuit: e.target.value })} /></label>
-            <label className="c"><span>Nombre del administrador</span><input value={form.adminNombre} onChange={(e) => setForm({ ...form, adminNombre: e.target.value })} /></label>
-            <label className="c"><span>Email del administrador *</span><input type="email" value={form.adminEmail} onChange={(e) => setForm({ ...form, adminEmail: e.target.value })} /></label>
-            <label className="c"><span>Contraseña inicial * (mínimo 6)</span><input type="text" autoComplete="off" value={form.clave} onChange={(e) => setForm({ ...form, clave: e.target.value })} /></label>
-            <label className="c"><span>Estado</span><select value={form.estado} onChange={(e) => setForm({ ...form, estado: e.target.value })}><option value="activa">Activa</option><option value="prueba">De prueba</option></select></label>
-            <span style={{ fontSize: 12, color: '#5f5f5f' }}>Módulos</span>
-            <div className="chks">{MODULOS_EMPRESA.map((m) => (
-              <label key={m.clave}><input type="checkbox" checked={Boolean(form.modulos[m.clave])} onChange={(e) => setForm({ ...form, modulos: { ...form.modulos, [m.clave]: e.target.checked } })} />{m.nombre}</label>
-            ))}</div>
-            <button type="submit" className="btn pri" disabled={creando}>{creando ? 'Creando…' : 'Crear sistema'}</button>
-          </form>
-          {acceso && (<>
-            <div className="acceso">{acceso.texto}</div>
-            <div className="acc" style={{ marginTop: 8 }}><button type="button" className="btn" onClick={() => copiar(acceso.texto)}>Copiar datos de acceso</button></div>
-          </>)}
-        </section>
       </main>
+
+      {seleccion && edicion && (<>
+        <div className="sfc-velo" onClick={() => setSeleccionId('')} />
+        <aside className="sfc-panel" role="dialog" aria-modal="true" aria-label={`Empresa ${seleccion.nombre}`}>
+          <div className="sfc-panel-cab">
+            <span className="sfc-av grande" style={{ background: colorEmpresaSF(seleccion.id) }}>{inicialesEmpresaSF(seleccion.nombre)}</span>
+            <div className="sfc-panel-tit"><h2>{seleccion.nombre}</h2><span className={`sfc-tag ${seleccion.estado || 'activa'}`}><i className={`dot ${seleccion.estado || 'activa'}`} />{ESTADOS_EMPRESA[seleccion.estado || 'activa']}</span></div>
+            <button type="button" className="sfc-x" aria-label="Cerrar" onClick={() => setSeleccionId('')}>✕</button>
+          </div>
+          <div className="sfc-panel-acc">
+            {propio && <button type="button" className="sfc-btn pri" onClick={() => entrarAlSistema(seleccion)}>Entrar al sistema</button>}
+            <button type="button" className="sfc-btn" onClick={() => copiar(textoAcceso(seleccion))}>Copiar acceso</button>
+          </div>
+          <div className="sfc-panel-cuerpo">
+            <section className="sfc-sec">
+              <h3>Datos</h3>
+              <div className="sfc-grid2">
+                <label className="sfc-campo"><span>Nombre de la empresa</span><input value={edicion.nombre} onChange={(e) => setEdicion({ ...edicion, nombre: e.target.value })} /></label>
+                <label className="sfc-campo"><span>CUIT</span><input value={edicion.cuit} inputMode="numeric" onChange={(e) => setEdicion({ ...edicion, cuit: e.target.value })} /></label>
+                <label className="sfc-campo"><span>Administrador</span><input value={edicion.adminNombre} onChange={(e) => setEdicion({ ...edicion, adminNombre: e.target.value })} /></label>
+                <label className="sfc-campo"><span>Email de ingreso</span><input type="email" value={edicion.adminEmail} disabled={!propio} onChange={(e) => setEdicion({ ...edicion, adminEmail: e.target.value })} /></label>
+              </div>
+              <p className="sfc-nota">Si cambiás el email, el administrador entra con el nuevo desde ese momento. La contraseña no cambia.</p>
+              <div className="sfc-fila-der">
+                {hayCambios && <button type="button" className="sfc-btn sub" onClick={() => setEdicion({ id: seleccion.id, nombre: seleccion.nombre || '', cuit: seleccion.cuit || '', adminNombre: seleccion.adminNombre || '', adminEmail: seleccion.adminEmail || '' })}>Descartar</button>}
+                <button type="button" className="sfc-btn pri" disabled={!hayCambios || guardando} onClick={guardarDatos}>{guardando ? 'Guardando…' : 'Guardar cambios'}</button>
+              </div>
+            </section>
+
+            <section className="sfc-sec">
+              <h3>Estado</h3>
+              <div className="sfc-seg" role="radiogroup" aria-label="Estado de la empresa">
+                {Object.entries(ESTADOS_EMPRESA).map(([k, t]) => (
+                  <button key={k} type="button" role="radio" aria-checked={(seleccion.estado || 'activa') === k} className={(seleccion.estado || 'activa') === k ? 'on' : ''} onClick={() => { if ((seleccion.estado || 'activa') !== k) cambiar(seleccion, { estado: k }, `${seleccion.nombre}: ${t.toLowerCase()}.`); }}>{t}</button>
+                ))}
+              </div>
+              <p className="sfc-nota">{DETALLE_ESTADO_EMPRESA[seleccion.estado || 'activa']}</p>
+            </section>
+
+            <section className="sfc-sec">
+              <h3>Módulos</h3>
+              {MODULOS_EMPRESA.map((m) => (
+                <InterruptorConsolaSF key={m.clave} etiqueta={m.nombre} detalle={m.detalle} activo={seleccion.modulos?.[m.clave]}
+                  onCambiar={(v) => cambiar(seleccion, { modulos: { ...(seleccion.modulos || {}), [m.clave]: v } }, `${m.nombre} ${v ? 'activado' : 'desactivado'}.`)} />
+              ))}
+            </section>
+
+            <section className="sfc-sec">
+              <h3>Contraseña del administrador</h3>
+              {propio ? (<>
+                <div className="sfc-fila">
+                  <input type="text" autoComplete="off" spellCheck={false} aria-label={`Contraseña nueva para ${seleccion.adminEmail}`} placeholder="Contraseña nueva (mínimo 6)" value={clave} onChange={(e) => setClave(e.target.value)} />
+                  <button type="button" className="sfc-btn" onClick={() => setClave(generarClaveSF())}>Generar</button>
+                  <button type="button" className="sfc-btn pri" disabled={clave.length < 6} onClick={guardarClave}>Cambiar</button>
+                </div>
+                <p className="sfc-nota">Cierra las sesiones abiertas de esa cuenta. Después mandale los datos nuevos.</p>
+                {accesoPanel && (<div className="sfc-acceso"><pre>{accesoPanel}</pre><button type="button" className="sfc-btn" onClick={() => copiar(accesoPanel)}>Copiar datos de acceso</button></div>)}
+              </>) : (
+                <button type="button" className="sfc-btn" onClick={mailClave}>Enviar mail para cambiar la contraseña</button>
+              )}
+            </section>
+
+            <section className="sfc-sec">
+              <h3>Información</h3>
+              <dl className="sfc-info">
+                <dt>Alta</dt><dd>{seleccion.creado ? new Date(seleccion.creado).toLocaleString('es-AR') : '—'}</dd>
+                {propio && (<><dt>Usuarios</dt><dd>{datosSel.usuarios ?? 0}</dd>
+                  <dt>Productos</dt><dd>{datosSel.productos ?? 0}</dd>
+                  <dt>Última actividad</dt><dd>{haceCuantoSF(fechaDeServidorSF(datosSel.ultimaActividad))}</dd>
+                  <dt>Último ingreso</dt><dd>{haceCuantoSF(fechaDeServidorSF(datosSel.ultimoIngreso))}</dd></>)}
+                <dt>Identificador</dt><dd className="mono">{seleccion.id}</dd>
+              </dl>
+            </section>
+
+            {propio && (
+              <section className="sfc-sec peligro">
+                <h3>Eliminar empresa</h3>
+                <p className="sfc-nota">Borra todos sus datos, fotos y usuarios. No se puede deshacer. Si solo querés cortarle el acceso, usá «De baja».</p>
+                <button type="button" className="sfc-btn rojo" onClick={() => setBorrar({ texto: '', trabajando: false, error: '' })}>Eliminar empresa…</button>
+              </section>
+            )}
+          </div>
+        </aside>
+      </>)}
+
+      {nueva && (
+        <div className="sfc-modal-fondo" onClick={(ev) => { if (ev.target === ev.currentTarget && !creando) setNueva(false); }}>
+          <div className="sfc-modal" role="dialog" aria-modal="true" aria-labelledby="sfc-nueva-tit">
+            {accesoCreado ? (<>
+              <h2 id="sfc-nueva-tit">Sistema creado</h2>
+              <p className="sfc-modal-sub"><b>{accesoCreado.nombre}</b> ya puede entrar. Mandale estos datos:</p>
+              <div className="sfc-acceso"><pre>{accesoCreado.texto}</pre></div>
+              <div className="sfc-modal-pie">
+                <button type="button" className="sfc-btn" onClick={() => { setNueva(false); setSeleccionId(accesoCreado.id); }}>Ver empresa</button>
+                <button type="button" className="sfc-btn pri" onClick={() => copiar(accesoCreado.texto)}>Copiar datos de acceso</button>
+              </div>
+            </>) : (
+              <form onSubmit={crear}>
+                <h2 id="sfc-nueva-tit">Nueva empresa</h2>
+                <p className="sfc-modal-sub">Se crea su sistema vacío y la cuenta del administrador.</p>
+                <div className="sfc-grid2">
+                  <label className="sfc-campo"><span>Nombre de la empresa *</span><input autoFocus value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} /></label>
+                  <label className="sfc-campo"><span>CUIT</span><input value={form.cuit} inputMode="numeric" onChange={(e) => setForm({ ...form, cuit: e.target.value })} /></label>
+                  <label className="sfc-campo"><span>Administrador</span><input value={form.adminNombre} onChange={(e) => setForm({ ...form, adminNombre: e.target.value })} /></label>
+                  <label className="sfc-campo"><span>Email de ingreso *</span><input type="email" value={form.adminEmail} onChange={(e) => setForm({ ...form, adminEmail: e.target.value })} /></label>
+                  <label className="sfc-campo"><span>Contraseña inicial * (mínimo 6)</span>
+                    <span className="sfc-fila"><input type="text" autoComplete="off" spellCheck={false} value={form.clave} onChange={(e) => setForm({ ...form, clave: e.target.value })} /><button type="button" className="sfc-btn" onClick={() => setForm({ ...form, clave: generarClaveSF() })}>Generar</button></span>
+                  </label>
+                  <label className="sfc-campo"><span>Estado</span><select value={form.estado} onChange={(e) => setForm({ ...form, estado: e.target.value })}><option value="activa">Activa</option><option value="prueba">De prueba</option></select></label>
+                </div>
+                <div className="sfc-modal-mod">
+                  <span>Módulos</span>
+                  {MODULOS_EMPRESA.map((m) => (
+                    <InterruptorConsolaSF key={m.clave} etiqueta={m.nombre} detalle={m.detalle} activo={form.modulos[m.clave]} onCambiar={(v) => setForm({ ...form, modulos: { ...form.modulos, [m.clave]: v } })} />
+                  ))}
+                </div>
+                {errorForm && <p className="sfc-error" role="alert">{errorForm}</p>}
+                <div className="sfc-modal-pie">
+                  <button type="button" className="sfc-btn" disabled={creando} onClick={() => setNueva(false)}>Cancelar</button>
+                  <button type="submit" className="sfc-btn pri" disabled={creando}>{creando ? 'Creando…' : 'Crear sistema'}</button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {borrar && seleccion && (
+        <div className="sfc-modal-fondo alto" onClick={(ev) => { if (ev.target === ev.currentTarget && !borrar.trabajando) setBorrar(null); }}>
+          <div className="sfc-modal chico" role="alertdialog" aria-modal="true" aria-labelledby="sfc-borrar-tit">
+            <h2 id="sfc-borrar-tit">¿Eliminar {seleccion.nombre}?</h2>
+            <p className="sfc-modal-sub">Se borran para siempre sus productos, ventas, clientes, cajas, fotos y todas sus cuentas de ingreso.</p>
+            <label className="sfc-campo"><span>Para confirmar, escribí <b>{seleccion.nombre}</b></span><input autoFocus value={borrar.texto} onChange={(e) => setBorrar({ ...borrar, texto: e.target.value, error: '' })} /></label>
+            {borrar.error && <p className="sfc-error" role="alert">{borrar.error}</p>}
+            <div className="sfc-modal-pie">
+              <button type="button" className="sfc-btn" disabled={borrar.trabajando} onClick={() => setBorrar(null)}>Cancelar</button>
+              <button type="button" className="sfc-btn rojo-lleno" disabled={borrar.trabajando || borrar.texto.trim() !== String(seleccion.nombre || '').trim()} onClick={confirmarBorrado}>{borrar.trabajando ? 'Eliminando…' : 'Eliminar para siempre'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {aviso && <div className={`sfc-toast ${aviso.tipo}`} role="status">{aviso.texto}</div>}
     </div>
   );
 }
+
+const CSS_CONSOLA_SF = `
+.sfc{--ac:#0f6cbd;--ac2:#115ea3;--borde:#e0e0e0;--txt:#242424;--txt2:#616161;--fondo:#f5f5f5;min-height:100vh;background:var(--fondo);color:var(--txt);font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif}
+.sfc *{box-sizing:border-box}
+.sfc button{font:inherit}
+.sfc-barra{position:sticky;top:0;z-index:20;height:52px;display:flex;align-items:center;gap:16px;padding:0 20px;background:#fff;border-bottom:1px solid var(--borde)}
+.sfc-marca{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0}
+.sfc-marca img{width:28px;height:28px;object-fit:contain}
+.sfc-marca span{font:600 15px/1 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+.sfc-marca em{font-style:normal;font-size:12px;color:var(--txt2);padding:2px 8px;border:1px solid var(--borde);border-radius:999px}
+.sfc-barra-der{display:flex;align-items:center;gap:10px}
+.sfc-cuenta{display:flex;align-items:center;gap:8px;color:var(--txt2);font-size:13px;max-width:260px}
+.sfc-cuenta-av{flex:none;width:28px;height:28px;border-radius:50%;background:#e8ebfa;color:#3d4ba3;display:grid;place-items:center;font-size:11px;font-weight:600}
+.sfc-cuenta-mail{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sfc-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:5px 14px;border:1px solid #d1d1d1;border-radius:4px;background:#fff;color:var(--txt);cursor:pointer;font-size:14px;font-weight:600;white-space:nowrap}
+.sfc-btn:hover{background:#f5f5f5;border-color:#c7c7c7}.sfc-btn:active{background:#e0e0e0}
+.sfc-btn.pri{background:var(--ac);border-color:var(--ac);color:#fff}.sfc-btn.pri:hover{background:var(--ac2);border-color:var(--ac2)}
+.sfc-btn.sub{border-color:transparent;background:transparent;font-weight:400}.sfc-btn.sub:hover{background:#f0f0f0}
+.sfc-btn.rojo{color:#b10e1c;border-color:#e0a9ae}.sfc-btn.rojo:hover{background:#fdf3f4}
+.sfc-btn.rojo-lleno{background:#c50f1f;border-color:#c50f1f;color:#fff}.sfc-btn.rojo-lleno:hover{background:#a80d1a}
+.sfc-btn[disabled]{opacity:.45;cursor:default;pointer-events:none}
+.sfc-main{max-width:1320px;margin:0 auto;padding:28px 28px 64px}
+.sfc-titulo{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:20px}
+.sfc-titulo h1{margin:0;font:600 28px/1.2 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+.sfc-titulo p{margin:4px 0 0;color:var(--txt2)}
+.sfc-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.sfc-kpi{background:#fff;border:1px solid var(--borde);border-radius:8px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.sfc-kpi span{display:flex;align-items:center;gap:6px;color:var(--txt2);font-size:13px}
+.sfc-kpi b{font:600 26px/1 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+.sfc .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#8a8a8a;flex:none}
+.sfc .dot.activa{background:#107c10}.sfc .dot.prueba{background:#c19c00}.sfc .dot.suspendida{background:#c50f1f}.sfc .dot.baja{background:#8a8a8a}
+.sfc-card{background:#fff;border:1px solid var(--borde);border-radius:8px;overflow:hidden}
+.sfc-cmd{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:12px 16px;border-bottom:1px solid var(--borde)}
+.sfc-buscar{position:relative;flex:1 1 260px;max-width:380px}
+.sfc-buscar svg{position:absolute;left:10px;top:50%;width:16px;height:16px;transform:translateY(-50%);fill:#707070}
+.sfc .sfc-buscar input{width:100%;padding-left:34px}
+.sfc .sfc-buscar input:focus{padding-left:34px}
+.sfc input,.sfc select{font:inherit;font-size:14px;min-height:32px;border:1px solid #d1d1d1;border-bottom-color:#8a8a8a;border-radius:4px;padding:4px 10px;background:#fff;color:inherit;min-width:0}
+.sfc input:hover,.sfc select:hover{border-color:#c7c7c7;border-bottom-color:#707070}
+.sfc input:focus,.sfc select:focus{outline:none;border-bottom:2px solid var(--ac);padding-bottom:3px}
+.sfc input:disabled{background:#fafafa;color:#8a8a8a;border-bottom-color:#d1d1d1}
+.sfc-filtros{display:flex;flex-wrap:wrap;gap:4px}
+.sfc-filtros button{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:3px 12px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--txt2);cursor:pointer;font-size:13px}
+.sfc-filtros button:hover{background:#f0f0f0;color:var(--txt)}
+.sfc-filtros button.on{background:#ebf3fc;border-color:#b4d6fa;color:#0f548c;font-weight:600}
+.sfc-filtros button span{min-width:20px;padding:0 6px;border-radius:999px;background:rgba(0,0,0,.06);font-size:12px;text-align:center}
+.sfc-orden{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--txt2);font-size:13px}
+.sfc-tabla-env{overflow-x:auto}
+.sfc-tabla{width:100%;border-collapse:collapse}
+.sfc-tabla th{text-align:left;font-weight:600;font-size:12px;color:var(--txt2);padding:10px 16px;border-bottom:1px solid var(--borde);white-space:nowrap;background:#fafafa}
+.sfc-tabla td{padding:10px 16px;border-bottom:1px solid #f0f0f0;vertical-align:middle;white-space:nowrap}
+.sfc-tabla tbody tr{cursor:pointer;transition:background .1s}
+.sfc-tabla tbody tr:hover{background:#f7f7f7}
+.sfc-tabla tbody tr.sel{background:#ebf3fc}
+.sfc-tabla tbody tr:focus-visible{outline:2px solid var(--ac);outline-offset:-2px}
+.sfc-tabla tr:last-child td{border-bottom:0}
+.sfc-tabla .c-num{text-align:right}
+.sfc-tabla .c-flecha{color:#9e9e9e;font-size:20px;width:24px;padding-left:0}
+.sfc-emp{display:flex;align-items:center;gap:12px}
+.sfc-emp b{display:block;font-weight:600}
+.sfc-emp small,.sfc-dos small{display:block;color:var(--txt2);font-size:12px}
+.sfc-dos{display:block}
+.sfc-av{flex:none;width:32px;height:32px;border-radius:6px;color:#fff;display:grid;place-items:center;font-size:12px;font-weight:600;letter-spacing:.02em}
+.sfc-av.grande{width:44px;height:44px;border-radius:8px;font-size:16px}
+.sfc-tag{display:inline-flex;align-items:center;gap:6px;padding:2px 10px 2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:#f0f0f0;color:#424242}
+.sfc-tag.activa{background:#f1faf1;color:#0e700e}.sfc-tag.prueba{background:#fef7e0;color:#835b00}.sfc-tag.suspendida{background:#fdf3f4;color:#b10e1c}
+.sfc-chips{display:flex;flex-wrap:wrap;gap:4px}
+.sfc-chips span{padding:1px 8px;border:1px solid var(--borde);border-radius:4px;font-size:12px;color:#424242;background:#fafafa}
+.sfc-chips small{color:#9e9e9e;font-size:12px}
+.sfc-vacio{display:flex;flex-direction:column;align-items:center;gap:8px;padding:56px 16px;color:var(--txt2);text-align:center}
+.sfc-vacio b{color:var(--txt);font-size:16px}
+.sfc-velo{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.18);animation:sfcFade .15s ease}
+.sfc-panel{position:fixed;top:0;right:0;bottom:0;z-index:41;width:min(520px,100vw);background:#fff;border-left:1px solid var(--borde);box-shadow:-8px 0 32px rgba(0,0,0,.14);display:flex;flex-direction:column;animation:sfcEntra .2s cubic-bezier(.1,.9,.2,1)}
+.sfc-panel-cab{display:flex;align-items:center;gap:14px;padding:20px 20px 12px}
+.sfc-panel-tit{flex:1 1 auto;min-width:0}
+.sfc-panel-tit h2{margin:0 0 4px;font:600 20px/1.25 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sfc-x{width:32px;height:32px;border:0;border-radius:4px;background:transparent;color:var(--txt2);cursor:pointer;font-size:14px}
+.sfc-x:hover{background:#f0f0f0;color:var(--txt)}
+.sfc-panel-acc{display:flex;flex-wrap:wrap;gap:8px;padding:0 20px 16px;border-bottom:1px solid var(--borde)}
+.sfc-panel-cuerpo{flex:1 1 auto;overflow-y:auto;padding:4px 20px 28px}
+.sfc-sec{padding:18px 0;border-bottom:1px solid #f0f0f0}
+.sfc-sec:last-child{border-bottom:0}
+.sfc-sec h3{margin:0 0 12px;font-size:14px;font-weight:600}
+.sfc-sec.peligro h3{color:#b10e1c}
+.sfc-grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:560px){.sfc-grid2{grid-template-columns:1fr}}
+.sfc-campo{display:flex;flex-direction:column;gap:4px;min-width:0}
+.sfc-campo>span:first-child{font-size:13px;color:#424242}
+.sfc-campo input,.sfc-campo select{width:100%}
+.sfc-nota{margin:8px 0 0;font-size:12px;color:var(--txt2)}
+.sfc-fila{display:flex;gap:8px;align-items:center}
+.sfc-fila input{flex:1 1 auto}
+.sfc-fila-der{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.sfc-seg{display:inline-flex;flex-wrap:wrap;border:1px solid #d1d1d1;border-radius:4px;overflow:hidden}
+.sfc-seg button{min-height:32px;padding:4px 14px;border:0;border-right:1px solid #d1d1d1;background:#fff;color:var(--txt);cursor:pointer;font-size:13px}
+.sfc-seg button:last-child{border-right:0}
+.sfc-seg button:hover{background:#f5f5f5}
+.sfc-seg button.on{background:var(--ac);color:#fff;font-weight:600}
+.sfc-switch{display:flex;align-items:center;gap:12px;padding:8px 0;cursor:pointer;position:relative}
+.sfc-switch-txt{flex:1 1 auto;display:flex;flex-direction:column}
+.sfc-switch-txt small{color:var(--txt2);font-size:12px}
+.sfc-switch input{position:absolute;opacity:0;width:1px;height:1px}
+.sfc-switch-pista{flex:none;width:40px;height:20px;border-radius:10px;border:1px solid #616161;background:#fff;position:relative;transition:background .15s,border-color .15s}
+.sfc-switch-pista span{position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:50%;background:#616161;transition:transform .15s,background .15s}
+.sfc-switch input:checked+.sfc-switch-pista{background:var(--ac);border-color:var(--ac)}
+.sfc-switch input:checked+.sfc-switch-pista span{transform:translateX(20px);background:#fff}
+.sfc-switch input:focus-visible+.sfc-switch-pista{outline:2px solid #000;outline-offset:2px}
+.sfc-switch.off{opacity:.5;cursor:default}
+.sfc-info{display:grid;grid-template-columns:140px 1fr;gap:8px 12px;margin:0;font-size:13px}
+.sfc-info dt{color:var(--txt2)}.sfc-info dd{margin:0}.sfc-info .mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;color:#424242}
+.sfc-acceso{margin-top:12px;padding:12px;border:1px solid #c7e0f4;background:#f3f9fd;border-radius:6px;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.sfc-acceso pre{margin:0;white-space:pre-wrap;font:13px/1.5 inherit}
+.sfc-modal-fondo{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.32);display:grid;place-items:center;padding:16px;animation:sfcFade .15s ease}
+.sfc-modal-fondo.alto{z-index:60}
+.sfc-modal{width:min(620px,100%);max-height:calc(100vh - 32px);overflow-y:auto;background:#fff;border-radius:8px;box-shadow:0 24px 64px rgba(0,0,0,.24);padding:24px;animation:sfcSube .2s cubic-bezier(.1,.9,.2,1)}
+.sfc-modal.chico{width:min(440px,100%)}
+.sfc-modal h2{margin:0 0 4px;font:600 20px/1.3 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+.sfc-modal-sub{margin:0 0 18px;color:var(--txt2)}
+.sfc-modal-mod{margin-top:16px;border-top:1px solid #f0f0f0;padding-top:12px}
+.sfc-modal-mod>span{font-size:13px;color:#424242}
+.sfc-modal-pie{display:flex;justify-content:flex-end;gap:8px;margin:20px -24px -24px;padding:16px 24px;background:#fafafa;border-top:1px solid #f0f0f0;border-radius:0 0 8px 8px}
+.sfc-error{margin:12px 0 0;padding:8px 12px;border-radius:4px;background:#fdf3f4;color:#b10e1c;font-size:13px}
+.sfc-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;max-width:min(560px,calc(100vw - 32px));padding:10px 16px;border-radius:6px;background:#242424;color:#fff;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.2);animation:sfcSube .2s ease}
+.sfc-toast.error{background:#b10e1c}
+@keyframes sfcFade{from{opacity:0}to{opacity:1}}
+@keyframes sfcEntra{from{transform:translateX(40px);opacity:0}to{transform:none;opacity:1}}
+@keyframes sfcSube{from{transform:translate(var(--tx,0),12px);opacity:0}to{transform:translate(var(--tx,0),0);opacity:1}}
+.sfc-toast{--tx:-50%}
+@media(max-width:1100px){.sfc-tabla .c-mod{display:none}}
+@media(max-width:860px){.sfc-tabla .c-alta,.sfc-tabla .c-num{display:none}.sfc-orden{margin-left:0}}
+@media(max-width:640px){.sfc-main{padding:18px 14px 48px}.sfc-titulo{flex-direction:column;align-items:stretch}.sfc-tabla .c-act{display:none}.sfc-cuenta-mail{display:none}.sfc-barra{padding:0 12px}}
+`;
 
 function AppInterna() {
   const perfilPantalla = usarPerfilPantalla();
@@ -14744,7 +15196,11 @@ function AppInterna() {
       if (!vivo) return;
       setEsSuperAdmin(admin);
       let indice = null;
-      try { const s = await getDoc(doc(db, 'usuariosEmpresa', authUsuario.uid)); indice = s.exists() ? s.data() : null; } catch (err) { console.error('Acceso de empresa', err); }
+      const verEmpresa = admin ? empresaVistaDesdeConsola() : '';
+      if (verEmpresa) indice = { empresaId: verEmpresa, usuarioId: 'admin', desdeConsola: true };
+      else {
+        try { const s = await getDoc(doc(db, 'usuariosEmpresa', authUsuario.uid)); indice = s.exists() ? s.data() : null; } catch (err) { console.error('Acceso de empresa', err); }
+      }
       if (!vivo) return;
       if (!indice?.empresaId) {
         if (admin) setVerConsola(true);
@@ -14757,7 +15213,7 @@ function AppInterna() {
         CTX_EMPRESA.id = indice.empresaId;
         CTX_EMPRESA.soloLectura = e.estado === 'suspendida';
         SUCURSALES_DISPONIBLE = Boolean(e.modulos?.sucursales);
-        setEmpresaActual({ ...e, id: indice.empresaId, usuarioId: indice.usuarioId || '' });
+        setEmpresaActual({ ...e, id: indice.empresaId, usuarioId: indice.usuarioId || '', desdeConsola: Boolean(indice.desdeConsola) });
         if (e.estado === 'baja') { terminar('Este sistema está dado de baja. Comunicate con SeniorFlow.'); return; }
         setErrorEmpresa('');
         setFirebaseUser((prev) => prev || authUsuario);
@@ -42777,7 +43233,13 @@ function obtenerCategoriaProducto(producto) {
       {MULTIEMPRESA && empresaActual?.estado === 'suspendida' && (
         <div role="status" className="sf-empresa-suspendida">Tu sistema está suspendido: podés consultar todo, pero no cargar ni modificar datos. Comunicate con SeniorFlow para reactivarlo.</div>
       )}
-      {MULTIEMPRESA && esSuperAdmin && (
+      {MULTIEMPRESA && esSuperAdmin && empresaActual?.desdeConsola && (
+        <div role="status" className="sf-consola-vista">
+          <span>Estás dentro de <b>{empresaActual.nombre || 'esta empresa'}</b> desde la Consola. Lo que cambies queda guardado en su sistema.</span>
+          <button type="button" onClick={salirDeEmpresaVista}>Salir</button>
+        </div>
+      )}
+      {MULTIEMPRESA && esSuperAdmin && !empresaActual?.desdeConsola && (
         <button type="button" className="sf-consola-atajo" onClick={() => setVerConsola(true)}>Consola SeniorFlow</button>
       )}
       <style>{CSS_SISTEMA}</style>

@@ -101,6 +101,112 @@ try {
       responder(['ok' => true]);
     }
 
+    // ---------- Consola ----------
+    case 'resumenEmpresas': {
+      // Números de cada empresa para la Consola: usuarios, productos, última actividad y último ingreso.
+      $ctx = sf_contexto();
+      if (!$ctx['super']) throw new ErrorSF('permiso', 'Solo la Consola puede ver esto.', 403);
+      $res = [];
+      $st = $pdo->query("SELECT SUBSTRING_INDEX(SUBSTRING_INDEX(ruta, '/', 2), '/', -1) AS emp,
+          COUNT(*) AS docs, MAX(actualizado) AS ultima,
+          SUM(SUBSTRING_INDEX(coleccion, '/', -1) = 'usuarios' AND coleccion LIKE 'empresas/%/usuarios' AND (LENGTH(coleccion) - LENGTH(REPLACE(coleccion, '/', ''))) = 2) AS usuarios,
+          SUM(SUBSTRING_INDEX(coleccion, '/', -1) = 'productos' AND (LENGTH(coleccion) - LENGTH(REPLACE(coleccion, '/', ''))) = 2) AS productos
+        FROM sf_docs WHERE borrado = 0 AND ruta LIKE 'empresas/%/%' GROUP BY emp");
+      while ($f = $st->fetch()) {
+        $res[$f['emp']] = ['documentos' => (int)$f['docs'], 'usuarios' => (int)$f['usuarios'], 'productos' => (int)$f['productos'], 'ultimaActividad' => $f['ultima'], 'ultimoIngreso' => null];
+      }
+      $miembros = [];
+      $st = $pdo->query("SELECT id, datos FROM sf_docs WHERE coleccion = 'usuariosEmpresa' AND borrado = 0");
+      while ($f = $st->fetch()) { $d = sf_json_decode($f['datos']); if (is_array($d) && !empty($d['empresaId'])) $miembros[$f['id']] = (string)$d['empresaId']; }
+      $st = $pdo->query('SELECT uid, MAX(creado) AS ult FROM sf_sesiones GROUP BY uid');
+      while ($f = $st->fetch()) {
+        $emp = $miembros[$f['uid']] ?? '';
+        if ($emp === '') continue;
+        if (!isset($res[$emp])) $res[$emp] = ['documentos' => 0, 'usuarios' => 0, 'productos' => 0, 'ultimaActividad' => null, 'ultimoIngreso' => null];
+        if ($res[$emp]['ultimoIngreso'] === null || $f['ult'] > $res[$emp]['ultimoIngreso']) $res[$emp]['ultimoIngreso'] = $f['ult'];
+      }
+      responder(['ok' => true, 'empresas' => $res ?: new stdClass()]);
+    }
+    case 'cambiarAdminEmpresa': {
+      // Cambia el email (y nombre) del administrador de una empresa: la cuenta de ingreso y sus fichas.
+      $ctx = sf_contexto();
+      if (!$ctx['super']) throw new ErrorSF('permiso', 'Solo la Consola puede hacer esto.', 403);
+      $empId = (string)($in['empresaId'] ?? '');
+      if (!preg_match('/^[A-Za-z0-9_\-]{1,120}$/', $empId)) throw new ErrorSF('pedido', 'Empresa inválida.');
+      $email = strtolower(trim((string)($in['email'] ?? '')));
+      if (!sf_email_valido($email)) throw new ErrorSF('auth/invalid-email', 'El email no es válido.');
+      $nombre = trim((string)($in['nombre'] ?? ''));
+      $pdo->beginTransaction();
+      try {
+        $emp = sf_doc_leer("empresas/$empId", true);
+        if (!$emp) throw new ErrorSF('no-existe', 'No existe esa empresa.', 404);
+        $datos = $emp['datos'];
+        $uid = (string)($datos['adminUid'] ?? '');
+        if ($uid === '') {
+          $st = $pdo->prepare('SELECT uid FROM sf_cuentas WHERE email = ?');
+          $st->execute([strtolower((string)($datos['adminEmail'] ?? ''))]);
+          $uid = (string)$st->fetchColumn();
+        }
+        if ($uid === '') throw new ErrorSF('no-existe', 'No se encontró la cuenta del administrador.', 404);
+        $st = $pdo->prepare('SELECT uid FROM sf_cuentas WHERE email = ? AND uid <> ?');
+        $st->execute([$email, $uid]);
+        if ($st->fetchColumn()) throw new ErrorSF('auth/email-already-in-use', 'Ese email ya lo usa otra cuenta.');
+        $pdo->prepare('UPDATE sf_cuentas SET email = ? WHERE uid = ?')->execute([$email, $uid]);
+        $datos['adminEmail'] = $email; $datos['adminUid'] = $uid;
+        if ($nombre !== '') $datos['adminNombre'] = $nombre;
+        $datos['modificado'] = gmdate('c');
+        sf_doc_grabar("empresas/$empId", $datos);
+        $idx = sf_doc_leer("usuariosEmpresa/$uid", true);
+        if ($idx) {
+          $idxDatos = $idx['datos']; $idxDatos['email'] = $email;
+          sf_doc_grabar("usuariosEmpresa/$uid", $idxDatos);
+          $usuarioId = (string)($idxDatos['usuarioId'] ?? 'admin');
+          $u = sf_doc_leer("empresas/$empId/usuarios/$usuarioId", true);
+          if ($u) {
+            $uDatos = $u['datos']; $uDatos['email'] = $email; $uDatos['username'] = $email;
+            if ($nombre !== '') $uDatos['nombre'] = $nombre;
+            sf_doc_grabar("empresas/$empId/usuarios/$usuarioId", $uDatos);
+          }
+        }
+        $pdo->commit();
+      } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
+      responder(['ok' => true, 'uid' => $uid, 'email' => $email]);
+    }
+    case 'eliminarEmpresa': {
+      // Borra una empresa con todos sus datos, fotos y cuentas de ingreso. No se puede deshacer.
+      $ctx = sf_contexto();
+      if (!$ctx['super']) throw new ErrorSF('permiso', 'Solo la Consola puede hacer esto.', 403);
+      $empId = (string)($in['empresaId'] ?? '');
+      if (!preg_match('/^[A-Za-z0-9_\-]{1,120}$/', $empId)) throw new ErrorSF('pedido', 'Empresa inválida.');
+      $emp = sf_doc_leer("empresas/$empId");
+      if (!$emp) throw new ErrorSF('no-existe', 'No existe esa empresa.', 404);
+      if (trim((string)($in['confirmar'] ?? '')) !== trim((string)($emp['datos']['nombre'] ?? ''))) throw new ErrorSF('pedido', 'El nombre escrito no coincide con el de la empresa.');
+      $prefijo = "empresas/$empId/";
+      $pdo->beginTransaction();
+      try {
+        $st = $pdo->prepare('SELECT ruta FROM sf_docs WHERE borrado = 0 AND (ruta = ? OR LEFT(ruta, CHAR_LENGTH(?)) = ?)');
+        $st->execute(["empresas/$empId", $prefijo, $prefijo]);
+        $rutas = $st->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($rutas as $r) sf_doc_grabar((string)$r, null);
+        $cuentas = 0;
+        $st = $pdo->query("SELECT id, datos FROM sf_docs WHERE coleccion = 'usuariosEmpresa' AND borrado = 0");
+        foreach ($st->fetchAll() as $f) {
+          $d = sf_json_decode($f['datos']);
+          if (!is_array($d) || ($d['empresaId'] ?? '') !== $empId) continue;
+          sf_doc_grabar('usuariosEmpresa/' . $f['id'], null);
+          if (sf_doc_leer('admins/' . $f['id']) !== null) continue; // nunca borrar la cuenta de la Consola
+          $pdo->prepare('DELETE FROM sf_sesiones WHERE uid = ?')->execute([$f['id']]);
+          $pdo->prepare('DELETE FROM sf_cuentas WHERE uid = ?')->execute([$f['id']]);
+          $cuentas++;
+        }
+        $pdo->prepare('DELETE FROM sf_archivos WHERE LEFT(ruta, CHAR_LENGTH(?)) = ?')->execute([$prefijo, $prefijo]);
+        $pdo->commit();
+      } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
+      $carpeta = dirname(__DIR__) . '/archivos/' . $empId;
+      if (is_dir($carpeta)) { foreach (glob("$carpeta/*") ?: [] as $a) { if (is_file($a)) @unlink($a); } @rmdir($carpeta); }
+      responder(['ok' => true, 'documentos' => count($rutas), 'cuentas' => $cuentas]);
+    }
+
     // ---------- Lectura ----------
     case 'leerDoc': {
       $ctx = sf_contexto();
