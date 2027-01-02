@@ -13215,8 +13215,8 @@ const MODULOS_EMPRESA = [
 // La base (punto de venta, inventario, caja, clientes, cuentas corrientes, presupuestos y reportes) está en todos los planes.
 const PLANES_SF = {
   basico: { nombre: 'Básico', detalle: 'Punto de venta, inventario, caja y cuentas corrientes', modulos: [], maxUsuarios: 2 },
-  intermedio: { nombre: 'Intermedio', detalle: 'Suma proveedores, listas, promociones, vendedores y celular', modulos: ['compras', 'listas', 'promociones', 'vendedores', 'celular'], maxUsuarios: 5 },
-  pro: { nombre: 'Pro', detalle: 'Todo: ARCA, sucursales y logística, sin límite de usuarios', modulos: MODULOS_EMPRESA.map((m) => m.clave), maxUsuarios: 0 }
+  intermedio: { nombre: 'Intermedio', detalle: 'Suma proveedores, listas, promociones, vendedores, ARCA y celular', modulos: ['compras', 'listas', 'promociones', 'vendedores', 'arca', 'celular'], maxUsuarios: 5 },
+  pro: { nombre: 'Pro', detalle: 'Todo: sucursales y logística, sin límite de usuarios', modulos: MODULOS_EMPRESA.map((m) => m.clave), maxUsuarios: 0 }
 };
 const modulosDePlanSF = (plan) => Object.fromEntries(MODULOS_EMPRESA.map((m) => [m.clave, (PLANES_SF[plan]?.modulos || []).includes(m.clave)]));
 const moduloActivoEmpresaSF = (e, clave) => (e?.modulos?.[clave] === undefined ? !e?.plan : Boolean(e.modulos[clave]));
