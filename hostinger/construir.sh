@@ -17,6 +17,8 @@ C="$H/cliente"
   --alias:firebase/firestore="$C/firestore.js" --alias:firebase/storage="$C/storage.js" \
   --outfile="$DIST/app.js" --log-level=error)
 cp "$TMP/sf-fluent.css" "$TMP/tailwind-sf.css" "$TMP/index.html" "$DIST/"
+# Web de presentación (va en la raíz del dominio; el sistema queda en /app).
+if [ -d "$H/web" ]; then mkdir -p "$DIST/_web"; cp -r "$H/web/." "$DIST/_web/"; fi
 # Flyer: en Hostinger guarda solo a través de SeniorFlow (sin la conexión de Firebase de otra empresa).
 python3 - "$SF/ofertas.html" "$DIST/ofertas.html" <<'PY'
 import re, sys

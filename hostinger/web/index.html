@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SeniorFlow · Sistema de gestión para comercios</title>
+<meta name="description" content="Ventas, stock, caja, cuentas corrientes y facturación electrónica en un solo sistema. Hecho por un comerciante, entendiendo las necesidades de otros comerciantes.">
+<link rel="icon" href="assets/sf-mark.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#ffffff}
+a{color:#0f6cbd}a:hover{color:#0c5a9e}
+.sfw-btn{transition:background .15s}
+.sfw-btn:hover{filter:brightness(.94)}
+.sfw-faq summary{cursor:pointer;list-style:none}
+.sfw-faq summary::-webkit-details-marker{display:none}
+.sfw-hero{background:linear-gradient(rgba(9,21,36,.76),rgba(9,21,36,.76)),url(assets/fondo-deposito.jpg) center 40%/cover no-repeat}
+</style>
+<style>html{scroll-behavior:smooth}@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}</style>
+</head>
+<body>
+<div style="font-family: Inter, system-ui, sans-serif; color: #1b1f24; background: #ffffff">
+
+  <header style="position: sticky; top: 0; z-index: 5; background: rgba(255,255,255,.96); border-bottom: 1px solid #e6e8eb">
+    <div style="max-width: 1200px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; gap: 24px; flex-wrap: wrap">
+      <a href="#inicio" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #1b1f24">
+        <img src="assets/sf-mark.png" alt="SeniorFlow" style="width: 36px; height: 36px; object-fit: contain">
+        <span style="font-weight: 800; font-size: 19px; letter-spacing: -0.01em">SeniorFlow</span>
+      </a>
+      <nav aria-label="Secciones" style="display: flex; gap: 22px; flex: 1 1 auto; flex-wrap: wrap; font-size: 15px">
+        <a href="#incluye" style="color: #454c55; text-decoration: none">Qué incluye</a>
+        <a href="#flyer" style="color: #454c55; text-decoration: none">Flyer</a>
+        <a href="#app" style="color: #454c55; text-decoration: none">App para el celular</a>
+        <a href="#planes" style="color: #454c55; text-decoration: none">Planes</a>
+        <a href="#como" style="color: #454c55; text-decoration: none">Cómo empezar</a>
+        <a href="#preguntas" style="color: #454c55; text-decoration: none">Preguntas</a>
+      </nav>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap">
+        <a class="sfw-btn" href="/app/" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border: 1px solid #d0d4d9; border-radius: 6px; color: #1b1f24; text-decoration: none; font-weight: 600; font-size: 15px; background: #fff">Ingresar</a>
+        <a class="sfw-btn" href="#contacto" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 6px; background: #0f6cbd; color: #fff; text-decoration: none; font-weight: 600; font-size: 15px">Pedí una demo</a>
+      </div>
+    </div>
+  </header>
+
+  <section id="inicio" class="sfw-hero" style="border-bottom: 1px solid #e6e8eb">
+    <div style="max-width: 1200px; margin: 0 auto; padding: 72px 24px 0; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 22px">
+      <span style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: rgba(255,255,255,.14); color: #ffffff; border: 1px solid rgba(255,255,255,.28); font-size: 14px; font-weight: 600">Hecho por un comerciante, entendiendo las necesidades de otros comerciantes</span>
+      <h1 style="margin: 0; font-size: clamp(36px, 5vw, 60px); line-height: 1.08; letter-spacing: -0.025em; font-weight: 800; max-width: 900px; color: #ffffff">Ventas, stock, caja y cuentas corrientes en un solo sistema</h1>
+      <p style="margin: 0; font-size: 19px; line-height: 1.55; color: #d9e3ee; max-width: 720px">SeniorFlow ordena el día a día de tu negocio: vendés rápido, sabés cuánto tenés en la caja y qué te deben, y tus precios se actualizan solos cuando cargás una compra.</p>
+      <div style="display: flex; gap: 12px; flex-wrap: wrap; justify-content: center">
+        <a class="sfw-btn" href="#contacto" style="display: inline-flex; align-items: center; min-height: 50px; padding: 0 26px; border-radius: 6px; background: #0f6cbd; color: #fff; text-decoration: none; font-weight: 700; font-size: 16px">Pedí una demo gratis</a>
+        <a class="sfw-btn" href="#planes" style="display: inline-flex; align-items: center; min-height: 50px; padding: 0 26px; border-radius: 6px; border: 1px solid rgba(255,255,255,.55); background: transparent; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 16px">Ver planes</a>
+      </div>
+      <p style="margin: 0; font-size: 14px; color: #c3d0dd">Funciona en la computadora y en el celular · Sin instalar nada · Tus datos en la nube</p>
+      <div role="tablist" aria-label="Pantallas del sistema" style="display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px">
+        
+          <button type="button" role="tab" aria-selected="true" data-pc="0" style="min-height: 40px; padding: 0 16px; border-radius: 999px; cursor: pointer; font-size: 14px; font-weight: 600; font-family: inherit; background: #ffffff; color: #0f2a44; border: 1px solid #ffffff">Ventas</button>
+        
+          <button type="button" role="tab" aria-selected="false" data-pc="1" style="min-height: 40px; padding: 0 16px; border-radius: 999px; cursor: pointer; font-size: 14px; font-weight: 600; font-family: inherit; background: rgba(255,255,255,.08); color: #ffffff; border: 1px solid rgba(255,255,255,.35)">Caja diaria</button>
+        
+          <button type="button" role="tab" aria-selected="false" data-pc="2" style="min-height: 40px; padding: 0 16px; border-radius: 999px; cursor: pointer; font-size: 14px; font-weight: 600; font-family: inherit; background: rgba(255,255,255,.08); color: #ffffff; border: 1px solid rgba(255,255,255,.35)">Cuentas corrientes</button>
+        
+          <button type="button" role="tab" aria-selected="false" data-pc="3" style="min-height: 40px; padding: 0 16px; border-radius: 999px; cursor: pointer; font-size: 14px; font-weight: 600; font-family: inherit; background: rgba(255,255,255,.08); color: #ffffff; border: 1px solid rgba(255,255,255,.35)">Inventario</button>
+        
+          <button type="button" role="tab" aria-selected="false" data-pc="4" style="min-height: 40px; padding: 0 16px; border-radius: 999px; cursor: pointer; font-size: 14px; font-weight: 600; font-family: inherit; background: rgba(255,255,255,.08); color: #ffffff; border: 1px solid rgba(255,255,255,.35)">Reportes</button>
+        
+          <button type="button" role="tab" aria-selected="false" data-pc="5" style="min-height: 40px; padding: 0 16px; border-radius: 999px; cursor: pointer; font-size: 14px; font-weight: 600; font-family: inherit; background: rgba(255,255,255,.08); color: #ffffff; border: 1px solid rgba(255,255,255,.35)">Flyer</button>
+        
+      </div>
+      <div style="width: 100%; max-width: 1080px; border: 1px solid rgba(255,255,255,.25); border-bottom: 0; border-radius: 12px 12px 0 0; background: #fff; box-shadow: 0 -8px 60px rgba(0,0,0,.35); overflow: hidden">
+        <div style="display: flex; align-items: center; gap: 7px; padding: 9px 14px; border-bottom: 1px solid #eceef1; background: #fafbfc">
+          <span style="width: 11px; height: 11px; border-radius: 50%; background: #e1e4e8"></span>
+          <span style="width: 11px; height: 11px; border-radius: 50%; background: #e1e4e8"></span>
+          <span style="width: 11px; height: 11px; border-radius: 50%; background: #e1e4e8"></span>
+          <span style="flex: 1 1 auto; text-align: center; font-size: 13px; color: #5c636c" id="pcTxt">Ventas del día por medio de pago</span>
+          <button type="button" aria-label="Pantalla anterior" data-acc="prevPc" style="width: 32px; height: 28px; border: 1px solid #d6dae0; border-radius: 4px; background: #fff; cursor: pointer; color: #1b1f24; font-size: 16px">‹</button>
+          <button type="button" aria-label="Pantalla siguiente" data-acc="nextPc" style="width: 32px; height: 28px; border: 1px solid #d6dae0; border-radius: 4px; background: #fff; cursor: pointer; color: #1b1f24; font-size: 16px">›</button>
+        </div>
+        <img id="pcImg" src="assets/pc-ventas.jpg" alt="Pantalla de ventas con totales del día y medios de pago" style="display: block; width: 100%; aspect-ratio: 1440 / 860; object-fit: cover; object-position: top">
+      </div>
+    </div>
+  </section>
+
+  <section id="funciones" style="max-width: 1200px; margin: 0 auto; padding: 88px 24px 40px">
+    <div style="max-width: 720px; margin-bottom: 40px">
+      <p style="margin: 0 0 10px; color: #0e7c6b; font-weight: 700; font-size: 14px; letter-spacing: .06em; text-transform: uppercase">Todo lo que usa un comercio</p>
+      <h2 style="margin: 0 0 12px; font-size: 38px; line-height: 1.15; letter-spacing: -0.02em; font-weight: 800">Menos planillas, más control</h2>
+      <p style="margin: 0; font-size: 17px; line-height: 1.6; color: #454c55">Cada parte está pensada para el mostrador: pocos clics, números claros y nada que aprender de memoria.</p>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px">
+      
+        <div style="padding: 24px; border: 1px solid #e3e6ea; border-radius: 10px; background: #fff; display: flex; flex-direction: column; gap: 10px">
+          <span style="width: 44px; height: 44px; border-radius: 8px; background: #e9f3fc; color: #0f6cbd; display: grid; place-items: center">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 8H6 M9 20h.01 M17 20h.01"></path></svg>
+          </span>
+          <h3 style="margin: 0; font-size: 18px; font-weight: 700">Punto de venta rápido</h3>
+          <p style="margin: 0; font-size: 15px; line-height: 1.55; color: #515861">Vendés con lector de código o buscando por nombre. Efectivo, tarjeta, transferencia o cuenta corriente.</p>
+        </div>
+      
+        <div style="padding: 24px; border: 1px solid #e3e6ea; border-radius: 10px; background: #fff; display: flex; flex-direction: column; gap: 10px">
+          <span style="width: 44px; height: 44px; border-radius: 8px; background: #e9f3fc; color: #0f6cbd; display: grid; place-items: center">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v12H3z M3 11h18 M7 15h3"></path></svg>
+          </span>
+          <h3 style="margin: 0; font-size: 18px; font-weight: 700">Caja diaria clara</h3>
+          <p style="margin: 0; font-size: 15px; line-height: 1.55; color: #515861">Apertura, cierre, gastos y retiros. Sabés cuánto tiene que haber en la caja y quién vendió qué.</p>
+        </div>
+      
+        <div style="padding: 24px; border: 1px solid #e3e6ea; border-radius: 10px; background: #fff; display: flex; flex-direction: column; gap: 10px">
+          <span style="width: 44px; height: 44px; border-radius: 8px; background: #e9f3fc; color: #0f6cbd; display: grid; place-items: center">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z M8 9h8 M8 13h5"></path></svg>
+          </span>
+          <h3 style="margin: 0; font-size: 18px; font-weight: 700">Cuentas corrientes</h3>
+          <p style="margin: 0; font-size: 15px; line-height: 1.55; color: #515861">Saldos por cliente, recordatorios por WhatsApp y recargos por mora. Sabés siempre quién te debe.</p>
+        </div>
+      
+        <div style="padding: 24px; border: 1px solid #e3e6ea; border-radius: 10px; background: #fff; display: flex; flex-direction: column; gap: 10px">
+          <span style="width: 44px; height: 44px; border-radius: 8px; background: #e9f3fc; color: #0f6cbd; display: grid; place-items: center">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z M12 12l8-4.5 M12 12v9 M12 12L4 7.5"></path></svg>
+          </span>
+          <h3 style="margin: 0; font-size: 18px; font-weight: 700">Inventario y stock</h3>
+          <p style="margin: 0; font-size: 15px; line-height: 1.55; color: #515861">Stock al día en todas las computadoras y en el celular, con aviso cuando algo se está por terminar.</p>
+        </div>
+      
+        <div style="padding: 24px; border: 1px solid #e3e6ea; border-radius: 10px; background: #fff; display: flex; flex-direction: column; gap: 10px">
+          <span style="width: 44px; height: 44px; border-radius: 8px; background: #e9f3fc; color: #0f6cbd; display: grid; place-items: center">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z M10 8h4 M10 12h4"></path></svg>
+          </span>
+          <h3 style="margin: 0; font-size: 18px; font-weight: 700">Facturación electrónica</h3>
+          <p style="margin: 0; font-size: 15px; line-height: 1.55; color: #515861">Facturas A, B y C con CAE de ARCA, en hoja A4 o en impresora de tickets.</p>
+        </div>
+      
+        <div style="padding: 24px; border: 1px solid #e3e6ea; border-radius: 10px; background: #fff; display: flex; flex-direction: column; gap: 10px">
+          <span style="width: 44px; height: 44px; border-radius: 8px; background: #e9f3fc; color: #0f6cbd; display: grid; place-items: center">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10 M10 20V4 M16 20v-7 M22 20H2"></path></svg>
+          </span>
+          <h3 style="margin: 0; font-size: 18px; font-weight: 700">Reportes y celular</h3>
+          <p style="margin: 0; font-size: 15px; line-height: 1.55; color: #515861">Ventas por día, por vendedor y por medio de pago. Precios, stock y pedidos también desde el teléfono.</p>
+        </div>
+      
+    </div>
+  </section>
+
+  <section style="max-width: 1200px; margin: 0 auto; padding: 48px 24px 88px; display: flex; flex-wrap: wrap; gap: 48px; align-items: center">
+    <div style="flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+      <h2 style="margin: 0; font-size: 34px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 800">Precios al día sin hacer cuentas</h2>
+      <p style="margin: 0; font-size: 17px; line-height: 1.6; color: #454c55">Cargás la factura del proveedor y SeniorFlow actualiza costos y precios de venta con tu ganancia. Importás listas de precios desde Excel y ves cuánto aumentó cada proveedor.</p>
+      <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 16px; color: #2d333a">
+        <li style="display: flex; gap: 10px"><span style="color: #0e7c6b; font-weight: 800">✓</span>Descuentos en cascada y gastos por proveedor</li>
+        <li style="display: flex; gap: 10px"><span style="color: #0e7c6b; font-weight: 800">✓</span>Costos en pesos, dólar oficial o dólar blue</li>
+        <li style="display: flex; gap: 10px"><span style="color: #0e7c6b; font-weight: 800">✓</span>Aviso de stock bajo y pedidos al proveedor en PDF</li>
+      </ul>
+    </div>
+    <div style="flex: 1 1 560px; min-width: 0; border: 1px solid #d6dae0; border-radius: 12px; overflow: hidden; box-shadow: 0 16px 40px rgba(16,32,60,.10)">
+      <img src="assets/inventario-fotos.jpg" alt="Inventario de SeniorFlow con la foto de cada producto, costos, stock y precios" style="display: block; width: 100%; height: auto">
+    </div>
+  </section>
+
+  <section id="flyer" style="background: #f5f7fa; border-top: 1px solid #e6e8eb; border-bottom: 1px solid #e6e8eb">
+    <div style="max-width: 1200px; margin: 0 auto; padding: 88px 24px; display: flex; flex-wrap: wrap-reverse; gap: 48px; align-items: center">
+      <div style="flex: 1 1 560px; min-width: 0; border: 1px solid #d6dae0; border-radius: 12px; overflow: hidden; box-shadow: 0 16px 40px rgba(16,32,60,.10); background: #fff">
+        <img src="assets/pc-flyer.jpg" alt="Flyer Studio de SeniorFlow con un flyer de oferta de aceite con 15% de descuento" style="display: block; width: 100%; height: auto">
+      </div>
+      <div style="flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+        <span style="align-self: flex-start; padding: 5px 12px; border-radius: 999px; background: #fde8e8; color: #a4262c; font-size: 13px; font-weight: 700">Incluido en Intermedio y Pro</span>
+        <h2 style="margin: 0; font-size: 36px; line-height: 1.15; letter-spacing: -0.02em; font-weight: 800">Flyer Studio: tus ofertas listas para WhatsApp e Instagram</h2>
+        <p style="margin: 0; font-size: 17px; line-height: 1.6; color: #454c55">Elegís un producto de tu inventario y el flyer se arma solo con la foto, el precio y tus datos. Sin programas de diseño y sin copiar precios a mano.</p>
+        <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 16px; color: #2d333a">
+          <li style="display: flex; gap: 10px"><span style="color: #0e7c6b; font-weight: 800">✓</span>Plantillas para historias, posteos y carteles A4</li>
+          <li style="display: flex; gap: 10px"><span style="color: #0e7c6b; font-weight: 800">✓</span>Precio de oferta y porcentaje de descuento calculados solos</li>
+          <li style="display: flex; gap: 10px"><span style="color: #0e7c6b; font-weight: 800">✓</span>Logo, dirección y WhatsApp de tu negocio en cada flyer</li>
+          <li style="display: flex; gap: 10px"><span style="color: #0e7c6b; font-weight: 800">✓</span>Guardás tus diseños y los descargás como imagen</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="incluye" style="max-width: 1200px; margin: 0 auto; padding: 88px 24px">
+    <div style="max-width: 720px; margin-bottom: 32px">
+      <p style="margin: 0 0 10px; color: #0e7c6b; font-weight: 700; font-size: 14px; letter-spacing: .06em; text-transform: uppercase">Qué incluye el sistema</p>
+      <h2 style="margin: 0 0 12px; font-size: 38px; line-height: 1.15; letter-spacing: -0.02em; font-weight: 800">Todo lo que hace SeniorFlow, parte por parte</h2>
+      <p style="margin: 0; font-size: 17px; line-height: 1.6; color: #454c55">Elegí un área para ver qué podés hacer y en qué plan viene.</p>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+      <div role="tablist" aria-label="Áreas del sistema" style="flex: 1 1 260px; max-width: 320px; display: flex; flex-direction: column; gap: 4px">
+        
+          <button type="button" role="tab" aria-selected="true" data-cat="0" style="text-align: left; min-height: 44px; padding: 10px 14px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 15px; background: #0f6cbd; color: #ffffff; font-weight: 700; border: 1px solid #0f6cbd">Ventas y punto de venta</button>
+        
+          <button type="button" role="tab" aria-selected="false" data-cat="1" style="text-align: left; min-height: 44px; padding: 10px 14px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 15px; background: #ffffff; color: #2d333a; font-weight: 500; border: 1px solid #e3e6ea">Caja diaria</button>
+        
+          <button type="button" role="tab" aria-selected="false" data-cat="2" style="text-align: left; min-height: 44px; padding: 10px 14px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 15px; background: #ffffff; color: #2d333a; font-weight: 500; border: 1px solid #e3e6ea">Clientes y cuentas corrientes</button>
+        
+          <button type="button" role="tab" aria-selected="false" data-cat="3" style="text-align: left; min-height: 44px; padding: 10px 14px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 15px; background: #ffffff; color: #2d333a; font-weight: 500; border: 1px solid #e3e6ea">Inventario y stock</button>
+        
+          <button type="button" role="tab" aria-selected="false" data-cat="4" style="text-align: left; min-height: 44px; padding: 10px 14px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 15px; background: #ffffff; color: #2d333a; font-weight: 500; border: 1px solid #e3e6ea">Compras y proveedores</button>
+        
+          <button type="button" role="tab" aria-selected="false" data-cat="5" style="text-align: left; min-height: 44px; padding: 10px 14px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 15px; background: #ffffff; color: #2d333a; font-weight: 500; border: 1px solid #e3e6ea">Precios y promociones</button>
+        
+          <button type="button" role="tab" aria-selected="false" data-cat="6" style="text-align: left; min-height: 44px; padding: 10px 14px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 15px; background: #ffffff; color: #2d333a; font-weight: 500; border: 1px solid #e3e6ea">Facturación electrónica ARCA</button>
+        
+          <button type="button" role="tab" aria-selected="false" data-cat="7" style="text-align: left; min-height: 44px; padding: 10px 14px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 15px; background: #ffffff; color: #2d333a; font-weight: 500; border: 1px solid #e3e6ea">Vendedores</button>
+        
+          <button type="button" role="tab" aria-selected="false" data-cat="8" style="text-align: left; min-height: 44px; padding: 10px 14px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 15px; background: #ffffff; color: #2d333a; font-weight: 500; border: 1px solid #e3e6ea">Sucursales</button>
+        
+          <button type="button" role="tab" aria-selected="false" data-cat="9" style="text-align: left; min-height: 44px; padding: 10px 14px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 15px; background: #ffffff; color: #2d333a; font-weight: 500; border: 1px solid #e3e6ea">Reportes y control</button>
+        
+          <button type="button" role="tab" aria-selected="false" data-cat="10" style="text-align: left; min-height: 44px; padding: 10px 14px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 15px; background: #ffffff; color: #2d333a; font-weight: 500; border: 1px solid #e3e6ea">App para el celular</button>
+        
+      </div>
+      <div role="tabpanel" style="flex: 999 1 480px; min-width: 0; padding: 28px; border: 1px solid #e3e6ea; border-radius: 12px; background: #fff">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px">
+          <h3 style="margin: 0; font-size: 24px; font-weight: 800" id="catNombre">Ventas y punto de venta</h3>
+          <span style="padding: 4px 12px; border-radius: 999px; background: #e9f3fc; color: #0c5a9e; font-size: 13px; font-weight: 700" id="catPlan">Todos los planes</span>
+        </div>
+        <p style="margin: 0 0 18px; font-size: 16px; line-height: 1.55; color: #515861" id="catIntro">Vendés rápido en el mostrador y cada venta queda registrada con su comprobante.</p>
+        <ul id="catItems" style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 24px">
+          
+            <li style="display: flex; gap: 10px; font-size: 15px; line-height: 1.5; color: #2d333a"><span style="color: #0e7c6b; font-weight: 800">✓</span>Venta con lector de código de barras o buscando por nombre</li>
+          
+            <li style="display: flex; gap: 10px; font-size: 15px; line-height: 1.5; color: #2d333a"><span style="color: #0e7c6b; font-weight: 800">✓</span>Efectivo, tarjeta, transferencia o cuenta corriente</li>
+          
+            <li style="display: flex; gap: 10px; font-size: 15px; line-height: 1.5; color: #2d333a"><span style="color: #0e7c6b; font-weight: 800">✓</span>Remitos, tickets y comprobantes en PDF</li>
+          
+            <li style="display: flex; gap: 10px; font-size: 15px; line-height: 1.5; color: #2d333a"><span style="color: #0e7c6b; font-weight: 800">✓</span>Devoluciones y notas de crédito</li>
+          
+            <li style="display: flex; gap: 10px; font-size: 15px; line-height: 1.5; color: #2d333a"><span style="color: #0e7c6b; font-weight: 800">✓</span>Venta por unidad, por kilo o por caja y bulto</li>
+          
+            <li style="display: flex; gap: 10px; font-size: 15px; line-height: 1.5; color: #2d333a"><span style="color: #0e7c6b; font-weight: 800">✓</span>Impresora de tickets de 80 o 58 mm, u hoja A4</li>
+          
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="app" style="background: #0f2a44; color: #ffffff">
+    <div style="max-width: 1200px; margin: 0 auto; padding: 88px 24px; display: flex; flex-wrap: wrap; gap: 56px; align-items: center; justify-content: center">
+      <div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 18px">
+        <p style="margin: 0; color: #8fd3c4; font-weight: 700; font-size: 14px; letter-spacing: .06em; text-transform: uppercase">App para el celular</p>
+        <h2 style="margin: 0; font-size: 38px; line-height: 1.15; letter-spacing: -0.02em; font-weight: 800">Tu negocio en el bolsillo</h2>
+        <p style="margin: 0; font-size: 17px; line-height: 1.6; color: #cfdbe7">Vendé, consultá precios y stock, cobrá a tus clientes y mirá cómo viene el día desde el teléfono. Se instala en la pantalla de inicio como cualquier app, en Android y en iPhone.</p>
+        <div role="tablist" aria-label="Pantallas de la app" style="display: flex; flex-direction: column; gap: 8px; margin-top: 6px">
+          
+            <button type="button" role="tab" aria-selected="true" data-cel="0" style="text-align: left; padding: 14px 18px; border-radius: 10px; cursor: pointer; font-family: inherit; color: #ffffff; background: rgba(255,255,255,.12); border: 1px solid rgba(143,211,196,.8)">
+              <span style="display: block; font-size: 17px; font-weight: 700">Inicio</span>
+              <span style="display: block; margin-top: 4px; font-size: 15px; line-height: 1.5; color: #cfdbe7">Lo vendido en el turno, el estado de la caja y lo que hay que resolver: cuentas vencidas, stock bajo y avisos.</span>
+            </button>
+          
+            <button type="button" role="tab" aria-selected="false" data-cel="1" style="text-align: left; padding: 14px 18px; border-radius: 10px; cursor: pointer; font-family: inherit; color: #ffffff; background: transparent; border: 1px solid rgba(255,255,255,.18)">
+              <span style="display: block; font-size: 17px; font-weight: 700">Productos y precios</span>
+              <span style="display: block; margin-top: 4px; font-size: 15px; line-height: 1.5; color: #cfdbe7">Buscás o escaneás el código de barras y ves el precio y cuánto queda, con la foto de cada producto.</span>
+            </button>
+          
+            <button type="button" role="tab" aria-selected="false" data-cel="2" style="text-align: left; padding: 14px 18px; border-radius: 10px; cursor: pointer; font-family: inherit; color: #ffffff; background: transparent; border: 1px solid rgba(255,255,255,.18)">
+              <span style="display: block; font-size: 17px; font-weight: 700">Clientes</span>
+              <span style="display: block; margin-top: 4px; font-size: 15px; line-height: 1.5; color: #cfdbe7">Saldos y cuentas vencidas de cada cliente, para cobrar en el momento.</span>
+            </button>
+          
+            <button type="button" role="tab" aria-selected="false" data-cel="3" style="text-align: left; padding: 14px 18px; border-radius: 10px; cursor: pointer; font-family: inherit; color: #ffffff; background: transparent; border: 1px solid rgba(255,255,255,.18)">
+              <span style="display: block; font-size: 17px; font-weight: 700">Ventas</span>
+              <span style="display: block; margin-top: 4px; font-size: 15px; line-height: 1.5; color: #cfdbe7">Lo vendido hoy por forma de pago y cada comprobante. Cargás una venta nueva desde acá.</span>
+            </button>
+          
+        </div>
+      </div>
+      <div style="flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 16px">
+        <div style="width: 300px; padding: 12px; border-radius: 44px; background: #0a0f16; box-shadow: 0 30px 70px rgba(0,0,0,.45); border: 1px solid #2b3a4d">
+          <img id="celImg" src="assets/cel-inicio.jpg" alt="Inicio de la app con accesos rápidos y pendientes del día" style="display: block; width: 100%; aspect-ratio: 390 / 844; object-fit: cover; object-position: top; border-radius: 32px; background: #f3f5f8">
+        </div>
+        <div style="display: flex; align-items: center; gap: 12px">
+          <button type="button" aria-label="Pantalla anterior de la app" data-acc="prevCel" style="width: 44px; height: 44px; border-radius: 50%; border: 1px solid #6f8aa5; background: transparent; color: #fff; font-size: 20px; cursor: pointer">‹</button>
+          <span id="celPos" style="font-size: 14px; color: #cfdbe7">1 de 4</span>
+          <button type="button" aria-label="Pantalla siguiente de la app" data-acc="nextCel" style="width: 44px; height: 44px; border-radius: 50%; border: 1px solid #6f8aa5; background: transparent; color: #fff; font-size: 20px; cursor: pointer">›</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="planes" style="background: #f5f7fa; border-top: 1px solid #e6e8eb; border-bottom: 1px solid #e6e8eb">
+    <div style="max-width: 1200px; margin: 0 auto; padding: 88px 24px">
+      <div style="text-align: center; max-width: 680px; margin: 0 auto 44px">
+        <h2 style="margin: 0 0 12px; font-size: 38px; line-height: 1.15; letter-spacing: -0.02em; font-weight: 800">Elegí el plan para tu negocio</h2>
+        <p style="margin: 0; font-size: 17px; line-height: 1.6; color: #454c55">Cambiás de plan cuando quieras y no perdés ningún dato.</p>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; align-items: stretch">
+        
+          <div style="padding: 28px; border-radius: 12px; background: #fff; display: flex; flex-direction: column; gap: 8px; border: 1px solid #dfe3e8">
+            
+            <h3 style="margin: 0; font-size: 22px; font-weight: 800">Básico</h3>
+            <p style="margin: 0; font-size: 15px; line-height: 1.5; color: #515861">Para kioscos y comercios chicos que quieren ordenarse.</p>
+            <p style="margin: 6px 0 0; font-size: 32px; font-weight: 800; letter-spacing: -0.02em">$350.000<span style="font-size: 15px; font-weight: 500; color: #5c636c"> instalación</span></p>
+            <p style="margin: 0; font-size: 15px; color: #2d333a"><b>+ $21.500 por mes</b> de actualizaciones y asistencia técnica</p>
+            <p style="margin: 0; font-size: 14px; color: #5c636c">Hasta 2 usuarios · Capacitación gratis</p>
+            <ul style="margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; font-size: 15px; color: #2d333a; flex: 1 1 auto">
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>Punto de venta y caja diaria</li>
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>Inventario y stock</li>
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>Clientes y cuentas corrientes</li>
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>Presupuestos</li>
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>Reportes de ventas</li>
+              
+            </ul>
+            <a class="sfw-btn" href="#contacto" style="margin-top: 14px; display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 6px; text-decoration: none; font-weight: 700; font-size: 15px; border: 1px solid #c9ced4; color: #1b1f24; background: #fff">Quiero este plan</a>
+          </div>
+        
+          <div style="padding: 28px; border-radius: 12px; background: #fff; display: flex; flex-direction: column; gap: 8px; border: 2px solid #0f6cbd; box-shadow: 0 16px 40px rgba(15,108,189,.14)">
+            
+              <span style="align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: #0f6cbd; color: #fff; font-size: 12px; font-weight: 700">El más elegido</span>
+            
+            <h3 style="margin: 0; font-size: 22px; font-weight: 800">Intermedio</h3>
+            <p style="margin: 0; font-size: 15px; line-height: 1.5; color: #515861">Para comercios que compran a varios proveedores y facturan.</p>
+            <p style="margin: 6px 0 0; font-size: 32px; font-weight: 800; letter-spacing: -0.02em">$550.000<span style="font-size: 15px; font-weight: 500; color: #5c636c"> instalación</span></p>
+            <p style="margin: 0; font-size: 15px; color: #2d333a"><b>+ $30.500 por mes</b> de actualizaciones y asistencia técnica</p>
+            <p style="margin: 0; font-size: 14px; color: #5c636c">Hasta 5 usuarios · Capacitación gratis</p>
+            <ul style="margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; font-size: 15px; color: #2d333a; flex: 1 1 auto">
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>Todo lo del plan Básico</li>
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>Proveedores, pedidos y compras</li>
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>Listas de precios y modificación masiva</li>
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>Promociones y flyer de ofertas</li>
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>Vendedores y planes de cuotas</li>
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>Facturación electrónica ARCA</li>
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>App para el celular</li>
+              
+            </ul>
+            <a class="sfw-btn" href="#contacto" style="margin-top: 14px; display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 6px; text-decoration: none; font-weight: 700; font-size: 15px; background: #0f6cbd; color: #fff">Quiero este plan</a>
+          </div>
+        
+          <div style="padding: 28px; border-radius: 12px; background: #fff; display: flex; flex-direction: column; gap: 8px; border: 1px solid #dfe3e8">
+            
+            <h3 style="margin: 0; font-size: 22px; font-weight: 800">Pro</h3>
+            <p style="margin: 0; font-size: 15px; line-height: 1.5; color: #515861">Para negocios con varias sucursales o depósitos.</p>
+            <p style="margin: 6px 0 0; font-size: 32px; font-weight: 800; letter-spacing: -0.02em">$900.000<span style="font-size: 15px; font-weight: 500; color: #5c636c"> instalación</span></p>
+            <p style="margin: 0; font-size: 15px; color: #2d333a"><b>+ $50.000 por mes</b> de actualizaciones y asistencia técnica</p>
+            <p style="margin: 0; font-size: 14px; color: #5c636c">Usuarios sin límite · Capacitación gratis</p>
+            <ul style="margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; font-size: 15px; color: #2d333a; flex: 1 1 auto">
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>Todo lo del plan Intermedio</li>
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>Sucursales, transferencias y pedidos a la central</li>
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>Logística y rastreo</li>
+              
+                <li style="display: flex; gap: 10px; line-height: 1.45"><span style="color: #0e7c6b; font-weight: 800">✓</span>Buscador avanzado</li>
+              
+            </ul>
+            <a class="sfw-btn" href="#contacto" style="margin-top: 14px; display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 6px; text-decoration: none; font-weight: 700; font-size: 15px; border: 1px solid #c9ced4; color: #1b1f24; background: #fff">Quiero este plan</a>
+          </div>
+        
+      </div>
+      <p style="margin: 24px 0 0; text-align: center; font-size: 15px; line-height: 1.6; color: #515861">La capacitación es gratis en todos los planes. Sin abono mensual, cada asistencia técnica cuesta $30.000.<br>¿Necesitás facturación electrónica en el plan Básico? Sumala como extra.</p>
+    </div>
+  </section>
+
+  <section id="como" style="max-width: 1200px; margin: 0 auto; padding: 88px 24px">
+    <h2 style="margin: 0 0 36px; font-size: 38px; line-height: 1.15; letter-spacing: -0.02em; font-weight: 800; text-align: center">Empezás en un día</h2>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px">
+      
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <span style="width: 44px; height: 44px; border-radius: 50%; border: 2px solid #0f6cbd; color: #0f6cbd; display: grid; place-items: center; font-weight: 800; font-size: 18px">1</span>
+          <h3 style="margin: 0; font-size: 19px; font-weight: 700">Nos escribís</h3>
+          <p style="margin: 0; font-size: 15px; line-height: 1.55; color: #515861">Nos contás cómo trabaja tu negocio y elegimos juntos el plan.</p>
+        </div>
+      
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <span style="width: 44px; height: 44px; border-radius: 50%; border: 2px solid #0f6cbd; color: #0f6cbd; display: grid; place-items: center; font-weight: 800; font-size: 18px">2</span>
+          <h3 style="margin: 0; font-size: 19px; font-weight: 700">Te armamos el sistema</h3>
+          <p style="margin: 0; font-size: 15px; line-height: 1.55; color: #515861">Creamos tu cuenta y te ayudamos a cargar productos, clientes y proveedores.</p>
+        </div>
+      
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <span style="width: 44px; height: 44px; border-radius: 50%; border: 2px solid #0f6cbd; color: #0f6cbd; display: grid; place-items: center; font-weight: 800; font-size: 18px">3</span>
+          <h3 style="margin: 0; font-size: 19px; font-weight: 700">Empezás a vender</h3>
+          <p style="margin: 0; font-size: 15px; line-height: 1.55; color: #515861">Entrás desde cualquier computadora o celular con tu email y contraseña.</p>
+        </div>
+      
+    </div>
+  </section>
+
+  <section id="preguntas" style="max-width: 860px; margin: 0 auto; padding: 24px 24px 88px">
+    <h2 style="margin: 0 0 24px; font-size: 34px; letter-spacing: -0.02em; font-weight: 800; text-align: center">Preguntas frecuentes</h2>
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      
+        <details class="sfw-faq" style="border: 1px solid #e3e6ea; border-radius: 8px; padding: 18px 20px; background: #fff">
+          <summary style="font-weight: 700; font-size: 17px">¿Tengo que instalar algo?</summary>
+          <p style="margin: 10px 0 0; font-size: 15px; line-height: 1.6; color: #515861">No. SeniorFlow funciona en el navegador. Si querés, lo instalás como programa en la computadora con un clic.</p>
+        </details>
+      
+        <details class="sfw-faq" style="border: 1px solid #e3e6ea; border-radius: 8px; padding: 18px 20px; background: #fff">
+          <summary style="font-weight: 700; font-size: 17px">¿Puedo usarlo en varias computadoras a la vez?</summary>
+          <p style="margin: 10px 0 0; font-size: 15px; line-height: 1.6; color: #515861">Sí. Todo lo que se carga en una computadora o en el celular aparece en las demás en unos segundos.</p>
+        </details>
+      
+        <details class="sfw-faq" style="border: 1px solid #e3e6ea; border-radius: 8px; padding: 18px 20px; background: #fff">
+          <summary style="font-weight: 700; font-size: 17px">¿Qué pasa con mis datos si cambio de plan?</summary>
+          <p style="margin: 10px 0 0; font-size: 15px; line-height: 1.6; color: #515861">Se conservan siempre. Si bajás de plan, las pantallas que ya no incluye se esconden, y vuelven con todo si subís de nuevo.</p>
+        </details>
+      
+        <details class="sfw-faq" style="border: 1px solid #e3e6ea; border-radius: 8px; padding: 18px 20px; background: #fff">
+          <summary style="font-weight: 700; font-size: 17px">¿Qué incluye el abono mensual?</summary>
+          <p style="margin: 10px 0 0; font-size: 15px; line-height: 1.6; color: #515861">Todas las actualizaciones del sistema y la asistencia técnica cuando la necesites. La capacitación inicial es gratis. Sin abono, cada asistencia técnica cuesta $30.000.</p>
+        </details>
+      
+        <details class="sfw-faq" style="border: 1px solid #e3e6ea; border-radius: 8px; padding: 18px 20px; background: #fff">
+          <summary style="font-weight: 700; font-size: 17px">¿Sirve para facturar con ARCA?</summary>
+          <p style="margin: 10px 0 0; font-size: 15px; line-height: 1.6; color: #515861">Sí, en los planes Intermedio y Pro, o como extra en el Básico: facturas A, B y C con CAE.</p>
+        </details>
+      
+    </div>
+  </section>
+
+  <section id="contacto" style="background: #0f2a44; color: #fff">
+    <div style="max-width: 1000px; margin: 0 auto; padding: 80px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 18px">
+      <h2 style="margin: 0; font-size: 38px; line-height: 1.15; letter-spacing: -0.02em; font-weight: 800">Probalo con los datos de tu negocio</h2>
+      <p style="margin: 0; font-size: 18px; line-height: 1.55; color: #cfdbe7; max-width: 620px">Te armamos el sistema, cargamos tus productos y te mostramos cómo usarlo. Sin compromiso.</p>
+      <div style="display: flex; gap: 12px; flex-wrap: wrap; justify-content: center">
+        <a class="sfw-btn" href="https://wa.me/5493735500082?text=Hola%2C%20quiero%20informaci%C3%B3n%20sobre%20SeniorFlow" style="display: inline-flex; align-items: center; min-height: 50px; padding: 0 26px; border-radius: 6px; background: #ffffff; color: #0f2a44; text-decoration: none; font-weight: 700; font-size: 16px">Escribinos por WhatsApp</a>
+        <a class="sfw-btn" href="mailto:administracion@seniorflows.shop" style="display: inline-flex; align-items: center; min-height: 50px; padding: 0 26px; border-radius: 6px; border: 1px solid #6f8aa5; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 16px">Mandanos un mail</a>
+      </div>
+    </div>
+  </section>
+
+  <footer style="border-top: 1px solid #e6e8eb">
+    <div style="max-width: 1200px; margin: 0 auto; padding: 28px 24px; display: flex; gap: 16px; flex-wrap: wrap; align-items: center; justify-content: space-between; font-size: 14px; color: #5c636c">
+      <span style="display: flex; align-items: center; gap: 8px"><img src="assets/sf-mark.png" alt="" style="width: 22px; height: 22px; object-fit: contain">SeniorFlow · Sistema de gestión para comercios</span>
+      <span style="display: flex; gap: 18px; flex-wrap: wrap"><a href="https://wa.me/5493735500082" style="color: #454c55">WhatsApp +54 3735 500082</a><a href="mailto:administracion@seniorflows.shop" style="color: #454c55">administracion@seniorflows.shop</a><a href="/app/" style="color: #454c55">Ingresar al sistema</a><a href="#planes" style="color: #454c55">Planes</a></span>
+    </div>
+  </footer>
+</div>
+<script>
+const D = {"PC": [{"nombre": "Ventas", "texto": "Ventas del día por medio de pago", "src": "assets/pc-ventas.jpg", "alt": "Pantalla de ventas con totales del día y medios de pago"}, {"nombre": "Caja diaria", "texto": "Cajas abiertas y efectivo esperado", "src": "assets/pc-caja.jpg", "alt": "Caja diaria con las cajas de cada sucursal y el efectivo esperado"}, {"nombre": "Cuentas corrientes", "texto": "Quién te debe y desde cuándo", "src": "assets/pc-cuentas.jpg", "alt": "Cuentas corrientes de clientes con saldos y vencimientos"}, {"nombre": "Inventario", "texto": "Costos, stock y precios de cada producto", "src": "assets/pc-inventario.jpg", "alt": "Inventario con la foto, el costo, el stock y el precio de cada producto"}, {"nombre": "Reportes", "texto": "Cómo viene tu negocio", "src": "assets/pc-reportes.jpg", "alt": "Reportes de ventas y ganancias"}, {"nombre": "Flyer", "texto": "Flyers de ofertas con tus productos", "src": "assets/pc-flyer.jpg", "alt": "Flyer Studio armando una oferta con la foto y el precio de un producto"}], "CEL": [{"nombre": "Inicio", "texto": "Lo vendido en el turno, el estado de la caja y lo que hay que resolver: cuentas vencidas, stock bajo y avisos.", "src": "assets/cel-inicio.jpg", "alt": "Inicio de la app con accesos rápidos y pendientes del día"}, {"nombre": "Productos y precios", "texto": "Buscás o escaneás el código de barras y ves el precio y cuánto queda, con la foto de cada producto.", "src": "assets/cel-productos.jpg", "alt": "Lista de productos con precio y stock en la app"}, {"nombre": "Clientes", "texto": "Saldos y cuentas vencidas de cada cliente, para cobrar en el momento.", "src": "assets/cel-clientes.jpg", "alt": "Clientes con cuentas vencidas y deuda en la app"}, {"nombre": "Ventas", "texto": "Lo vendido hoy por forma de pago y cada comprobante. Cargás una venta nueva desde acá.", "src": "assets/cel-ventas.jpg", "alt": "Resumen de ventas del día en la app"}], "CATS": [{"nombre": "Ventas y punto de venta", "plan": "Todos los planes", "intro": "Vendés rápido en el mostrador y cada venta queda registrada con su comprobante.", "items": ["Venta con lector de código de barras o buscando por nombre", "Efectivo, tarjeta, transferencia o cuenta corriente", "Remitos, tickets y comprobantes en PDF", "Devoluciones y notas de crédito", "Venta por unidad, por kilo o por caja y bulto", "Impresora de tickets de 80 o 58 mm, u hoja A4"]}, {"nombre": "Caja diaria", "plan": "Todos los planes", "intro": "Sabés en todo momento cuánta plata tiene que haber en la caja.", "items": ["Apertura y cierre de caja por turno", "Gastos, retiros y pagos registrados", "Efectivo esperado y diferencia al cerrar", "Cajas anteriores con su PDF completo", "Ticket de cierre para imprimir", "Ventas por medio de pago y por vendedor"]}, {"nombre": "Clientes y cuentas corrientes", "plan": "Todos los planes", "intro": "Controlás quién te debe, cuánto y desde cuándo.", "items": ["Saldo de cada cliente al día", "Pagos parciales y recibos", "Recordatorio de deuda por WhatsApp con tus datos de cobro", "Recargos por mora automáticos", "Bloqueo de venta a cuenta con comprobantes vencidos", "Presupuestos que se convierten en venta"]}, {"nombre": "Inventario y stock", "plan": "Todos los planes", "intro": "Tu mercadería ordenada, con el stock igual en todas las computadoras.", "items": ["Productos con foto, código, categoría y marca", "Alta de productos guiada en 4 pasos", "Aviso de stock bajo", "Stock que se descuenta solo al vender", "Carga rápida de stock", "Historial de precios de cada producto"]}, {"nombre": "Compras y proveedores", "plan": "Intermedio y Pro", "intro": "Comprás mejor y tus costos se actualizan solos.", "items": ["Proveedores con sus condiciones de compra", "Descuentos en cascada y gastos por proveedor", "Pedidos al proveedor en PDF", "Carga de compras desde la factura o un Excel", "Costos en pesos, dólar oficial o dólar blue", "Cuenta corriente con cada proveedor"]}, {"nombre": "Precios y promociones", "plan": "Intermedio y Pro", "intro": "Cambiás precios en segundos y armás ofertas que se aplican solas.", "items": ["Listas de precios para mayoristas o zonas", "Modificación masiva de precios", "Promociones por porcentaje, 2x1, precio fijo o cantidad", "Promociones con días y horarios", "Variación de precio por proveedor", "Flyer Studio para tus ofertas"]}, {"nombre": "Facturación electrónica ARCA", "plan": "Intermedio y Pro · extra en Básico", "intro": "Facturás desde el mismo sistema, sin entrar a la página de ARCA.", "items": ["Facturas A, B y C con CAE", "Notas de crédito y de débito", "Código QR de ARCA en cada factura", "Factura en ticket o en hoja A4", "Controles de condición frente al IVA", "Varias razones sociales"]}, {"nombre": "Vendedores", "plan": "Intermedio y Pro", "intro": "Cada vendedor con su usuario, sus ventas y sus comisiones.", "items": ["Ventas por vendedor", "Comisiones calculadas", "Tarjetas y planes de cuotas", "Permisos por usuario", "Quién hizo cada venta y cada movimiento", "Resumen por turno"]}, {"nombre": "Sucursales", "plan": "Pro", "intro": "Varias sucursales y depósitos en un solo sistema.", "items": ["Stock separado por sucursal", "Transferencias con remito para el chofer", "Pedidos de las sucursales a la central", "Una caja por sucursal", "Lista de precios por sucursal", "Vista de todas las sucursales juntas"]}, {"nombre": "Reportes y control", "plan": "Todos los planes", "intro": "Números claros para tomar decisiones.", "items": ["Ventas por día, mes y medio de pago", "Ticket promedio y comparación con ayer", "Avisos de vencimientos, cheques y pagos", "Descarga de reportes", "Logística y rastreo (plan Pro)", "Buscador avanzado (plan Pro)"]}, {"nombre": "App para el celular", "plan": "Intermedio y Pro", "intro": "Lo más importante del sistema en el teléfono.", "items": ["Ventas y cobros desde el celular", "Precio y stock escaneando el código", "Clientes y cuentas vencidas", "Resumen del día", "Se instala como una app", "Android y iPhone"]}]};
+const st = { pc: 0, cel: 0, cat: 0, manual: false };
+const tabPc = 'min-height: 40px; padding: 0 16px; border-radius: 999px; cursor: pointer; font-size: 14px; font-weight: 600; font-family: inherit; ';
+const tabCel = 'text-align: left; padding: 14px 18px; border-radius: 10px; cursor: pointer; font-family: inherit; color: #ffffff; ';
+const tabCat = 'text-align: left; min-height: 44px; padding: 10px 14px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 15px; ';
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = (s) => document.querySelector(s);
+function pintar() {
+  const p = D.PC[st.pc], c = D.CEL[st.cel], k = D.CATS[st.cat];
+  $('#pcImg').src = p.src; $('#pcImg').alt = p.alt; $('#pcTxt').textContent = p.texto;
+  document.querySelectorAll('[data-pc]').forEach((b) => { const on = +b.dataset.pc === st.pc; b.setAttribute('aria-selected', on); b.style.cssText = tabPc + (on ? 'background: #ffffff; color: #0f2a44; border: 1px solid #ffffff' : 'background: rgba(255,255,255,.08); color: #ffffff; border: 1px solid rgba(255,255,255,.35)'); });
+  $('#celImg').src = c.src; $('#celImg').alt = c.alt; $('#celPos').textContent = (st.cel + 1) + ' de ' + D.CEL.length;
+  document.querySelectorAll('[data-cel]').forEach((b) => { const on = +b.dataset.cel === st.cel; b.setAttribute('aria-selected', on); b.style.cssText = tabCel + (on ? 'background: rgba(255,255,255,.12); border: 1px solid rgba(143,211,196,.8)' : 'background: transparent; border: 1px solid rgba(255,255,255,.18)'); });
+  $('#catNombre').textContent = k.nombre; $('#catPlan').textContent = k.plan; $('#catIntro').textContent = k.intro;
+  $('#catItems').innerHTML = k.items.map((x) => '<li style="display: flex; gap: 10px; font-size: 15px; line-height: 1.5; color: #2d333a"><span style="color: #0e7c6b; font-weight: 800">✓</span>' + esc(x) + '</li>').join('');
+  document.querySelectorAll('[data-cat]').forEach((b) => { const on = +b.dataset.cat === st.cat; b.setAttribute('aria-selected', on); b.style.cssText = tabCat + (on ? 'background: #0f6cbd; color: #ffffff; font-weight: 700; border: 1px solid #0f6cbd' : 'background: #ffffff; color: #2d333a; font-weight: 500; border: 1px solid #e3e6ea'); });
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pc],[data-cel],[data-cat],[data-acc]'); if (!b) return;
+  if (b.dataset.pc !== undefined) { st.pc = +b.dataset.pc; st.manual = true; }
+  else if (b.dataset.cel !== undefined) { st.cel = +b.dataset.cel; st.manual = true; }
+  else if (b.dataset.cat !== undefined) st.cat = +b.dataset.cat;
+  else { const a = b.dataset.acc; st.manual = true;
+    if (a === 'prevPc') st.pc = (st.pc + D.PC.length - 1) % D.PC.length;
+    if (a === 'nextPc') st.pc = (st.pc + 1) % D.PC.length;
+    if (a === 'prevCel') st.cel = (st.cel + D.CEL.length - 1) % D.CEL.length;
+    if (a === 'nextCel') st.cel = (st.cel + 1) % D.CEL.length; }
+  pintar();
+});
+const mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+let timer = null;
+function arrancar() { clearInterval(timer); if (mq && mq.matches) return; timer = setInterval(() => { if (st.manual) return; st.pc = (st.pc + 1) % D.PC.length; st.cel = (st.cel + 1) % D.CEL.length; pintar(); }, 5000); }
+if (mq && mq.addEventListener) mq.addEventListener('change', arrancar);
+arrancar();
+// precarga de las capturas para que el cambio sea instantáneo
+[...D.PC, ...D.CEL].forEach((x) => { const i = new Image(); i.src = x.src; });
+</script>
+</body>
+</html>

@@ -7,6 +7,7 @@ set -euo pipefail
 DOMINIO="${1:-}"
 PAQUETE_URL="https://raw.githubusercontent.com/conexion354-source/SeniorFlow/modo-sucursales/hostinger/paquete/seniorflow-hostinger.zip"
 DIR=/var/www/seniorflow
+WEB=/var/www/seniorflow-web
 BASE=seniorflow
 USUARIO_BASE=sf
 
@@ -46,7 +47,9 @@ TMP=$(mktemp -d)
 curl -fsSL "$PAQUETE_URL" -o "$TMP/sf.zip" || error "No se pudo descargar el paquete."
 unzip -q "$TMP/sf.zip" -d "$TMP/sf"
 mkdir -p "$DIR/archivos"
-rsync -a --exclude 'api/config.php' --exclude 'archivos/*/' "$TMP/sf/" "$DIR/"
+rsync -a --exclude 'api/config.php' --exclude 'archivos/*/' --exclude '_web/' "$TMP/sf/" "$DIR/"
+rm -rf "$DIR/_web"
+if [ -d "$TMP/sf/_web" ]; then mkdir -p "$WEB"; rsync -a --delete "$TMP/sf/_web/" "$WEB/"; chown -R root:root "$WEB"; fi
 rm -rf "$TMP"
 
 paso "Preparando la base de datos"
@@ -83,19 +86,30 @@ chown -R www-data:www-data "$DIR/archivos"
 find "$DIR" -type d -exec chmod 755 {} +
 
 paso "Configurando el sitio $DOMINIO"
-cat > /etc/apache2/sites-available/seniorflow.conf <<CONF
-<VirtualHost *:80>
-  ServerName $DOMINIO
+# La web de presentación en la raíz y el sistema en /app (si no hay web, el sistema queda en la raíz).
+if [ -d "$WEB" ] && [ -f "$WEB/index.html" ]; then RAIZ="$WEB"; ALIAS_APP="Alias /app $DIR"; URL_APP="/app"; else RAIZ="$DIR"; ALIAS_APP=""; URL_APP=""; fi
+SITIO="  ServerName $DOMINIO
   ServerAlias www.$DOMINIO
-  DocumentRoot $DIR
+  DocumentRoot $RAIZ
+  $ALIAS_APP
+  <Directory $RAIZ>
+    AllowOverride All
+    Require all granted
+  </Directory>
   <Directory $DIR>
     AllowOverride All
     Require all granted
   </Directory>
   ErrorLog \${APACHE_LOG_DIR}/seniorflow-error.log
-  CustomLog \${APACHE_LOG_DIR}/seniorflow-acceso.log combined
-</VirtualHost>
-CONF
+  CustomLog \${APACHE_LOG_DIR}/seniorflow-acceso.log combined"
+printf '<VirtualHost *:80>\n%s\n</VirtualHost>\n' "$SITIO" > /etc/apache2/sites-available/seniorflow.conf
+# Con certificado ya sacado, la versión https se escribe igual que la http (así toma los cambios).
+if [ -f "/etc/letsencrypt/live/$DOMINIO/fullchain.pem" ]; then
+  a2enmod -q ssl >/dev/null
+  OPC=""; [ -f /etc/letsencrypt/options-ssl-apache.conf ] && OPC="  Include /etc/letsencrypt/options-ssl-apache.conf"
+  printf '<IfModule mod_ssl.c>\n<VirtualHost *:443>\n%s\n  SSLCertificateFile /etc/letsencrypt/live/%s/fullchain.pem\n  SSLCertificateKeyFile /etc/letsencrypt/live/%s/privkey.pem\n%s\n</VirtualHost>\n</IfModule>\n' "$SITIO" "$DOMINIO" "$DOMINIO" "$OPC" > /etc/apache2/sites-available/seniorflow-le-ssl.conf
+  a2ensite -q seniorflow-le-ssl >/dev/null
+fi
 a2dissite -q 000-default >/dev/null 2>&1 || true
 a2ensite -q seniorflow
 apache2ctl configtest
@@ -129,7 +143,7 @@ fi
 
 printf '\n\033[1;32mListo. SeniorFlow está instalado.\033[0m\n'
 if [ -f "$DIR/instalar.php" ]; then
-  echo "Último paso: abrí https://$DOMINIO/instalar.php y creá tu cuenta de la Consola."
+  echo "Último paso: abrí https://$DOMINIO$URL_APP/instalar.php y creá tu cuenta de la Consola."
 else
-  echo "Actualizado. Entrá a https://$DOMINIO"
+  echo "Actualizado. Web: https://$DOMINIO  ·  Sistema: https://$DOMINIO$URL_APP/  ·  Consola: https://$DOMINIO$URL_APP/?consola"
 fi
