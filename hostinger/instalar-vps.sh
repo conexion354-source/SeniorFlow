@@ -24,6 +24,10 @@ apt-get update -q
 apt-get install -y -q apache2 libapache2-mod-php php-mysql php-mbstring php-xml mariadb-server \
   certbot python3-certbot-apache unzip curl rsync ufw dnsutils openssl
 a2enmod -q rewrite headers
+# Apache trae una carpeta propia en /icons/ que tapa los íconos de SeniorFlow: se desactiva.
+if [ -f /etc/apache2/mods-available/alias.conf ]; then
+  sed -i -E 's|^([[:space:]]*)Alias /icons/|\1# Alias /icons/|; /<Directory "\/usr\/share\/apache2\/icons">/,/<\/Directory>/ s|^([[:space:]]*)([^#[:space:]])|\1# \2|' /etc/apache2/mods-available/alias.conf
+fi
 systemctl enable --now apache2 mariadb
 
 if ss -ltnp | grep -E ':80\s' | grep -qv apache2; then
